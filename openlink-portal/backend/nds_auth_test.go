@@ -248,7 +248,6 @@ func TestParseNDSAuthLimitsRejectsMalformedOrDuplicateValues(t *testing.T) {
 	}
 }
 
-
 func TestParseNDSClientJSONAnyStateValidatesIdentityAndRecognizedStates(t *testing.T) {
 	base := `{"token":"valid-token-123","ip":"192.0.2.10","mac":"02:00:00:00:00:10","state":"Authenticated"}`
 	client, err := parseNDSClientJSONAnyState([]byte(base), "valid-token-123")
