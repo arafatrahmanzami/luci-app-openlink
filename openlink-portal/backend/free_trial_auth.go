@@ -22,7 +22,7 @@ func readOpenLinkTrialInteger(option string, bitSize int) (int64, error) {
 		"free_trial_duration":      "5",
 		"free_trial_upload_rate":   "0",
 		"free_trial_download_rate": "0",
-		"free_trial_data_limit":      "0",
+		"free_trial_data_limit":    "0",
 	}
 	fallback, ok := defaults[option]
 	if !ok {
@@ -120,11 +120,11 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		resolveFASSession:   resolveOpenLinkFASSession,
 		deleteFASSession:    openlinkFASessions.Delete,
 		readNDSLimits:       readNDSAuthLimits,
-		runCommand: runNDSCommand,
-		sleep: time.Sleep,
-		claim:          claimFreeTrialWithSession,
-		claimWithQuota: claimFreeTrialWithAccessQuota,
-		prepareQuota:   prepareAccessQuotaMapping,
+		runCommand:          runNDSCommand,
+		sleep:               time.Sleep,
+		claim:               claimFreeTrialWithSession,
+		claimWithQuota:      claimFreeTrialWithAccessQuota,
+		prepareQuota:        prepareAccessQuotaMapping,
 	}
 }
 
