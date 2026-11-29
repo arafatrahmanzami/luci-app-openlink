@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAccessQuotaLimitUsesDecimalMegabytes(t *testing.T) {
@@ -248,5 +250,172 @@ func TestDeleteAccessQuotaRejectsVoucherNames(t *testing.T) {
 	}
 	if len(fake.calls) != 0 {
 		t.Fatal("invalid quota deletion executed nft")
+	}
+}
+
+
+func accessQuotaDeauthResponses(name string, used uint64, removeErr, deleteErr error) []nftFakeResponse {
+	tableList := []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)
+	quotaList := []byte(fmt.Sprintf(
+		`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":25000000,"used":%d,"inv":false}}]}`,
+		name, used,
+	))
+	return []nftFakeResponse{
+		{output: tableList},
+		{output: quotaList},
+		{output: nil, err: removeErr},
+		{output: nil, err: deleteErr},
+	}
+}
+
+func seedFreeTrialAccessQuotaClaim(t *testing.T, claim FreeTrialClaim) {
+	t.Helper()
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+	freeTrialClaimsCache = []FreeTrialClaim{claim}
+	if err := saveFreeTrialClaimsLocked(); err != nil {
+		t.Fatalf("seed Free Trial claim database: %v", err)
+	}
+}
+
+func readFreeTrialAccessQuotaClaim(t *testing.T) FreeTrialClaim {
+	t.Helper()
+	dataMutex.RLock()
+	defer dataMutex.RUnlock()
+	if len(freeTrialClaimsCache) != 1 {
+		t.Fatalf("Free Trial claim count = %d, want 1", len(freeTrialClaimsCache))
+	}
+	return freeTrialClaimsCache[0]
+}
+
+func loadPersistedFreeTrialAccessQuotaClaim(t *testing.T) FreeTrialClaim {
+	t.Helper()
+	loaded, err := loadFreeTrialClaims(freeTrialClaimsPath)
+	if err != nil {
+		t.Fatalf("reload Free Trial claim database: %v", err)
+	}
+	if len(loaded) != 1 {
+		t.Fatalf("persisted Free Trial claim count = %d, want 1", len(loaded))
+	}
+	return loaded[0]
+}
+
+func newActiveTrialQuotaClaim() FreeTrialClaim {
+	hash := strings.Repeat("a", 64)
+	return FreeTrialClaim{
+		DeviceHash: hash,
+		ClaimedAt:  time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB:   25,
+			DataUsedBytes: 100,
+			IP:            "192.0.2.10",
+			MAC:           "02:00:00:00:00:10",
+			SessionToken:  "valid-session-token",
+			QuotaName:     "olt_" + hash,
+		},
+	}
+}
+
+func assertTrialClaimStillActive(t *testing.T, claim FreeTrialClaim) {
+	t.Helper()
+	if claim.IP != "192.0.2.10" || claim.MAC != "02:00:00:00:00:10" ||
+		claim.SessionToken != "valid-session-token" ||
+		claim.QuotaName != "olt_"+strings.Repeat("a", 64) {
+		t.Fatalf("active session binding was lost after failed cleanup: %#v", claim.AccessQuotaClaim)
+	}
+}
+
+func TestFinalizeAccessNDSDeauthKeepsBindingWhenMappingRemovalFails(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+	claim := newActiveTrialQuotaClaim()
+	seedFreeTrialAccessQuotaClaim(t, claim)
+
+	fake := &nftFakeRunner{responses: accessQuotaDeauthResponses(
+		claim.QuotaName, 12345, errors.New("simulated mapping removal failure"), nil,
+	)}
+	err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(fake))
+	if err == nil || !strings.Contains(err.Error(), "remove access quota mapping") {
+		t.Fatalf("got %v, want mapping removal error", err)
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("got %d nft calls, want inspect + quota list + mapping removal", len(fake.calls))
+	}
+
+	cached := readFreeTrialAccessQuotaClaim(t)
+	persisted := loadPersistedFreeTrialAccessQuotaClaim(t)
+	assertTrialClaimStillActive(t, cached)
+	assertTrialClaimStillActive(t, persisted)
+	if cached.DataUsedBytes != 100 || persisted.DataUsedBytes != 100 {
+		t.Fatalf("failed cleanup unexpectedly persisted usage: cached=%d disk=%d",
+			cached.DataUsedBytes, persisted.DataUsedBytes)
+	}
+}
+
+func TestFinalizeAccessNDSDeauthKeepsBindingWhenQuotaDeletionFailsAndCanRetry(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+	claim := newActiveTrialQuotaClaim()
+	seedFreeTrialAccessQuotaClaim(t, claim)
+
+	failed := &nftFakeRunner{responses: accessQuotaDeauthResponses(
+		claim.QuotaName, 12345, nil, errors.New("simulated quota deletion failure"),
+	)}
+	err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(failed))
+	if err == nil || !strings.Contains(err.Error(), "delete completed access quota") {
+		t.Fatalf("got %v, want quota deletion error", err)
+	}
+	if len(failed.calls) != 4 {
+		t.Fatalf("got %d nft calls, want inspect + list + remove mapping + delete quota", len(failed.calls))
+	}
+	assertTrialClaimStillActive(t, readFreeTrialAccessQuotaClaim(t))
+	assertTrialClaimStillActive(t, loadPersistedFreeTrialAccessQuotaClaim(t))
+
+	// The callback can be safely retried: destroying the already-removed map
+	// entry is idempotent, and the still-persisted quota name identifies cleanup.
+	retry := &nftFakeRunner{responses: accessQuotaDeauthResponses(
+		claim.QuotaName, 12345, nil, nil,
+	)}
+	if err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(retry)); err != nil {
+		t.Fatalf("retry access quota cleanup: %v", err)
+	}
+	if len(retry.calls) != 4 {
+		t.Fatalf("retry made %d nft calls, want 4", len(retry.calls))
+	}
+
+	cached := readFreeTrialAccessQuotaClaim(t)
+	persisted := loadPersistedFreeTrialAccessQuotaClaim(t)
+	for label, got := range map[string]FreeTrialClaim{"cache": cached, "disk": persisted} {
+		if got.DataUsedBytes != 12345 {
+			t.Errorf("%s usage = %d, want 12345", label, got.DataUsedBytes)
+		}
+		if got.IP != "" || got.MAC != "" || got.SessionToken != "" || got.QuotaName != "" {
+			t.Errorf("%s session binding was not cleared: %#v", label, got.AccessQuotaClaim)
+		}
+	}
+}
+
+func TestFinalizeAccessNDSDeauthPersistsUsageAndClearsBindingAfterNftCleanup(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+	claim := newActiveTrialQuotaClaim()
+	seedFreeTrialAccessQuotaClaim(t, claim)
+
+	fake := &nftFakeRunner{responses: accessQuotaDeauthResponses(
+		claim.QuotaName, 54321, nil, nil,
+	)}
+	if err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(fake)); err != nil {
+		t.Fatalf("finalize access quota: %v", err)
+	}
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft calls, want inspect + quota list + mapping removal + quota deletion", len(fake.calls))
+	}
+	for label, got := range map[string]FreeTrialClaim{
+		"cache": readFreeTrialAccessQuotaClaim(t),
+		"disk":  loadPersistedFreeTrialAccessQuotaClaim(t),
+	} {
+		if got.DataUsedBytes != 54321 {
+			t.Errorf("%s usage = %d, want 54321", label, got.DataUsedBytes)
+		}
+		if got.IP != "" || got.MAC != "" || got.SessionToken != "" || got.QuotaName != "" {
+			t.Errorf("%s session binding not cleared: %#v", label, got.AccessQuotaClaim)
+		}
 	}
 }
