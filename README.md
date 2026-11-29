@@ -43,8 +43,8 @@ This is the current source baseline, not a claim that every feature has complete
 
 | Component | Package revision |
 |---|---:|
-| Go backend and portal assets — **openlink-portal** | **1.0-r19** |
-| LuCI application — **luci-app-openlink** | **1.0-r23** |
+| Go backend and portal assets — **openlink-portal** | **1.0-r20 (candidate)** |
+| LuCI application — **luci-app-openlink** | **1.0-r24 (candidate)** |
 | Convenience meta-package — **luci-app-openlink-captive-portal** | **1.0-r1** |
 
 ### Verified hardware/build baseline
@@ -59,7 +59,7 @@ This is the current source baseline, not a claim that every feature has complete
 | Backend | Go, CGO disabled |
 | Verified package revisions | Backend r19, LuCI r23 |
 
-The package revisions above were reported installed and running on the listed X-WRT/Mi Router 3 environment. The four portal theme selections and theme reload path were also checked on that setup. This does **not** certify every optional feature or every other firmware/architecture combination.
+The previously installed and router-checked package set was backend r19 / LuCI r23. Candidate revisions r20 / r24 include new Trial/Provider Pass total data quotas, custom Provider Pass renewal intervals, and the Bangla Business theme; they have passed source CI but have **not** yet been built as APK/IPK packages or installed on the router. The four original themes and theme reload path were checked on the earlier r19/r23 setup.
 
 **Architecture warning:** the backend Makefile in this baseline explicitly builds **GOARCH=mipsle** with **GOMIPS=softfloat**. Do not install that backend on ARM, MIPSBE, x86-64, or another ABI. Each additional target requires its own matching OpenWrt/X-WRT SDK build and router installation test. See [Compatibility](docs/COMPATIBILITY.md).
 
@@ -101,7 +101,11 @@ The customer portal can display a Free Internet Trial action when it is enabled 
 - Configurable trial duration in minutes.
 - Independent upload and download rate settings in kbit/s; **0** means no OpenLink-specific rate cap.
 - A browser identity can claim one trial under the current claim policy.
+- Optional combined upload + download data allowance in decimal MB; **0** means unlimited.
+- The data cap uses one nftables quota counter and does not require a polling daemon.
 - The feature can be enabled or disabled in LuCI without removing the portal or voucher functionality.
+
+When the data cap is exhausted, nftables drops further traffic for that client. OpenNDS may keep the session authenticated until its normal deauthentication/timeout event, so an immediate portal re-prompt is not guaranteed.
 
 **Identity limitation:** the current browser identity is a random value stored in that browser profile and hashed by the backend. It is not a hardware ID or tamper-proof device identity. Clearing browser storage, using another browser profile, or switching devices can create a different identity.
 
@@ -113,7 +117,10 @@ Provider Contact Pass is a separate optional way to grant general internet acces
 - Configurable duration in minutes.
 - Renewal choices include **Once (lifetime)**, **daily**, **monthly**, and **yearly** calendar policies, plus a configurable rolling interval of **1–10,000 minutes, hours, days, weeks, months, or years**.
 - Separate upload and download speed limits; both must be positive before the pass can be enabled.
+- Optional combined upload + download data allowance per successful renewal period in decimal MB; **0** means unlimited.
 - Claim tracking uses the same browser-profile identity model described above.
+
+Each successful renewal cycle receives a separate nftables quota counter. On exhaustion, traffic is dropped; OpenNDS may not immediately redirect the client to the portal until its normal session cleanup occurs.
 
 Legacy daily/monthly/yearly choices use router-local calendar boundaries. Custom intervals run from the previous successful claim; months and years use calendar arithmetic with month-end dates clamped to the final day of the target month.
 
@@ -171,7 +178,7 @@ OpenLink runs on the router and is made up of three principal layers:
 | Layer | Responsibility |
 |---|---|
 | OpenNDS | Captive interception, FAS hand-off, client authorization, session lifecycle |
-| Go backend (**voucher_server**) | FAS validation, voucher/trial/provider-pass logic, persistence, nftables voucher quotas, admin API |
+| Go backend (**voucher_server**) | FAS validation, voucher/trial/provider-pass logic, persistence, combined nftables voucher/Trial/Pass quotas, admin API |
 | LuCI + browser UI | Router configuration and service management in LuCI; customer portal and web administration in the browser |
 
 ### Authentication flow
@@ -339,11 +346,12 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Limited target certification:** the published package baseline is verified on the X-WRT Xiaomi Mi Router 3 MIPSLE environment listed above. Other targets require independent SDK builds and installation tests.
 - **Free Trial service behavior:** slow enable/disable operations, prolonged CPU usage, expiry, and unexpected re-prompt behavior have been reported and remain under investigation. Do not treat these reports as fixed.
 - **Duplicate firewall-rule display:** duplicate OpenLink voucher-related firewall rules have been reported and remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
-- **Trial/pass data allowances:** there are currently no separate cumulative per-browser data-limit controls for Free Trial or Provider Contact Pass. Their authorization currently inherits OpenNDS quota defaults; per-voucher nftables data limits are a separate feature.
-- **Provider Pass renewal:** the existing baseline policies are once, daily, monthly, and yearly. The release-candidate branch adds configurable custom renewal intervals; these require final CI and router validation before a package release.
+- **Trial/pass data allowances:** candidate r20 adds separate cumulative combined upload/download data caps for Free Trial and Provider Contact Pass using nftables counters without polling. CI coverage passes; exhaustion drops traffic, but immediate OpenNDS deauthentication/portal re-prompt and router-side upgrade/runtime behavior still require MIR3 testing.
+- **Provider Pass renewal:** candidate r20 adds configurable rolling intervals in minutes, hours, days, weeks, months, and years (1–10,000), while retaining legacy once/daily/monthly/yearly policies. CI coverage passes; router-side validation remains pending.
 - **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
 - **Bangla Business theme:** implemented on the release-candidate branch with escaped business/service fields. It is not part of the previously installed r19/r23 baseline and still requires browser/layout testing on the reference router before release.
-- **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
+- **Admin live-client count:** the existing dashboard statistic is based on voucher records and is not yet a faithful OpenNDS live-session count.
+- **Feature verification:** successful Go tests and a MIPSLE backend smoke build do not replace X-WRT SDK package builds or router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
 These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
 
