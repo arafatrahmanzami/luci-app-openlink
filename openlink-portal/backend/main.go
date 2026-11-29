@@ -535,14 +535,14 @@ func adminStatsHandlerWithLiveUsers(
 	}
 
 	stats := map[string]interface{}{
-		"total_revenue":          totalRevenue,
-		"active_vouchers":        activeVouchers,
-		"live_users":             liveUsersValue,
-		"live_users_available":   liveUsersAvailable,
-		"sales_stats":     map[string]interface{}{"labels": salesLabels, "data": salesData},
-		"voucher_status":  map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
-		"top_plans":       planList,
-		"traffic_by_zone": map[string]interface{}{"labels": zoneLabels, "data": zoneData},
+		"total_revenue":        totalRevenue,
+		"active_vouchers":      activeVouchers,
+		"live_users":           liveUsersValue,
+		"live_users_available": liveUsersAvailable,
+		"sales_stats":          map[string]interface{}{"labels": salesLabels, "data": salesData},
+		"voucher_status":       map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
+		"top_plans":            planList,
+		"traffic_by_zone":      map[string]interface{}{"labels": zoneLabels, "data": zoneData},
 	}
 	json.NewEncoder(w).Encode(stats)
 }
