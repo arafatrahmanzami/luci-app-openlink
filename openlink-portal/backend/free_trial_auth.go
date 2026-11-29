@@ -342,6 +342,14 @@ func freeTrialStageHandlerWithDeps(
 	}
 
 	if err != nil {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				deps.deleteFASSession(fasSessionID)
+			}
+			writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+				map[string]interface{}{"error": "OpenNDS could not confirm the trial session. The trial identity is reserved and any configured data quota is retained for recovery. Reconnect before trying again."})
+			return
+		}
 		if errors.Is(err, errFreeTrialAlreadyClaimed) {
 			if authorized {
 				output, deauthErr := deps.runCommand(
