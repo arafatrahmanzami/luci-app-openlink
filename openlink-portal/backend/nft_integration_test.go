@@ -63,7 +63,9 @@ func TestPrepareVoucherQuotaMappingAddsBeforeAuthorization(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_50","bytes":1000000,"used":0,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("", "")},
 			{},
+			{output: testNftClientQuotaMap("olq_50", "192.0.2.50")},
 			{},
 		},
 	}
@@ -78,17 +80,17 @@ func TestPrepareVoucherQuotaMappingAddsBeforeAuthorization(t *testing.T) {
 	if rollback == nil {
 		t.Fatal("expected mapping rollback callback")
 	}
-	if len(fake.calls) != 5 {
-		t.Fatalf("got %d commands before rollback, want 5", len(fake.calls))
+	if len(fake.calls) != 6 {
+		t.Fatalf("got %d commands before rollback, want 6", len(fake.calls))
 	}
-	if !strings.Contains(string(fake.calls[4].input), "add element") {
-		t.Fatalf("mapping was not installed: %s", fake.calls[4].input)
+	if !strings.Contains(string(fake.calls[5].input), "add element") {
+		t.Fatalf("mapping was not installed: %s", fake.calls[5].input)
 	}
 	if err := rollback(); err != nil {
 		t.Fatalf("rollback mapping: %v", err)
 	}
-	if len(fake.calls) != 6 ||
-		!strings.Contains(string(fake.calls[5].input), "destroy element") {
+	if len(fake.calls) != 8 ||
+		!strings.Contains(string(fake.calls[7].input), "destroy element") {
 		t.Fatalf("mapping rollback was not performed: %#v", fake.calls)
 	}
 }
@@ -145,6 +147,7 @@ func TestFinalizeVoucherNDSDeauthPersistsUsageAndRemovesMapping(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_41","bytes":20000000,"used":12345,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("olq_41", "192.0.2.41")},
 			{},
 		},
 	}
@@ -160,11 +163,11 @@ func TestFinalizeVoucherNDSDeauthPersistsUsageAndRemovesMapping(t *testing.T) {
 	if binding.IP != "" || binding.MAC != "" || binding.SessionToken != "" {
 		t.Fatalf("session binding was not cleared: %#v", binding)
 	}
-	if len(fake.calls) != 3 {
-		t.Fatalf("got %d nft commands, want 3", len(fake.calls))
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft commands, want 4", len(fake.calls))
 	}
-	if !strings.Contains(string(fake.calls[2].input), "destroy element") {
-		t.Fatalf("deauthentication did not remove mapping: %s", fake.calls[2].input)
+	if !strings.Contains(string(fake.calls[3].input), "destroy element") {
+		t.Fatalf("deauthentication did not remove mapping: %s", fake.calls[3].input)
 	}
 }
 
@@ -182,6 +185,7 @@ func TestFinalizeVoucherNDSDeauthExhaustsWhenQuotaCounterIsMissing(t *testing.T)
 		responses: []nftFakeResponse{
 			tableListResponse(true),
 			quotaListResponse(""),
+			{output: testNftClientQuotaMap("olq_44", "192.0.2.44")},
 			{},
 		},
 	}
@@ -232,6 +236,8 @@ func TestPrepareVoucherQuotaMappingMovesIPAtomically(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_52","bytes":1000000,"used":0,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("olq_52", "192.0.2.52")},
+			{output: testNftClientQuotaMap("", "")},
 			{},
 		},
 	}
@@ -257,14 +263,14 @@ func TestPrepareVoucherQuotaMappingMovesIPAtomically(t *testing.T) {
 	if rollback == nil {
 		t.Fatal("expected rollback function for moved mapping")
 	}
-	if len(fake.calls) != 5 {
-		t.Fatalf("got %d nft commands, want 5", len(fake.calls))
+	if len(fake.calls) != 7 {
+		t.Fatalf("got %d nft commands, want 7", len(fake.calls))
 	}
 
-	script := string(fake.calls[4].input)
+	script := string(fake.calls[6].input)
 	for _, fragment := range []string{
-		"delete element inet openlink_quota client_quota { 192.0.2.52 }",
-		"delete element inet openlink_quota clients { 192.0.2.52 }",
+		 "destroy element inet openlink_quota client_quota { 192.0.2.52 }",
+		"destroy element inet openlink_quota clients { 192.0.2.52 }",
 		`add element inet openlink_quota client_quota { 192.0.2.53 : "olq_52" }`,
 		"add element inet openlink_quota clients { 192.0.2.53 }",
 	} {
