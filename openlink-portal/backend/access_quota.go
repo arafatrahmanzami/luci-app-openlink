@@ -104,7 +104,7 @@ func prepareAccessQuotaMapping(
 	if err := runtime.ensureAccessQuota(ctx, bridge, quotaName, limitBytes, 0); err != nil {
 		return AccessQuotaClaim{}, nil, err
 	}
-	if err := runtime.addClientMappingForQuota(ctx, ip, quotaName); err != nil {
+	if err := runtime.ensureClientMappingForQuota(ctx, ip, quotaName); err != nil {
 		_ = runtime.deleteAccessQuota(context.Background(), quotaName)
 		return AccessQuotaClaim{}, nil, err
 	}
