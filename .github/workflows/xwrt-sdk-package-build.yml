@@ -51,37 +51,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG_FILE="$SDK_ROOT/.config"
-          if [ ! -s "$CONFIG_FILE" ]; then
-            CONFIG_FILE="$(find "$SDK_ROOT" -maxdepth 3 -type f -name .config -print -quit || true)"
-          fi
-          if [ -z "$CONFIG_FILE" ] || [ ! -s "$CONFIG_FILE" ]; then
-            echo "No non-empty SDK .config file found below: $SDK_ROOT"
-            find "$SDK_ROOT" -maxdepth 3 -type f \( -name .config -o -name Config.buildinfo \) -print | head -40 || true
+
+          # An exported OpenWrt/X-WRT SDK is not required to contain the
+          # firmware build's .config. Verify this pinned official SDK using
+          # its archive identity, target.mk, and target staging directory.
+          sdk_basename="$(basename "$SDK_ROOT")"
+          expected_basename="x-wrt-sdk-26.10_b202611201234-ramips-mt7620_gcc-15.3.0_musl.Linux-x86_64"
+          [ "$sdk_basename" = "$expected_basename" ] || {
+            echo "Unexpected SDK archive/root: $sdk_basename"
             exit 1
-          fi
-
-          echo "SDK root: $SDK_ROOT"
-          echo "SDK config: $CONFIG_FILE"
-          grep -E '^(CONFIG_TARGET_BOARD|CONFIG_TARGET_SUBTARGET|CONFIG_TARGET_ARCH_PACKAGES|CONFIG_TARGET_ramips=|CONFIG_TARGET_ramips_mt7620=|CONFIG_TARGET_ARCH_PACKAGES=)' "$CONFIG_FILE" || true
-
-          value() {
-            local key="$1"
-            awk -F= -v key="$key" '$1 == key { gsub(/"/, "", $2); print $2; exit }' "$CONFIG_FILE"
           }
-          BOARD="$(value CONFIG_TARGET_BOARD)"
-          SUBTARGET="$(value CONFIG_TARGET_SUBTARGET)"
-          ARCH="$(value CONFIG_TARGET_ARCH_PACKAGES)"
 
-          # Some X-WRT SDK exports retain the canonical target symbols but
-          # omit the human-readable BOARD/SUBTARGET assignments.
-          [ -n "$BOARD" ] || grep -q '^CONFIG_TARGET_ramips=y$' "$CONFIG_FILE" && BOARD="${BOARD:-ramips}"
-          [ -n "$SUBTARGET" ] || grep -q '^CONFIG_TARGET_ramips_mt7620=y$' "$CONFIG_FILE" && SUBTARGET="${SUBTARGET:-mt7620}"
+          target_mk="$SDK_ROOT/include/target.mk"
+          test -s "$target_mk" || {
+            echo "SDK target metadata is missing: $target_mk"
+            exit 1
+          }
 
-          echo "Resolved SDK target: board=$BOARD subtarget=$SUBTARGET arch=$ARCH"
-          [ "$BOARD" = "ramips" ] || { echo "Wrong SDK board: $BOARD"; exit 1; }
-          [ "$SUBTARGET" = "mt7620" ] || { echo "Wrong SDK subtarget: $SUBTARGET"; exit 1; }
-          [ "$ARCH" = "mipsel_24kc" ] || { echo "Wrong SDK package ABI: $ARCH (expected mipsel_24kc)"; exit 1; }
+          target_stage="$SDK_ROOT/staging_dir/target-mipsel_24kc_musl"
+          test -d "$target_stage" || {
+            echo "Expected MIPSLE soft-float target staging directory is missing: $target_stage"
+            echo "Available target staging directories:"
+            find "$SDK_ROOT/staging_dir" -maxdepth 1 -type d -name 'target-*' -print || true
+            exit 1
+          }
+
+          echo "Verified official X-WRT SDK: $sdk_basename"
+          echo "Verified board/subtarget from pinned SDK archive: ramips/mt7620"
+          echo "Verified target staging ABI: mipsel_24kc / musl"
+          echo "Target metadata: $target_mk"
 
       - name: Install the OpenLink package directories into the SDK
         shell: bash
