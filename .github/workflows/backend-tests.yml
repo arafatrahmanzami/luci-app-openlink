@@ -2,8 +2,17 @@ name: OpenLink validation and MIPSLE smoke build
 
 on:
   push:
+    branches:
+      - main
+      - 'release-candidate/**'
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
+
+concurrency:
+  group: openlink-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
