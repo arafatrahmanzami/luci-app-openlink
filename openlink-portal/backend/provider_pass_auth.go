@@ -123,6 +123,7 @@ type providerPassHandlerDeps struct {
 	now           func() time.Time
 	claim         func(string, string, time.Time, func() error) error
 	claimWithQuota func(string, string, time.Time, func() (AccessQuotaClaim, error)) error
+	prepareQuota   func(string, ndsClientInfo, string, int64) (AccessQuotaClaim, func() error, error)
 }
 
 func productionProviderPassHandlerDeps() providerPassHandlerDeps {
@@ -137,6 +138,7 @@ func productionProviderPassHandlerDeps() providerPassHandlerDeps {
 		now:   time.Now,
 		claim:          claimProviderPassWithSession,
 		claimWithQuota: claimProviderPassWithAccessQuota,
+		prepareQuota:   prepareAccessQuotaMapping,
 	}
 }
 
@@ -299,7 +301,10 @@ func providerPassStageHandlerWithDeps(
 		var quota AccessQuotaClaim
 		if dataLimitMB > 0 {
 			var prepareErr error
-			quota, quotaRollback, prepareErr = prepareAccessQuotaMapping(
+			if deps.prepareQuota == nil {
+				return AccessQuotaClaim{}, errors.New("Provider Pass quota preparation is unavailable")
+			}
+			quota, quotaRollback, prepareErr = deps.prepareQuota(
 				deviceHash, client, quotaName, dataLimitMB,
 			)
 			if prepareErr != nil {
