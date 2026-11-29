@@ -419,7 +419,6 @@ func TestFinalizeAccessNDSDeauthPersistsUsageAndClearsBindingAfterNftCleanup(t *
 	}
 }
 
-
 func TestUpdateAccessQuotaSessionBindingPersistsNewTrialAddress(t *testing.T) {
 	isolateFreeTrialDatabase(t)
 	hash := strings.Repeat("a", 64)
