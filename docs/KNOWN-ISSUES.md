@@ -48,9 +48,9 @@ The theme markup exists, but the repository's music.mp3 was checked and contains
 
 ## 4. Provider Contact Pass renewal
 
-**Status: implemented with a limited policy set.**
+**Status: candidate implementation added; final validation pending.**
 
-The current backend supports once, daily, monthly, and yearly renewal periods using the router's local calendar/time zone. Minute-, hour-, and week-based renewal windows and separate cumulative data allowances are not implemented in this baseline.
+The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Separate cumulative data allowances for Provider Pass remain unimplemented.
 
 ## 5. Target architecture coverage
 
