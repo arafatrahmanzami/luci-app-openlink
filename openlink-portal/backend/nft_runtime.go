@@ -263,36 +263,143 @@ func (r *nftRuntime) requireQuotaObject(
 	return nil
 }
 
-// addClientMapping adds the IP to both the quota map and client set
-// in one nftables transaction. It never creates or resets a quota.
-func (r *nftRuntime) addClientMapping(
+// requireQuotaObjectByName verifies that a named quota exists in the
+// dedicated OpenLink table. It is shared by voucher and access-method quotas.
+func (r *nftRuntime) requireQuotaObjectByName(ctx context.Context, name string) error {
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if !snapshot.TableExists {
+		return errors.New("OpenLink nft quota table does not exist")
+	}
+	if _, ok := snapshot.Quotas[name]; !ok {
+		return fmt.Errorf("OpenLink quota %s does not exist", name)
+	}
+	return nil
+}
+
+// ensureAccessQuota creates one named identity quota if it is missing, while
+// preserving an existing kernel counter. It never resets an existing quota.
+func (r *nftRuntime) ensureAccessQuota(
+	ctx context.Context,
+	bridge string,
+	name string,
+	limitBytes uint64,
+	usedBytes uint64,
+) error {
+	if err := validateNftBridgeName(bridge); err != nil {
+		return err
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(name, "olt_") && !strings.HasPrefix(name, "olp_") {
+		return errors.New("access quota name must use a trial or provider-pass prefix")
+	}
+	if limitBytes == 0 || usedBytes > limitBytes {
+		return errors.New("invalid access quota byte limits")
+	}
+
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("inspect OpenLink access quota: %w", err)
+	}
+	if !snapshot.TableExists {
+		script, buildErr := buildNftQuotaBootstrapWithAccess(
+			nil,
+			[]nftAccessQuota{{Name: name, LimitBytes: limitBytes, UsedBytes: usedBytes}},
+			bridge,
+		)
+		if buildErr != nil {
+			return buildErr
+		}
+		if script == "" {
+			return errors.New("access quota bootstrap is empty")
+		}
+		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+			return fmt.Errorf("create OpenLink access quota table: %w", err)
+		}
+	} else if existing, ok := snapshot.Quotas[name]; ok {
+		if existing.LimitBytes != limitBytes {
+			return fmt.Errorf("access quota %s limit mismatch; refusing to reset its counter", name)
+		}
+		return nil
+	} else {
+		script := fmt.Sprintf(
+			"add quota %s %s %s { until %d bytes used %d bytes; }\\n",
+			openLinkQuotaFamily, openLinkQuotaTable, name, limitBytes, usedBytes,
+		)
+		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+			return fmt.Errorf("create OpenLink access quota %s: %w", name, err)
+		}
+	}
+
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return fmt.Errorf("verify OpenLink access quota %s: %w", name, err)
+	}
+	return nil
+}
+
+// addClientMappingForQuota atomically associates an active IPv4 client with
+// any existing OpenLink quota. The same map/set/rules serve vouchers and
+// browser-identity Trial/Provider Pass quotas.
+func (r *nftRuntime) addClientMappingForQuota(
 	ctx context.Context,
 	ip string,
-	voucherID int,
+	name string,
 ) error {
 	ip, err := normalizeNftClientIPv4(ip)
 	if err != nil {
 		return err
 	}
-	name, err := nftQuotaName(voucherID)
-	if err != nil {
-		return err
-	}
-	if err := r.requireQuotaObject(ctx, voucherID); err != nil {
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
 		return err
 	}
 
 	script := fmt.Sprintf(
-		"add element %s %s %s { %s : %q }\n"+
-			"add element %s %s %s { %s }\n",
+		"add element %s %s %s { %s : %q }\\n"+
+			"add element %s %s %s { %s }\\n",
 		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap,
 		ip, name,
 		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet,
 		ip,
 	)
-
 	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
 		return fmt.Errorf("add OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// addClientMapping is the voucher-ID compatibility wrapper.
+func (r *nftRuntime) addClientMapping(
+	ctx context.Context,
+	ip string,
+	voucherID int,
+) error {
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+	return r.addClientMappingForQuota(ctx, ip, name)
+}
+
+// deleteAccessQuota deletes an identity quota only after the caller has
+// removed its client mapping and durably saved the observed kernel usage.
+func (r *nftRuntime) deleteAccessQuota(ctx context.Context, name string) error {
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(name, "olt_") && !strings.HasPrefix(name, "olp_") {
+		return errors.New("refusing to delete a non-access OpenLink quota")
+	}
+	script := fmt.Sprintf("delete quota %s %s %s\\n",
+		openLinkQuotaFamily, openLinkQuotaTable, name)
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("delete OpenLink access quota %s: %w", name, err)
 	}
 	return nil
 }
