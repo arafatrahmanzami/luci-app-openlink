@@ -6,6 +6,7 @@
 - Added optional combined upload+download data allowances in decimal MB for Free Trial and Provider Contact Pass. Each limited claim uses one identity/renewal-cycle nftables quota counter; no traffic-accounting polling daemon is introduced.
 - Added quota/session lifecycle handling: map the verified OpenNDS client before authorization, persist the kernel counter on deauthentication, preserve counters on renewal/restart, and fail closed when an active quota counter has disappeared.
 - Added bounded 3-second ndsctl command execution for Trial and Provider Pass handlers.
+- Corrected the admin dashboard live-client statistic to query OpenNDS once per authenticated dashboard request, count actual `Authenticated` clients (including Trial and Provider Pass sessions), and display unavailable rather than a fabricated count on query failure; regression tests cover parsing and API behavior.
 - Candidate package revisions are now backend 1.0-r20, LuCI 1.0-r24, and convenience meta-package 1.0-r1. The candidate has passed backend CI and MIPSLE smoke cross-compilation; matching X-WRT APK/IPK builds and router validation remain pending.
 - Data quota exhaustion drops further client traffic at nftables. It does not guarantee immediate OpenNDS deauthentication or an instant portal re-prompt.
 - Added a Bangla Business customer portal theme with editable business name, tagline, address, opening hours, and HTML-escaped service list; the existing voucher, trial, and provider-pass FAS flows are retained.
