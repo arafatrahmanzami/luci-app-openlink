@@ -225,7 +225,6 @@ func TestBuildNDSTrialAuthArgsRejectsInvalidQuotas(t *testing.T) {
 	}
 }
 
-
 func TestFreeTrialPersistsClaimAndQuotaOnUnknownAuthorization(t *testing.T) {
 	isolateFreeTrialDatabase(t)
 
