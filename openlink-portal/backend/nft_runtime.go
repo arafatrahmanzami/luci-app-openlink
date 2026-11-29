@@ -396,6 +396,42 @@ func (r *nftRuntime) addClientMappingForQuota(
 	return nil
 }
 
+// ensureClientMappingForQuota idempotently installs the exact quota mapping
+// for an active client. The destroy+add operations execute in one nft batch,
+// so an existing mapping can be reconciled without treating EEXIST as a
+// deauthentication failure or exposing an unmetered gap between commands.
+func (r *nftRuntime) ensureClientMappingForQuota(
+	ctx context.Context,
+	ip string,
+	name string,
+) error {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return err
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return err
+	}
+
+	script := fmt.Sprintf(
+		"destroy element %s %s %s { %s }\n"+
+			"destroy element %s %s %s { %s }\n"+
+			"add element %s %s %s { %s : %q }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, ip,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, ip,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, ip, name,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, ip,
+	)
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("reconcile OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
 // addClientMapping is the voucher-ID compatibility wrapper.
 func (r *nftRuntime) addClientMapping(
 	ctx context.Context,
