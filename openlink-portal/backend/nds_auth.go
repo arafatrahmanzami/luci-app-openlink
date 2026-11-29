@@ -5,10 +5,126 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os/exec"
 	"strconv"
 	"strings"
 )
+
+
+const ndsAuthAttempts = 3
+
+// ndsctlAuthSucceeded recognizes the affirmative response from OpenNDS.
+// A zero process exit status alone does not mean the client was authorized.
+func ndsctlAuthSucceeded(output []byte) bool {
+	response := strings.TrimSpace(string(output))
+	if response == "Yes" {
+		return true
+	}
+	const prefix = "Client "
+	const suffix = " authenticated."
+	if !strings.HasPrefix(response, prefix) ||
+		!strings.HasSuffix(response, suffix) {
+		return false
+	}
+	clientInfo := strings.TrimSpace(strings.TrimSuffix(
+		strings.TrimPrefix(response, prefix), suffix,
+	))
+	return clientInfo != "" && !strings.ContainsAny(clientInfo, "\r\n")
+}
+
+func sameNDSClientIdentity(expected, actual ndsClientInfo) bool {
+	expectedToken, err := validateNDSClientToken(expected.Token)
+	if err != nil || actual.Token != expectedToken {
+		return false
+	}
+	expectedIP := net.ParseIP(strings.TrimSpace(expected.IP))
+	actualIP := net.ParseIP(strings.TrimSpace(actual.IP))
+	if expectedIP == nil || actualIP == nil ||
+		expectedIP.To4() == nil || actualIP.To4() == nil ||
+		expectedIP.To4().String() != actualIP.To4().String() {
+		return false
+	}
+	expectedMAC, err := net.ParseMAC(strings.TrimSpace(expected.MAC))
+	if err != nil || len(expectedMAC) != 6 {
+		return false
+	}
+	actualMAC, err := net.ParseMAC(strings.TrimSpace(actual.MAC))
+	if err != nil || len(actualMAC) != 6 {
+		return false
+	}
+	return strings.EqualFold(expectedMAC.String(), actualMAC.String())
+}
+
+// authorizeNDSClientWithRetry reconciles the outcome of ndsctl auth. A timeout
+// or lost response does not prove authorization failed: OpenNDS may already
+// have moved the client to Authenticated. The final state query must match the
+// exact token, IPv4 address and MAC for which quota enforcement was prepared.
+// StateVerified is false when neither the state query nor a confirmed deauth
+// establishes whether the client can still access the network; callers must
+// retain any prepared quota mapping in that case.
+func authorizeNDSClientWithRetry(
+	client ndsClientInfo,
+	authArgs []string,
+	runCommand func(string, ...string) ([]byte, error),
+	resolveState func(string) (ndsClientInfo, error),
+	sleep func(time.Duration),
+) (authorized bool, stateVerified bool, err error) {
+	if runCommand == nil || resolveState == nil {
+		return false, false, errors.New("OpenNDS authorization reconciliation is unavailable")
+	}
+	if _, tokenErr := validateNDSClientToken(client.Token); tokenErr != nil {
+		return false, false, tokenErr
+	}
+	if len(authArgs) == 0 || authArgs[0] != "auth" {
+		return false, false, errors.New("invalid OpenNDS authorization command")
+	}
+
+	var lastError error
+	for attempt := 1; attempt <= ndsAuthAttempts; attempt++ {
+		output, commandErr := runCommand("/usr/bin/ndsctl", authArgs...)
+		if ndsctlAuthSucceeded(output) {
+			return true, true, nil
+		}
+		lastError = commandErr
+		if commandErr == nil {
+			lastError = errors.New("OpenNDS did not return an affirmative authorization response")
+		}
+		if attempt < ndsAuthAttempts && sleep != nil {
+			sleep(time.Second)
+		}
+	}
+
+	actual, stateErr := resolveState(client.Token)
+	if stateErr == nil && sameNDSClientIdentity(client, actual) {
+		switch actual.State {
+		case ndsStateAuthenticated:
+			// OpenNDS accepted the session even though ndsctl's response was lost.
+			return true, true, nil
+		case ndsStatePreauthenticated:
+			// The exact client remains captive; removing a preinstalled quota is safe.
+			return false, true, lastError
+		}
+	}
+
+	// Do not remove a quota mapping while the outcome is ambiguous. A confirmed
+	// deauth is the only fallback that proves a possibly authorized client was
+	// revoked. Otherwise the mapping is deliberately retained (fail closed).
+	deauthOutput, deauthErr := runCommand("/usr/bin/ndsctl", "deauth", client.Token)
+	if deauthErr == nil && ndsctlAuthSucceeded(deauthOutput) {
+		return false, true, lastError
+	}
+	if stateErr != nil {
+		return false, false, fmt.Errorf(
+			"OpenNDS authorization outcome is unknown (auth: %v; state lookup: %v; deauth: %v)",
+			lastError, stateErr, deauthErr,
+		)
+	}
+	return false, false, fmt.Errorf(
+		"OpenNDS authorization outcome is unknown (auth: %v; client identity/state did not match; deauth: %v)",
+		lastError, deauthErr,
+	)
+}
 
 type ndsAuthLimits struct {
 	UploadRate    int64
