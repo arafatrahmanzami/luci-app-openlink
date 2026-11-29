@@ -72,6 +72,32 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/luci-app-openlink/." "$SDK_ROOT/package/luci-app-openlink/"
           cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
 
+      - name: Prepare SDK Go host compiler and module cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          if [ ! -x "$go_bin" ]; then
+            go_makefile="$(find -L "$SDK_ROOT/package" "$SDK_ROOT/feeds" -type f -path '*/golang/Makefile' -print -quit 2>/dev/null || true)"
+            test -n "$go_makefile" || {
+              echo "SDK does not contain the golang host package source or staged Go compiler."
+              exit 1
+            }
+            go_dir="$(dirname "$go_makefile")"
+            case "$go_dir" in
+              "$SDK_ROOT"/*) go_target="${go_dir#"$SDK_ROOT/"}" ;;
+              *) echo "Go host package is outside the SDK root: $go_dir"; exit 1 ;;
+            esac
+            make "$go_target/host/compile" V=s -j2
+          fi
+          test -x "$go_bin"
+          "$go_bin" version
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org,direct \
+            "$go_bin" mod download)
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" mod verify)
+
       - name: Build Go backend package with SDK host toolchain
         run: cd "$SDK_ROOT" && make package/openlink-portal/compile V=s -j2
 
