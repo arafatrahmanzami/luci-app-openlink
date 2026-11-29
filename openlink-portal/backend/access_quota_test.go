@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -136,5 +138,115 @@ func TestInitializeAccessQuotaRuntimeDoesNothingWithoutActiveLimitedSessions(t *
 	isolateProviderPassDatabase(t)
 	if err := initializeAccessQuotaRuntime(); err != nil {
 		t.Fatalf("empty access quota startup should not require a guest interface: %v", err)
+	}
+}
+
+func accessQuotaRuntimeResponses(name string, limit, used uint64) []nftFakeResponse {
+	quotaList := []byte(fmt.Sprintf(
+		`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":%d,"used":%d,"inv":false}}]}`,
+		name, limit, used,
+	))
+	tableList := []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)
+	return []nftFakeResponse{
+		{output: tableList},
+		{output: []byte(`{"nftables":[]}`)},
+		{output: nil}, // add quota command
+		{output: tableList},
+		{output: quotaList},
+	}
+}
+
+func TestEnsureAccessQuotaCreatesMissingCounterWithoutResettingOtherObjects(t *testing.T) {
+	name := "olt_" + strings.Repeat("d", 64)
+	fake := &nftFakeRunner{responses: accessQuotaRuntimeResponses(name, 25_000_000, 4096)}
+	runtime := newNftRuntimeWithRunner(fake)
+	if err := runtime.ensureAccessQuota(context.Background(), "br-voucher", name, 25_000_000, 0); err != nil {
+		t.Fatalf("ensure access quota: %v", err)
+	}
+	if len(fake.calls) != 5 {
+		t.Fatalf("got %d nft calls, want inspect/add/verify sequence of 5", len(fake.calls))
+	}
+	if !strings.Contains(string(fake.calls[2].input),
+		"add quota inet openlink_quota "+name+" { until 25000000 bytes used 0 bytes; }") {
+		t.Fatalf("missing access quota creation command: %s", fake.calls[2].input)
+	}
+}
+
+func TestEnsureAccessQuotaRefusesToResetExistingCounter(t *testing.T) {
+	name := "olp_" + strings.Repeat("e", 64) + "_123456789"
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		{output: []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)},
+		{output: []byte(fmt.Sprintf(
+			`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":50000000,"used":123456,"inv":false}}]}`,
+			name,
+		))},
+	}}
+	err := newNftRuntimeWithRunner(fake).ensureAccessQuota(
+		context.Background(), "br-voucher", name, 50_000_000, 0,
+	)
+	if err != nil {
+		t.Fatalf("existing matching quota should be kept: %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("existing counter must not be recreated; got %d calls", len(fake.calls))
+	}
+}
+
+func TestEnsureAccessQuotaRejectsLimitMismatch(t *testing.T) {
+	name := "olt_" + strings.Repeat("f", 64)
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		{output: []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)},
+		{output: []byte(fmt.Sprintf(
+			`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":10000000,"used":1000,"inv":false}}]}`,
+			name,
+		))},
+	}}
+	err := newNftRuntimeWithRunner(fake).ensureAccessQuota(
+		context.Background(), "br-voucher", name, 25_000_000, 0,
+	)
+	if err == nil || !strings.Contains(err.Error(), "refusing to reset") {
+		t.Fatalf("got %v, want fail-closed limit mismatch", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("mismatched quota must not be modified; got %d calls", len(fake.calls))
+	}
+}
+
+func TestAccessQuotaClientMappingUsesSharedMapAndSet(t *testing.T) {
+	name := "olt_" + strings.Repeat("1", 64)
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		{output: []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)},
+		{output: []byte(fmt.Sprintf(
+			`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":25000000,"used":0,"inv":false}}]}`,
+			name,
+		))},
+		{output: nil},
+	}}
+	runtime := newNftRuntimeWithRunner(fake)
+	if err := runtime.addClientMappingForQuota(context.Background(), "192.0.2.10", name); err != nil {
+		t.Fatalf("add identity mapping: %v", err)
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("got %d nft calls, want inspect and one mapping transaction", len(fake.calls))
+	}
+	mapping := string(fake.calls[2].input)
+	for _, expected := range []string{
+		"192.0.2.10 : \"" + name + "\"",
+		"add element inet openlink_quota clients { 192.0.2.10 }",
+	} {
+		if !strings.Contains(mapping, expected) {
+			t.Errorf("mapping script missing %q: %s", expected, mapping)
+		}
+	}
+}
+
+func TestDeleteAccessQuotaRejectsVoucherNames(t *testing.T) {
+	fake := &nftFakeRunner{responses: []nftFakeResponse{{output: nil}}}
+	err := newNftRuntimeWithRunner(fake).deleteAccessQuota(context.Background(), "olq_42")
+	if err == nil {
+		t.Fatal("access quota deletion must reject voucher quota names")
+	}
+	if len(fake.calls) != 0 {
+		t.Fatal("invalid quota deletion executed nft")
 	}
 }
