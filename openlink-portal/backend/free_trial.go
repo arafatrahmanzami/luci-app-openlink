@@ -68,6 +68,9 @@ func loadFreeTrialClaims(path string) ([]FreeTrialClaim, error) {
 		if claim.ClaimedAt.IsZero() {
 			return nil, fmt.Errorf("claim %d has no claim timestamp", i)
 		}
+		if err := validateAccessQuotaClaim(claim.AccessQuotaClaim); err != nil {
+			return nil, fmt.Errorf("claim %d access quota: %w", i, err)
+		}
 		if _, exists := seen[claim.DeviceHash]; exists {
 			return nil, fmt.Errorf("duplicate device hash in claim %d", i)
 		}
