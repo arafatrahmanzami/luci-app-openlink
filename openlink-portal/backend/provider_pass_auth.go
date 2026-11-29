@@ -367,7 +367,7 @@ func providerPassStageHandlerWithDeps(
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+				deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
 				if !deauthConfirmed {
 					log.Printf("Could not confirm deauthentication after duplicate Provider Pass; retaining quota mapping")
 				}
@@ -389,7 +389,7 @@ func providerPassStageHandlerWithDeps(
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+			deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
 			if !deauthConfirmed {
 				log.Printf("Could not confirm Provider Pass deauthentication after claim persistence failure; retaining quota mapping")
 			}
