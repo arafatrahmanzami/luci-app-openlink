@@ -11,9 +11,14 @@ import (
 )
 
 type portalDisplaySettings struct {
-	FreeTrialEnabled    bool
-	ProviderPassEnabled bool
-	ProviderInfoHTML    string
+	FreeTrialEnabled     bool
+	ProviderPassEnabled  bool
+	ProviderInfoHTML     string
+	BusinessName         string
+	BusinessTagline      string
+	BusinessAddress      string
+	BusinessHours        string
+	BusinessServicesHTML string
 }
 
 // decodeUCIShowValue decodes the single-quoted values emitted by "uci show".
@@ -109,6 +114,8 @@ func renderProviderInfoHTML(values map[string]string) string {
 			{"provider_contact_email", "Email"},
 			{"provider_contact_phone", "Phone"},
 			{"provider_whatsapp", "WhatsApp"},
+			{"provider_address", "Address"},
+			{"provider_opening_hours", "Opening hours"},
 		}
 		for _, field := range fields {
 			value := strings.TrimSpace(values[field.key])
@@ -168,9 +175,39 @@ func renderProviderInfoHTML(values map[string]string) string {
 		strings.Join(sections, "") + `</section>`
 }
 
+// renderBusinessServicesHTML renders one escaped list item for each non-empty
+// service line. Input is deliberately bounded for a small router and never
+// interpreted as HTML.
+func renderBusinessServicesHTML(raw string) string {
+	var items []string
+	for _, line := range strings.Split(raw, "\n") {
+		service := strings.TrimSpace(line)
+		if service == "" {
+			continue
+		}
+		runes := []rune(service)
+		if len(runes) > 160 {
+			service = string(runes[:160])
+		}
+		items = append(items, "<li>"+html.EscapeString(service)+"</li>")
+		if len(items) >= 24 {
+			break
+		}
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	return "<ul class=\"business-services\">" + strings.Join(items, "") + "</ul>"
+}
+
 func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings {
 	settings := portalDisplaySettings{
-		FreeTrialEnabled: values["free_trial_enabled"] == "1",
+		FreeTrialEnabled:     values["free_trial_enabled"] == "1",
+		BusinessName:         strings.TrimSpace(values["provider_business_name"]),
+		BusinessTagline:      strings.TrimSpace(values["provider_tagline"]),
+		BusinessAddress:      strings.TrimSpace(values["provider_address"]),
+		BusinessHours:        strings.TrimSpace(values["provider_opening_hours"]),
+		BusinessServicesHTML: renderBusinessServicesHTML(values["provider_services"]),
 	}
 
 	// Never show an unusable offer. The handler repeats these checks before
