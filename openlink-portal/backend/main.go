@@ -443,6 +443,16 @@ func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
+	adminStatsHandlerWithLiveUsers(w, r, getOpenNDSLiveClientCount)
+}
+
+// adminStatsHandlerWithLiveUsers makes the OpenNDS snapshot dependency
+// testable while keeping the production path request-scoped and non-polling.
+func adminStatsHandlerWithLiveUsers(
+	w http.ResponseWriter,
+	r *http.Request,
+	readLiveUsers func() (int, error),
+) {
 	w.Header().Set("Content-Type", "application/json")
 	vouchers, _ := getVouchers()
 	now := time.Now()
@@ -511,10 +521,24 @@ func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
 		zoneData = append(zoneData, zoneCounts[zone])
 	}
 
+	liveUsersValue := interface{}(nil)
+	liveUsersAvailable := false
+	if readLiveUsers != nil {
+		liveUsers, liveUsersErr := readLiveUsers()
+		if liveUsersErr != nil {
+			// Do not substitute the voucher count: it is not the online-client count.
+			log.Printf("Could not read OpenNDS live client count for admin dashboard: %v", liveUsersErr)
+		} else if liveUsers >= 0 {
+			liveUsersValue = liveUsers
+			liveUsersAvailable = true
+		}
+	}
+
 	stats := map[string]interface{}{
-		"total_revenue":   totalRevenue,
-		"active_vouchers": activeVouchers,
-		"live_users":      activeVouchers,
+		"total_revenue":          totalRevenue,
+		"active_vouchers":        activeVouchers,
+		"live_users":             liveUsersValue,
+		"live_users_available":   liveUsersAvailable,
 		"sales_stats":     map[string]interface{}{"labels": salesLabels, "data": salesData},
 		"voucher_status":  map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
 		"top_plans":       planList,
