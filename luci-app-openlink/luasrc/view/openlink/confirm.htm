@@ -1,0 +1,41 @@
+<%+header%>
+<div class="cbi-map">
+    <h2>Confirm OpenLink Configuration</h2>
+
+    <% if error_message and #error_message > 0 then %>
+        <div class="alert-message warning" role="alert"><%=pcdata(error_message)%></div>
+    <% end %>
+
+    <% if pending then %>
+        <div class="alert-message warning" role="alert">
+            <strong>Configuration is awaiting confirmation.</strong>
+            <p>Check that the router's LuCI page, portal gateway and client access still work before confirming.</p>
+            <p>Automatic rollback in <strong><%=pcdata(tostring(remaining))%></strong> seconds.</p>
+            <% if opennds_restart_pending then %>
+                <p>Confirming these changes will restart OpenNDS to load its updated gateway or timeout configuration.</p>
+            <% end %>
+        </div>
+
+        <form method="post" action="<%=pcdata(confirm_url)%>">
+            <input type="hidden" name="token" value="<%=pcdata(csrf_token)%>" />
+            <input type="hidden" name="rollback_token" value="<%=pcdata(rollback_token)%>" />
+            <button class="btn cbi-button cbi-button-apply" type="submit" name="decision" value="confirm">
+                Confirm Configuration
+            </button>
+            <button class="btn cbi-button cbi-button-reset" type="submit" name="decision" value="rollback">
+                Roll Back Changes
+            </button>
+        </form>
+    <% else %>
+        <div class="alert-message warning" role="status">
+            There is no OpenLink configuration transaction awaiting confirmation in this LuCI session. It may have expired and rolled back automatically, or already been completed.
+        </div>
+    <% end %>
+
+    <p style="margin-top:1.5em;">
+        <a class="btn cbi-button cbi-button-link" href="<%=pcdata(settings_url)%>">
+            Return to OpenLink Settings
+        </a>
+    </p>
+</div>
+<%+footer%>

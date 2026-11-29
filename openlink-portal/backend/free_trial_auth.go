@@ -1,0 +1,335 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const maxNDSTrialDurationMinutes int64 = 35791394
+
+func readOpenLinkTrialInteger(option string, bitSize int) (int64, error) {
+	defaults := map[string]string{
+		"free_trial_enabled":       "0",
+		"free_trial_duration":      "5",
+		"free_trial_upload_rate":   "0",
+		"free_trial_download_rate": "0",
+	}
+	fallback, ok := defaults[option]
+	if !ok {
+		return 0, errors.New("unsupported OpenLink trial setting")
+	}
+
+	output, err := exec.Command(
+		"uci", "-q", "get", "openlink.settings."+option,
+	).Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			output = []byte(fallback)
+		} else {
+			return 0, fmt.Errorf("read OpenLink setting %s: %w", option, err)
+		}
+	}
+
+	value := strings.TrimSpace(string(output))
+	if value == "" {
+		return 0, fmt.Errorf("OpenLink setting %s is empty", option)
+	}
+	number, err := strconv.ParseInt(value, 10, bitSize)
+	if err != nil || number < 0 {
+		return 0, fmt.Errorf("OpenLink setting %s must be a non-negative integer", option)
+	}
+	return number, nil
+}
+
+func buildNDSTrialAuthArgs(
+	target string,
+	duration int64,
+	limits ndsAuthLimits,
+	deviceHash string,
+) ([]string, error) {
+	validatedTarget, err := validateNDSClientToken(target)
+	if err != nil {
+		return nil, fmt.Errorf("invalid openNDS authorization target: %w", err)
+	}
+	if duration < 1 || duration > maxNDSTrialDurationMinutes {
+		return nil, errors.New("trial duration is outside the safe openNDS range")
+	}
+	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
+		return nil, err
+	}
+	if limits.UploadRate < 0 || limits.UploadRate > 2147483647 ||
+		limits.DownloadRate < 0 || limits.DownloadRate > 2147483647 {
+		return nil, errors.New("invalid OpenNDS trial rate")
+	}
+	if limits.UploadQuota < 0 || limits.UploadQuota > 2147483647 ||
+		limits.DownloadQuota < 0 || limits.DownloadQuota > 2147483647 {
+		return nil, errors.New("invalid OpenNDS trial quota")
+	}
+
+	// Trial sessions have their own identity and no separate data quota.
+	custom := "olt1:" + deviceHash
+
+	return []string{
+		"auth",
+		validatedTarget,
+		strconv.FormatInt(duration, 10),
+		strconv.FormatInt(limits.UploadRate, 10),
+		strconv.FormatInt(limits.DownloadRate, 10),
+		strconv.FormatInt(limits.UploadQuota, 10),
+		strconv.FormatInt(limits.DownloadQuota, 10),
+		custom,
+	}, nil
+}
+
+func writeTrialJSONResponse(w http.ResponseWriter, status int, payload map[string]interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+type freeTrialHandlerDeps struct {
+	readSetting         func(string, int) (int64, error)
+	resolveClient       func(string) (ndsClientInfo, error)
+	resolveClientByRHID func(string) (ndsClientInfo, error)
+	resolveFASSession   func(string, string) (fasPortalSession, ndsClientInfo, error)
+	deleteFASSession    func(string)
+	readNDSLimits       func() (ndsAuthLimits, error)
+	runCommand          func(string, ...string) ([]byte, error)
+	sleep               func(time.Duration)
+	claim               func(string, func() error) error
+}
+
+func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
+	return freeTrialHandlerDeps{
+		readSetting:         readOpenLinkTrialInteger,
+		resolveClient:       resolveNDSClient,
+		resolveClientByRHID: resolveNDSClientByRHID,
+		resolveFASSession:   resolveOpenLinkFASSession,
+		deleteFASSession:    openlinkFASessions.Delete,
+		readNDSLimits:       readNDSAuthLimits,
+		runCommand: func(name string, args ...string) ([]byte, error) {
+			return exec.Command(name, args...).CombinedOutput()
+		},
+		sleep: time.Sleep,
+		claim: claimFreeTrialWithSession,
+	}
+}
+
+func freeTrialStageHandler(w http.ResponseWriter, r *http.Request) {
+	freeTrialStageHandlerWithDeps(w, r, productionFreeTrialHandlerDeps())
+}
+
+func freeTrialStageHandlerWithDeps(
+	w http.ResponseWriter,
+	r *http.Request,
+	deps freeTrialHandlerDeps,
+) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeTrialJSONResponse(w, http.StatusMethodNotAllowed,
+			map[string]interface{}{"error": "POST required"})
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		writeTrialJSONResponse(w, http.StatusBadRequest,
+			map[string]interface{}{"error": "Invalid trial request"})
+		return
+	}
+
+	enabled, err := deps.readSetting("free_trial_enabled", 32)
+	if err != nil || (enabled != 0 && enabled != 1) {
+		log.Printf("Invalid OpenLink free-trial enable setting: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial configuration"})
+		return
+	}
+	if enabled != 1 {
+		writeTrialJSONResponse(w, http.StatusForbidden,
+			map[string]interface{}{"error": "Free Internet Trial is disabled"})
+		return
+	}
+
+	duration, err := deps.readSetting("free_trial_duration", 32)
+	if err != nil || duration < 1 || duration > maxNDSTrialDurationMinutes {
+		log.Printf("Invalid OpenLink free-trial duration: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial duration configuration"})
+		return
+	}
+	uploadRate, err := deps.readSetting("free_trial_upload_rate", 32)
+	if err != nil {
+		log.Printf("Invalid OpenLink free-trial upload rate: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial upload configuration"})
+		return
+	}
+	downloadRate, err := deps.readSetting("free_trial_download_rate", 32)
+	if err != nil {
+		log.Printf("Invalid OpenLink free-trial download rate: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial download configuration"})
+		return
+	}
+
+	deviceID := strings.TrimSpace(r.FormValue("device_id"))
+	if len(deviceID) != 64 {
+		writeTrialJSONResponse(w, http.StatusBadRequest,
+			map[string]interface{}{"error": "Browser device ID is missing or invalid"})
+		return
+	}
+	if _, err := hex.DecodeString(deviceID); err != nil {
+		writeTrialJSONResponse(w, http.StatusBadRequest,
+			map[string]interface{}{"error": "Browser device ID is invalid"})
+		return
+	}
+
+	digest := sha256.Sum256([]byte(deviceID))
+	deviceHash := hex.EncodeToString(digest[:])
+
+	// Preferred FAS flow: resolve an opaque, IP-bound handle and revalidate
+	// its RHID against OpenNDS. The browser never supplies the raw client token.
+	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
+	token := strings.TrimSpace(r.PostFormValue("tok"))
+	rhid := strings.TrimSpace(r.PostFormValue("rhid"))
+
+	var client ndsClientInfo
+	var authTarget string
+
+	if fasSessionID != "" {
+		if token != "" || rhid != "" {
+			writeTrialJSONResponse(w, http.StatusBadRequest,
+				map[string]interface{}{"error": "Do not combine FAS session and legacy credentials"})
+			return
+		}
+		if deps.resolveFASSession == nil || deps.deleteFASSession == nil {
+			writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+				map[string]interface{}{"error": "FAS session authentication is unavailable"})
+			return
+		}
+
+		session, resolvedClient, resolveErr := deps.resolveFASSession(
+			fasSessionID, r.RemoteAddr,
+		)
+		if resolveErr != nil {
+			log.Printf("Could not resolve preauthenticated trial FAS session: %v", resolveErr)
+			writeTrialJSONResponse(w, http.StatusUnauthorized,
+				map[string]interface{}{"error": "FAS session is missing, expired, or no longer valid"})
+			return
+		}
+		client = resolvedClient
+		authTarget = session.RHID
+	} else {
+		// Temporary compatibility path for older portal pages during theme
+		// migration. New FAS pages submit only fas_session.
+		if rhid != "" && !isLoopbackRequest(r) {
+			writeTrialJSONResponse(w, http.StatusForbidden,
+				map[string]interface{}{"error": "Router-local authentication required"})
+			return
+		}
+		var resolveErr error
+		client, authTarget, resolveErr = resolveNDSPortalClient(
+			r, token, rhid, deps.resolveClient, deps.resolveClientByRHID,
+		)
+		if resolveErr != nil {
+			log.Printf("Could not resolve preauthenticated trial client: %v", resolveErr)
+			writeTrialJSONResponse(w, http.StatusUnauthorized,
+				map[string]interface{}{"error": "Client session is missing or not awaiting authentication"})
+			return
+		}
+	}
+
+	trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
+	if trialNDSDefaultsErr != nil {
+		http.Error(w, "Could not read OpenNDS configuration", http.StatusInternalServerError)
+		return
+	}
+	limits := ndsAuthLimits{
+		UploadRate:    uploadRate,
+		DownloadRate:  downloadRate,
+		UploadQuota:   trialNDSDefaults.UploadQuota,
+		DownloadQuota: trialNDSDefaults.DownloadQuota,
+	}
+	args, err := buildNDSTrialAuthArgs(authTarget, duration, limits, deviceHash)
+	if err != nil {
+		log.Printf("Could not build trial authorization arguments: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial authorization configuration"})
+		return
+	}
+
+	authorized := false
+	err = deps.claim(deviceHash, func() error {
+		var output []byte
+		var commandErr error
+
+		for attempt := 1; attempt <= 3; attempt++ {
+			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
+			if commandErr == nil && ndsctlAuthSucceeded(output) {
+				authorized = true
+				return nil
+			}
+
+			log.Printf("openNDS free-trial auth attempt %d/3 failed: output=%q error=%v",
+				attempt, strings.TrimSpace(string(output)), commandErr)
+			if attempt < 3 {
+				deps.sleep(time.Second)
+			}
+		}
+		return errors.New("openNDS did not confirm trial authorization")
+	})
+
+	if err != nil {
+		if errors.Is(err, errFreeTrialAlreadyClaimed) {
+			if authorized {
+				output, deauthErr := deps.runCommand(
+					"/usr/bin/ndsctl", "deauth", client.Token,
+				)
+				if deauthErr != nil {
+					log.Printf("Could not revoke duplicate trial authorization: output=%q error=%v",
+						strings.TrimSpace(string(output)), deauthErr)
+				}
+			}
+			writeTrialJSONResponse(w, http.StatusConflict,
+				map[string]interface{}{"error": "This browser has already claimed its free trial"})
+			return
+		}
+
+		if authorized {
+			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
+			if deauthErr != nil {
+				log.Printf("Could not revoke trial after claim persistence failure: output=%q error=%v",
+					strings.TrimSpace(string(output)), deauthErr)
+			}
+			log.Printf("Trial authorization succeeded but claim persistence failed: %v", err)
+			writeTrialJSONResponse(w, http.StatusInternalServerError,
+				map[string]interface{}{"error": "Could not save the free-trial claim"})
+			return
+		}
+
+		log.Printf("Free-trial authorization rejected: %v", err)
+		writeTrialJSONResponse(w, http.StatusUnauthorized,
+			map[string]interface{}{"error": "Free-trial authorization failed"})
+		return
+	}
+
+	if fasSessionID != "" {
+		deps.deleteFASSession(fasSessionID)
+	}
+
+	writeTrialJSONResponse(w, http.StatusOK, map[string]interface{}{
+		"status":   "success",
+		"duration": duration,
+	})
+}

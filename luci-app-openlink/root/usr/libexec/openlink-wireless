@@ -1,0 +1,470 @@
+#!/bin/sh
+
+get_uci() {
+    uci -q get "$1" 2>/dev/null || true
+}
+
+section_type() {
+    get_uci "wireless.$1"
+}
+
+radio_band() {
+    local band hwmode
+    band="$(get_uci "wireless.$1.band")"
+
+    case "$band" in
+        2g|5g)
+            printf '%s\n' "$band"
+            return 0
+            ;;
+    esac
+
+    hwmode="$(get_uci "wireless.$1.hwmode")"
+    case "$hwmode" in
+        11g|g) printf '2g\n' ;;
+        11a|a) printf '5g\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+discover_radios() {
+    RADIO_2G=""
+    RADIO_5G=""
+    COUNT_2G=0
+    COUNT_5G=0
+
+    for dev in $(uci -q show wireless 2>/dev/null |
+        sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+        band="$(radio_band "$dev" 2>/dev/null || true)"
+
+        case "$band" in
+            2g)
+                RADIO_2G="$dev"
+                COUNT_2G=$((COUNT_2G + 1))
+                ;;
+            5g)
+                RADIO_5G="$dev"
+                COUNT_5G=$((COUNT_5G + 1))
+                ;;
+        esac
+    done
+}
+
+check_ssid() {
+    local name="$1" value="$2" length
+    length="$(printf '%s' "$value" | wc -c | tr -d '[:space:]')"
+
+    case "$length" in
+        ""|*[!0-9]*) return 1 ;;
+    esac
+
+    [ "$length" -ge 1 ] && [ "$length" -le 32 ] || {
+        echo "OpenLink wireless: $name must contain 1-32 bytes." >&2
+        return 1
+    }
+}
+
+preserve_existing_band() {
+    local band="$1"
+    local section="openlink_$1" type network mode existing_ssid existing_encryption existing_key
+
+    type="$(section_type "$section")"
+    [ -n "$type" ] || return 0
+
+    [ "$type" = "wifi-iface" ] || {
+        echo "OpenLink wireless: $section is not a wifi-iface section." >&2
+        return 1
+    }
+
+    network="$(get_uci "wireless.$section.network")"
+    mode="$(get_uci "wireless.$section.mode")"
+
+    [ "$network" = "voucher" ] || {
+        echo "OpenLink wireless: refusing to take over $section because it belongs to network $network." >&2
+        return 1
+    }
+
+    [ "$mode" = "ap" ] || {
+        echo "OpenLink wireless: refusing to modify non-AP section $section." >&2
+        return 1
+    }
+
+    existing_ssid="$(get_uci "wireless.$section.ssid")"
+    existing_encryption="$(get_uci "wireless.$section.encryption")"
+    existing_key="$(get_uci "wireless.$section.key")"
+
+    [ -n "$existing_encryption" ] || existing_encryption=none
+
+    case "$existing_encryption" in
+        none|psk2|sae) ;;
+        *)
+            echo "OpenLink wireless: unsupported encryption in $section." >&2
+            return 1
+            ;;
+    esac
+
+    if [ "$band" = "2g" ]; then
+        if [ "$WIRELESS_MIGRATED" != "1" ] &&
+           [ -n "$existing_ssid" ] &&
+           { [ -z "$SSID_2G_CONFIGURED" ] ||
+             [ "$SSID_2G_CONFIGURED" = "OpenLink_Voucher_2G" ]; }; then
+            SSID_2G="$existing_ssid"
+        fi
+        if [ "$WIRELESS_MIGRATED" != "1" ] && [ -z "$KEY_2G" ]; then
+            KEY_2G="$existing_key"
+        fi
+    else
+        if [ "$WIRELESS_MIGRATED" != "1" ] &&
+           [ -n "$existing_ssid" ] &&
+           { [ -z "$SSID_5G_CONFIGURED" ] ||
+             [ "$SSID_5G_CONFIGURED" = "OpenLink_Voucher_5G" ]; }; then
+            SSID_5G="$existing_ssid"
+        fi
+        if [ "$WIRELESS_MIGRATED" != "1" ] && [ -z "$KEY_5G" ]; then
+            KEY_5G="$existing_key"
+        fi
+    fi
+
+    # Existing managed bands must agree on security during one-time migration.
+    # This includes open security, not just WPA2/WPA3 modes.
+    if [ "$WIRELESS_MIGRATED" != "1" ] &&
+       [ "$ENCRYPTION_CONFIG" = "none" ]; then
+        if [ -n "$INFERRED_ENCRYPTION" ] &&
+           [ "$INFERRED_ENCRYPTION" != "$existing_encryption" ]; then
+            echo "OpenLink wireless: managed bands use different encryption modes; refusing to overwrite either." >&2
+            return 1
+        fi
+
+        INFERRED_ENCRYPTION="$existing_encryption"
+        [ "$existing_encryption" = "none" ] ||
+            ENCRYPTION="$existing_encryption"
+    fi
+
+    return 0
+}
+
+check_key() {
+    local name="$1" key="$2" length hex
+
+    length="$(printf '%s' "$key" | wc -c | tr -d '[:space:]')"
+    case "$length" in
+        ""|*[!0-9]*) return 1 ;;
+    esac
+
+    case "$key" in
+        *[!0123456789abcdefABCDEF]*) hex=0 ;;
+        *) hex=1 ;;
+    esac
+
+    if [ "$ENCRYPTION" = "psk2" ] &&
+       [ "$length" -eq 64 ] && [ "$hex" = "1" ]; then
+        return 0
+    fi
+
+    [ "$length" -ge 8 ] && [ "$length" -le 63 ] || {
+        echo "OpenLink wireless: $name password must be 8-63 characters." >&2
+        return 1
+    }
+}
+
+validate_config() {
+    ENABLE_2G="$(get_uci openlink.settings.voucher_2g)"
+    ENABLE_5G="$(get_uci openlink.settings.voucher_5g)"
+    [ -n "$ENABLE_2G" ] || ENABLE_2G=1
+    [ -n "$ENABLE_5G" ] || ENABLE_5G=1
+
+    case "$ENABLE_2G:$ENABLE_5G" in
+        0:0|0:1|1:0|1:1) ;;
+        *)
+            echo "OpenLink wireless: band enable flags must be 0 or 1." >&2
+            return 1
+            ;;
+    esac
+
+    SSID_2G_CONFIGURED="$(get_uci openlink.settings.voucher_ssid_2g)"
+    SSID_5G_CONFIGURED="$(get_uci openlink.settings.voucher_ssid_5g)"
+    SSID_2G="$SSID_2G_CONFIGURED"
+    SSID_5G="$SSID_5G_CONFIGURED"
+    [ -n "$SSID_2G" ] || SSID_2G="OpenLink_Voucher_2G"
+    [ -n "$SSID_5G" ] || SSID_5G="OpenLink_Voucher_5G"
+
+    ENCRYPTION_CONFIG="$(get_uci openlink.settings.voucher_encryption)"
+    [ -n "$ENCRYPTION_CONFIG" ] || ENCRYPTION_CONFIG=none
+    ENCRYPTION="$ENCRYPTION_CONFIG"
+    WIRELESS_MIGRATED="$(get_uci openlink.settings.voucher_wireless_migrated)"
+    [ -n "$WIRELESS_MIGRATED" ] || WIRELESS_MIGRATED=0
+    INFERRED_ENCRYPTION=""
+
+    case "$ENCRYPTION" in
+        none|psk2|sae) ;;
+        *)
+            echo "OpenLink wireless: unsupported encryption mode: $ENCRYPTION" >&2
+            return 1
+            ;;
+    esac
+
+    discover_radios
+
+    if [ "$ENABLE_2G" = "1" ] && [ "$COUNT_2G" -ne 1 ]; then
+        echo "OpenLink wireless: expected exactly one 2.4 GHz radio; detected $COUNT_2G." >&2
+        return 1
+    fi
+
+    if [ "$ENABLE_5G" = "1" ] && [ "$COUNT_5G" -ne 1 ]; then
+        echo "OpenLink wireless: expected exactly one 5 GHz radio; detected $COUNT_5G." >&2
+        return 1
+    fi
+
+    LEGACY_BAND=""
+    LEGACY_TYPE="$(section_type openlink_voucher)"
+
+    if [ -n "$LEGACY_TYPE" ]; then
+        [ "$LEGACY_TYPE" = "wifi-iface" ] || {
+            echo "OpenLink wireless: legacy section has an unexpected type." >&2
+            return 1
+        }
+
+        LEGACY_DEVICE="$(get_uci wireless.openlink_voucher.device)"
+        [ -n "$LEGACY_DEVICE" ] || {
+            echo "OpenLink wireless: legacy section has no radio device." >&2
+            return 1
+        }
+
+        LEGACY_NETWORK="$(get_uci wireless.openlink_voucher.network)"
+        LEGACY_MODE="$(get_uci wireless.openlink_voucher.mode)"
+        [ "$LEGACY_NETWORK" = "voucher" ] || {
+            echo "OpenLink wireless: legacy section is not attached to the voucher network." >&2
+            return 1
+        }
+        [ "$LEGACY_MODE" = "ap" ] || {
+            echo "OpenLink wireless: legacy section is not an AP." >&2
+            return 1
+        }
+
+        LEGACY_BAND="$(radio_band "$LEGACY_DEVICE" 2>/dev/null || true)"
+        LEGACY_SSID="$(get_uci wireless.openlink_voucher.ssid)"
+        LEGACY_ENCRYPTION="$(get_uci wireless.openlink_voucher.encryption)"
+        LEGACY_KEY="$(get_uci wireless.openlink_voucher.key)"
+
+        [ -n "$LEGACY_SSID" ] || {
+            echo "OpenLink wireless: legacy section has no SSID." >&2
+            return 1
+        }
+        [ -n "$LEGACY_ENCRYPTION" ] || LEGACY_ENCRYPTION=none
+
+        case "$LEGACY_ENCRYPTION" in
+            none|psk2|sae) ;;
+            *)
+                echo "OpenLink wireless: unsupported legacy encryption: $LEGACY_ENCRYPTION" >&2
+                return 1
+                ;;
+        esac
+
+        case "$LEGACY_BAND" in
+            2g|5g) ;;
+            *)
+                echo "OpenLink wireless: cannot identify the legacy section's radio band." >&2
+                return 1
+                ;;
+        esac
+
+        LEGACY_TARGET="openlink_$LEGACY_BAND"
+        [ -z "$(section_type "$LEGACY_TARGET")" ] || {
+            echo "OpenLink wireless: both legacy and $LEGACY_TARGET sections exist; refusing to overwrite either." >&2
+            return 1
+        }
+    fi
+
+    for section in openlink_2g openlink_5g; do
+        type="$(section_type "$section")"
+        [ -z "$type" ] || [ "$type" = "wifi-iface" ] || {
+            echo "OpenLink wireless: $section has an unexpected section type." >&2
+            return 1
+        }
+    done
+
+    KEY_2G="$(get_uci openlink.settings.voucher_key_2g)"
+    KEY_5G="$(get_uci openlink.settings.voucher_key_5g)"
+
+    # OpenLink settings are authoritative; existing wireless keys are
+    # recovered only by preserve_existing_band during first-time migration.
+
+    preserve_existing_band 2g || return 1
+    preserve_existing_band 5g || return 1
+
+    if [ "$WIRELESS_MIGRATED" != "1" ]; then
+        if [ "$LEGACY_BAND" = "2g" ] && [ -z "$KEY_2G" ]; then
+            KEY_2G="$LEGACY_KEY"
+        fi
+        if [ "$LEGACY_BAND" = "5g" ] && [ -z "$KEY_5G" ]; then
+            KEY_5G="$LEGACY_KEY"
+        fi
+    fi
+
+    # Preserve a legacy custom SSID when the LuCI value is still its
+    # shipped default. An explicitly customized LuCI value takes priority.
+    if [ "$LEGACY_BAND" = "2g" ]; then
+        [ "$SSID_2G" != "OpenLink_Voucher_2G" ] ||
+            SSID_2G="$LEGACY_SSID"
+    elif [ "$LEGACY_BAND" = "5g" ]; then
+        [ "$SSID_5G" != "OpenLink_Voucher_5G" ] ||
+            SSID_5G="$LEGACY_SSID"
+    fi
+
+    # The legacy section must agree with any existing managed band.
+    # Do not silently convert an open network into a secured one, or vice versa.
+    if [ "$WIRELESS_MIGRATED" != "1" ] &&
+       [ -n "$LEGACY_BAND" ] &&
+       [ "$ENCRYPTION_CONFIG" = "none" ]; then
+        if [ -n "$INFERRED_ENCRYPTION" ] &&
+           [ "$INFERRED_ENCRYPTION" != "$LEGACY_ENCRYPTION" ]; then
+            echo "OpenLink wireless: legacy and managed bands use different encryption modes." >&2
+            return 1
+        fi
+
+        INFERRED_ENCRYPTION="$LEGACY_ENCRYPTION"
+        [ "$LEGACY_ENCRYPTION" = "none" ] ||
+            ENCRYPTION="$LEGACY_ENCRYPTION"
+    fi
+
+    # If the second band is enabled without its own key, reuse the
+    # legacy key for migration. A separately configured key is preserved.
+    if [ "$WIRELESS_MIGRATED" != "1" ] &&
+       [ "$LEGACY_BAND" = "2g" ] &&
+       [ "$ENABLE_5G" = "1" ] &&
+       [ "$ENCRYPTION" != "none" ] &&
+       [ -z "$KEY_5G" ]; then
+        KEY_5G="$LEGACY_KEY"
+    elif [ "$WIRELESS_MIGRATED" != "1" ] &&
+         [ "$LEGACY_BAND" = "5g" ] &&
+         [ "$ENABLE_2G" = "1" ] &&
+         [ "$ENCRYPTION" != "none" ] &&
+         [ -z "$KEY_2G" ]; then
+        KEY_2G="$LEGACY_KEY"
+    fi
+
+    if [ "$ENABLE_2G" = "1" ]; then
+        check_ssid "2.4 GHz SSID" "$SSID_2G" || return 1
+        [ "$ENCRYPTION" = "none" ] ||
+            check_key "2.4 GHz" "$KEY_2G" || return 1
+    fi
+
+    if [ "$ENABLE_5G" = "1" ]; then
+        check_ssid "5 GHz SSID" "$SSID_5G" || return 1
+        [ "$ENCRYPTION" = "none" ] ||
+            check_key "5 GHz" "$KEY_5G" || return 1
+    fi
+
+    return 0
+}
+
+apply_band() {
+    local band="$1" enabled="$2" radio section ssid key
+
+    section="openlink_$band"
+
+    if [ "$band" = "2g" ]; then
+        radio="$RADIO_2G"
+        ssid="$SSID_2G"
+        key="$KEY_2G"
+    else
+        radio="$RADIO_5G"
+        ssid="$SSID_5G"
+        key="$KEY_5G"
+    fi
+
+    if [ "$enabled" = "0" ]; then
+        if [ "$(section_type "$section")" = "wifi-iface" ]; then
+            uci set "wireless.$section.disabled=1" || return 1
+        fi
+        return 0
+    fi
+
+    if [ -z "$(section_type "$section")" ]; then
+        uci set "wireless.$section=wifi-iface" || return 1
+    fi
+
+    uci set "wireless.$section.device=$radio" || return 1
+    uci set "wireless.$section.network=voucher" || return 1
+    uci set "wireless.$section.mode=ap" || return 1
+    uci set "wireless.$section.ssid=$ssid" || return 1
+    uci set "wireless.$section.encryption=$ENCRYPTION" || return 1
+
+    if [ "$ENCRYPTION" = "none" ]; then
+        uci -q delete "wireless.$section.key" >/dev/null 2>&1 || true
+    else
+        uci set "wireless.$section.key=$key" || return 1
+    fi
+
+    uci set "wireless.$section.disabled=0" || return 1
+}
+
+apply_config() {
+    local openlink_dirty=0
+
+    if [ -n "$LEGACY_BAND" ]; then
+        uci rename "wireless.openlink_voucher=openlink_$LEGACY_BAND" || {
+            echo "OpenLink wireless: legacy section migration failed." >&2
+            return 1
+        }
+    fi
+
+    # Delete stored passwords for open security, committing only if a
+    # stored credential actually existed.
+    if [ "$ENCRYPTION" = "none" ]; then
+        if [ -n "$(get_uci openlink.settings.voucher_key_2g)" ]; then
+            uci -q delete openlink.settings.voucher_key_2g || return 1
+            openlink_dirty=1
+        fi
+        if [ -n "$(get_uci openlink.settings.voucher_key_5g)" ]; then
+            uci -q delete openlink.settings.voucher_key_5g || return 1
+            openlink_dirty=1
+        fi
+    fi
+
+    # Persist one-time migration results and recovered credentials.
+    if [ "$WIRELESS_MIGRATED" != "1" ]; then
+        uci set "openlink.settings.voucher_ssid_2g=$SSID_2G" || return 1
+        uci set "openlink.settings.voucher_ssid_5g=$SSID_5G" || return 1
+        uci set "openlink.settings.voucher_encryption=$ENCRYPTION" || return 1
+
+        if [ "$ENCRYPTION" != "none" ]; then
+            if [ -n "$KEY_2G" ]; then
+                uci set "openlink.settings.voucher_key_2g=$KEY_2G" || return 1
+            else
+                uci -q delete openlink.settings.voucher_key_2g >/dev/null 2>&1 || true
+            fi
+
+            if [ -n "$KEY_5G" ]; then
+                uci set "openlink.settings.voucher_key_5g=$KEY_5G" || return 1
+            else
+                uci -q delete openlink.settings.voucher_key_5g >/dev/null 2>&1 || true
+            fi
+        fi
+
+        uci set openlink.settings.voucher_wireless_migrated=1 || return 1
+        openlink_dirty=1
+    fi
+
+    if [ "$openlink_dirty" = "1" ]; then
+        uci commit openlink || return 1
+    fi
+
+    apply_band 2g "$ENABLE_2G" || return 1
+    apply_band 5g "$ENABLE_5G" || return 1
+}
+
+case "${1:-apply}" in
+    validate)
+        validate_config || exit 1
+        echo "OpenLink wireless: validation passed."
+        ;;
+    apply)
+        validate_config || exit 1
+        apply_config
+        ;;
+    *)
+        echo "Usage: $0 [validate|apply]" >&2
+        exit 2
+        ;;
+esac

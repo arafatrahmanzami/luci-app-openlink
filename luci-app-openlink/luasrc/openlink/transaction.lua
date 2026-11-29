@@ -1,0 +1,835 @@
+-- OpenLink configuration transaction helpers.
+-- All changes are staged through the authenticated LuCI UCI cursor so rpcd's
+-- checked Apply snapshot covers every affected package in one transaction.
+
+local M = {}
+
+local POLICY_OPTIONS = {
+    free_trial_enabled = true,
+    free_trial_duration = true,
+    free_trial_upload_rate = true,
+    free_trial_download_rate = true,
+    provider_pass_enabled = true,
+    provider_pass_duration = true,
+    provider_pass_renewal = true,
+    provider_pass_upload_rate = true,
+    provider_pass_download_rate = true,
+    provider_info_enabled = true,
+    provider_business_name = true,
+    provider_contact_email = true,
+    provider_contact_phone = true,
+    provider_whatsapp = true,
+    provider_payment_enabled = true,
+    provider_bkash = true,
+    provider_nagad = true,
+    provider_rocket = true,
+    provider_payment_instructions = true,
+    upload_limit = true,
+    download_limit = true
+}
+
+local OPENNDS_OPTIONS = {
+    authidletimeout = true,
+    sessiontimeout = true,
+    preauthidletimeout = true,
+    checkinterval = true,
+    maxclients = true
+}
+
+local NETWORK_OPTIONS = {
+    auto_bridge = true,
+    interface = true,
+    portal_ip = true,
+    netmask = true,
+    disable_ipv6 = true
+}
+
+local DHCP_OPTIONS = {
+    dhcp_enabled = true,
+    dhcp_start = true,
+    dhcp_limit = true,
+    leasetime = true,
+    dns1 = true,
+    dns2 = true
+}
+
+local FIREWALL_OPTIONS = {
+    fw_forward = true
+}
+
+local WIRELESS_OPTIONS = {
+    voucher_2g = true,
+    voucher_ssid_2g = true,
+    voucher_5g = true,
+    voucher_ssid_5g = true,
+    voucher_encryption = true,
+    voucher_key_2g = true,
+    voucher_key_5g = true
+}
+
+local function uget(uci, config, section, option, default)
+    local value
+    if option then
+        value = uci:get(config, section, option)
+    else
+        value = uci:get(config, section)
+    end
+    if value == false then
+        error("Unable to read UCI option " .. config .. "." .. section ..
+            (option and ("." .. option) or ""), 0)
+    end
+    if value == nil then
+        return default
+    end
+    return value
+end
+
+local function must(ok, err, description)
+    if not ok then
+        error((description or "UCI operation failed") ..
+            (err and (": " .. tostring(err)) or ""), 0)
+    end
+end
+
+local function uset(uci, config, section, option, value)
+    local ok, err = uci:set(config, section, option, value)
+    must(ok, err, "Could not set " .. config .. "." .. section .. "." .. option)
+end
+
+local function utset(uci, config, section, values)
+    local ok, err = uci:tset(config, section, values)
+    must(ok, err, "Could not update " .. config .. "." .. section)
+end
+
+local function udelete(uci, config, section, option)
+    local exists
+    if option then
+        exists = uget(uci, config, section, option)
+    else
+        exists = uget(uci, config, section)
+    end
+    if exists ~= nil then
+        local ok, err = uci:delete(config, section, option)
+        must(ok, err, "Could not delete " .. config .. "." .. section)
+    end
+end
+
+local function ensure_section(uci, config, section, section_type)
+    local current = uget(uci, config, section)
+    if current and current ~= section_type then
+        error(config .. "." .. section .. " exists with unexpected type " .. tostring(current), 0)
+    end
+    if not current then
+        local ok, err = uci:set(config, section, section_type)
+        must(ok, err, "Could not create " .. config .. "." .. section)
+    end
+end
+
+local function sections(uci, config, section_type)
+    local result = {}
+    local ok, err = uci:foreach(config, section_type, function(section)
+        result[#result + 1] = section
+    end)
+    if not ok and err and err ~= "No data" then
+        error("Could not enumerate " .. config .. " sections: " .. tostring(err), 0)
+    end
+    return result
+end
+
+local function valid_name(value)
+    -- Linux interface names are limited to IFNAMSIZ - 1 bytes.
+    return type(value) == "string" and #value >= 1 and #value <= 15 and
+        value:match("^[%w_.%-]+$") ~= nil
+end
+
+local function ipv4_number(value)
+    if type(value) ~= "string" then return nil end
+    local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a then return nil end
+    local octets = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) }
+    for _, octet in ipairs(octets) do
+        if not octet or octet < 0 or octet > 255 then return nil end
+    end
+    return ((octets[1] * 256 + octets[2]) * 256 + octets[3]) * 256 + octets[4]
+end
+
+local function mask_prefix(mask)
+    local number = ipv4_number(mask)
+    if not number then return nil end
+
+    local prefix, zero_seen = 0, false
+    for bit = 31, 0, -1 do
+        local set = math.floor(number / (2 ^ bit)) % 2 == 1
+        if set then
+            if zero_seen then return nil end
+            prefix = prefix + 1
+        else
+            zero_seen = true
+        end
+    end
+
+    if prefix < 1 or prefix > 30 then return nil end
+    return prefix
+end
+
+local function validate_dhcp(settings)
+    local gateway = ipv4_number(settings.portal_ip)
+    local start = ipv4_number(settings.dhcp_start)
+    local prefix = mask_prefix(settings.netmask)
+    local limit = tonumber(settings.dhcp_limit)
+
+    if not gateway or not start or not prefix then
+        error("OpenLink DHCP: invalid gateway, start address, or subnet mask", 0)
+    end
+    if not limit or limit < 1 or limit > 250 or limit ~= math.floor(limit) then
+        error("OpenLink DHCP: pool limit must be an integer between 1 and 250", 0)
+    end
+
+    for _, dns in ipairs({ settings.dns1 or "", settings.dns2 or "" }) do
+        if dns ~= "" and not ipv4_number(dns) then
+            error("OpenLink DHCP: invalid DNS IPv4 address " .. dns, 0)
+        end
+    end
+
+    local block_size = 2 ^ (32 - prefix)
+    local network = math.floor(gateway / block_size) * block_size
+    local broadcast = network + block_size - 1
+    local end_address = start + limit - 1
+
+    if gateway == network or gateway == broadcast then
+        error("OpenLink DHCP: gateway cannot be the network or broadcast address", 0)
+    end
+    if start <= network or end_address >= broadcast then
+        error("OpenLink DHCP: requested pool exceeds the usable subnet range", 0)
+    end
+    if gateway >= start and gateway <= end_address then
+        error("OpenLink DHCP: requested pool includes the portal gateway", 0)
+    end
+
+    -- OpenWrt's dhcp.<section>.start is a host-offset from the subnet's
+    -- network address, not a dotted IPv4 address. The OpenLink UI stores an
+    -- IP address, so translate it only after validating the complete pool.
+    return string.format("%.0f", start - network)
+end
+
+local function stage_network(uci, settings)
+    local iface = settings.interface
+    if not valid_name(iface) then
+        error("OpenLink: gateway interface name is invalid", 0)
+    end
+    local gateway = ipv4_number(settings.portal_ip)
+    local prefix = mask_prefix(settings.netmask)
+    if not gateway or not prefix then
+        error("OpenLink: portal IPv4 address or subnet mask is invalid", 0)
+    end
+
+    local block_size = 2 ^ (32 - prefix)
+    local network = math.floor(gateway / block_size) * block_size
+    local broadcast = network + block_size - 1
+    if gateway == network or gateway == broadcast then
+        error("OpenLink: portal gateway cannot be the network or broadcast address", 0)
+    end
+
+    if settings.auto_bridge == "1" then
+        -- Never attach the voucher interface to a bridge/device already used
+        -- by another logical network (for example br-lan). This prevents an
+        -- accidental portal address from being added to the management LAN.
+        for _, other in ipairs(sections(uci, "network", "interface")) do
+            if other[".name"] ~= "voucher" then
+                local device = other.device
+                local ifname = other.ifname
+                local uses_interface = device == iface or ifname == iface
+                if type(ifname) == "table" then
+                    for _, name in ipairs(ifname) do
+                        if name == iface then uses_interface = true end
+                    end
+                end
+                if uses_interface then
+                    error("OpenLink: interface " .. iface .. " is already assigned to network." ..
+                        tostring(other[".name"]) .. "; choose a dedicated voucher bridge", 0)
+                end
+            end
+        end
+
+        local found_device = nil
+        for _, device in ipairs(sections(uci, "network", "device")) do
+            if device.name == iface then
+                found_device = device
+                break
+            end
+        end
+
+        if found_device and found_device.type ~= "bridge" then
+            error("OpenLink: existing device " .. iface .. " is not a bridge; refusing to take it over", 0)
+        end
+
+        if not found_device then
+            ensure_section(uci, "network", "openlink_voucher_bridge", "device")
+            utset(uci, "network", "openlink_voucher_bridge", {
+                name = iface,
+                type = "bridge",
+                bridge_empty = "1"
+            })
+        end
+
+        ensure_section(uci, "network", "voucher", "interface")
+        utset(uci, "network", "voucher", {
+            device = iface,
+            proto = "static",
+            ipaddr = settings.portal_ip,
+            netmask = settings.netmask,
+            ipv6 = settings.disable_ipv6 == "1" and "0" or "1"
+        })
+    else
+        local current_type = uget(uci, "network", "voucher")
+        if current_type ~= "interface" then
+            error("OpenLink: Auto-Create Bridge is disabled, but network.voucher is not an interface", 0)
+        end
+        local current = uci:get_all("network", "voucher") or {}
+        if current.device ~= iface and current.ifname ~= iface then
+            error("OpenLink: existing network.voucher does not use the configured gateway interface", 0)
+        end
+        if current.ipaddr ~= settings.portal_ip or current.netmask ~= settings.netmask then
+            error("OpenLink: existing network.voucher IP settings do not match OpenLink; enable Auto-Create Bridge or align the interface manually", 0)
+        end
+        -- IPv6 is still an OpenLink-managed property when an administrator
+        -- supplies an existing voucher interface instead of auto-creating it.
+        uset(uci, "network", "voucher", "ipv6",
+            settings.disable_ipv6 == "1" and "0" or "1")
+    end
+end
+
+local function stage_dhcp(uci, settings)
+    local current_type = uget(uci, "dhcp", "voucher")
+
+    if current_type and current_type ~= "dhcp" then
+        error("OpenLink DHCP: dhcp.voucher exists with an unexpected section type", 0)
+    end
+
+    if settings.dhcp_enabled == "1" then
+        ensure_section(uci, "dhcp", "voucher", "dhcp")
+        local start_offset = validate_dhcp(settings)
+        local lease = settings.leasetime ~= "" and settings.leasetime or "12h"
+        if type(lease) ~= "string" or
+            not (lease:match("^[1-9][0-9]*[smhdw]?$" ) or lease == "infinite") then
+            error("OpenLink DHCP: lease time must be a positive number optionally followed by s, m, h, d or w", 0)
+        end
+        utset(uci, "dhcp", "voucher", {
+            interface = "voucher",
+            ignore = "0",
+            start = tostring(start_offset),
+            limit = tostring(settings.dhcp_limit),
+            leasetime = lease,
+            dhcpv4 = "server",
+            dhcpv6 = "disabled",
+            ra = "disabled"
+        })
+
+        local options = uci:get_list("dhcp", "voucher", "dhcp_option")
+        local retained = {}
+        for _, option in ipairs(options) do
+            if not (type(option) == "string" and option:match("^6,[%d.,]+$")) then
+                retained[#retained + 1] = option
+            end
+        end
+        local dns = "6"
+        if settings.dns1 ~= "" then dns = dns .. "," .. settings.dns1 end
+        if settings.dns2 ~= "" then dns = dns .. "," .. settings.dns2 end
+        if dns ~= "6" then retained[#retained + 1] = dns end
+        local ok, err = uci:set_list("dhcp", "voucher", "dhcp_option", retained)
+        must(ok, err, "Could not update voucher DHCP DNS options")
+    elseif current_type == "dhcp" then
+        uset(uci, "dhcp", "voucher", "ignore", "1")
+    end
+end
+
+local function stage_firewall(uci, settings)
+    ensure_section(uci, "firewall", "openlink", "zone")
+    utset(uci, "firewall", "openlink", {
+        name = "openlink",
+        input = "ACCEPT",
+        output = "ACCEPT",
+        forward = "ACCEPT",
+        masq = "1",
+        network = "voucher"
+    })
+
+    for _, section in ipairs(sections(uci, "firewall", "zone")) do
+        if section[".name"] ~= "openlink" and section.name == "openlink" then
+            udelete(uci, "firewall", section[".name"])
+        end
+    end
+
+    if settings.fw_forward == "1" then
+        ensure_section(uci, "firewall", "openlink_wan", "forwarding")
+        utset(uci, "firewall", "openlink_wan", { src = "openlink", dest = "wan" })
+    else
+        udelete(uci, "firewall", "openlink_wan")
+    end
+
+    for _, section in ipairs(sections(uci, "firewall", "forwarding")) do
+        if section[".name"] ~= "openlink_wan" and
+            section.src == "openlink" and section.dest == "wan" then
+            udelete(uci, "firewall", section[".name"])
+        end
+    end
+
+    for _, section in ipairs(sections(uci, "firewall", "rule")) do
+        if section[".name"] ~= "nds_portal" and
+            section.name == "Allow-OpenLink-Portal" and section.src == "openlink" then
+            udelete(uci, "firewall", section[".name"])
+        end
+    end
+
+    ensure_section(uci, "firewall", "nds_portal", "rule")
+    utset(uci, "firewall", "nds_portal", {
+        name = "Allow-OpenLink-Portal",
+        src = "openlink",
+        proto = "tcp udp",
+        dest_port = "53 67 80 443 2050 7891",
+        target = "ACCEPT"
+    })
+end
+
+local function radio_band(uci, radio)
+    local band = uget(uci, "wireless", radio, "band")
+    if band == "2g" or band == "5g" then return band end
+
+    local hwmode = uget(uci, "wireless", radio, "hwmode")
+    if hwmode == "11g" or hwmode == "g" then return "2g" end
+    if hwmode == "11a" or hwmode == "a" then return "5g" end
+    return nil
+end
+
+local function check_ssid(name, value)
+    if type(value) ~= "string" or #value < 1 or #value > 32 then
+        error("OpenLink wireless: " .. name .. " must contain 1-32 bytes", 0)
+    end
+end
+
+local function check_key(name, value, encryption)
+    if encryption == "psk2" and type(value) == "string" and
+        #value == 64 and value:match("^[%x]+$") then
+        return
+    end
+    if type(value) ~= "string" or #value < 8 or #value > 63 then
+        error("OpenLink wireless: " .. name .. " password must contain 8-63 characters", 0)
+    end
+end
+
+local function get_wireless_section(uci, name)
+    local section_type = uget(uci, "wireless", name)
+    if not section_type then return nil end
+    if section_type ~= "wifi-iface" then
+        error("OpenLink wireless: " .. name .. " has an unexpected section type", 0)
+    end
+    local values = uci:get_all("wireless", name)
+    if type(values) ~= "table" then
+        error("OpenLink wireless: cannot read " .. name, 0)
+    end
+    return values
+end
+
+local function stage_wireless(uci, settings)
+    local enable2 = settings.voucher_2g ~= "0"
+    local enable5 = settings.voucher_5g ~= "0"
+    if (settings.voucher_2g ~= "0" and settings.voucher_2g ~= "1") or
+        (settings.voucher_5g ~= "0" and settings.voucher_5g ~= "1") then
+        error("OpenLink wireless: band enable flags must be 0 or 1", 0)
+    end
+
+    local radios = { ["2g"] = {}, ["5g"] = {} }
+    for _, radio in ipairs(sections(uci, "wireless", "wifi-device")) do
+        local band = radio_band(uci, radio[".name"])
+        if band then radios[band][#radios[band] + 1] = radio[".name"] end
+    end
+    if enable2 and #radios["2g"] ~= 1 then
+        error("OpenLink wireless: expected exactly one 2.4 GHz radio, detected " .. #radios["2g"], 0)
+    end
+    if enable5 and #radios["5g"] ~= 1 then
+        error("OpenLink wireless: expected exactly one 5 GHz radio, detected " .. #radios["5g"], 0)
+    end
+
+    local migrated = settings.voucher_wireless_migrated == "1"
+    local ssid2_cfg = settings.voucher_ssid_2g or ""
+    local ssid5_cfg = settings.voucher_ssid_5g or ""
+    local ssid2 = ssid2_cfg ~= "" and ssid2_cfg or "OpenLink_Voucher_2G"
+    local ssid5 = ssid5_cfg ~= "" and ssid5_cfg or "OpenLink_Voucher_5G"
+    local key2 = settings.voucher_key_2g or ""
+    local key5 = settings.voucher_key_5g or ""
+    local encryption_cfg = settings.voucher_encryption or "none"
+    local encryption = encryption_cfg
+
+    if encryption ~= "none" and encryption ~= "psk2" and encryption ~= "sae" then
+        error("OpenLink wireless: unsupported encryption mode " .. tostring(encryption), 0)
+    end
+
+    local old2 = get_wireless_section(uci, "openlink_2g")
+    local old5 = get_wireless_section(uci, "openlink_5g")
+    local legacy = get_wireless_section(uci, "openlink_voucher")
+    local legacy_band, legacy_ssid, legacy_key, legacy_encryption
+
+    local function validate_managed(values, name)
+        if not values then return end
+        if values.network ~= "voucher" or values.mode ~= "ap" then
+            error("OpenLink wireless: refusing to take over " .. name .. " because it is not an AP on the voucher network", 0)
+        end
+        if not migrated then
+            if encryption_cfg == "none" then
+                local current = values.encryption or "none"
+                if current ~= "none" and current ~= "psk2" and current ~= "sae" then
+                    error("OpenLink wireless: unsupported existing encryption in " .. name, 0)
+                end
+                if current ~= "none" then
+                    if encryption ~= "none" and encryption ~= current then
+                        error("OpenLink wireless: managed bands use different encryption modes", 0)
+                    end
+                    encryption = current
+                end
+            end
+        end
+    end
+
+    validate_managed(old2, "openlink_2g")
+    validate_managed(old5, "openlink_5g")
+
+    if not migrated and old2 then
+        if ssid2_cfg == "" or ssid2_cfg == "OpenLink_Voucher_2G" then
+            if old2.ssid and old2.ssid ~= "" then ssid2 = old2.ssid end
+        end
+        if key2 == "" then key2 = old2.key or "" end
+    end
+    if not migrated and old5 then
+        if ssid5_cfg == "" or ssid5_cfg == "OpenLink_Voucher_5G" then
+            if old5.ssid and old5.ssid ~= "" then ssid5 = old5.ssid end
+        end
+        if key5 == "" then key5 = old5.key or "" end
+    end
+
+    if legacy then
+        if legacy.network ~= "voucher" or legacy.mode ~= "ap" or
+            type(legacy.device) ~= "string" or legacy.device == "" then
+            error("OpenLink wireless: legacy section is not a valid voucher AP", 0)
+        end
+        legacy_band = radio_band(uci, legacy.device)
+        if legacy_band ~= "2g" and legacy_band ~= "5g" then
+            error("OpenLink wireless: cannot identify the legacy radio band", 0)
+        end
+        local target = legacy_band == "2g" and old2 or old5
+        if target then
+            error("OpenLink wireless: both legacy and managed " .. legacy_band .. " sections exist; refusing to overwrite either", 0)
+        end
+        legacy_ssid = legacy.ssid
+        legacy_key = legacy.key or ""
+        legacy_encryption = legacy.encryption or "none"
+        if not legacy_ssid or legacy_ssid == "" then
+            error("OpenLink wireless: legacy section has no SSID", 0)
+        end
+        if legacy_encryption ~= "none" and legacy_encryption ~= "psk2" and legacy_encryption ~= "sae" then
+            error("OpenLink wireless: unsupported legacy encryption", 0)
+        end
+
+        if not migrated then
+            if encryption_cfg == "none" then
+                if encryption ~= "none" and encryption ~= legacy_encryption then
+                    error("OpenLink wireless: legacy and managed bands use different encryption modes", 0)
+                end
+                if legacy_encryption ~= "none" then encryption = legacy_encryption end
+            end
+            if legacy_band == "2g" then
+                if ssid2_cfg == "" or ssid2_cfg == "OpenLink_Voucher_2G" then ssid2 = legacy_ssid end
+                if key2 == "" then key2 = legacy_key end
+            else
+                if ssid5_cfg == "" or ssid5_cfg == "OpenLink_Voucher_5G" then ssid5 = legacy_ssid end
+                if key5 == "" then key5 = legacy_key end
+            end
+        end
+    end
+
+    if not migrated and legacy_band == "2g" and enable5 and encryption ~= "none" and key5 == "" then
+        key5 = legacy_key or ""
+    elseif not migrated and legacy_band == "5g" and enable2 and encryption ~= "none" and key2 == "" then
+        key2 = legacy_key or ""
+    end
+
+    if enable2 then
+        check_ssid("2.4 GHz SSID", ssid2)
+        if encryption ~= "none" then check_key("2.4 GHz", key2, encryption) end
+    end
+    if enable5 then
+        check_ssid("5 GHz SSID", ssid5)
+        if encryption ~= "none" then check_key("5 GHz", key5, encryption) end
+    end
+
+    if legacy then
+        local target_name = "openlink_" .. legacy_band
+        ensure_section(uci, "wireless", target_name, "wifi-iface")
+        local copy = {}
+        for key, value in pairs(legacy) do
+            if type(key) == "string" and key:sub(1, 1) ~= "." then copy[key] = value end
+        end
+        utset(uci, "wireless", target_name, copy)
+        udelete(uci, "wireless", "openlink_voucher")
+    end
+
+    local function apply_band(band, enabled, radio, ssid, key)
+        local section = "openlink_" .. band
+        local current = get_wireless_section(uci, section)
+        if not enabled then
+            if current then uset(uci, "wireless", section, "disabled", "1") end
+            return
+        end
+
+        ensure_section(uci, "wireless", section, "wifi-iface")
+        utset(uci, "wireless", section, {
+            device = radio,
+            network = "voucher",
+            mode = "ap",
+            ssid = ssid,
+            encryption = encryption
+        })
+        if encryption == "none" then
+            udelete(uci, "wireless", section, "key")
+        else
+            uset(uci, "wireless", section, "key", key)
+        end
+        uset(uci, "wireless", section, "disabled", "0")
+    end
+
+    apply_band("2g", enable2, radios["2g"][1], ssid2, key2)
+    apply_band("5g", enable5, radios["5g"][1], ssid5, key5)
+
+    if not migrated then
+        uset(uci, "openlink", "settings", "voucher_ssid_2g", ssid2)
+        uset(uci, "openlink", "settings", "voucher_ssid_5g", ssid5)
+        uset(uci, "openlink", "settings", "voucher_encryption", encryption)
+        if encryption == "none" then
+            udelete(uci, "openlink", "settings", "voucher_key_2g")
+            udelete(uci, "openlink", "settings", "voucher_key_5g")
+        else
+            if key2 ~= "" then uset(uci, "openlink", "settings", "voucher_key_2g", key2) end
+            if key5 ~= "" then uset(uci, "openlink", "settings", "voucher_key_5g", key5) end
+        end
+        uset(uci, "openlink", "settings", "voucher_wireless_migrated", "1")
+    end
+end
+
+local function bounded_integer(name, value, minimum, maximum)
+    local number = tonumber(value)
+    if not number or number ~= math.floor(number) or
+        number < minimum or number > maximum then
+        error("OpenNDS: " .. name .. " must be an integer between " ..
+            minimum .. " and " .. maximum, 0)
+    end
+    return tostring(number)
+end
+
+local function stage_opennds(uci, settings, action)
+    local section_name
+    for _, section in ipairs(sections(uci, "opennds", "opennds")) do
+        section_name = section[".name"]
+        break
+    end
+    section_name = section_name or "setup"
+    ensure_section(uci, "opennds", section_name, "opennds")
+
+    -- Lifecycle is deliberately handled only after the checked-Apply
+    -- transaction is confirmed. Do not start/stop OpenNDS provisionally.
+
+    if action.network then
+        utset(uci, "opennds", section_name, {
+            fwhook_enabled = "1",
+            gatewayinterface = settings.interface,
+            gatewayname = "OpenLink Captive Portal",
+            fasport = "7891",
+            faspath = "/portal",
+            fasremoteip = settings.portal_ip,
+            fas_secure_enabled = "1"
+        })
+
+        if uget(uci, "opennds", section_name, "faskey") == "OpenLinkFASKey2026" then
+            udelete(uci, "opennds", section_name, "faskey")
+        end
+
+        -- Preserve openNDS's built-in BinAuth handler. OpenLink's custom
+        -- policy hook is provided separately by custombinauth.sh.
+        udelete(uci, "opennds", section_name, "binauth")
+
+        local ok, err = uci:set_list("opennds", section_name,
+            "walledgarden_fqdn_list", { settings.portal_ip })
+        must(ok, err, "Could not update OpenNDS walled garden")
+    end
+
+    if action.opennds then
+        utset(uci, "opennds", section_name, {
+            checkinterval = bounded_integer("check interval", settings.checkinterval or "60", 10, 3600),
+            maxclients = bounded_integer("maximum clients", settings.maxclients or "250", 1, 1000),
+            authidletimeout = bounded_integer("authentication idle timeout", settings.authidletimeout or "120", 1, 1440),
+            sessiontimeout = bounded_integer("session timeout", settings.sessiontimeout or "1440", 1, 10080),
+            preauthidletimeout = bounded_integer("pre-authentication idle timeout", settings.preauthidletimeout or "30", 1, 1440)
+        })
+    end
+
+end
+
+function M.classify(changes)
+    local action = {
+        changed = false,
+        structural = false,
+        network = false,
+        dhcp = false,
+        firewall = false,
+        wireless = false,
+        opennds = false,
+        lifecycle = false,
+        theme = false,
+        policy = false,
+        port = false
+    }
+
+    if type(changes) ~= "table" then
+        return nil, "Could not inspect pending UCI changes"
+    end
+
+    local records = changes.openlink
+    if records == nil then return action end
+    if type(records) ~= "table" then
+        return nil, "OpenLink UCI change data is malformed"
+    end
+
+    action.changed = #records > 0
+    for _, change in ipairs(records) do
+        if type(change) ~= "table" then
+            return nil, "OpenLink UCI change record is malformed"
+        end
+
+        local operation = change[1] or change.operation
+        local section = change[2] or change.section
+        local option = change[3] or change.option
+
+        if section == "settings" and (operation == "set" or operation == "remove") then
+            if option == "theme" then
+                action.theme = true
+            elseif option == "enabled" then
+                action.lifecycle = true
+            elseif OPENNDS_OPTIONS[option] then
+                action.opennds = true
+            elseif NETWORK_OPTIONS[option] then
+                action.network = true
+            elseif DHCP_OPTIONS[option] then
+                action.dhcp = true
+            elseif FIREWALL_OPTIONS[option] then
+                action.firewall = true
+            elseif WIRELESS_OPTIONS[option] then
+                action.wireless = true
+            elseif option == "port" then
+                action.port = true
+            elseif POLICY_OPTIONS[option] then
+                action.policy = true
+            elseif type(option) == "string" and
+                (option:match("^action_") or option:match("^_")) then
+                -- Voucher editor controls are transient form values, not router topology.
+            else
+                return nil, "No safe Apply handler exists for OpenLink option: " .. tostring(option)
+            end
+        else
+            return nil, "Unsupported OpenLink UCI change; section or operation is not permitted"
+        end
+    end
+
+    action.structural = action.network or action.dhcp or action.firewall or action.wireless
+    if action.network then
+        -- Gateway-interface and address changes also require corresponding
+        -- firewall and DHCP settings, while OpenNDS gateway/FAS settings are
+        -- staged separately without overwriting its timeout values.
+        action.firewall = true
+        action.dhcp = true
+    end
+
+    return action
+end
+
+function M.stage(uci, action)
+    if type(uci) ~= "table" or type(action) ~= "table" then
+        return false, "Invalid OpenLink transaction arguments"
+    end
+
+    -- No secondary package should be touched for policy/content/theme-only saves.
+    if not (action.network or action.dhcp or action.firewall or action.wireless or
+        action.opennds or action.lifecycle or action.port) then
+        return true
+    end
+
+    local ok, err = pcall(function()
+        local settings = {
+            enabled = uget(uci, "openlink", "settings", "enabled", "0"),
+            port = uget(uci, "openlink", "settings", "port", "7891"),
+            interface = uget(uci, "openlink", "settings", "interface", "br-voucher"),
+            portal_ip = uget(uci, "openlink", "settings", "portal_ip", "192.168.254.1"),
+            netmask = uget(uci, "openlink", "settings", "netmask", "255.255.255.0"),
+            auto_bridge = uget(uci, "openlink", "settings", "auto_bridge", "1"),
+            disable_ipv6 = uget(uci, "openlink", "settings", "disable_ipv6", "1"),
+            dhcp_enabled = uget(uci, "openlink", "settings", "dhcp_enabled", "1"),
+            dhcp_start = uget(uci, "openlink", "settings", "dhcp_start", "192.168.254.100"),
+            dhcp_limit = uget(uci, "openlink", "settings", "dhcp_limit", "150"),
+            leasetime = uget(uci, "openlink", "settings", "leasetime", "12h"),
+            dns1 = uget(uci, "openlink", "settings", "dns1", "8.8.8.8"),
+            dns2 = uget(uci, "openlink", "settings", "dns2", "8.8.4.4"),
+            fw_forward = uget(uci, "openlink", "settings", "fw_forward", "1"),
+            voucher_2g = uget(uci, "openlink", "settings", "voucher_2g", "1"),
+            voucher_5g = uget(uci, "openlink", "settings", "voucher_5g", "1"),
+            voucher_ssid_2g = uget(uci, "openlink", "settings", "voucher_ssid_2g", "OpenLink_Voucher_2G"),
+            voucher_ssid_5g = uget(uci, "openlink", "settings", "voucher_ssid_5g", "OpenLink_Voucher_5G"),
+            voucher_key_2g = uget(uci, "openlink", "settings", "voucher_key_2g", ""),
+            voucher_key_5g = uget(uci, "openlink", "settings", "voucher_key_5g", ""),
+            voucher_encryption = uget(uci, "openlink", "settings", "voucher_encryption", "none"),
+            voucher_wireless_migrated = uget(uci, "openlink", "settings", "voucher_wireless_migrated", "0"),
+            authidletimeout = uget(uci, "openlink", "settings", "authidletimeout", "120"),
+            sessiontimeout = uget(uci, "openlink", "settings", "sessiontimeout", "1440"),
+            preauthidletimeout = uget(uci, "openlink", "settings", "preauthidletimeout", "30"),
+            checkinterval = uget(uci, "openlink", "settings", "checkinterval", "60"),
+            maxclients = uget(uci, "openlink", "settings", "maxclients", "250")
+        }
+
+        if action.port and settings.port ~= "7891" then
+            error("OpenLink currently uses a fixed backend/FAS port of 7891. Changing Portal Port is not supported by this build.", 0)
+        end
+
+        if action.network then
+            if settings.auto_bridge ~= "0" and settings.auto_bridge ~= "1" then
+                error("OpenLink: Auto-Create Bridge flag must be 0 or 1", 0)
+            end
+            if settings.disable_ipv6 ~= "0" and settings.disable_ipv6 ~= "1" then
+                error("OpenLink: IPv6 disable flag must be 0 or 1", 0)
+            end
+            stage_network(uci, settings)
+        end
+
+        if action.dhcp then
+            if settings.dhcp_enabled ~= "0" and settings.dhcp_enabled ~= "1" then
+                error("OpenLink: DHCP enable flag must be 0 or 1", 0)
+            end
+            stage_dhcp(uci, settings)
+        end
+
+        if action.firewall then
+            if settings.fw_forward ~= "0" and settings.fw_forward ~= "1" then
+                error("OpenLink: WAN forwarding flag must be 0 or 1", 0)
+            end
+            stage_firewall(uci, settings)
+        end
+
+        if action.wireless then
+            stage_wireless(uci, settings)
+        end
+
+        if action.network or action.opennds then
+            stage_opennds(uci, settings, action)
+        end
+    end)
+
+    if not ok then return false, tostring(err) end
+    return true
+end
+
+return M

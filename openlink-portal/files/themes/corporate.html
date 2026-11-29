@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{BRAND}}</title>
+  <style>
+    :root {
+      --primary-blue: #0284c7;
+      --dark-blue: #0c4a6e;
+      --light-blue: #e0f2fe;
+      --text: #334155;
+      --bg: #f1f5f9;
+      --white: #ffffff;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+    }
+
+    .top-bar {
+      background-color: var(--dark-blue);
+      height: 5px;
+      width: 100%;
+    }
+
+    .nav {
+      background-color: var(--white);
+      padding: 1rem 2rem;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .brand {
+      font-size: 1.5rem;
+      font-weight: bold;
+      color: var(--primary-blue);
+    }
+
+    .main-content {
+      display: flex;
+      justify-content: center;
+      padding-top: 5rem;
+    }
+
+    .login-box {
+      background-color: var(--white);
+      width: 100%;
+      max-width: 450px;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+    }
+
+    .login-header {
+      background-color: var(--primary-blue);
+      color: white;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    .login-body {
+      padding: 2.5rem;
+    }
+
+    .form-group {
+      margin-bottom: 1.5rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 0.5rem;
+      font-weight: 600;
+      color: var(--dark-blue);
+    }
+
+    input {
+      width: 100%;
+      padding: 0.75rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+
+    button {
+      width: 100%;
+      padding: 1rem;
+      background-color: var(--primary-blue);
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover {
+      background-color: var(--dark-blue);
+    }
+
+    .info-text {
+      margin-top: 1.5rem;
+      font-size: 0.875rem;
+      text-align: center;
+      color: #64748b;
+    }
+
+    .message {
+      margin-top: 1rem;
+      text-align: center;
+      font-weight: 600;
+    }
+    .error { color: #dc2626; }
+    .success { color: #16a34a; }
+  </style>
+</head>
+<body>
+  <div class="top-bar"></div>
+  <div class="nav">
+    <div class="brand">{{BRAND}}</div>
+    <div style="font-size: 0.8rem; color: #94a3b8;">High-Speed Connectivity</div>
+  </div>
+
+  <div class="main-content">
+    <div class="login-box">
+      <div class="login-header">
+        <h2 style="margin:0">Voucher Login</h2>
+        <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem; opacity: 0.9">Welcome to the {{BRAND}} Hotspot</p>
+      </div>
+      <div class="login-body">
+        <form id="voucherForm">
+          <div class="form-group">
+            <label for="voucherCode">Access Code</label>
+            <input type="text" id="voucherCode" placeholder="Enter your code" required autocomplete="off">
+          </div>
+          <button type="submit">Activate Session</button>
+        </form>
+
+<!-- openlink-free-trial-section-v1 -->
+<div id="freeTrialSection" style="{{FREE_TRIAL_DISPLAY}}margin-top:16px;padding-top:14px;border-top:1px solid rgba(128,128,128,.35);text-align:center;">
+  <button type="button" id="freeTrialButton" style="display:block;width:100%;max-width:320px;margin:0 auto;padding:11px 16px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer;">Try Free Internet</button>
+  <p id="freeTrialMessage" role="status" aria-live="polite" style="margin-top:10px;"></p>
+</div>
+<!-- end openlink-free-trial-section-v1 -->
+
+<!-- openlink-provider-pass-section-v1 -->
+<div id="providerPassSection" style="{{PROVIDER_PASS_DISPLAY}}margin-top:14px;padding-top:14px;border-top:1px solid rgba(128,128,128,.35);text-align:center;">
+  <button type="button" id="providerPassButton" style="display:block;width:100%;max-width:320px;margin:0 auto;padding:11px 16px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer;">Request Provider Pass</button>
+  <p id="providerPassMessage" role="status" aria-live="polite" style="margin-top:10px;"></p>
+</div>
+<!-- end openlink-provider-pass-section-v1 -->
+{{PROVIDER_INFO}}
+
+        <div id="errorMessage" class="message error"></div>
+        <div id="successMessage" class="message success"></div>
+        <div class="info-text">
+          Trouble connecting? Please contact your network administrator.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function getOpenLinkDeviceID() {
+  const key = 'openlink-device-id-v1';
+  try {
+    let id = localStorage.getItem(key);
+    if (id && /^[0-9a-f]{64}$/i.test(id)) return id;
+
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(key, id);
+    return id;
+  } catch (_) {
+    return '';
+  }
+}
+
+document.getElementById('voucherForm').addEventListener('submit', async function(event) {
+      event.preventDefault();
+      const voucherCode = document.getElementById('voucherCode').value.trim();
+      const errorMessage = document.getElementById('errorMessage');
+      const successMessage = document.getElementById('successMessage');
+      const btn = event.target.querySelector('button');
+      
+      errorMessage.textContent = '';
+      successMessage.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Verifying...';
+
+
+      try {
+        if (!window.OPENLINK_FAS_SESSION) {
+          throw new Error('Reconnect to WiFi and reload the portal.');
+        }
+        const deviceID = getOpenLinkDeviceID();
+        if (!deviceID) {
+          throw new Error('Browser storage is unavailable. Enable site storage and reload this page.');
+        }
+        const authParams = new URLSearchParams({
+          device_id: deviceID,
+          voucher: voucherCode,
+          fas_session: window.OPENLINK_FAS_SESSION
+        });
+        const response = await fetch('/binauth-stage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: authParams.toString()
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unknown error');
+        
+        successMessage.textContent = `Access granted for ${data.duration} minutes. Redirecting...`;
+        btn.textContent = 'Activated';
+        
+        setTimeout(() => {
+          window.location.href = window.OPENLINK_FAS_REDIRECT || 'http://neverssl.com';
+        }, 1200);
+      } catch (error) {
+        errorMessage.textContent = `Error: ${error.message}`;
+        btn.disabled = false;
+        btn.textContent = 'Activate Session';
+      }
+    });
+
+  
+
+// openlink-free-trial-handler-v1
+(function () {
+  const button = document.getElementById('freeTrialButton');
+  const message = document.getElementById('freeTrialMessage');
+
+  if (!button || !message) return;
+
+  button.addEventListener('click', async function () {
+    const originalText = button.textContent;
+
+    message.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Starting free trial...';
+
+    try {
+      if (!window.OPENLINK_FAS_SESSION) {
+        throw new Error('Reconnect to WiFi and reload the portal.');
+      }
+
+      const deviceID = getOpenLinkDeviceID();
+      if (!deviceID) {
+        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
+      }
+
+      const body = new URLSearchParams({
+        device_id: deviceID,
+        fas_session: window.OPENLINK_FAS_SESSION
+      });
+
+      const response = await fetch('/trial-stage', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+        },
+        body: body.toString()
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch (_) {
+        throw new Error('Invalid response from the portal.');
+      }
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Free trial authorization failed.');
+      }
+
+      const duration = Number(data.duration);
+      const durationText = Number.isFinite(duration) && duration > 0
+        ? duration + ' minute(s)'
+        : 'configured trial period';
+
+      message.textContent =
+        'Free trial activated for ' + durationText + '. Redirecting...';
+
+      button.textContent = 'Trial Activated';
+
+      window.setTimeout(function () {
+        window.location.href = window.OPENLINK_FAS_REDIRECT || 'http://neverssl.com';
+      }, 1200);
+
+    } catch (error) {
+      message.textContent = 'Error: ' + error.message;
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+  });
+})();
+// end openlink-free-trial-handler-v1
+
+// openlink-provider-pass-handler-v1
+(function () {
+  const button = document.getElementById('providerPassButton');
+  const message = document.getElementById('providerPassMessage');
+
+  if (!button || !message) return;
+
+  button.addEventListener('click', async function () {
+    const originalText = button.textContent;
+
+    message.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Starting provider pass...';
+
+    try {
+      if (!window.OPENLINK_FAS_SESSION) {
+        throw new Error('Reconnect to WiFi and reload the portal.');
+      }
+
+      const deviceID = getOpenLinkDeviceID();
+      if (!deviceID) {
+        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
+      }
+
+      const body = new URLSearchParams({
+        device_id: deviceID,
+        fas_session: window.OPENLINK_FAS_SESSION
+      });
+
+      const response = await fetch('/provider-pass-stage', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+        },
+        body: body.toString()
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch (_) {
+        throw new Error('Invalid response from the portal.');
+      }
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Provider pass authorization failed.');
+      }
+
+      const duration = Number(data.duration);
+      const durationText = Number.isFinite(duration) && duration > 0
+        ? duration + ' minute(s)'
+        : 'configured period';
+
+      const policyLabels = {
+        once: 'one-time',
+        daily: 'daily renewal',
+        monthly: 'monthly renewal',
+        yearly: 'yearly renewal'
+      };
+      const policyText = policyLabels[data.renewal_policy] || 'configured renewal';
+
+      message.textContent =
+        'Provider pass activated for ' + durationText +
+        ' (' + policyText + '). Redirecting...';
+
+      button.textContent = 'Pass Activated';
+
+      window.setTimeout(function () {
+        window.location.href = window.OPENLINK_FAS_REDIRECT || 'http://neverssl.com';
+      }, 1200);
+
+    } catch (error) {
+      message.textContent = 'Error: ' + error.message;
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+  });
+})();
+// end openlink-provider-pass-handler-v1
+
+</script>
+</body>
+</html>

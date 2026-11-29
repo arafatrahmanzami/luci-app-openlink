@@ -1,0 +1,40 @@
+#!/bin/sh
+# Migrate the legacy UCI administrator secret before the backend is started.
+# Invoked during r15 state reconciliation and explicit Start actions; not a daemon.
+set -eu
+
+BACKEND=/opt/voucher/voucher_server
+
+[ -x "$BACKEND" ] || {
+    echo "OpenLink backend is unavailable; migration cannot run." >&2
+    exit 1
+}
+
+if uci -q get openlink.settings.admin_pass >/dev/null 2>&1; then
+    if ! uci -q get openlink.settings.admin_pass | "$BACKEND" credential-migrate; then
+        echo "OpenLink administrator credential migration failed." >&2
+        exit 1
+    fi
+
+    uci -q delete openlink.settings.admin_pass || {
+        echo "Could not remove the migrated legacy administrator secret." >&2
+        exit 1
+    }
+    uci commit openlink || {
+        echo "Could not commit removal of the legacy administrator secret." >&2
+        exit 1
+    }
+fi
+
+# Synchronize the selected portal theme once when starting the backend. This
+# preserves the former setup behaviour without running the network setup path.
+THEME="$(uci -q get openlink.settings.theme 2>/dev/null || echo default)"
+case "$THEME" in
+    default|modern|corporate|music) ;;
+    *)
+        echo "OpenLink theme value is invalid; backend start aborted." >&2
+        exit 1
+        ;;
+esac
+
+"$BACKEND" settings-set active_theme "$THEME"

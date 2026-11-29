@@ -1,0 +1,399 @@
+#!/bin/sh
+umask 077
+
+ACTION="$1"
+IP=$(uci -q get openlink.settings.portal_ip || echo "192.168.254.1")
+PORT=$(uci -q get openlink.settings.port || echo "7891")
+BASE="http://$IP:$PORT"
+COOKIE="/tmp/ol_cookies.$$"
+RESPONSE="/tmp/ol_response.$$"
+BACKEND="/opt/voucher/voucher_server"
+LOGIN_ERROR=""
+ACTION_ERROR=""
+HTTP_STATUS=""
+CREATED_ID=""
+
+trap 'rm -f "$COOKIE" "$RESPONSE"' EXIT
+
+login() {
+    [ -x "$BACKEND" ] || {
+        LOGIN_ERROR="Voucher backend executable is missing"
+        return 1
+    }
+
+    command -v jsonfilter >/dev/null 2>&1 || {
+        LOGIN_ERROR="jsonfilter is unavailable"
+        return 1
+    }
+
+    LOGIN_PAYLOAD=$("$BACKEND" credential-login-payload 2>/dev/null) || {
+        LOGIN_ERROR="Could not read administrator credentials"
+        return 1
+    }
+
+    [ -n "$LOGIN_PAYLOAD" ] || {
+        LOGIN_ERROR="Administrator credential payload is empty"
+        return 1
+    }
+
+    HTTP_STATUS=$(printf '%s' "$LOGIN_PAYLOAD" |
+        curl -sS -o "$RESPONSE" -w '%{http_code}' -c "$COOKIE" \
+            --connect-timeout 3 --max-time 15 \
+            -X POST "$BASE/admin/login" \
+            -H "Content-Type: application/json" -d @-)
+    CURL_RC=$?
+
+    if [ "$CURL_RC" -ne 0 ]; then
+        LOGIN_ERROR="Administrator login request failed (curl exit $CURL_RC)"
+        return 1
+    fi
+
+    LOGIN_STATUS=$(jsonfilter -i "$RESPONSE" -e '@.status' 2>/dev/null)
+    if [ "$HTTP_STATUS" != "200" ] || [ "$LOGIN_STATUS" != "success" ]; then
+        LOGIN_ERROR=$(jsonfilter -i "$RESPONSE" -e '@.error' 2>/dev/null)
+        [ -n "$LOGIN_ERROR" ] || LOGIN_ERROR="Administrator login failed (HTTP $HTTP_STATUS)"
+        return 1
+    fi
+
+    PASSWORD_CHANGE_REQUIRED=$(jsonfilter -i "$RESPONSE" -e '@.password_change_required' 2>/dev/null)
+    if [ "$PASSWORD_CHANGE_REQUIRED" = "true" ]; then
+        LOGIN_ERROR="Administrator password change is required before voucher operations"
+        return 1
+    fi
+
+    return 0
+}
+
+build_add_body() {
+    CODE="$1"
+    NAME="$2"
+
+    [ -r /usr/share/libubox/jshn.sh ] || {
+        ACTION_ERROR="Missing /usr/share/libubox/jshn.sh"
+        return 1
+    }
+
+    . /usr/share/libubox/jshn.sh || {
+        ACTION_ERROR="Could not load JSON helper"
+        return 1
+    }
+
+    json_init
+    [ -n "$CODE" ] && json_add_string code "$CODE"
+    [ -n "$NAME" ] && json_add_string name "$NAME"
+    json_add_int duration "$DURATION"
+    json_add_int data_limit "$DATALIMIT"
+    json_add_int upload_limit "$UPLOADLIMIT"
+    json_add_int download_limit "$DOWNLOADLIMIT"
+    json_add_double price "$PRICE"
+    json_add_boolean is_reusable "$REUSABLE"
+    BODY="$(json_dump)"
+
+    [ -n "$BODY" ] || {
+        ACTION_ERROR="Could not encode voucher request"
+        return 1
+    }
+    return 0
+}
+
+post_add() {
+    HTTP_STATUS=$(curl -sS -o "$RESPONSE" -w '%{http_code}' \
+        --connect-timeout 3 --max-time 20 \
+        -b "$COOKIE" -X POST "$BASE/admin/add" \
+        -H "Content-Type: application/json" -d "$BODY")
+    CURL_RC=$?
+
+    if [ "$CURL_RC" -ne 0 ]; then
+        ACTION_ERROR="Voucher creation request failed (curl exit $CURL_RC)"
+        return 1
+    fi
+
+    if [ "$HTTP_STATUS" != "200" ]; then
+        ACTION_ERROR=$(jsonfilter -i "$RESPONSE" -e '@.error' 2>/dev/null)
+        [ -n "$ACTION_ERROR" ] ||
+            ACTION_ERROR="Voucher API returned HTTP $HTTP_STATUS"
+        return 1
+    fi
+
+    CREATED_ID=$(jsonfilter -i "$RESPONSE" -e '@.id' 2>/dev/null)
+    [ -n "$CREATED_ID" ] || {
+        ACTION_ERROR="Voucher API returned an invalid creation response"
+        return 1
+    }
+
+    return 0
+}
+
+valid_uint() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+valid_rate() {
+    valid_uint "$1" && [ "${#1}" -le 10 ] &&
+        [ "$1" -le 2147483647 ] 2>/dev/null
+}
+
+valid_price() {
+    case "$1" in
+        ''|*[!0-9.]*|.*|*.*.*|*.) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+case "$ACTION" in
+    list)
+        if [ -f /data/voucher.json ]; then
+            CONTENT=$(cat /data/voucher.json)
+            if [ -z "$CONTENT" ] || [ "$CONTENT" = "[]" ]; then
+                echo "No vouchers found. Use the Create button to generate some."
+            else
+                echo "$CONTENT" | sed 's/},{/}\n{/g;s/^\[//;s/\]$//' | head -n 200
+            fi
+        else
+            echo "No voucher database at /data/voucher.json"
+        fi
+        ;;
+    create-one)
+        CODE="${2-}"
+        NAME="${3-}"
+        DURATION="${4-}"
+        DATALIMIT="${5-}"
+        PRICE="${6-}"
+        REUSABLE="${7-}"
+        UPLOADLIMIT="${8:-0}"
+        DOWNLOADLIMIT="${9:-0}"
+
+        valid_uint "$DURATION" && [ "${#DURATION}" -le 10 ] &&
+            [ "$DURATION" -gt 0 ] 2>/dev/null &&
+            [ "$DURATION" -le 2147483647 ] 2>/dev/null || {
+                echo "Invalid duration"
+                exit 1
+            }
+
+        valid_uint "$DATALIMIT" && [ "${#DATALIMIT}" -le 10 ] &&
+            [ "$DATALIMIT" -le 2147483647 ] 2>/dev/null || {
+                echo "Invalid data limit"
+                exit 1
+            }
+
+        valid_rate "$UPLOADLIMIT" && valid_rate "$DOWNLOADLIMIT" || {
+            echo "Invalid upload or download speed limit"
+            exit 1
+        }
+
+        valid_price "$PRICE" && [ "${#PRICE}" -le 32 ] || {
+            echo "Invalid price"
+            exit 1
+        }
+
+        case "$REUSABLE" in
+            0|1) ;;
+            *) echo "Reusable must be 0 or 1"; exit 1 ;;
+        esac
+
+        login || {
+            echo "$LOGIN_ERROR"
+            exit 1
+        }
+
+        build_add_body "$CODE" "$NAME" || {
+            echo "$ACTION_ERROR"
+            exit 1
+        }
+
+        post_add || {
+            echo "Voucher creation failed: $ACTION_ERROR"
+            exit 1
+        }
+
+        echo "Created voucher ID $CREATED_ID successfully."
+        ;;
+
+    create)
+        COUNT="${2:-10}"
+        DURATION="${3:-1440}"
+        DATALIMIT="${4:-0}"
+        PRICE="${5:-0}"
+        REUSABLE="${6:-0}"
+        UPLOADLIMIT="${7:-0}"
+        DOWNLOADLIMIT="${8:-0}"
+
+        valid_uint "$COUNT" && [ "${#COUNT}" -le 3 ] &&
+            [ "$COUNT" -ge 1 ] 2>/dev/null &&
+            [ "$COUNT" -le 100 ] 2>/dev/null || {
+                echo "Invalid batch size (allowed: 1-100)"
+                exit 1
+            }
+
+        valid_uint "$DURATION" && [ "${#DURATION}" -le 10 ] &&
+            [ "$DURATION" -gt 0 ] 2>/dev/null &&
+            [ "$DURATION" -le 2147483647 ] 2>/dev/null || {
+                echo "Invalid duration"
+                exit 1
+            }
+
+        valid_uint "$DATALIMIT" && [ "${#DATALIMIT}" -le 10 ] &&
+            [ "$DATALIMIT" -le 2147483647 ] 2>/dev/null || {
+                echo "Invalid data limit"
+                exit 1
+            }
+
+        valid_rate "$UPLOADLIMIT" && valid_rate "$DOWNLOADLIMIT" || {
+            echo "Invalid upload or download speed limit"
+            exit 1
+        }
+
+        valid_price "$PRICE" && [ "${#PRICE}" -le 32 ] || {
+            echo "Invalid price"
+            exit 1
+        }
+
+        case "$REUSABLE" in
+            0|1) ;;
+            *) echo "Reusable must be 0 or 1"; exit 1 ;;
+        esac
+
+        login || {
+            echo "Batch creation stopped: $LOGIN_ERROR"
+            exit 1
+        }
+
+        build_add_body "" "" || {
+            echo "$ACTION_ERROR"
+            exit 1
+        }
+
+        CREATED=0
+        FAILURES=0
+        FIRST_ERROR=""
+
+        for i in $(seq 1 "$COUNT"); do
+            if post_add; then
+                CREATED=$((CREATED + 1))
+            else
+                FAILURES=$((FAILURES + 1))
+                [ -n "$FIRST_ERROR" ] || FIRST_ERROR="$ACTION_ERROR"
+
+                # Stop rather than continuing with an expired or rejected session.
+                case "$HTTP_STATUS" in
+                    401|403) break ;;
+                esac
+            fi
+        done
+
+        echo "Created $CREATED of $COUNT vouchers (duration: ${DURATION}min, data limit: ${DATALIMIT}MB, upload: ${UPLOADLIMIT} kbit/s, download: ${DOWNLOADLIMIT} kbit/s)."
+
+        if [ "$FAILURES" -gt 0 ]; then
+            echo "Failed: $FAILURES. First error: $FIRST_ERROR"
+            exit 1
+        fi
+        ;;
+
+    delete)
+        ID="${2:-}"
+        case "$ID" in
+            ''|*[!0-9]*) echo "Invalid voucher ID"; exit 1 ;;
+        esac
+        [ "$ID" -gt 0 ] 2>/dev/null || { echo "Invalid voucher ID"; exit 1; }
+
+        login || {
+            echo "Admin login failed; voucher was not deleted"
+            exit 1
+        }
+
+        RESULT=$(curl -fsS -b "$COOKIE" -X POST "$BASE/admin/delete" \
+            -H "Content-Type: application/json" \
+            -d "{\"id\":$ID}" 2>&1) || {
+                echo "Voucher deletion failed: $RESULT"
+                exit 1
+            }
+        printf '%s' "$RESULT" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"success"' || {
+            echo "Unexpected delete response: $RESULT"
+            exit 1
+        }
+        echo "Deleted voucher ID $ID successfully"
+        ;;
+    edit)
+        ID="${2:-}"
+        NEW_CODE="${3:-}"
+        NEW_NAME="${4:-}"
+        DURATION="${5:-}"
+        DATALIMIT="${6-}"
+        PRICE="${7-}"
+        REUSABLE="${8-}"
+        UPLOADLIMIT="${9:-0}"
+        DOWNLOADLIMIT="${10:-0}"
+
+        case "$ID" in
+            ''|*[!0-9]*) echo "Invalid voucher ID"; exit 1 ;;
+        esac
+        case "$DURATION" in
+            ''|*[!0-9]*) echo "Invalid duration"; exit 1 ;;
+        esac
+        [ "$ID" -gt 0 ] 2>/dev/null || { echo "Invalid voucher ID"; exit 1; }
+        [ "$DURATION" -gt 0 ] 2>/dev/null || { echo "Duration must be greater than zero"; exit 1; }
+        [ -n "$DATALIMIT" ] || { echo "Missing data limit"; exit 1; }
+        [ -n "$PRICE" ] || { echo "Missing price"; exit 1; }
+        [ -n "$REUSABLE" ] || { echo "Missing reusable setting"; exit 1; }
+
+        case "$DATALIMIT" in
+            ''|*[!0-9]*) echo "Invalid data limit"; exit 1 ;;
+        esac
+        case "$PRICE" in
+            ''|*[!0-9.]*|.*|*.*.*|*.) echo "Invalid price"; exit 1 ;;
+        esac
+        case "$REUSABLE" in
+            0|1) ;;
+            *) echo "Reusable must be 0 or 1"; exit 1 ;;
+        esac
+        valid_rate "$UPLOADLIMIT" && valid_rate "$DOWNLOADLIMIT" || {
+            echo "Invalid upload or download speed limit"
+            exit 1
+        }
+
+        [ -r /usr/share/libubox/jshn.sh ] || {
+            echo "Missing /usr/share/libubox/jshn.sh"
+            exit 1
+        }
+        . /usr/share/libubox/jshn.sh
+
+        json_init
+        json_add_int id "$ID"
+        [ -n "$NEW_CODE" ] && json_add_string code "$NEW_CODE"
+        [ -n "$NEW_NAME" ] && json_add_string name "$NEW_NAME"
+        json_add_int duration "$DURATION"
+        json_add_double price "$PRICE"
+        json_add_int data_limit "$DATALIMIT"
+        json_add_int upload_limit "$UPLOADLIMIT"
+        json_add_int download_limit "$DOWNLOADLIMIT"
+        json_add_boolean is_reusable "$REUSABLE"
+        BODY="$(json_dump)"
+
+        login || {
+            echo "Admin login failed; voucher was not changed"
+            exit 1
+        }
+
+        RESULT=$(curl -fsS -b "$COOKIE" -X POST "$BASE/admin/update" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" 2>&1) || {
+                echo "Voucher update request failed: $RESULT"
+                exit 1
+            }
+
+        UPDATED_ID=$(printf '%s' "$RESULT" | jsonfilter -e '@.id' 2>/dev/null)
+        [ "$UPDATED_ID" = "$ID" ] || {
+            echo "Unexpected update response: $RESULT"
+            exit 1
+        }
+
+        echo "Updated voucher ID $ID successfully"
+        ;;
+    *)
+        echo "Usage: $0 {list|create <count> <minutes> <mb>|delete <id>}"
+        exit 1
+        ;;
+esac

@@ -1,0 +1,510 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+const (
+	nftRuntimeTimeout   = 5 * time.Second
+	nftRuntimeMaxOutput = 1024 * 1024
+	nftRuntimeMaxStderr = 8192
+)
+
+var errNftOutputTooLarge = errors.New("nft command output exceeds size limit")
+
+type nftCommandRunner interface {
+	Run(ctx context.Context, args []string, input []byte) ([]byte, error)
+}
+
+type nftLimitedBuffer struct {
+	bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (b *nftLimitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.Len() {
+		b.overflow = true
+		return 0, errNftOutputTooLarge
+	}
+	return b.Buffer.Write(p)
+}
+
+type nftExecRunner struct {
+	path string
+}
+
+func (r nftExecRunner) Run(
+	ctx context.Context,
+	args []string,
+	input []byte,
+) ([]byte, error) {
+	if r.path == "" || len(args) == 0 {
+		return nil, errors.New("invalid nft command")
+	}
+
+	cmd := exec.CommandContext(ctx, r.path, args...)
+	if len(input) != 0 {
+		cmd.Stdin = bytes.NewReader(input)
+	}
+
+	var stdout, stderr nftLimitedBuffer
+	stdout.limit = nftRuntimeMaxOutput
+	stderr.limit = nftRuntimeMaxStderr
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		if stdout.overflow || stderr.overflow {
+			return nil, errNftOutputTooLarge
+		}
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			return nil, fmt.Errorf("nft %s: %w: %s",
+				strings.Join(args, " "), err, detail)
+		}
+		return nil, fmt.Errorf("nft %s: %w",
+			strings.Join(args, " "), err)
+	}
+	if stdout.overflow || stderr.overflow {
+		return nil, errNftOutputTooLarge
+	}
+
+	return append([]byte(nil), stdout.Bytes()...), nil
+}
+
+type nftRuntime struct {
+	runner  nftCommandRunner
+	timeout time.Duration
+}
+
+type nftRuntimeSnapshot struct {
+	TableExists bool
+	Quotas      map[string]nftQuotaSnapshot
+}
+
+func newNftRuntime() *nftRuntime {
+	return &nftRuntime{
+		runner:  nftExecRunner{path: "/usr/sbin/nft"},
+		timeout: nftRuntimeTimeout,
+	}
+}
+
+func newNftRuntimeWithRunner(runner nftCommandRunner) *nftRuntime {
+	return &nftRuntime{
+		runner:  runner,
+		timeout: nftRuntimeTimeout,
+	}
+}
+
+func (r *nftRuntime) run(
+	ctx context.Context,
+	args []string,
+	input []byte,
+) ([]byte, error) {
+	if r == nil || r.runner == nil {
+		return nil, errors.New("nft runtime has no command runner")
+	}
+
+	timeout := r.timeout
+	if timeout <= 0 {
+		timeout = nftRuntimeTimeout
+	}
+
+	commandCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return r.runner.Run(commandCtx, args, input)
+}
+
+// inspect reads the dedicated table and its counters. It never changes
+// tables, quota objects, rules, maps, sets, or counters.
+func (r *nftRuntime) inspect(ctx context.Context) (nftRuntimeSnapshot, error) {
+	result := nftRuntimeSnapshot{
+		Quotas: make(map[string]nftQuotaSnapshot),
+	}
+
+	tableJSON, err := r.run(ctx, []string{"-j", "list", "tables"}, nil)
+	if err != nil {
+		return result, fmt.Errorf("list nft tables: %w", err)
+	}
+
+	exists, err := parseNftTableExistsJSON(
+		tableJSON, openLinkQuotaFamily, openLinkQuotaTable,
+	)
+	if err != nil {
+		return result, fmt.Errorf("inspect nft table list: %w", err)
+	}
+	result.TableExists = exists
+
+	if !exists {
+		return result, nil
+	}
+
+	quotaJSON, err := r.run(ctx, []string{
+		"-j", "list", "quotas", "table",
+		openLinkQuotaFamily, openLinkQuotaTable,
+	}, nil)
+	if err != nil {
+		return result, fmt.Errorf("list OpenLink quota counters: %w", err)
+	}
+
+	quotas, err := parseNftQuotaListJSON(quotaJSON)
+	if err != nil {
+		return result, fmt.Errorf("parse OpenLink quota counters: %w", err)
+	}
+	result.Quotas = quotas
+
+	return result, nil
+}
+
+func parseNftTableExistsJSON(
+	data []byte,
+	family string,
+	table string,
+) (bool, error) {
+	if len(data) == 0 || len(data) > nftRuntimeMaxOutput {
+		return false, errors.New("invalid nft table-list JSON size")
+	}
+
+	var document nftQuotaListDocument
+	if err := json.Unmarshal(data, &document); err != nil {
+		return false, fmt.Errorf("decode nft table list: %w", err)
+	}
+	if document.Nftables == nil {
+		return false, errors.New("nft table list has no nftables array")
+	}
+
+	for _, item := range document.Nftables {
+		raw, ok := item["table"]
+		if !ok {
+			continue
+		}
+
+		var record struct {
+			Family string `json:"family"`
+			Name   string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return false, fmt.Errorf("decode nft table record: %w", err)
+		}
+
+		if record.Family == family && record.Name == table {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+func normalizeNftClientIPv4(value string) (string, error) {
+	addr, err := netip.ParseAddr(value)
+	if err != nil || !addr.Is4() {
+		return "", fmt.Errorf("invalid client IPv4 address %q", value)
+	}
+	return addr.String(), nil
+}
+
+func (r *nftRuntime) requireAvailableQuota(
+	ctx context.Context,
+	voucherID int,
+) error {
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if !snapshot.TableExists {
+		return errors.New("OpenLink nft quota table does not exist")
+	}
+
+	quota, ok := snapshot.Quotas[name]
+	if !ok {
+		return fmt.Errorf("OpenLink quota %s does not exist", name)
+	}
+	if quota.Exceeded {
+		return fmt.Errorf("OpenLink quota %s is exhausted", name)
+	}
+	return nil
+}
+
+// requireQuotaObject permits mapping an exhausted quota during recovery.
+// New voucher sessions separately require remaining quota.
+func (r *nftRuntime) requireQuotaObject(
+	ctx context.Context,
+	voucherID int,
+) error {
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if !snapshot.TableExists {
+		return errors.New("OpenLink nft quota table does not exist")
+	}
+	if _, ok := snapshot.Quotas[name]; !ok {
+		return fmt.Errorf("OpenLink quota %s does not exist", name)
+	}
+	return nil
+}
+
+// addClientMapping adds the IP to both the quota map and client set
+// in one nftables transaction. It never creates or resets a quota.
+func (r *nftRuntime) addClientMapping(
+	ctx context.Context,
+	ip string,
+	voucherID int,
+) error {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return err
+	}
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+	if err := r.requireQuotaObject(ctx, voucherID); err != nil {
+		return err
+	}
+
+	script := fmt.Sprintf(
+		"add element %s %s %s { %s : %q }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap,
+		ip, name,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet,
+		ip,
+	)
+
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("add OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// moveClientMapping moves an existing IP binding to a new IP atomically.
+// If the new IP is already assigned, nftables rejects the whole transaction.
+func (r *nftRuntime) moveClientMapping(
+	ctx context.Context,
+	oldIP string,
+	newIP string,
+	voucherID int,
+) error {
+	oldIP, err := normalizeNftClientIPv4(oldIP)
+	if err != nil {
+		return fmt.Errorf("old client IP: %w", err)
+	}
+	newIP, err = normalizeNftClientIPv4(newIP)
+	if err != nil {
+		return fmt.Errorf("new client IP: %w", err)
+	}
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+	if err := r.requireQuotaObject(ctx, voucherID); err != nil {
+		return err
+	}
+	if oldIP == newIP {
+		return nil
+	}
+
+	script := fmt.Sprintf(
+		"delete element %s %s %s { %s }\n"+
+			"delete element %s %s %s { %s }\n"+
+			"add element %s %s %s { %s : %q }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, oldIP,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, oldIP,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, newIP, name,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, newIP,
+	)
+
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("move OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// removeClientMapping removes an IP from the map and set atomically.
+// The caller should invoke this only for a binding it has already tracked.
+func (r *nftRuntime) removeClientMapping(
+	ctx context.Context,
+	ip string,
+) error {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return err
+	}
+
+	// destroy element is intentionally idempotent: the OpenNDS BinAuth
+	// deauthentication callback runs asynchronously, so a direct admin
+	// cleanup can race that callback. A repeated cleanup must be harmless.
+	script := fmt.Sprintf(
+		"destroy element %s %s %s { %s }\n"+
+			"destroy element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, ip,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, ip,
+	)
+
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("remove OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// reconcileVoucherQuotas creates the dedicated table if absent and ensures
+// every limited voucher has a named quota. Existing quota counters are never
+// reset. Active client mappings are deliberately not restored here.
+func (r *nftRuntime) reconcileVoucherQuotas(
+	ctx context.Context,
+	vouchers []Voucher,
+	bridge string,
+) error {
+	if err := validateNftBridgeName(bridge); err != nil {
+		return err
+	}
+
+	expected := make(map[string]uint64)
+	seenIDs := make(map[int]bool)
+
+	for _, voucher := range vouchers {
+		if voucher.ID <= 0 {
+			return errors.New("voucher ID must be positive")
+		}
+		if seenIDs[voucher.ID] {
+			return fmt.Errorf("duplicate voucher ID %d", voucher.ID)
+		}
+		seenIDs[voucher.ID] = true
+
+		limit, err := voucherQuotaLimitBytes(voucher)
+		if err != nil {
+			return fmt.Errorf("voucher %d: %w", voucher.ID, err)
+		}
+		if limit == 0 {
+			continue
+		}
+
+		name, err := nftQuotaName(voucher.ID)
+		if err != nil {
+			return err
+		}
+		expected[name] = limit
+	}
+
+	if len(expected) == 0 {
+		return nil
+	}
+
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return err
+	}
+
+	if !snapshot.TableExists {
+		// A missing table has no live kernel counters to preserve. Restore
+		// each voucher's persisted high-water mark, but not stale IP bindings.
+		bootstrapVouchers := make([]Voucher, len(vouchers))
+		copy(bootstrapVouchers, vouchers)
+		for i := range bootstrapVouchers {
+			bootstrapVouchers[i].DeviceBindings = nil
+		}
+
+		script, err := buildNftQuotaBootstrap(bootstrapVouchers, bridge)
+		if err != nil {
+			return err
+		}
+		if script == "" {
+			return errors.New("limited vouchers produced an empty nft bootstrap")
+		}
+		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+			return fmt.Errorf("create OpenLink nft quota table: %w", err)
+		}
+
+		snapshot, err = r.inspect(ctx)
+		if err != nil {
+			return fmt.Errorf("verify new OpenLink nft quota table: %w", err)
+		}
+		if !snapshot.TableExists {
+			return errors.New("OpenLink nft quota table was not created")
+		}
+	}
+
+	var additions strings.Builder
+
+	for name, limit := range expected {
+		current, exists := snapshot.Quotas[name]
+		if exists {
+			if current.LimitBytes != limit {
+				return fmt.Errorf(
+					"quota %s limit mismatch: kernel=%d bytes, database=%d bytes; refusing to reset it",
+					name, current.LimitBytes, limit,
+				)
+			}
+			continue
+		}
+
+		var used uint64
+		for _, voucher := range vouchers {
+			voucherName, nameErr := nftQuotaName(voucher.ID)
+			if nameErr != nil {
+				return nameErr
+			}
+			if voucherName == name {
+				used = voucher.DataUsedBytes
+				break
+			}
+		}
+
+		fmt.Fprintf(&additions,
+			"add quota %s %s %s { until %d bytes used %d bytes; }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, name, limit, used,
+		)
+	}
+
+	if additions.Len() != 0 {
+		if _, err := r.run(
+			ctx, []string{"-f", "-"}, []byte(additions.String()),
+		); err != nil {
+			return fmt.Errorf("add missing OpenLink voucher quotas: %w", err)
+		}
+	}
+
+	verified, err := r.inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("verify reconciled OpenLink quotas: %w", err)
+	}
+	if !verified.TableExists {
+		return errors.New("OpenLink nft quota table disappeared during reconciliation")
+	}
+
+	for name, limit := range expected {
+		current, exists := verified.Quotas[name]
+		if !exists {
+			return fmt.Errorf("quota %s is still missing after reconciliation", name)
+		}
+		if current.LimitBytes != limit {
+			return fmt.Errorf(
+				"quota %s verification mismatch: got %d bytes, want %d bytes",
+				name, current.LimitBytes, limit,
+			)
+		}
+	}
+
+	return nil
+}

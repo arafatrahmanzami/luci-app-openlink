@@ -1,0 +1,38 @@
+{
+    "luci-app-openlink": {
+        "description": "Grant UCI access for luci-app-openlink",
+        "read": {
+            "uci": [
+                "openlink",
+                "network",
+                "opennds",
+                "firewall",
+                "dhcp",
+                "wireless"
+            ],
+            "ubus": {
+                "openlink": [
+                    "get_status",
+                    "get_config"
+                ]
+            }
+        },
+        "write": {
+            "uci": [
+                "openlink",
+                "network",
+                "opennds",
+                "firewall",
+                "dhcp",
+                "wireless"
+            ],
+            "ubus": {
+                "openlink": [
+                    "start_service",
+                    "stop_service",
+                    "apply_action"
+                ]
+            }
+        }
+    }
+}

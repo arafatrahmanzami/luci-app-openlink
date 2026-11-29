@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Connecting...</title>
+    <script>
+        // Dynamically gets the gateway IP (e.g., 192.168.3.1) and redirects to port 7891
+        var gateway_ip = window.location.hostname;
+        var portal_url = "http://" + gateway_ip + ":7891/";
+        window.location.replace(portal_url);
+    </script>
+</head>
+<body>
+    <p>Please wait, you are being redirected to the login page...</p>
+    <p>If you are not redirected, <a id="link" href="#">click here</a>.</p>
+    <script>
+        document.getElementById('link').href = portal_url;
+    </script>
+</body>
+</html>

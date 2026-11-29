@@ -1,0 +1,37 @@
+#!/bin/sh
+# OpenLink Data Limit Daemon
+# Polls ndsctl every 60 seconds and deauths MACs that exceed their data limit.
+
+echo "OpenLink Data Limit Daemon started"
+
+while true; do
+    sleep 60
+    
+    if ! pidof nodogsplash >/dev/null; then
+        continue
+    fi
+    
+    NDS_JSON=$(ndsctl json 2>/dev/null)
+    [ -z "$NDS_JSON" ] && continue
+    
+    # Extract MAC addresses from ndsctl json keys
+    MACS=$(echo "$NDS_JSON" | grep -oE '"[0-9a-f:]{17}"' | tr -d '"')
+    
+    for MAC in $MACS; do
+        DOWN=$(echo "$NDS_JSON" | jsonfilter -e "$.clients['$MAC'].downloaded" 2>/dev/null)
+        UP=$(echo "$NDS_JSON" | jsonfilter -e "$.clients['$MAC'].uploaded" 2>/dev/null)
+        [ -z "$DOWN" ] && DOWN=0
+        [ -z "$UP" ] && UP=0
+        TOTAL_BYTES=$((DOWN + UP))
+        TOTAL_MB=$((TOTAL_BYTES / 1024 / 1024))
+        
+        # Get the voucher's data_limit for this MAC (if any)
+        V_LIMIT=$(jsonfilter -i /data/voucher.json -e "@[@.user_mac='$MAC'].data_limit" 2>/dev/null)
+        
+        if [ -n "$V_LIMIT" ] && [ "$V_LIMIT" -gt 0 ] && [ "$TOTAL_MB" -gt "$V_LIMIT" ]; then
+            echo "$(date): MAC $MAC exceeded limit (${TOTAL_MB}MB / ${V_LIMIT}MB). Blocking."
+            ndsctl block "$MAC"
+            ndsctl deauth "$MAC"
+        fi
+    done
+done

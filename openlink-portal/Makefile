@@ -1,0 +1,90 @@
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=openlink-portal
+PKG_VERSION:=1.0
+PKG_RELEASE:=19
+
+# Use the X-WRT staged Go host compiler (default host toolchain: Go 1.27).
+PKG_BUILD_DEPENDS:=golang/host
+PKG_BUILD_PARALLEL:=1
+GO_HOST_VERSION:=1.27
+GO_BIN:=$(STAGING_DIR_HOSTPKG)/lib/go-$(GO_HOST_VERSION)/bin/go
+
+PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/openlink-portal
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Captive Portals
+  TITLE:=OpenLink Captive Portal
+  DEPENDS:=+opennds +curl +ca-bundle +nftables-json
+  EXTRA_DEPENDS:=opennds (>=11.2.0-r1)
+endef
+
+define Package/openlink-portal/description
+  OpenLink Captive Portal with Go backend and web frontend.
+endef
+
+define Build/Prepare
+	# Remove the previous package build directory so stale Go sources cannot survive.
+	rm -rf $(PKG_BUILD_DIR)
+	mkdir -p $(PKG_BUILD_DIR)
+	$(CP) ./backend/. $(PKG_BUILD_DIR)/
+endef
+
+define Build/Compile
+	test -x $(GO_BIN) || { echo "X-WRT Go host compiler not found: $(GO_BIN)"; exit 1; }
+	$(GO_BIN) version
+	cd $(PKG_BUILD_DIR) && \
+	GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0 \
+	GOPROXY=off GOTOOLCHAIN=local \
+	$(GO_BIN) build -buildvcs=false -trimpath -ldflags="-s -w" -o voucher_server .
+endef
+
+define Package/openlink-portal/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+
+# The package upgrade replaces voucher_server on disk.
+# Restart only an already-running backend; preserve an intentionally stopped
+# service and leave the firewall and openNDS untouched.
+if pidof voucher_server >/dev/null 2>&1; then
+    /etc/init.d/voucher restart || exit 1
+fi
+
+exit 0
+endef
+
+define Package/openlink-portal/install
+	$(INSTALL_DIR) $(1)/opt/voucher
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/scripts/custombinauth.sh $(1)/opt/voucher/custombinauth.sh
+	$(INSTALL_BIN) ./files/opennds-custombinauth.uci $(1)/etc/uci-defaults/99-openlink-custombinauth
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/voucher_server $(1)/opt/voucher/
+
+	# Create persistent data directory for Go backend
+	$(INSTALL_DIR) $(1)/data
+
+	# Install web frontend
+	$(INSTALL_DIR) $(1)/www/voucher
+	$(CP) ./files/*.html $(1)/www/voucher/
+	$(CP) ./files/*.mp3 $(1)/www/voucher/
+	$(INSTALL_DIR) $(1)/www/voucher/themes
+	$(CP) ./files/themes/*.html $(1)/www/voucher/themes/
+
+	# Install the compiled React admin panel
+	$(INSTALL_DIR) $(1)/www/voucher/admin
+	$(CP) ./files/admin/* $(1)/www/voucher/admin/
+
+	
+
+	# Install init script
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/voucher-server.init $(1)/etc/init.d/voucher
+
+	# Install UCI defaults
+endef
+
+$(eval $(call BuildPackage,openlink-portal))

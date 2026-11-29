@@ -1,0 +1,455 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+const defaultOpenLinkVoucherBridge = "br-voucher"
+
+func cloneVoucherSlice(source []Voucher) []Voucher {
+	result := make([]Voucher, len(source))
+	copy(result, source)
+	for i := range result {
+		result[i].DeviceHashes = append([]string(nil), source[i].DeviceHashes...)
+		result[i].DeviceBindings = append([]DeviceBinding(nil), source[i].DeviceBindings...)
+	}
+	return result
+}
+
+func readOpenLinkVoucherBridge() (string, error) {
+	output, err := exec.Command(
+		"uci", "-q", "get", "openlink.settings.interface",
+	).Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return defaultOpenLinkVoucherBridge, nil
+		}
+		return "", fmt.Errorf("read OpenLink voucher interface: %w", err)
+	}
+
+	bridge := strings.TrimSpace(string(output))
+	if bridge == "" {
+		return "", errors.New("OpenLink voucher interface is empty")
+	}
+	if err := validateNftBridgeName(bridge); err != nil {
+		return "", err
+	}
+	return bridge, nil
+}
+
+func initializeVoucherQuotaRuntime() error {
+	bridge, err := readOpenLinkVoucherBridge()
+	if err != nil {
+		return err
+	}
+
+	dataMutex.RLock()
+	vouchers := cloneVoucherSlice(vouchersCache)
+	dataMutex.RUnlock()
+
+	hasLimited := false
+	for _, voucher := range vouchers {
+		if voucher.DataLimit < 0 {
+			return fmt.Errorf("voucher %d has a negative data limit", voucher.ID)
+		}
+		if voucher.DataLimit > 0 {
+			hasLimited = true
+		}
+	}
+	if !hasLimited {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	runtime := newNftRuntime()
+	before, err := runtime.inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("inspect OpenLink nft quota table at startup: %w", err)
+	}
+
+	// Kernel quota counters do not survive loss of the nft table. If a
+	// limited voucher still has a stored active session when its quota
+	// object is missing, its unobserved usage cannot safely be reconstructed.
+	// Exhaust it rather than silently restoring a fresh allowance.
+	restoreVoucherIDs := make(map[int]bool)
+
+	dataMutex.Lock()
+	oldCache := cloneVoucherSlice(vouchersCache)
+	changed := false
+
+	for i := range vouchersCache {
+		voucher := &vouchersCache[i]
+		if voucher.DataLimit <= 0 {
+			continue
+		}
+
+		activeBinding := false
+		for _, binding := range voucher.DeviceBindings {
+			if binding.IP != "" && binding.SessionToken != "" {
+				activeBinding = true
+				break
+			}
+		}
+		if !activeBinding {
+			continue
+		}
+
+		quotaMissing := !before.TableExists
+		if before.TableExists {
+			name, nameErr := nftQuotaName(voucher.ID)
+			if nameErr != nil {
+				vouchersCache = oldCache
+				dataMutex.Unlock()
+				return nameErr
+			}
+			_, exists := before.Quotas[name]
+			quotaMissing = !exists
+		}
+		if !quotaMissing {
+			continue
+		}
+		restoreVoucherIDs[voucher.ID] = true
+
+		limit, limitErr := voucherQuotaLimitBytes(*voucher)
+		if limitErr != nil {
+			vouchersCache = oldCache
+			dataMutex.Unlock()
+			return limitErr
+		}
+		if voucher.DataUsedBytes < limit {
+			voucher.DataUsedBytes = limit
+			changed = true
+		}
+	}
+
+	if changed {
+		if err := saveVouchersLocked(); err != nil {
+			vouchersCache = oldCache
+			dataMutex.Unlock()
+			return fmt.Errorf("persist fail-closed quota recovery: %w", err)
+		}
+	}
+	vouchers = cloneVoucherSlice(vouchersCache)
+	dataMutex.Unlock()
+
+	if err := runtime.reconcileVoucherQuotas(ctx, vouchers, bridge); err != nil {
+		return fmt.Errorf("reconcile OpenLink voucher quotas: %w", err)
+	}
+
+	// If the table vanished, its old IP map vanished too. Only restore
+	// mappings for sessions that OpenNDS still confirms as authenticated.
+	if !before.TableExists || len(restoreVoucherIDs) > 0 {
+		for _, voucher := range vouchers {
+			if voucher.DataLimit <= 0 {
+				continue
+			}
+			if before.TableExists && !restoreVoucherIDs[voucher.ID] {
+				continue
+			}
+			for _, binding := range voucher.DeviceBindings {
+				if binding.IP == "" || binding.SessionToken == "" {
+					continue
+				}
+
+				client, resolveErr := resolveNDSAuthenticatedClient(binding.SessionToken)
+				if resolveErr != nil ||
+					client.IP != binding.IP ||
+					(binding.MAC != "" && client.MAC != binding.MAC) {
+					continue
+				}
+
+				if err := runtime.addClientMapping(ctx, binding.IP, voucher.ID); err != nil {
+					output, deauthErr := exec.Command(
+						"/usr/bin/ndsctl", "deauth", binding.SessionToken,
+					).CombinedOutput()
+					if deauthErr != nil {
+						log.Printf("Could not deauthenticate client after quota restore failure: output=%q error=%v",
+							strings.TrimSpace(string(output)), deauthErr)
+					}
+					return fmt.Errorf("restore exhausted voucher mapping %d: %w", voucher.ID, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func requireVoucherQuotaAvailable(
+	voucher Voucher,
+	runtime *nftRuntime,
+) error {
+	limit, err := voucherQuotaLimitBytes(voucher)
+	if err != nil {
+		return err
+	}
+	if limit == 0 {
+		return nil
+	}
+
+	snapshot, err := runtime.inspect(context.Background())
+	if err != nil {
+		return err
+	}
+	if !snapshot.TableExists {
+		return errors.New("OpenLink nft quota table does not exist")
+	}
+
+	name, err := nftQuotaName(voucher.ID)
+	if err != nil {
+		return err
+	}
+	quota, ok := snapshot.Quotas[name]
+	if !ok {
+		return fmt.Errorf("OpenLink quota %s does not exist", name)
+	}
+	if quota.LimitBytes != limit {
+		return fmt.Errorf(
+			"OpenLink quota %s limit mismatch: kernel=%d, configured=%d; refusing authorization",
+			name, quota.LimitBytes, limit,
+		)
+	}
+	if quota.Exceeded {
+		return fmt.Errorf("OpenLink quota %s is exhausted", name)
+	}
+	return nil
+}
+
+func prepareVoucherQuotaMapping(
+	voucher Voucher,
+	deviceHash string,
+	newIP string,
+) (func() error, error) {
+	return prepareVoucherQuotaMappingWithRuntime(
+		voucher, deviceHash, newIP, newNftRuntime(),
+	)
+}
+
+func prepareVoucherQuotaMappingWithRuntime(
+	voucher Voucher,
+	deviceHash string,
+	newIP string,
+	runtime *nftRuntime,
+) (func() error, error) {
+	if voucher.DataLimit < 0 {
+		return nil, errors.New("voucher data limit cannot be negative")
+	}
+	if voucher.DataLimit == 0 {
+		return nil, nil
+	}
+	if runtime == nil {
+		return nil, errors.New("missing nft runtime")
+	}
+	if err := requireVoucherQuotaAvailable(voucher, runtime); err != nil {
+		return nil, err
+	}
+
+	oldIP := ""
+	for _, binding := range voucher.DeviceBindings {
+		if binding.DeviceHash == deviceHash &&
+			binding.SessionToken != "" &&
+			binding.IP != "" {
+			oldIP = binding.IP
+			break
+		}
+	}
+
+	if oldIP == newIP {
+		// The existing session mapping is retained. The startup recovery
+		// path restores it if the kernel table had disappeared.
+		return nil, nil
+	}
+
+	if oldIP != "" {
+		if err := runtime.moveClientMapping(
+			context.Background(), oldIP, newIP, voucher.ID,
+		); err != nil {
+			// The previous mapping may have disappeared while the portal
+			// server was restarting. Try installing the current mapping.
+			if addErr := runtime.addClientMapping(
+				context.Background(), newIP, voucher.ID,
+			); addErr != nil {
+				return nil, fmt.Errorf("move mapping failed (%v); add new mapping failed: %w",
+					err, addErr)
+			}
+			return func() error {
+				return runtime.removeClientMapping(context.Background(), newIP)
+			}, nil
+		}
+		return func() error {
+			return runtime.moveClientMapping(
+				context.Background(), newIP, oldIP, voucher.ID,
+			)
+		}, nil
+	}
+
+	if err := runtime.addClientMapping(
+		context.Background(), newIP, voucher.ID,
+	); err != nil {
+		return nil, err
+	}
+	return func() error {
+		return runtime.removeClientMapping(context.Background(), newIP)
+	}, nil
+}
+
+func finalizeVoucherNDSDeauth(
+	sessionToken string,
+	runtime *nftRuntime,
+) error {
+	if _, err := validateNDSClientToken(sessionToken); err != nil {
+		return err
+	}
+	if runtime == nil {
+		return errors.New("missing nft runtime")
+	}
+
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	voucherIndex, bindingIndex := -1, -1
+	matches := 0
+	for i := range vouchersCache {
+		for j := range vouchersCache[i].DeviceBindings {
+			if vouchersCache[i].DeviceBindings[j].SessionToken == sessionToken {
+				voucherIndex, bindingIndex = i, j
+				matches++
+			}
+		}
+	}
+	if matches == 0 {
+		return nil
+	}
+	if matches != 1 {
+		return errors.New("OpenNDS session token matches multiple voucher bindings")
+	}
+
+	old := vouchersCache[voucherIndex]
+	binding := old.DeviceBindings[bindingIndex]
+	updated := old
+	updated.DeviceBindings = append([]DeviceBinding(nil), old.DeviceBindings...)
+
+	// Only data-limited vouchers receive NFT client mappings. Keep the
+	// unlimited-voucher deauthentication path free of nft subprocesses.
+	var snapshot nftRuntimeSnapshot
+	if old.DataLimit > 0 {
+		var err error
+		snapshot, err = runtime.inspect(context.Background())
+		if err != nil {
+			return fmt.Errorf("inspect voucher quota state during deauthentication: %w", err)
+		}
+	}
+
+	if old.DataLimit > 0 {
+		limit, err := voucherQuotaLimitBytes(old)
+		if err != nil {
+			return err
+		}
+
+		if !snapshot.TableExists {
+			// Preserve the existing fail-closed recovery policy when the
+			// kernel counter disappeared while this session was active.
+			updated.DataUsedBytes = limit
+		} else {
+			name, err := nftQuotaName(old.ID)
+			if err != nil {
+				return err
+			}
+			quota, exists := snapshot.Quotas[name]
+			if !exists {
+				updated.DataUsedBytes = limit
+			} else {
+				if quota.UsedBytes > updated.DataUsedBytes {
+					updated.DataUsedBytes = quota.UsedBytes
+				}
+				if quota.Exceeded && updated.DataUsedBytes < limit {
+					updated.DataUsedBytes = limit
+				}
+			}
+		}
+	}
+
+	if old.DataLimit > 0 && snapshot.TableExists && binding.IP != "" {
+		if err := runtime.removeClientMapping(
+			context.Background(), binding.IP,
+		); err != nil {
+			return fmt.Errorf("remove deauthenticated voucher IP mapping: %w", err)
+		}
+	}
+
+	updated.DeviceBindings[bindingIndex].IP = ""
+	updated.DeviceBindings[bindingIndex].MAC = ""
+	updated.DeviceBindings[bindingIndex].SessionToken = ""
+	updated.DeviceBindings[bindingIndex].UpdatedAt = time.Now().UTC()
+
+	vouchersCache[voucherIndex] = updated
+	if err := saveVouchersLocked(); err != nil {
+		vouchersCache[voucherIndex] = old
+		return fmt.Errorf("persist deauthenticated voucher session: %w", err)
+	}
+	return nil
+}
+
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
+	ndsDeauthHandlerWithFinalize(w, r, func(token string) error {
+		return finalizeVoucherNDSDeauth(token, newNftRuntime())
+	})
+}
+
+func ndsDeauthHandlerWithFinalize(
+	w http.ResponseWriter,
+	r *http.Request,
+	finalize func(string) error,
+) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	if !isLoopbackRequest(r) {
+		http.Error(w, "loopback only", http.StatusForbidden)
+		return
+	}
+	if finalize == nil {
+		http.Error(w, "cleanup unavailable", http.StatusInternalServerError)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+
+	// Accept the token only from the POST body, never from a URL query.
+	token := strings.TrimSpace(r.PostFormValue("token"))
+	if _, err := validateNDSClientToken(token); err != nil {
+		http.Error(w, "invalid session token", http.StatusBadRequest)
+		return
+	}
+	if err := finalize(token); err != nil {
+		log.Printf("OpenLink voucher deauthentication cleanup failed: %v", err)
+		http.Error(w, "session cleanup failed", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

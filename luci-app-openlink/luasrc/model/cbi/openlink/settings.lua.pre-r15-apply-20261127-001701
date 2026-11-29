@@ -1,0 +1,995 @@
+local m, s, o
+local uci = require "luci.model.uci".cursor()
+local json = require "luci.jsonc"
+local util = require "luci.util"
+local dispatcher = require "luci.dispatcher"
+
+local function openlink_encode_query(value)
+    return (tostring(value):gsub("([^%w%-_%.~])", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end))
+end
+
+local function openlink_delete_voucher(id)
+    local command = "/usr/libexec/openlink-voucher delete " .. util.shellquote(id) ..
+        " 2>&1; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\""
+    local output = luci.sys.exec(command) or ""
+    local exit_code = tonumber(output:match("\n__OPENLINK_EXIT:(%d+)\n?$"))
+    output = output:gsub("\n__OPENLINK_EXIT:%d+\n?$", "")
+    output = output:gsub("^%s+", ""):gsub("%s+$", "")
+    if #output > 300 then output = output:sub(1, 300) .. "..." end
+    return exit_code == 0, output, exit_code
+end
+
+local function openlink_redirect_notice(status, message)
+    luci.http.redirect(luci.dispatcher.build_url("admin", "services", "openlink") ..
+        "?ol_status=" .. status .. "&ol_message=" .. openlink_encode_query(message) ..
+        "&t=" .. math.random(100000, 999999) .. "#vouchers_mgmt")
+end
+
+-- Handle Batch Delete action from Table (POST + LuCI CSRF token required)
+local batch_delete = luci.http.formvalue("batch_delete")
+if batch_delete and batch_delete ~= "" then
+    if not dispatcher.test_post_security() then return end
+    local total, deleted, failures = 0, 0, {}
+    for id in string.gmatch(batch_delete, '([^,]+)') do
+        if id:match("^[1-9]%d*$") and tonumber(id) <= 2147483647 then
+            total = total + 1
+            local ok, output = openlink_delete_voucher(id)
+            if ok then
+                deleted = deleted + 1
+            else
+                failures[#failures + 1] = "#" .. id .. ": " .. (output ~= "" and output or "delete failed")
+            end
+        else
+            failures[#failures + 1] = "Invalid voucher ID: " .. id
+        end
+    end
+    if #failures == 0 then
+        openlink_redirect_notice("success", string.format("Deleted %d voucher(s).", deleted))
+    else
+        local message = string.format("Deleted %d of %d valid voucher(s). %s",
+            deleted, total, table.concat(failures, "; "))
+        openlink_redirect_notice("error", message)
+    end
+    return
+end
+
+-- Handle Single Delete action from Table (POST + LuCI CSRF token required)
+local delete_id = luci.http.formvalue("delete")
+if delete_id and delete_id ~= "" then
+    if not dispatcher.test_post_security() then return end
+    if not delete_id:match("^[1-9]%d*$") or tonumber(delete_id) > 2147483647 then
+        luci.http.status(400, "Invalid voucher ID")
+        return
+    end
+    local ok, output = openlink_delete_voucher(delete_id)
+    if ok then
+        openlink_redirect_notice("success", output ~= "" and output or ("Deleted voucher ID " .. delete_id .. " successfully."))
+    else
+        openlink_redirect_notice("error", output ~= "" and output or ("Could not delete voucher ID " .. delete_id .. "."))
+    end
+    return
+end
+
+-- URL handler: Update Voucher (no CBI form involvement)
+if luci.http.formvalue("do_update_voucher") == "1" then
+    if not dispatcher.test_post_security() then return end
+    local function reject_update(message)
+        luci.http.status(400, "Bad Request")
+        luci.http.prepare_content("text/plain")
+        luci.http.write("Voucher update rejected: " .. message)
+    end
+
+    local id = luci.http.formvalue("v_id") or ""
+    if not id:match("^%d+$") or tonumber(id) < 1 or tonumber(id) > 2147483647 then
+        reject_update("invalid voucher ID")
+        return
+    end
+
+    do
+        local code = luci.http.formvalue("v_code") or ""
+        local name = luci.http.formvalue("v_name") or ""
+        local duration_text = luci.http.formvalue("v_dur_val") or ""
+        local unit = luci.http.formvalue("v_dur_unit") or ""
+        local dl = luci.http.formvalue("v_dl") or ""
+        local price = luci.http.formvalue("v_price") or ""
+        local reusable = luci.http.formvalue("v_reusable") or ""
+
+        local unit_factors = {
+            minutes = 1,
+            hours = 60,
+            days = 1440,
+            months = 43200,
+            years = 525600
+        }
+
+        local duration_value = tonumber(duration_text)
+        local data_limit = tonumber(dl)
+        local price_value = tonumber(price)
+
+        if not duration_text:match("^%d+$") or not duration_value or duration_value < 1 then
+            reject_update("invalid duration")
+            return
+        end
+        if not unit_factors[unit] then
+            reject_update("invalid duration unit")
+            return
+        end
+
+        local dur = duration_value * unit_factors[unit]
+        if dur > 2147483647 then
+            reject_update("duration is too large")
+            return
+        end
+        if not dl:match("^%d+$") or not data_limit or data_limit > 2147483647 then
+            reject_update("invalid data limit")
+            return
+        end
+        if not price:match("^%d+%.?%d*$") or not price_value or price_value < 0
+            or price_value ~= price_value or price_value == math.huge then
+            reject_update("invalid price")
+            return
+        end
+        if reusable ~= "0" and reusable ~= "1" then
+            reject_update("invalid reusable setting")
+            return
+        end
+
+        local cmd = "/usr/libexec/openlink-voucher edit " ..
+            util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
+            util.shellquote(name) .. " " .. util.shellquote(dur) .. " " ..
+            util.shellquote(dl) .. " " .. util.shellquote(price) .. " " ..
+            util.shellquote(reusable) .. " 2>&1"
+
+        local output = luci.sys.exec(cmd ..
+            "; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\"") or ""
+
+        local exit_code = tonumber(output:match("\n__OPENLINK_EXIT:(%d+)\n?$"))
+        output = output:gsub("\n__OPENLINK_EXIT:%d+\n?$", "")
+        output = output:gsub("^%s+", ""):gsub("%s+$", "")
+        if #output > 400 then output = output:sub(1, 400) .. "..." end
+
+        local status = exit_code == 0 and "success" or "error"
+        if not exit_code then
+            output = "Could not determine helper exit status. " .. output
+        elseif output == "" then
+            output = exit_code == 0 and "Voucher updated successfully." or "Voucher update failed."
+        end
+
+        local function encode(s)
+            return (tostring(s):gsub("([^%w%-_%.~])", function(c)
+                return string.format("%%%02X", string.byte(c))
+            end))
+        end
+
+        luci.http.redirect(luci.dispatcher.build_url("admin", "services", "openlink") ..
+            "?edit=" .. id .. "&ol_status=" .. status ..
+            "&ol_message=" .. encode(output) ..
+            "&t=" .. math.random(100000, 999999) .. "#vouchers_mgmt")
+        return
+    end
+end
+
+-- URL handler: Create Vouchers (no CBI form involvement)
+if luci.http.formvalue("do_create_vouchers") == "1" then
+    if not dispatcher.test_post_security() then return end
+    local cnt = tonumber(luci.http.formvalue("c_count")) or 10
+    local val = tonumber(luci.http.formvalue("c_dur_val")) or 1
+    local unit = luci.http.formvalue("c_dur_unit") or "days"
+    local dur = val
+    if unit == "hours" then dur = val * 60
+    elseif unit == "days" then dur = val * 1440
+    elseif unit == "months" then dur = val * 43200
+    elseif unit == "years" then dur = val * 525600 end
+    local dl = luci.http.formvalue("c_dl") or "0"
+    local price = luci.http.formvalue("c_price") or "0"
+    local reusable = luci.http.formvalue("c_reusable") or "0"
+    luci.sys.exec("/usr/libexec/openlink-voucher create " .. cnt .. " " .. dur .. " " .. dl .. " " .. price .. " " .. reusable .. " 2>&1")
+    luci.http.redirect(luci.dispatcher.build_url("admin", "services", "openlink") .. "?t=" .. math.random(100000, 999999) .. "#vouchers_mgmt")
+    return
+end
+
+-- Voucher updates use the explicit POST handler above.
+
+-- Helper to split minutes into a readable unit
+local function split_duration(mins)
+    mins = tonumber(mins) or 1440
+    if mins >= 525600 and mins % 525600 == 0 then return mins / 525600, "years"
+    elseif mins >= 43200 and mins % 43200 == 0 then return mins / 43200, "months"
+    elseif mins >= 1440 and mins % 1440 == 0 then return mins / 1440, "days"
+    elseif mins >= 60 and mins % 60 == 0 then return mins / 60, "hours"
+    else return mins, "minutes" end
+end
+
+-- Load edit variables if "Edit" was clicked
+local edit_id = luci.http.formvalue("edit") or ""
+local edit_code = ""
+local edit_name = ""
+local edit_duration = "1440"
+local edit_price = "0"
+local edit_reusable = "0"
+local edit_datalimit = "0"
+
+if edit_id ~= "" then
+    local f = io.open("/data/voucher.json", "r")
+    if f then
+        local data = f:read("*a")
+        f:close()
+        local vouchers = json.parse(data)
+        if vouchers then
+            for _, v in ipairs(vouchers) do
+                if tostring(v.id) == edit_id then
+                    edit_code = v.code or ""
+                    edit_name = v.name or ""
+                    edit_duration = tostring(v.duration or 1440)
+                    edit_price = tostring(v.price or 0)
+                    edit_reusable = v.is_reusable and "1" or "0"
+                    edit_datalimit = tostring(v.data_limit or 0)
+                    break
+                end
+            end
+        end
+    end
+end
+
+local edit_dur_val, edit_dur_unit = split_duration(edit_duration)
+
+m = Map("openlink", translate("OpenLink Captive Portal"),
+    translate("Configure the captive portal, network interface, timeouts, firewall, and vouchers."))
+
+-- Display voucher operation feedback after redirect.
+local notice_status = luci.http.formvalue("ol_status") or ""
+local notice_message = luci.http.formvalue("ol_message") or ""
+
+if notice_status == "success" or notice_status == "error" then
+    local notice_sec = m:section(SimpleSection)
+    local notice = notice_sec:option(DummyValue, "_voucher_notice", "")
+    notice.rawhtml = true
+    notice.cfgvalue = function()
+        local color = notice_status == "success" and "#18794e" or "#b42318"
+        local title = notice_status == "success" and "Success" or "Error"
+        local message = tostring(notice_message)
+            :gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+            :gsub('"', "&quot;"):gsub("'", "&#39;")
+        return '<div role="status" style="padding:12px;margin:8px 0;border-left:4px solid ' ..
+            color .. ';background:var(--background-color);">' ..
+            '<strong>' .. title .. ':</strong> ' .. message .. '</div>'
+    end
+end
+
+-- Top Level Admin Button (Reduced gap, clickable URL with explicit color)
+local admin_sec = m:section(SimpleSection)
+local admin_btn = admin_sec:option(DummyValue, "_admin_top", "")
+admin_btn.rawhtml = true
+admin_btn.cfgvalue = function()
+    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
+    local port = uci:get("openlink", "settings", "port") or "7891"
+    return '<div style="margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--border-color); width: 100%;">' ..
+           '<a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" class="btn cbi-button cbi-button-positive" style="font-size: 1.1em; padding: 8px 16px; font-weight: bold;">' .. translate("Open Admin Panel") .. '</a>' ..
+           '<p class="cbi-value-description" style="margin-top: 5px; font-size: 1em;">URL: <a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">http://' .. ip .. ':' .. port .. '/admin/</code></a></p></div>'
+end
+
+s = m:section(TypedSection, "settings")
+s.anonymous = true
+s.addremove = false
+
+-- ==========================================
+-- TAB 1: General Settings
+-- ==========================================
+s:tab("general", translate("General Settings"))
+
+o = s:taboption("general", Flag, "enabled", translate("Enable Portal"))
+o.rmempty = false; o.retain = true
+
+-- Shared administrator credential.
+-- Never read the stored credential into the browser form or UCI.
+local pending_admin_password = nil
+
+o = s:taboption("general", Value, "_admin_password", translate("Admin Password"))
+o.password = true
+o.rmempty = true
+o.description = translate(
+    "Leave blank to keep the current password. A new password must be 12–72 bytes."
+)
+
+o.cfgvalue = function(self, section)
+    return nil
+end
+
+-- Validate and stage the value only. The backend is updated later, after
+-- the complete CBI form has passed validation.
+o.write = function(self, section, value)
+    if type(value) ~= "string" or #value < 12 or #value > 72 then
+        self:add_error(section, "invalid",
+            translate("Password must be between 12 and 72 bytes."))
+        return false
+    end
+
+    if value:find("[\r\n]") then
+        self:add_error(section, "invalid",
+            translate("Password cannot contain line breaks."))
+        return false
+    end
+
+    pending_admin_password = value
+    return true
+end
+
+o = s:taboption("general", Value, "port", translate("Portal Port"))
+o.default = "7891"; o.datatype = "port"; o.retain = true
+
+o = s:taboption("general", ListValue, "theme", translate("Portal Theme"))
+o:value("default", translate("Default Theme"))
+o:value("modern", translate("Modern Theme"))
+o:value("corporate", translate("Corporate Theme"))
+o:value("music", translate("Music Theme"))
+o.default = "modern"; o.retain = true
+
+o = s:taboption("general", DummyValue, "_hdr_timeout", "")
+o.rawhtml = true
+o.cfgvalue = function() return '<h3 style="border-bottom:1px solid var(--border-color); margin-top:20px; padding-bottom:5px;">' .. translate("Timeouts & Limits") .. '</h3>' end
+
+o = s:taboption("general", Value, "authidletimeout", translate("Inactivity Timeout (mins)"))
+o.default = "120"; o.datatype = "range(1, 1440)"; o.retain = true
+o = s:taboption("general", Value, "sessiontimeout", translate("Forced Session Timeout (mins)"))
+o.default = "1440"; o.datatype = "range(1, 10080)"; o.retain = true
+o = s:taboption("general", Value, "preauthidletimeout", translate("Pre-Auth Idle Timeout (mins)"))
+o.default = "30"; o.datatype = "range(1, 1440)"; o.retain = true
+o = s:taboption("general", Value, "checkinterval", translate("Check Interval (secs)"))
+o.default = "60"; o.datatype = "range(10, 3600)"; o.retain = true
+o = s:taboption("general", Value, "maxclients", translate("Max Concurrent Clients"))
+o.default = "250"; o.datatype = "range(1, 1000)"; o.retain = true
+o = s:taboption("general", Value, "leasetime", translate("DHCP Lease Time"))
+o.default = "12h"; o.retain = true
+o = s:taboption("general", Flag, "disable_ipv6", translate("Disable IPv6 on Portal Interface"))
+o.default = "1"; o.retain = true
+
+o = s:taboption("general", DummyValue, "_hdr_dhcp", "")
+o.rawhtml = true
+o.cfgvalue = function() return '<h3 style="border-bottom:1px solid var(--border-color); margin-top:20px; padding-bottom:5px;">' .. translate("DHCP & Firewall") .. '</h3>' end
+
+o = s:taboption("general", Flag, "dhcp_enabled", translate("Enable DHCP Server"))
+o.default = "1"; o.retain = true
+o = s:taboption("general", Value, "dhcp_start", translate("DHCP Start IP"))
+o.default = "192.168.254.100"; o.datatype = "ipaddr"; o:depends("dhcp_enabled", "1"); o.retain = true
+o = s:taboption("general", Value, "dhcp_limit", translate("DHCP Limit"))
+o.default = "150"; o.datatype = "range(1, 250)"; o:depends("dhcp_enabled", "1"); o.retain = true
+o = s:taboption("general", Value, "dns1", translate("Primary DNS"))
+o.default = "8.8.8.8"; o.datatype = "ipaddr"; o.retain = true
+o = s:taboption("general", Value, "dns2", translate("Secondary DNS"))
+o.default = "8.8.4.4"; o.datatype = "ipaddr"; o.retain = true
+o = s:taboption("general", Flag, "fw_forward", translate("Allow Forwarding to WAN"))
+o.default = "1"; o.retain = true
+
+-- ==========================================
+-- TAB 2: Network & Wireless
+-- ==========================================
+s:tab("network", translate("Network & Wireless"))
+
+o = s:taboption("network", Flag, "auto_bridge", translate("Auto-Create Bridge Interface"))
+o.default = "1"; o.retain = true
+o = s:taboption("network", Value, "interface", translate("Gateway Interface"))
+o.default = "br-voucher"; o.rmempty = false; o.retain = true
+o = s:taboption("network", Value, "portal_ip", translate("Portal IP Address"))
+o.default = "192.168.254.1"; o.datatype = "ipaddr"; o.retain = true
+o = s:taboption("network", Value, "netmask", translate("Subnet Mask"))
+o.default = "255.255.255.0"; o.datatype = "ipaddr"; o.retain = true
+
+o = s:taboption("network", Flag, "voucher_2g", translate("Enable 2.4 GHz SSID"))
+o.default = "1"; o.retain = true
+o = s:taboption("network", Value, "voucher_ssid_2g", translate("2.4 GHz SSID Name"))
+o.default = "OpenLink_Voucher_2G"; o:depends("voucher_2g", "1"); o.rmempty = false; o.retain = true
+
+o = s:taboption("network", Flag, "voucher_5g", translate("Enable 5 GHz SSID"))
+o.default = "1"; o.retain = true
+o = s:taboption("network", Value, "voucher_ssid_5g", translate("5 GHz SSID Name"))
+o.default = "OpenLink_Voucher_5G"; o:depends("voucher_5g", "1"); o.rmempty = false; o.retain = true
+
+o = s:taboption("network", ListValue, "voucher_encryption", translate("Wireless Security"))
+o:value("none", translate("None (Open)"))
+o:value("psk2", translate("WPA2-PSK"))
+o:value("sae", translate("WPA3-SAE"))
+o.default = "psk2"; o.rmempty = false; o.retain = true
+o = s:taboption("network", Value, "voucher_key_2g", translate("2.4 GHz Password"))
+o.password = true; o:depends("voucher_encryption", "psk2"); o:depends("voucher_encryption", "sae"); o.retain = true
+o = s:taboption("network", Value, "voucher_key_5g", translate("5 GHz Password"))
+o.password = true; o:depends("voucher_encryption", "psk2"); o:depends("voucher_encryption", "sae"); o.retain = true
+
+o = s:taboption("network", Value, "download_limit", translate("Download Limit (kbit/s, 0 = unlimited)"))
+o.default = "0"; o.datatype = "uinteger"; o.retain = true
+o = s:taboption("network", Value, "upload_limit", translate("Upload Limit (kbit/s, 0 = unlimited)"))
+o.default = "0"; o.datatype = "uinteger"; o.retain = true
+
+-- ==========================================
+-- TAB 3: Free Internet Trial
+-- ==========================================
+s:tab("trial", translate("Free Internet Trial"))
+
+o = s:taboption("trial", Flag, "free_trial_enabled", translate("Enable Free Internet Trial"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Allow each new browser identity to claim one free trial. Disabling this blocks new trial claims.")
+
+o = s:taboption("trial", Value, "free_trial_duration", translate("Trial Duration (minutes)"))
+o.default = "5"; o.datatype = "range(1, 35791394)"; o.rmempty = false; o.retain = true
+
+o = s:taboption("trial", Value, "free_trial_upload_rate", translate("Trial Upload Limit (kbit/s, 0 = unlimited)"))
+o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
+
+o = s:taboption("trial", Value, "free_trial_download_rate", translate("Trial Download Limit (kbit/s, 0 = unlimited)"))
+o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
+
+-- ==========================================
+-- TAB 4: Provider Contact Pass
+-- ==========================================
+s:tab("provider_pass", translate("Provider Contact Pass"))
+
+o = s:taboption("provider_pass", Flag, "provider_pass_enabled", translate("Enable Provider Contact Pass"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Allow a browser identity to claim a separate general-internet pass. This is independent of vouchers and the free trial.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_duration", translate("Provider Pass Duration (minutes)"))
+o.default = "5"; o.datatype = "range(1, 35791394)"; o.rmempty = false; o.retain = true
+
+o = s:taboption("provider_pass", ListValue, "provider_pass_renewal", translate("Renewal Policy"))
+o:value("once", translate("Once (lifetime)"))
+o:value("daily", translate("Once per local calendar day"))
+o:value("monthly", translate("Once per local calendar month"))
+o:value("yearly", translate("Once per local calendar year"))
+o.default = "once"; o.rmempty = false; o.retain = true
+o.description = translate("Renewal periods use the router's local date and time.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_upload_rate", translate("Provider Pass Upload Limit (kbit/s)"))
+o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
+o.description = translate("A positive limit is required. Zero/unlimited is not allowed for this pass.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_download_rate", translate("Provider Pass Download Limit (kbit/s)"))
+o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
+o.description = translate("A positive limit is required. Configure both upload and download limits before enabling the pass.")
+
+-- ==========================================
+-- TAB 5: Provider Information & Payments
+-- ==========================================
+s:tab("provider_info", translate("Provider Information & Payments"))
+
+o = s:taboption("provider_info", Flag, "provider_info_enabled", translate("Display Provider Contact Information"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Show the provider details below on the customer portal.")
+
+o = s:taboption("provider_info", Value, "provider_business_name", translate("Provider / Business Name"))
+o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_contact_email", translate("Contact Email"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_contact_phone", translate("Contact Phone"))
+o.maxlength = 64; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_whatsapp", translate("WhatsApp Contact"))
+o.maxlength = 64; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Flag, "provider_payment_enabled", translate("Display Manual Payment Details"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Display the payment details below as manual instructions only. No automatic payment verification is performed.")
+
+o = s:taboption("provider_info", Value, "provider_bkash", translate("bKash Payment Details"))
+o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_nagad", translate("Nagad Payment Details"))
+o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_rocket", translate("Rocket Payment Details"))
+o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", TextValue, "provider_payment_instructions", translate("Manual Payment Instructions"))
+o.rows = 4; o.wrap = "soft"; o.rmempty = true; o.retain = true
+o.description = translate("Optional instructions for customers. Text is displayed as plain text, not interpreted as HTML.")
+
+-- ==========================================
+-- TAB 6: Vouchers List
+-- ==========================================
+s:tab("vouchers_list", translate("Vouchers List"))
+
+o = s:taboption("vouchers_list", DummyValue, "_auto_switch", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    if edit_id ~= "" then
+        return '<script>document.addEventListener("DOMContentLoaded",function(){var tabs=document.querySelectorAll(".cbi-tabmenu li a");for(var i=0;i<tabs.length;i++){if(tabs[i].innerHTML.indexOf("Voucher Management")>-1){tabs[i].click();break;}}});</script>'
+    end
+    return ""
+end
+
+o = s:taboption("vouchers_list", DummyValue, "_table", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local f = io.open("/data/voucher.json", "r")
+    local vouchers = {}
+    if f then
+        local data = f:read("*a")
+        f:close()
+        vouchers = json.parse(data) or {}
+    end
+
+    local vouchers_json = json.stringify(vouchers)
+
+    local js = string.format([[
+    <script>
+    var allVouchers = %s;
+    function submitOpenLinkAction(fields) {
+        var tokenNode = document.querySelector('input[name="token"]');
+        if (!tokenNode || !tokenNode.value) {
+            alert('Your LuCI session token is missing. Reload this page and try again.');
+            return false;
+        }
+
+        var form = document.createElement('form');
+        form.method = 'POST';
+        form.action = window.location.pathname + window.location.search;
+
+        var addField = function(name, value) {
+            var input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = String(value);
+            form.appendChild(input);
+        };
+
+        addField('token', tokenNode.value);
+        addField('cbi.submit', '1');
+        Object.keys(fields).forEach(function(key) {
+            addField(key, fields[key]);
+        });
+
+        document.body.appendChild(form);
+        form.submit();
+        return true;
+    }
+
+    function doUpdateVoucher() {
+        var editField = function(key) {
+            var name = 'cbid.openlink.settings.' + key;
+            var e = document.querySelector('[name="' + name + '"]');
+            if (!e) throw new Error('Missing edit field: ' + key);
+            return e.value;
+        };
+
+        try {
+            var p = new URLSearchParams(window.location.search);
+            var id = p.get('edit') || editField('action_edit_id');
+
+            if (!/^[1-9][0-9]*$/.test(id))
+                throw new Error('Invalid voucher ID');
+
+            var duration = editField('action_edit_duration_val');
+            var unit = editField('action_edit_duration_unit');
+            var dataLimit = editField('action_edit_datalimit');
+            var price = editField('action_edit_price');
+            var reusable = editField('action_edit_reusable');
+
+            if (!/^[1-9][0-9]*$/.test(duration) ||
+                !/^[0-9]+$/.test(dataLimit) ||
+                !/^(0|[0-9]+)(\.[0-9]+)?$/.test(price) ||
+                !/^[01]$/.test(reusable))
+                throw new Error('Please enter valid voucher values');
+
+            submitOpenLinkAction({
+                do_update_voucher: '1',
+                v_id: id,
+                v_code: editField('action_edit_code'),
+                v_name: editField('action_edit_name'),
+                v_dur_val: duration,
+                v_dur_unit: unit,
+                v_dl: dataLimit,
+                v_price: price,
+                v_reusable: reusable
+            });
+        } catch (e) {
+            alert('Voucher update not submitted: ' + e.message);
+        }
+    }
+
+    function doCreateVouchers() {
+        var g = function(n) {
+            var e = document.querySelector('[name="' + n + '"]');
+            return e ? e.value : '';
+        };
+        submitOpenLinkAction({
+            do_create_vouchers: '1',
+            c_count: g('c_count') || g('cbid.openlink.settings.action_count') || '10',
+            c_dur_val: g('c_dur_val') || g('cbid.openlink.settings.action_duration_val') || '1',
+            c_dur_unit: g('c_dur_unit') || g('cbid.openlink.settings.action_duration_unit') || 'days',
+            c_dl: g('c_dl') || g('cbid.openlink.settings.action_datalimit') || '0',
+            c_price: g('c_price') || g('cbid.openlink.settings.action_price') || '0',
+            c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0'
+        });
+    }
+    function getDurationStr(mins) {
+        if (mins >= 525600) return (mins / 525600).toFixed(1) + ' years';
+        if (mins >= 43200) return (mins / 43200).toFixed(1) + ' months';
+        if (mins >= 1440) return (mins / 1440).toFixed(1) + ' days';
+        if (mins >= 60) return (mins / 60).toFixed(1) + ' hours';
+        return mins + ' min';
+    }
+    function toggleAll(source) {
+        var checkboxes = document.querySelectorAll('.vchk');
+        for(var i=0; i<checkboxes.length; i++) { checkboxes[i].checked = source.checked; }
+    }
+    function getSelected() {
+        var selected = [];
+        var checkboxes = document.querySelectorAll('.vchk:checked');
+        for(var i=0; i<checkboxes.length; i++) { selected.push(checkboxes[i].value); }
+        return selected;
+    }
+    function deleteSelected() {
+        var selected = getSelected();
+        if (selected.length === 0) { alert('No vouchers selected'); return; }
+        if (confirm('Delete ' + selected.length + ' vouchers?')) {
+            submitOpenLinkAction({ batch_delete: selected.join(',') });
+        }
+    }
+    function deleteVoucher(id) {
+        if (confirm('Are you sure you want to delete this voucher?')) {
+            submitOpenLinkAction({ delete: String(id) });
+        }
+    }
+    function printVoucher(id, code, name, duration) {
+        var url = "http://" + window.location.hostname + ":7891/?voucher=" + code;
+        var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=" + encodeURIComponent(url) + "&color=000000";
+        var w = window.open('', '_blank');
+        w.document.write('<html><head><title>Voucher - ' + code + '</title><style>body { font-family: sans-serif; text-align: center; padding: 20px; } .qr { margin: 20px; }</style></head><body>');
+        w.document.write('<h2>OpenLink Voucher</h2>');
+        w.document.write('<p><strong>Serial Number:</strong> #' + id + '</p>');
+        w.document.write('<p><strong>Code:</strong> ' + code + '</p>');
+        w.document.write('<p><strong>Name:</strong> ' + name + '</p>');
+        w.document.write('<p><strong>Duration:</strong> ' + getDurationStr(duration) + '</p>');
+        w.document.write('<div class="qr"><img src="' + qrUrl + '" /></div>');
+        w.document.write('<p>Scan to Connect</p>');
+        w.document.write('</body></html>');
+        w.document.close();
+        setTimeout(function() { w.print(); }, 500);
+    }
+    function printSelected() {
+        var selected = getSelected();
+        if (selected.length === 0) { alert('No vouchers selected'); return; }
+        var toPrint = allVouchers.filter(function(v) { return selected.includes(v.id.toString()); });
+        generatePrintWindow(toPrint);
+    }
+    function generatePrintWindow(vouchers) {
+        var w = window.open('', '_blank');
+        w.document.write('<html><head><title>Print Vouchers</title><style>');
+        w.document.write('@page { margin: 10mm; } ');
+        w.document.write('body { font-family: sans-serif; margin: 0; padding: 0; } ');
+        w.document.write('.grid { display: flex; flex-wrap: wrap; gap: 5mm; justify-content: flex-start; } ');
+        w.document.write('.voucher { width: 55mm; height: 55mm; page-break-inside: avoid; text-align: center; box-sizing: border-box; padding: 2mm; border: 1px dotted #ddd; } ');
+        w.document.write('h5 { font-size: 10pt; margin: 0 0 2mm 0; color: #000; } ');
+        w.document.write('p { font-size: 8pt; margin: 1mm 0; color: #000; } ');
+        w.document.write('img { width: 30mm; height: 30mm; } ');
+        w.document.write('</style></head><body><div class="grid">');
+        vouchers.forEach(function(v) {
+            var url = "http://" + window.location.hostname + ":7891/?voucher=" + v.code;
+            var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=" + encodeURIComponent(url) + "&color=000000";
+            w.document.write('<div class="voucher">');
+            w.document.write('<h5>OpenLink Voucher #' + v.id + '</h5>');
+            w.document.write('<img src="' + qrUrl + '" />');
+            w.document.write('<p style="font-weight:bold; font-size:10pt;">' + v.code + '</p>');
+            w.document.write('<p>' + getDurationStr(v.duration) + '</p>');
+            w.document.write('</div>');
+        });
+        w.document.write('</div></body></html>');
+        w.document.close();
+        setTimeout(function() { w.print(); }, 800);
+    }
+    </script>
+    ]], vouchers_json)
+
+    local html = '<div style="width:100%;">' ..
+                 js ..
+                 '<div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center;">' ..
+                 '<button type="button" onclick="printSelected()" class="btn cbi-button cbi-button-action" style="padding: 6px 12px; font-size: 0.9em;">Print Selected</button>' ..
+                 '<button type="button" onclick="deleteSelected()" class="btn cbi-button cbi-button-remove" style="padding: 6px 12px; font-size: 0.9em;">Delete Selected</button>' ..
+                 '</div>' ..
+                 '<div style="overflow-x:auto; width: 100%;">' ..
+                 '<table class="table cbi-section-table" style="width:100%; border-collapse:collapse; text-align:left;">' ..
+                 '<tr class="tr cbi-rowstyle-1">' ..
+                 '<th class="th" style="padding:10px; width:30px;"><input type="checkbox" onclick="toggleAll(this)"/></th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("ID") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Code") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Name") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Duration") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Data Limit") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Type") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Status") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Expiry") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Created") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Actions") .. '</th>' ..
+                 '</tr>'
+
+    if #vouchers > 0 then
+        for _, v in ipairs(vouchers) do
+            local dur = v.duration or 0
+            local dur_str
+            if dur >= 525600 then dur_str = string.format("%.1f years", dur/525600)
+            elseif dur >= 43200 then dur_str = string.format("%.1f months", dur/43200)
+            elseif dur >= 1440 then dur_str = string.format("%.1f days", dur/1440)
+            elseif dur >= 60 then dur_str = string.format("%.1f hours", dur/60)
+            else dur_str = dur .. " min" end
+            local dl = v.data_limit or 0
+            local dl_str = dl == 0 and translate("Unlimited") or (dl .. " MB")
+            local status = v.is_used and '<span style="color:#e74c3c; font-weight:bold;">' .. translate("Used") .. '</span>' or '<span style="color:#2ecc71; font-weight:bold;">' .. translate("Unused") .. '</span>'
+
+            local expiry = v.expiration
+            if expiry == "0001-01-01T00:00:00Z" or not expiry then
+                local created = v.created_at
+                if created and created ~= "" then
+                    local y, mo, d, h, mi, s = created:match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+                    if y then
+                        local created_time = os.time({year=tonumber(y), month=tonumber(mo), day=tonumber(d), hour=tonumber(h), min=tonumber(mi), sec=tonumber(s)})
+                        local expire_time = created_time + (v.duration or 0) * 60
+                        expiry = os.date("%Y-%m-%d", expire_time)
+                    else
+                        expiry = translate("Never")
+                    end
+                else
+                    expiry = translate("Never")
+                end
+            else
+                expiry = expiry:sub(1, 10)
+            end
+
+            local created = v.created_at and v.created_at:sub(1, 10) or "N/A"
+
+            html = html .. '<tr class="tr">' ..
+                   '<td class="td" style="padding:10px;"><input type="checkbox" class="vchk" value="' .. (v.id or "") .. '"/></td>' ..
+                   '<td class="td" style="padding:10px;">' .. (v.id or "?") .. '</td>' ..
+                   '<td class="td" style="padding:10px; font-family:monospace;">' .. (v.code or "?") .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. (v.name or "?") .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. dur_str .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. dl_str .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. (v.is_reusable and translate("Reusable") or translate("Single Use")) .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. status .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. expiry .. '</td>' ..
+                   '<td class="td" style="padding:10px;">' .. created .. '</td>' ..
+                   '<td class="td" style="padding:10px; white-space:nowrap;">' ..
+                   '<button type="button" onclick="printVoucher(\'' .. (v.id or "") .. '\', \'' .. (v.code or "") .. '\', \'' .. (v.name or "") .. '\', \'' .. tostring(v.duration or 0) .. '\')" class="btn cbi-button cbi-button-action" style="padding:4px 8px;font-size:0.85em;margin-right:4px;">Print</button>' ..
+                   '<a href="?edit=' .. (v.id or "0") .. '&t=' .. math.random(100000, 999999) .. '" class="btn cbi-button cbi-button-action" style="padding:4px 8px;font-size:0.85em;margin-right:4px;">Edit</a>' ..
+                   '<button type="button" onclick="deleteVoucher(' .. tostring(tonumber(v.id) or 0) .. ')" class="btn cbi-button cbi-button-remove" style="padding:4px 8px;font-size:0.85em;">Del</button>' ..
+                   '</td></tr>'
+        end
+    else
+        html = html .. '<tr><td colspan="10" style="text-align:center; padding:20px;">' .. translate("No vouchers found.") .. '</td></tr>'
+    end
+    html = html .. '</table></div></div>'
+    return html
+end
+
+-- ==========================================
+-- TAB 4: Voucher Management
+-- ==========================================
+s:tab("vouchers_mgmt", translate("Voucher Management"))
+
+if edit_id ~= "" then
+    o = s:taboption("vouchers_mgmt", DummyValue, "_edit_info", "")
+    o.rawhtml = true
+    o.cfgvalue = function()
+        local f = io.open("/data/voucher.json", "r")
+        if not f then return "" end
+        local data = f:read("*a")
+        f:close()
+        local vouchers = json.parse(data)
+        if not vouchers then return "" end
+        for _, v in ipairs(vouchers) do
+            if tostring(v.id) == edit_id then
+                local dur = v.duration or 0
+                local dl = v.data_limit or 0
+                return '<div style="padding:15px;background:rgba(0,100,200,0.08);border-radius:5px;margin-bottom:15px;">' ..
+                    '<h4 style="margin-top:0;">' .. translate("Editing Voucher ID") .. ' ' .. edit_id .. '</h4>' ..
+                    '<table class="table" style="width:100%;">' ..
+                    '<tr><td><b>' .. translate("Code") .. ':</b></td><td style="font-family:monospace;">' .. (v.code or "") .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Name") .. ':</b></td><td>' .. (v.name or "") .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Current Duration") .. ':</b></td><td>' .. dur .. ' minutes (' .. string.format("%.1f", dur/1440) .. ' days)</td></tr>' ..
+                    '<tr><td><b>' .. translate("Current Data Limit") .. ':</b></td><td>' .. (dl == 0 and translate("Unlimited") or (dl .. " MB")) .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Status") .. ':</b></td><td>' .. (v.is_used and translate("Used") or translate("Unused")) .. '</td></tr>' ..
+                    '</table></div>'
+            end
+        end
+        return ""
+    end
+end
+
+o = s:taboption("vouchers_mgmt", DummyValue, "_hdr_edit", "")
+o.rawhtml = true
+o.cfgvalue = function() return '<h3 style="border-bottom:1px solid var(--border-color); margin-top:20px; padding-bottom:5px;">' .. translate("Edit Voucher") .. '</h3>' end
+
+-- These are transient edit controls, not persistent OpenLink UCI settings.
+-- Always display the values loaded from the voucher selected by ?edit=ID.
+-- Do not let CBI restore or save stale action_edit_* values.
+local function set_edit_value(option, value)
+    option.cfgvalue = function(self, section)
+        return value
+    end
+    option.write = function(self, section, value)
+        -- Intentionally do not persist transient edit controls to UCI.
+    end
+end
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_id", translate("Voucher ID to Edit"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_id)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_code", translate("New Code (leave blank to keep)"))
+set_edit_value(o, edit_code)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_name", translate("New Name (leave blank to keep)"))
+set_edit_value(o, edit_name)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_duration_val", translate("New Duration"))
+o.datatype = "uinteger"
+set_edit_value(o, tostring(edit_dur_val))
+
+o = s:taboption("vouchers_mgmt", ListValue, "action_edit_duration_unit", translate("Unit"))
+o:value("minutes", "Minutes"); o:value("hours", "Hours"); o:value("days", "Days"); o:value("months", "Months")
+o:value("years", "Years")
+set_edit_value(o, edit_dur_unit)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_datalimit", translate("New Data Limit (MB, 0 = unlimited)"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_datalimit)
+o.description = translate("Non-zero per-voucher data limits are enforced by OpenLink using nftables quotas. Set 0 for unlimited.")
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price ($)"))
+o.datatype = "ufloat"
+set_edit_value(o, edit_price)
+
+o = s:taboption("vouchers_mgmt", ListValue, "action_edit_reusable", translate("Voucher Type"))
+o:value("0", translate("Single Use"))
+o:value("1", translate("Reusable"))
+set_edit_value(o, edit_reusable)
+
+o = s:taboption("vouchers_mgmt", DummyValue, "_edit_btn", translate("Update Voucher"))
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<button type="button" onclick="doUpdateVoucher()" class="cbi-button cbi-button-action" style="padding:6px 16px; cursor:pointer;">' .. translate("Update Voucher") .. '</button>'
+end
+
+
+o = s:taboption("vouchers_mgmt", DummyValue, "_hdr_create", "")
+o.rawhtml = true
+o.cfgvalue = function() return '<h3 style="border-bottom:1px solid var(--border-color); margin-top:30px; padding-bottom:5px;">' .. translate("Create Vouchers") .. '</h3>' end
+
+o = s:taboption("vouchers_mgmt", Value, "action_count", translate("Number to Create")); o.retain = true
+o.default = "10"; o.datatype = "range(1, 100)"
+
+o = s:taboption("vouchers_mgmt", Value, "action_duration_val", translate("Duration")); o.retain = true
+o.default = "1"; o.datatype = "uinteger"
+o = s:taboption("vouchers_mgmt", ListValue, "action_duration_unit", translate("Unit")); o.retain = true
+o:value("minutes", "Minutes"); o:value("hours", "Hours"); o:value("days", "Days"); o:value("months", "Months")
+o:value("years", "Years")
+o.default = "days"
+
+o = s:taboption("vouchers_mgmt", Value, "action_datalimit", translate("Data Limit per Voucher (MB, 0 = unlimited)")); o.retain = true
+o.default = "0"; o.datatype = "uinteger"
+o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price ($)")); o.retain = true
+o.default = "0"; o.datatype = "ufloat"
+
+o = s:taboption("vouchers_mgmt", ListValue, "action_reusable", translate("Voucher Type")); o.retain = true
+o:value("0", translate("Single Use"))
+o:value("1", translate("Reusable"))
+o.default = "0"
+o.description = translate("Applies to all vouchers in this batch.")
+
+o = s:taboption("vouchers_mgmt", DummyValue, "_create_btn", translate("Create Vouchers"))
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<button type="button" onclick="doCreateVouchers()" class="cbi-button cbi-button-action" style="padding:6px 16px; cursor:pointer;">' .. translate("Create Vouchers") .. '</button>'
+end
+
+
+o = s:taboption("vouchers_mgmt", DummyValue, "_hdr_delete", "")
+o.rawhtml = true
+o.cfgvalue = function() return '<h3 style="border-bottom:1px solid var(--border-color); margin-top:30px; padding-bottom:5px;">' .. translate("Delete Vouchers by Range") .. '</h3>' end
+
+o = s:taboption("vouchers_mgmt", Value, "action_delete_start", translate("Start Voucher ID")); o.retain = true
+o.datatype = "uinteger"
+o = s:taboption("vouchers_mgmt", Value, "action_delete_end", translate("End Voucher ID")); o.retain = true
+o.datatype = "uinteger"
+o.description = translate("To delete a single voucher, enter its ID in 'Start ID' and leave 'End ID' blank. To delete a batch, enter the first and last IDs.")
+
+o = s:taboption("vouchers_mgmt", Button, "_delete_btn", translate("Delete Range")); o.retain = true
+o.inputstyle = "remove"
+o.write = function(self, section)
+    local start_id = tonumber(self.map:get(section, "action_delete_start"))
+    local end_id = tonumber(self.map:get(section, "action_delete_end"))
+    if start_id then
+        if not end_id then end_id = start_id end -- Single ID fallback
+        if start_id <= end_id and (end_id - start_id) < 500 then
+            for i = start_id, end_id do
+                luci.sys.exec("/usr/libexec/openlink-voucher delete " .. i .. " >/dev/null 2>&1")
+            end
+        end
+    end
+end
+
+-- ==========================================
+-- TAB 5: Help & Documentation
+-- ==========================================
+s:tab("help", translate("Help & Documentation"))
+
+o = s:taboption("help", DummyValue, "_qr", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
+    local port = uci:get("openlink", "settings", "port") or "7891"
+    local url = "http://" .. ip .. ":" .. port .. "/"
+    return '<div style="text-align:center; padding:15px; margin-bottom:20px; background:var(--background-color-high); border-radius:8px; border:1px solid var(--border-color);">' ..
+           '<h4 style="margin-top:0; color:var(--text-color-high);">' .. translate("Portal Access QR Code") .. '</h4>' ..
+           '<img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=' .. url .. '" alt="QR Code" style="background:white; padding:10px; border-radius:8px; width:120px; height:120px;"/>' ..
+           '<p style="margin-top:10px; font-size:0.9em;">' .. translate("Scan to open the Captive Portal Login Page") .. '</p></div>'
+end
+
+o = s:taboption("help", DummyValue, "_help", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
+    local port = uci:get("openlink", "settings", "port") or "7891"
+    local url = "http://" .. ip .. ":" .. port .. "/admin/"
+    return string.format([[
+    <div style="padding: 20px; line-height: 1.8; background: var(--background-color-high); border-radius: 8px; border: 1px solid var(--border-color);">
+        <h2 style="margin-top:0; color: var(--text-color-high);">OpenLink Captive Portal Setup Guide</h2>
+        <p>This application configures your router to provide a secure, isolated guest network that redirects clients to a voucher login page.</p>
+
+        <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">1. Network & Wireless</h3>
+        <ul style="margin-left: 20px;">
+            <li><b>Auto-Create Bridge:</b> Automatically creates the bridge interface (<code style="color: var(--text-color-high);">br-voucher</code>) and assigns the IP.</li>
+            <li><b>Portal IP Address:</b> The gateway IP for the isolated guest network (e.g., <a href="http://%s/" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a>).</li>
+            <li><b>Wireless Passwords:</b> Set separate passwords for 2.4 GHz and 5 GHz networks.</li>
+            <li><b>Bandwidth Limits:</b> Set aggregate download and upload limits in kbit/s (0 = unlimited). These are global limits per interface.</li>
+        </ul>
+
+        <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">2. Timeouts, DHCP & Firewall</h3>
+        <ul style="margin-left: 20px;">
+            <li>Configures the DHCP server to assign IPs to clients (e.g., starting at <code style="color: var(--text-color-high);">192.168.254.100</code>).</li>
+            <li>Creates an isolated firewall zone for the network (<code style="color: var(--text-color-high);">voucher</code>) with masquerading enabled, allowing clients to access the internet while blocking access to your main LAN.</li>
+        </ul>
+
+        <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">3. Vouchers</h3>
+        <ul style="margin-left: 20px;">
+            <li><b>Create:</b> Generate multiple vouchers at once. You can set the voucher type to Single Use or Reusable.</li>
+            <li><b>Edit:</b> Change the code, name, or duration of an existing voucher.</li>
+            <li><b>Print/PDF:</b> In the Vouchers List, select vouchers and click "Print Selected" to generate low-ink, compact QR codes for printing.</li>
+            <li><b>Delete:</b> Revoke vouchers individually or in batches by range.</li>
+            <li><i>Non-zero per-voucher data limits are enforced by OpenLink using nftables quotas; 0 means unlimited.</i></li>
+        </ul>
+
+        <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">4. Admin Panel</h3>
+        <p>Click the <b>Open Admin Panel</b> button at the top of this page.</p>
+        <p><b>URL:</b> <a href="%s" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a></p>
+        <p><a href="%s" target="_blank" class="btn cbi-button cbi-button-positive">Open Admin Panel</a></p>
+        <p>Log in with the admin password set in the General Settings tab.</p>
+    </div>
+    ]], ip, ip, url, url, url)
+end
+
+o = s:taboption("help", DummyValue, "_admin_qr_section", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<div style="text-align:center; margin-top:30px; padding:20px; border:1px solid #ccc; border-radius:8px;"><h3>Admin Panel QR Code</h3><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=http%3A%2F%2F192.168.254.1%3A7891%2Fadmin%2F" style="width:200px; height:200px; background:white; padding:10px;" /><p>Scan to open the Admin Login Page</p></div>'
+end
+
+
+
+if edit_id and edit_id ~= "" and m and m.render then
+    local __orig = m.render
+    m.render = function(self, ...)
+        local r = __orig(self, ...)
+        luci.http.write([[
+<script>setTimeout(function(){
+  var tabs = document.querySelectorAll('li[data-tab="vouchers_mgmt"] a');
+  if (tabs.length > 0) tabs[0].click();
+}, 300);</script>
+]])
+        return r
+    end
+end
+
+
+return m

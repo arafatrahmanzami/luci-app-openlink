@@ -1,0 +1,196 @@
+#!/usr/bin/lua
+local uci_model = require "luci.model.uci"
+local uci = uci_model.cursor()
+local util = require "luci.util"
+
+local function get_status()
+    local f = io.open("/var/run/voucher.pid", "r")
+    if f then f:close() return { status = "running" } end
+    return { status = "stopped" }
+end
+
+-- Never expose credentials through the generic RPCD configuration API.
+local hidden_config_keys = {
+    admin_pass = true,
+    voucher_key_2g = true,
+    voucher_key_5g = true
+}
+
+-- Only ordinary OpenLink settings may be changed through this RPCD method.
+local writable_config_keys = {
+    enabled = true,
+    port = true,
+    theme = true,
+    auto_bridge = true,
+    interface = true,
+    portal_ip = true,
+    netmask = true,
+    voucher_2g = true,
+    voucher_ssid_2g = true,
+    voucher_5g = true,
+    voucher_ssid_5g = true,
+    voucher_encryption = true,
+    download_limit = true,
+    upload_limit = true,
+    authidletimeout = true,
+    sessiontimeout = true,
+    preauthidletimeout = true,
+    checkinterval = true,
+    maxclients = true,
+    leasetime = true,
+    disable_ipv6 = true,
+    dhcp_enabled = true,
+    dhcp_start = true,
+    dhcp_limit = true,
+    dns1 = true,
+    dns2 = true,
+    fw_forward = true
+}
+
+local function get_config()
+    local c = {}
+    uci:foreach("openlink", "settings", function(section)
+        for k, v in pairs(section) do
+            if not hidden_config_keys[k] and k:sub(1, 1) ~= "." then
+                c[k] = v
+            end
+        end
+    end)
+    return c
+end
+
+local function set_config(args)
+    if type(args) ~= "table" then
+        return { success = false, error = "Invalid configuration input" }
+    end
+
+    -- Validate every entry before writing anything.
+    for k, v in pairs(args) do
+        if type(k) ~= "string" or not writable_config_keys[k]
+            or type(v) ~= "string" then
+            return { success = false, error = "Unsupported configuration key or value" }
+        end
+    end
+
+    local found = false
+    uci:foreach("openlink", "settings", function(section)
+        found = true
+        for k, v in pairs(args) do
+            uci:set("openlink", section[".name"], k, v)
+        end
+    end)
+
+    if not found then
+        return { success = false, error = "OpenLink settings section not found" }
+    end
+
+    local ok = uci:commit("openlink")
+    if not ok then
+        return { success = false, error = "Could not commit OpenLink settings" }
+    end
+
+    return { success = true }
+end
+
+local function start_service()
+    os.execute("/etc/init.d/voucher enable; /etc/init.d/voucher start")
+    os.execute("/etc/init.d/opennds enable; /etc/init.d/opennds restart")
+    return { success = true }
+end
+
+local function stop_service()
+    os.execute("/etc/init.d/voucher stop; /etc/init.d/voucher disable")
+    os.execute("/etc/init.d/opennds stop; /etc/init.d/opennds disable")
+    return { success = true }
+end
+
+
+local function log_apply_action_error(message)
+    local f = io.open("/tmp/openlink-apply-hook.log", "a")
+    if f then
+        f:write(os.date("%Y-%m-%d %H:%M:%S "), tostring(message), "\n")
+        f:close()
+    end
+end
+
+local function schedule_background(command)
+    local ok = os.execute(command)
+    return ok == true or ok == 0
+end
+
+local function apply_action(args)
+    if type(args) ~= "table" then
+        return { success = false, error = "Invalid action arguments" }
+    end
+
+    local session = args.ubus_rpc_session
+    if type(session) ~= "string" or #session ~= 32
+        or not session:match("^[0-9a-f]+$") then
+        return { success = false, error = "Invalid LuCI session" }
+    end
+
+    for key, value in pairs(args) do
+        if key ~= "ubus_rpc_session" and
+            ((key ~= "setup" and key ~= "theme")
+                or type(value) ~= "boolean") then
+            return { success = false, error = "Unsupported action argument" }
+        end
+    end
+
+    local setup = args.setup == true
+    local theme = args.theme == true
+
+    if not setup and not theme then
+        return { success = true, skipped = true }
+    end
+
+    if setup then
+        -- Apply has already succeeded. The short delay only lets the
+        -- HTTP Apply response finish before setup can reload services.
+        local command =
+            "(sleep 2; /usr/libexec/openlink-setup > /tmp/openlink-outer.log 2>&1) </dev/null >/dev/null 2>&1 &"
+
+        if not schedule_background(command) then
+            log_apply_action_error("Could not schedule OpenLink setup")
+            return { success = false, error = "Could not schedule setup" }
+        end
+
+        return { success = true, scheduled = true }
+    end
+
+    -- Theme-only changes must not restart network services.
+    local fresh_uci = uci_model.cursor()
+    local theme_name =
+        fresh_uci:get("openlink", "settings", "theme") or "default"
+
+    local command =
+        "(/opt/voucher/voucher_server settings-set active_theme "
+        .. util.shellquote(theme_name)
+        .. " >> /tmp/openlink-theme.log 2>&1) </dev/null >/dev/null 2>&1 &"
+
+    if not schedule_background(command) then
+        log_apply_action_error("Could not schedule theme synchronization")
+        return { success = false, error = "Could not schedule theme update" }
+    end
+
+    return { success = true, scheduled = true }
+end
+
+local methods = {
+    get_status = get_status, get_config = get_config,
+    set_config = set_config, start_service = start_service,
+    stop_service = stop_service, apply_action = apply_action
+}
+
+local ubus = require "ubus"
+local conn = ubus.connect()
+if not conn then error("ubus connect failed") end
+conn:add({ openlink = {
+    get_status = { call = function(req) return ubus.call_reply(methods.get_status()) end },
+    get_config = { call = function(req) return ubus.call_reply(methods.get_config()) end },
+    set_config = { call = function(req) return ubus.call_reply(methods.set_config(req.args)) end },
+    start_service = { call = function(req) return ubus.call_reply(methods.start_service()) end },
+    stop_service = { call = function(req) return ubus.call_reply(methods.stop_service()) end },
+    apply_action = { call = function(req) return ubus.call_reply(methods.apply_action(req.args)) end }
+}})
+conn:listen()

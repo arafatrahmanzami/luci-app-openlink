@@ -1,0 +1,269 @@
+#!/bin/sh
+
+# Never run first-boot configuration during a package upgrade.
+[ "${PKG_UPGRADE:-0}" = "1" ] && exit 0
+
+# A pre-existing OpenLink topology is evidence of an installed router.
+# Do not replay defaults over its live network/firewall configuration.
+if uci -q get firewall.openlink >/dev/null 2>&1 || \
+   uci -q get network.voucher >/dev/null 2>&1; then
+    logger -t openlink "Existing portal topology detected; skipping first-boot defaults"
+    exit 0
+fi
+
+# Validate voucher wireless settings before first-boot configuration changes.
+/usr/libexec/openlink-wireless validate || {
+    echo "OpenLink: first-boot wireless validation failed." >&2
+    exit 1
+}
+
+
+# This script creates defaults only on first installation.
+
+IPADDR="$(uci -q get openlink.settings.portal_ip 2>/dev/null || echo '192.168.254.1')"
+NETMASK="$(uci -q get openlink.settings.netmask 2>/dev/null || echo '255.255.255.0')"
+DISABLE_IPV6="$(uci -q get openlink.settings.disable_ipv6 2>/dev/null || echo 1)"
+case "$DISABLE_IPV6" in
+    1) VOUCHER_IPV6='0' ;;
+    0) VOUCHER_IPV6='1' ;;
+    *) echo "OpenLink: invalid IPv6 disable flag." >&2; exit 1 ;;
+esac
+
+# Validate the gateway as a usable host address even when DHCP is disabled.
+awk -v gateway="$IPADDR" -v mask="$NETMASK" '
+    function ipnum(value, octet, count, i, number) {
+        count = split(value, octet, /\./)
+        if (count != 4) return -1
+        number = 0
+        for (i = 1; i <= 4; i++) {
+            if (octet[i] !~ /^[0-9]+$/ || octet[i] > 255) return -1
+            number = number * 256 + octet[i]
+        }
+        return number
+    }
+    BEGIN {
+        g = ipnum(gateway); m = ipnum(mask)
+        if (g < 0 || m < 0) exit 1
+        prefix = 0; zero_seen = 0
+        for (bit = 31; bit >= 0; bit--) {
+            one = int(m / (2 ^ bit)) % 2
+            if (one) {
+                if (zero_seen) exit 1
+                prefix++
+            } else zero_seen = 1
+        }
+        if (prefix < 1 || prefix > 30) exit 1
+        block = 2 ^ (32 - prefix)
+        network = int(g / block) * block
+        broadcast = network + block - 1
+        if (g == network || g == broadcast) exit 1
+    }
+' || {
+    echo "OpenLink: portal gateway or subnet mask is invalid." >&2
+    exit 1
+}
+
+# 1. Create the bridge device (br-voucher) if it doesn't exist
+if ! uci -q get network.@device[0] >/dev/null || ! uci show network | grep -q "name='br-voucher'"; then
+    uci add network device >/dev/null
+    uci set network.@device[-1].name='br-voucher'
+    uci set network.@device[-1].type='bridge'
+    uci set network.@device[-1].bridge_empty='1'
+fi
+
+# 2. Create the logical interface (voucher) if it doesn't exist
+if ! uci -q get network.voucher >/dev/null; then
+    uci set network.voucher=interface
+    uci set network.voucher.device='br-voucher'
+    uci set network.voucher.proto='static'
+    uci set network.voucher.ipaddr="$IPADDR"
+    uci set network.voucher.netmask="$NETMASK"
+    uci set "network.voucher.ipv6=$VOUCHER_IPV6"
+fi
+
+# 3. Create the initial voucher DHCP pool. The OpenLink UI stores the start
+# as an IPv4 address, while dnsmasq UCI expects a subnet-relative offset.
+DHCP_ENABLED="$(uci -q get openlink.settings.dhcp_enabled 2>/dev/null || echo 1)"
+case "$DHCP_ENABLED" in
+    0|1) ;;
+    *) echo "OpenLink: invalid DHCP enable flag." >&2; exit 1 ;;
+esac
+if [ "$DHCP_ENABLED" = "1" ]; then
+    DHCP_START_IP="$(uci -q get openlink.settings.dhcp_start 2>/dev/null || echo '192.168.254.100')"
+    DHCP_LIMIT="$(uci -q get openlink.settings.dhcp_limit 2>/dev/null || echo 150)"
+    DHCP_LEASETIME="$(uci -q get openlink.settings.leasetime 2>/dev/null || echo '12h')"
+    DNS1="$(uci -q get openlink.settings.dns1 2>/dev/null || echo '8.8.8.8')"
+    DNS2="$(uci -q get openlink.settings.dns2 2>/dev/null || echo '8.8.4.4')"
+    DHCP_START_OFFSET="$(awk -v gateway="$IPADDR" -v mask="$NETMASK" \
+        -v start="$DHCP_START_IP" -v limit="$DHCP_LIMIT" \
+        -v dns1="$DNS1" -v dns2="$DNS2" '
+        function ipnum(value, octet, count, i, number) {
+            count = split(value, octet, /\./)
+            if (count != 4) return -1
+            number = 0
+            for (i = 1; i <= 4; i++) {
+                if (octet[i] !~ /^[0-9]+$/ || octet[i] > 255) return -1
+                number = number * 256 + octet[i]
+            }
+            return number
+        }
+        BEGIN {
+            g = ipnum(gateway); m = ipnum(mask); s = ipnum(start)
+            d1 = (dns1 == "") ? 0 : ipnum(dns1)
+            d2 = (dns2 == "") ? 0 : ipnum(dns2)
+            if (g < 0 || m < 0 || s < 0 || d1 < 0 || d2 < 0 ||
+                limit !~ /^[0-9]+$/ || limit < 1 || limit > 250) exit 1
+            prefix = 0; zero_seen = 0
+            for (bit = 31; bit >= 0; bit--) {
+                one = int(m / (2 ^ bit)) % 2
+                if (one) {
+                    if (zero_seen) exit 1
+                    prefix++
+                } else zero_seen = 1
+            }
+            if (prefix < 1 || prefix > 30) exit 1
+            block = 2 ^ (32 - prefix)
+            network = int(g / block) * block
+            broadcast = network + block - 1
+            last = s + limit - 1
+            if (g == network || g == broadcast || s <= network || last >= broadcast || (g >= s && g <= last)) exit 1
+            printf "%.0f", s - network
+        }
+    ')" || {
+        echo "OpenLink: invalid voucher DHCP pool; first-boot setup aborted." >&2
+        exit 1
+    }
+
+    case "$DHCP_LEASETIME" in
+        infinite)
+            ;;
+        *)
+            case "$DHCP_LEASETIME" in
+                *[smhdw]) DHCP_LEASE_NUMBER="${DHCP_LEASETIME%?}" ;;
+                *) DHCP_LEASE_NUMBER="$DHCP_LEASETIME" ;;
+            esac
+            case "$DHCP_LEASE_NUMBER" in
+                ''|*[!0-9]*)
+                    echo "OpenLink: invalid DHCP lease time." >&2
+                    exit 1
+                    ;;
+            esac
+            [ "$DHCP_LEASE_NUMBER" -ge 1 ] 2>/dev/null || {
+                echo "OpenLink: DHCP lease time must be positive." >&2
+                exit 1
+            }
+            ;;
+    esac
+
+    DHCP_SECTION_TYPE="$(uci -q get dhcp.voucher 2>/dev/null || true)"
+    [ -z "$DHCP_SECTION_TYPE" ] || [ "$DHCP_SECTION_TYPE" = "dhcp" ] || {
+        echo "OpenLink: dhcp.voucher exists with an unexpected section type." >&2
+        exit 1
+    }
+    uci set dhcp.voucher=dhcp || exit 1
+    uci set dhcp.voucher.interface='voucher' || exit 1
+    uci set dhcp.voucher.ignore='0' || exit 1
+    uci set "dhcp.voucher.start=$DHCP_START_OFFSET" || exit 1
+    uci set "dhcp.voucher.limit=$DHCP_LIMIT" || exit 1
+    uci set "dhcp.voucher.leasetime=$DHCP_LEASETIME" || exit 1
+    uci set dhcp.voucher.dhcpv4='server' || exit 1
+    uci set dhcp.voucher.dhcpv6='disabled' || exit 1
+    uci set dhcp.voucher.ra='disabled' || exit 1
+    uci -q delete dhcp.voucher.dhcp_option || true
+    DNS_OPTION='6'
+    [ -n "$DNS1" ] && DNS_OPTION="$DNS_OPTION,$DNS1"
+    [ -n "$DNS2" ] && DNS_OPTION="$DNS_OPTION,$DNS2"
+    [ "$DNS_OPTION" = '6' ] || uci add_list "dhcp.voucher.dhcp_option=$DNS_OPTION" || exit 1
+elif uci -q get dhcp.voucher >/dev/null 2>&1; then
+    uci set dhcp.voucher.ignore='1' || exit 1
+fi
+
+# 4. Maintain one canonical, named OpenLink firewall zone.
+# Older releases created an anonymous @zone with the same name. Create/update
+# the named section first, then remove only anonymous duplicates.
+uci set firewall.openlink=zone || exit 1
+uci set firewall.openlink.name='openlink' || exit 1
+uci set firewall.openlink.input='ACCEPT' || exit 1
+uci set firewall.openlink.output='ACCEPT' || exit 1
+uci set firewall.openlink.forward='ACCEPT' || exit 1
+uci set firewall.openlink.masq='1' || exit 1
+uci set firewall.openlink.network='voucher' || exit 1
+
+while :; do
+    legacy_index=$(uci show firewall 2>/dev/null | \
+        sed -n "s/^firewall\.@zone\[\([0-9][0-9]*\)\]\.name='openlink'$/\1/p" | head -n 1)
+    [ -n "$legacy_index" ] || break
+    uci -q delete "firewall.@zone[$legacy_index]" || {
+        echo "Failed to remove duplicate anonymous OpenLink firewall zone." >&2
+        exit 1
+    }
+done
+
+# Keep WAN forwarding as a distinct inter-zone forwarding section.
+# The zone's own "forward" policy is not the OpenLink-to-WAN permission.
+configure_openlink_wan_forwarding() {
+    FW_FORWARD="$(uci -q get openlink.settings.fw_forward 2>/dev/null || true)"
+    [ -n "$FW_FORWARD" ] || FW_FORWARD=1
+
+    case "$FW_FORWARD" in
+        1)
+            uci set firewall.openlink_wan=forwarding || return 1
+            uci set firewall.openlink_wan.src='openlink' || return 1
+            uci set firewall.openlink_wan.dest='wan' || return 1
+            ;;
+        0)
+            uci -q delete firewall.openlink_wan >/dev/null 2>&1 || true
+            ;;
+        *)
+            echo "Invalid openlink.settings.fw_forward value: $FW_FORWARD" >&2
+            return 1
+            ;;
+    esac
+
+    # Remove legacy anonymous or differently named duplicates matching only
+    # the OpenLink-to-WAN pair. Preserve unrelated LAN/WAN forwarding rules.
+    while :; do
+        duplicate_section=""
+        for section in $(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=forwarding$/\1/p'); do
+            [ "$section" = "openlink_wan" ] && continue
+            section_src="$(uci -q get "firewall.$section.src" 2>/dev/null || true)"
+            section_dest="$(uci -q get "firewall.$section.dest" 2>/dev/null || true)"
+            if [ "$section_src" = "openlink" ] && [ "$section_dest" = "wan" ]; then
+                duplicate_section="$section"
+                break
+            fi
+        done
+
+        [ -n "$duplicate_section" ] || break
+        uci -q delete "firewall.$duplicate_section" || {
+            echo "Could not remove duplicate OpenLink-to-WAN forwarding section: $duplicate_section" >&2
+            return 1
+        }
+    done
+}
+
+configure_openlink_wan_forwarding || exit 1
+
+# 5. Configure voucher SSIDs using the detected 2.4/5 GHz radios.
+/usr/libexec/openlink-wireless apply || {
+    echo "OpenLink: first-boot wireless configuration failed." >&2
+    exit 1
+}
+
+# 6. Create the data directory for the voucher server
+mkdir -p /opt/voucher/data
+chmod 755 /opt/voucher/data
+
+# OpenNDS FAS sends clients directly to /portal with a client-specific ?fas= payload.
+# Do not generate the obsolete root-page redirect with legacy client parameters.
+
+# Service enablement is owned by 99-openlink-custombinauth.
+# Do not disable voucher here; OpenLink enables it for normal boot.
+
+uci commit network || exit 1
+uci commit dhcp || exit 1
+uci commit firewall || exit 1
+uci commit wireless || exit 1
+uci commit openlink || exit 1
+
+exit 0

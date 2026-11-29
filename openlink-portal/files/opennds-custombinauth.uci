@@ -1,0 +1,183 @@
+#!/bin/sh
+# Configure OpenLink's local OpenNDS level-1 FAS.
+# OpenNDS owns and generates its own FAS key.
+
+set -eu
+
+# Do not perform first-boot UCI changes from a package-upgrade context.
+[ "${PKG_UPGRADE:-0}" = "1" ] && exit 0
+
+[ -f /etc/config/opennds ] || exit 1
+[ -x /opt/voucher/custombinauth.sh ] || exit 1
+
+SECTION="$(
+	uci -q show opennds 2>/dev/null |
+		sed -n 's/^opennds\.\([^.=]*\)=opennds$/\1/p' |
+		head -n 1
+)"
+[ -n "$SECTION" ] || exit 1
+
+# If this OpenLink BinAuth is already installed, do not replay first-boot
+# OpenNDS, firewall, or service changes on a later boot/upgrade.
+if [ "$(uci -q get "opennds.$SECTION.custombinauth" 2>/dev/null || true)" = "/opt/voucher/custombinauth.sh" ]; then
+        logger -t openlink "OpenLink BinAuth already configured; skipping defaults"
+        exit 0
+fi
+
+# OpenLink's configured guest interface is authoritative.
+# Do not copy OpenNDS's normal br-lan default into the guest network.
+GW_INTERFACE="$(uci -q get openlink.settings.interface 2>/dev/null || true)"
+[ -n "$GW_INTERFACE" ] || GW_INTERFACE="br-voucher"
+uci set "opennds.$SECTION.gatewayinterface=$GW_INTERFACE"
+
+# Find the OpenWrt logical network that owns the gateway interface.
+NETWORK_SECTION=""
+for candidate in $(
+	uci -q show network 2>/dev/null |
+		sed -n 's/^network\.\([^.=]*\)=interface$/\1/p'
+); do
+	DEVICE="$(uci -q get "network.$candidate.device" 2>/dev/null || true)"
+	IFNAME="$(uci -q get "network.$candidate.ifname" 2>/dev/null || true)"
+
+	case " $DEVICE $IFNAME " in
+		*" $GW_INTERFACE "*)
+			NETWORK_SECTION="$candidate"
+			break
+			;;
+	esac
+done
+
+[ -n "$NETWORK_SECTION" ] || NETWORK_SECTION="lan"
+
+# Prefer OpenLink's configured guest IP. The voucher interface may
+# not exist yet because its UCI defaults script runs later.
+GW_IP="$(uci -q get openlink.settings.portal_ip 2>/dev/null || true)"
+if [ -z "$GW_IP" ]; then
+        GW_IP="$(
+                uci -q get "network.$NETWORK_SECTION.ipaddr" 2>/dev/null |
+                        sed -n '1p'
+        )"
+fi
+GW_IP="${GW_IP%%/*}"
+
+if [ -z "$GW_IP" ] && command -v ip >/dev/null 2>&1; then
+	GW_IP="$(
+		ip -o -4 addr show dev "$GW_INTERFACE" 2>/dev/null |
+			awk 'NR == 1 { sub(/\/.*/, "", $4); print $4; exit }'
+	)"
+fi
+
+case "$GW_IP" in
+	""|*[!0-9.]*|.*|*..*|*.)
+		logger -t openlink "Cannot determine a valid IPv4 address for OpenNDS gateway $GW_INTERFACE"
+		exit 1
+		;;
+esac
+
+DOT_COUNT="$(printf '%s' "$GW_IP" | awk -F. '{print NF}')"
+[ "$DOT_COUNT" = "4" ] || {
+	logger -t openlink "Invalid OpenNDS gateway IPv4 address"
+	exit 1
+}
+
+# Configure local level-1 FAS.
+# Disable the preauth override and set the FAS IP explicitly so OpenNDS
+# preserves the local FAS endpoint on port 7891.
+uci set "opennds.$SECTION.custombinauth=/opt/voucher/custombinauth.sh"
+uci set "opennds.$SECTION.login_option_enabled=0"
+uci set "opennds.$SECTION.fasremoteip=$GW_IP"
+uci set "opennds.$SECTION.fasremotefqdn=disabled"
+uci set "opennds.$SECTION.fasport=7891"
+uci set "opennds.$SECTION.faspath=/portal"
+uci set "opennds.$SECTION.fas_secure_enabled=1"
+uci set "opennds.$SECTION.fwhook_enabled=1"
+
+# OpenNDS 11.2 defaults to dormant. Enable it for OpenLink only when unset.
+# Preserve an explicit administrator choice, including auto_run=0.
+if ! uci -q get "opennds.$SECTION.auto_run" >/dev/null 2>&1; then
+	uci set "opennds.$SECTION.auto_run=1"
+fi
+
+# Apply OpenLink's configured OpenNDS limits on a fresh installation. The
+# r15 upgrade migration handles existing installations separately.
+AUTH_IDLE="$(uci -q get openlink.settings.authidletimeout 2>/dev/null || echo 120)"
+SESSION_TIMEOUT="$(uci -q get openlink.settings.sessiontimeout 2>/dev/null || echo 1440)"
+PREAUTH_IDLE="$(uci -q get openlink.settings.preauthidletimeout 2>/dev/null || echo 30)"
+CHECK_INTERVAL="$(uci -q get openlink.settings.checkinterval 2>/dev/null || echo 60)"
+MAX_CLIENTS="$(uci -q get openlink.settings.maxclients 2>/dev/null || echo 250)"
+valid_range() {
+    value="$1"; minimum="$2"; maximum="$3"
+    case "$value" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$value" -ge "$minimum" ] 2>/dev/null && [ "$value" -le "$maximum" ] 2>/dev/null
+}
+valid_range "$AUTH_IDLE" 1 1440 &&
+valid_range "$SESSION_TIMEOUT" 1 10080 &&
+valid_range "$PREAUTH_IDLE" 1 1440 &&
+valid_range "$CHECK_INTERVAL" 10 3600 &&
+valid_range "$MAX_CLIENTS" 1 1000 || {
+    logger -t openlink "Invalid OpenLink OpenNDS timeout/client settings"
+    exit 1
+}
+uci set "opennds.$SECTION.authidletimeout=$AUTH_IDLE"
+uci set "opennds.$SECTION.sessiontimeout=$SESSION_TIMEOUT"
+uci set "opennds.$SECTION.preauthidletimeout=$PREAUTH_IDLE"
+uci set "opennds.$SECTION.checkinterval=$CHECK_INTERVAL"
+uci set "opennds.$SECTION.maxclients=$MAX_CLIENTS"
+
+# Use the upstream helper; it does not commit unrelated staged firewall changes.
+[ -x /usr/lib/opennds/fw_include.sh ] || {
+	logger -t openlink "OpenNDS fw_include.sh is missing"
+	exit 1
+}
+/usr/lib/opennds/fw_include.sh add || exit 1
+
+# Permit unauthenticated clients to reach the local Go FAS.
+if ! uci -q show "opennds.$SECTION.users_to_router" 2>/dev/null |
+	grep -Fq "'allow tcp port 7891'"; then
+	uci add_list "opennds.$SECTION.users_to_router=allow tcp port 7891"
+fi
+
+# Firewall include is managed by the OpenLink post-install migration using upstream fw_include.sh.
+
+# Provide the actual gateway interface to the OpenLink nft quota engine
+# when no interface was configured previously.
+uci -q get openlink.settings >/dev/null 2>&1 || \
+	uci set openlink.settings=settings
+
+CURRENT_INTERFACE="$(
+	uci -q get openlink.settings.interface 2>/dev/null || true
+)"
+if [ -z "$CURRENT_INTERFACE" ]; then
+	uci set "openlink.settings.interface=$GW_INTERFACE"
+fi
+
+uci set openlink.settings.opennds_managed='1'
+uci commit opennds
+uci commit openlink
+
+# The OpenLink master flag is authoritative. A fresh installation defaults
+# to disabled; do not enable either daemon until the administrator starts the
+# portal from LuCI. This script is a one-time UCI-defaults migration.
+OPENLINK_ENABLED="$(uci -q get openlink.settings.enabled 2>/dev/null || echo 0)"
+case "$OPENLINK_ENABLED" in
+    1)
+        uci set "opennds.$SECTION.enabled=1"
+        uci commit opennds
+        /etc/init.d/opennds enable
+        /etc/init.d/voucher enable
+        ;;
+    0)
+        uci set "opennds.$SECTION.enabled=0"
+        uci commit opennds
+        /etc/init.d/opennds stop >/dev/null 2>&1 || true
+        /etc/init.d/voucher stop >/dev/null 2>&1 || true
+        /etc/init.d/opennds disable
+        /etc/init.d/voucher disable
+        ;;
+    *)
+        logger -t openlink "Invalid OpenLink master enable flag: $OPENLINK_ENABLED"
+        exit 1
+        ;;
+esac
+
+exit 0

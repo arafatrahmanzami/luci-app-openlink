@@ -1,0 +1,210 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"html"
+	"os/exec"
+	"strconv"
+	"strings"
+)
+
+type portalDisplaySettings struct {
+	FreeTrialEnabled    bool
+	ProviderPassEnabled bool
+	ProviderInfoHTML    string
+}
+
+// decodeUCIShowValue decodes the single-quoted values emitted by "uci show".
+// It supports escaped quotes, backslashes, and common control characters.
+func decodeUCIShowValue(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 2 || raw[0] != '\'' || raw[len(raw)-1] != '\'' {
+		return "", errors.New("UCI show value is not single-quoted")
+	}
+
+	var decoded strings.Builder
+	for i := 1; i < len(raw)-1; i++ {
+		ch := raw[i]
+		if ch == '\'' {
+			return "", errors.New("unescaped quote in UCI show value")
+		}
+		if ch != '\\' {
+			decoded.WriteByte(ch)
+			continue
+		}
+
+		i++
+		if i >= len(raw)-1 {
+			return "", errors.New("trailing escape in UCI show value")
+		}
+		switch raw[i] {
+		case 'n':
+			decoded.WriteByte('\n')
+		case 'r':
+			decoded.WriteByte('\r')
+		case 't':
+			decoded.WriteByte('\t')
+		default:
+			decoded.WriteByte(raw[i])
+		}
+	}
+	return decoded.String(), nil
+}
+
+// parseOpenLinkUCIShow parses only options in the named settings section.
+// Other sections and package output are ignored.
+func parseOpenLinkUCIShow(data []byte) (map[string]string, error) {
+	const prefix = "openlink.settings."
+	values := make(map[string]string)
+
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		key, raw, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+
+		option := strings.TrimPrefix(key, prefix)
+		if option == "" || strings.ContainsAny(option, ". \t\r\n") {
+			return nil, errors.New("invalid OpenLink UCI option name")
+		}
+
+		value, err := decodeUCIShowValue(raw)
+		if err != nil {
+			return nil, fmt.Errorf("decode OpenLink setting %s: %w", option, err)
+		}
+		values[option] = value
+	}
+
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return values, nil
+}
+
+func validPositivePortalInteger(value string, maximum int64) bool {
+	number, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
+	return err == nil && number > 0 && number <= maximum
+}
+
+func renderProviderInfoHTML(values map[string]string) string {
+	var sections []string
+
+	if values["provider_info_enabled"] == "1" {
+		var rows []string
+		fields := []struct {
+			key   string
+			label string
+		}{
+			{"provider_business_name", "Provider"},
+			{"provider_contact_email", "Email"},
+			{"provider_contact_phone", "Phone"},
+			{"provider_whatsapp", "WhatsApp"},
+		}
+		for _, field := range fields {
+			value := strings.TrimSpace(values[field.key])
+			if value == "" {
+				continue
+			}
+			rows = append(rows,
+				`<p style="margin:5px 0;"><strong>`+html.EscapeString(field.label)+
+					`:</strong> `+html.EscapeString(value)+`</p>`)
+		}
+		if len(rows) > 0 {
+			sections = append(sections,
+				`<div><h3 style="margin:0 0 8px;">Provider Information</h3>`+
+					strings.Join(rows, "")+`</div>`)
+		}
+	}
+
+	if values["provider_payment_enabled"] == "1" {
+		var rows []string
+		fields := []struct {
+			key   string
+			label string
+		}{
+			{"provider_bkash", "bKash"},
+			{"provider_nagad", "Nagad"},
+			{"provider_rocket", "Rocket"},
+		}
+		for _, field := range fields {
+			value := strings.TrimSpace(values[field.key])
+			if value == "" {
+				continue
+			}
+			rows = append(rows,
+				`<p style="margin:5px 0;"><strong>`+html.EscapeString(field.label)+
+					`:</strong> `+html.EscapeString(value)+`</p>`)
+		}
+
+		instructions := strings.TrimSpace(values["provider_payment_instructions"])
+		if instructions != "" {
+			rows = append(rows,
+				`<div style="margin-top:8px;"><strong>Payment Instructions</strong>`+
+					`<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;">`+
+					html.EscapeString(instructions)+`</div></div>`)
+		}
+
+		if len(rows) > 0 {
+			sections = append(sections,
+				`<div style="margin-top:14px;"><h3 style="margin:0 0 8px;">Manual Payment Details</h3>`+
+					strings.Join(rows, "")+`</div>`)
+		}
+	}
+
+	if len(sections) == 0 {
+		return ""
+	}
+	return `<section id="providerInfo" style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(128,128,128,.35);text-align:left;">` +
+		strings.Join(sections, "") + `</section>`
+}
+
+func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings {
+	settings := portalDisplaySettings{
+		FreeTrialEnabled: values["free_trial_enabled"] == "1",
+	}
+
+	// Never show an unusable offer. The handler repeats these checks before
+	// authorization, so hiding the button is presentation rather than security.
+	duration, durationSet := values["provider_pass_duration"]
+	if !durationSet {
+		duration = "5"
+	}
+	renewal, renewalSet := values["provider_pass_renewal"]
+	if !renewalSet {
+		renewal = "once"
+	}
+
+	settings.ProviderPassEnabled =
+		values["provider_pass_enabled"] == "1" &&
+			validPositivePortalInteger(duration, 35791394) &&
+			validPositivePortalInteger(values["provider_pass_upload_rate"], 2147483647) &&
+			validPositivePortalInteger(values["provider_pass_download_rate"], 2147483647) &&
+			validProviderPassRenewalPolicy(strings.TrimSpace(renewal))
+
+	settings.ProviderInfoHTML = renderProviderInfoHTML(values)
+	return settings
+}
+
+// readPortalDisplaySettings runs one UCI process per page render. Any command
+// or parse failure fails closed: no customer-facing optional offers/details.
+func readPortalDisplaySettings() portalDisplaySettings {
+	output, err := exec.Command("uci", "-q", "show", "openlink").Output()
+	if err != nil {
+		return portalDisplaySettings{}
+	}
+	values, err := parseOpenLinkUCIShow(output)
+	if err != nil {
+		return portalDisplaySettings{}
+	}
+	return buildPortalDisplaySettings(values)
+}

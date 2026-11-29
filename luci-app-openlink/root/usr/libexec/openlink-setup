@@ -1,0 +1,388 @@
+#!/bin/sh
+
+# Validate the configured IPv4 DHCP pool using OpenWrt's own ipcalc.
+validate_openlink_dhcp_settings() {
+    local start_ip="$1" pool_limit="$2" dns1="$3" dns2="$4"
+    local start_number gateway_number dns_number
+    local ipcalc_cmd result prefix network_number broadcast_number
+    local range_start range_end expected_end dns_ip
+
+    . /lib/functions/ipv4.sh || return 1
+
+    str2ip gateway_number "$IPADDR" || {
+        echo "OpenLink DHCP: invalid portal gateway IPv4 address." >&2
+        return 1
+    }
+    str2ip start_number "$start_ip" || {
+        echo "OpenLink DHCP: invalid DHCP start IPv4 address." >&2
+        return 1
+    }
+
+    case "$pool_limit" in
+        ""|*[!0-9]*)
+            echo "OpenLink DHCP: pool limit must be an integer." >&2
+            return 1
+            ;;
+    esac
+
+    pool_limit="$(printf '%s' "$pool_limit" | sed 's/^0*//')"
+    [ -n "$pool_limit" ] || pool_limit=0
+    [ "$pool_limit" -ge 1 ] 2>/dev/null &&
+    [ "$pool_limit" -le 250 ] 2>/dev/null || {
+        echo "OpenLink DHCP: pool limit must be between 1 and 250." >&2
+        return 1
+    }
+
+    for dns_ip in "$dns1" "$dns2"; do
+        [ -n "$dns_ip" ] || continue
+        str2ip dns_number "$dns_ip" || {
+            echo "OpenLink DHCP: invalid DNS IPv4 address: $dns_ip" >&2
+            return 1
+        }
+    done
+
+    ipcalc_cmd="$(command -v ipcalc.sh 2>/dev/null)" || {
+        echo "OpenLink DHCP: ipcalc.sh is unavailable." >&2
+        return 1
+    }
+
+    result="$("$ipcalc_cmd" -d "$IPADDR/$NETMASK" "$start_number" "$pool_limit" 2>&1)" || {
+        echo "OpenLink DHCP: unable to calculate the requested pool: $result" >&2
+        return 1
+    }
+
+    prefix="$(printf '%s\n' "$result" | sed -n 's/^PREFIX=//p')"
+    network_number="$(printf '%s\n' "$result" | sed -n 's/^NETWORK=//p')"
+    broadcast_number="$(printf '%s\n' "$result" | sed -n 's/^BROADCAST=//p')"
+    range_start="$(printf '%s\n' "$result" | sed -n 's/^START=//p')"
+    range_end="$(printf '%s\n' "$result" | sed -n 's/^END=//p')"
+
+    case "$prefix" in
+        ""|*[!0-9]*) return 1 ;;
+    esac
+
+    [ "$prefix" -ge 1 ] && [ "$prefix" -le 30 ] || {
+        echo "OpenLink DHCP: portal subnet must be between /1 and /30." >&2
+        return 1
+    }
+
+    [ -n "$network_number" ] &&
+    [ -n "$broadcast_number" ] &&
+    [ -n "$range_start" ] &&
+    [ -n "$range_end" ] || {
+        echo "OpenLink DHCP: incomplete calculated pool." >&2
+        return 1
+    }
+
+    [ "$gateway_number" != "$network_number" ] &&
+    [ "$gateway_number" != "$broadcast_number" ] || {
+        echo "OpenLink DHCP: portal gateway cannot be the network or broadcast address." >&2
+        return 1
+    }
+
+    [ "$range_start" = "$start_number" ] || {
+        echo "OpenLink DHCP: start IP is outside the subnet, reserved, or conflicts with the gateway." >&2
+        return 1
+    }
+
+    if printf '%s\n' "$result" | grep -q '^warning: address '; then
+        echo "OpenLink DHCP: requested pool includes the portal gateway." >&2
+        return 1
+    fi
+
+    expected_end="$(awk -v start="$start_number" -v count="$pool_limit" \
+        'BEGIN { printf "%.0f", start + count - 1 }')"
+
+    [ "$range_end" = "$expected_end" ] || {
+        echo "OpenLink DHCP: requested pool exceeds the available subnet addresses." >&2
+        return 1
+    }
+
+    return 0
+}
+
+# Preflight: resolve and validate settings before migration or UCI changes.
+IFACE="$(uci -q get openlink.settings.interface 2>/dev/null || echo "br-voucher")"
+IPADDR="$(uci -q get openlink.settings.portal_ip 2>/dev/null || echo "192.168.254.1")"
+NETMASK="$(uci -q get openlink.settings.netmask 2>/dev/null || echo "255.255.255.0")"
+AUTO_BRIDGE="$(uci -q get openlink.settings.auto_bridge 2>/dev/null || echo "1")"
+DHCP_ENABLED="$(uci -q get openlink.settings.dhcp_enabled 2>/dev/null || echo "0")"
+
+if [ "$DHCP_ENABLED" = "1" ]; then
+    DHCP_START_IP="$(uci -q get openlink.settings.dhcp_start 2>/dev/null || true)"
+    DHCP_LIMIT="$(uci -q get openlink.settings.dhcp_limit 2>/dev/null || echo "150")"
+    DHCP_LEASETIME="$(uci -q get openlink.settings.leasetime 2>/dev/null || echo "12h")"
+    DNS1="$(uci -q get openlink.settings.dns1 2>/dev/null || true)"
+    DNS2="$(uci -q get openlink.settings.dns2 2>/dev/null || true)"
+
+    [ -n "$DHCP_START_IP" ] || {
+        echo "OpenLink DHCP: DHCP start IP is missing; setup aborted." >&2
+        exit 1
+    }
+
+    validate_openlink_dhcp_settings "$DHCP_START_IP" "$DHCP_LIMIT" "$DNS1" "$DNS2" || exit 1
+    DHCP_LIMIT="$(printf '%s' "$DHCP_LIMIT" | sed 's/^0*//')"
+    [ -n "$DHCP_LEASETIME" ] || DHCP_LEASETIME="12h"
+fi
+
+
+# Validate voucher wireless settings before setup changes any configuration.
+/usr/libexec/openlink-wireless validate || {
+    echo "OpenLink: wireless preflight validation failed; setup aborted." >&2
+    exit 1
+}
+
+# 0. Migrate the shared administrator credential before removing legacy UCI.
+BACKEND="/opt/voucher/voucher_server"
+
+if [ ! -x "$BACKEND" ]; then
+    echo "OpenLink backend is unavailable; credential migration aborted." >&2
+    exit 1
+fi
+
+if ! uci -q get openlink.settings.admin_pass 2>/dev/null | "$BACKEND" credential-migrate; then
+    echo "OpenLink credential migration failed; setup aborted." >&2
+    exit 1
+fi
+
+# Update only the non-secret theme setting. Preserve the rest of settings.json.
+THEME=$(uci -q get openlink.settings.theme)
+[ -z "$THEME" ] && THEME="default"
+
+"$BACKEND" settings-set active_theme "$THEME" || {
+    echo "Could not update OpenLink theme setting." >&2
+    exit 1
+}
+
+# Remove the legacy UCI password only after migration has succeeded.
+uci -q delete openlink.settings.admin_pass
+uci commit openlink
+
+# 1. Network & Bridge
+
+if [ "$AUTO_BRIDGE" = "1" ]; then
+    if ! uci show network | grep -q "name='$IFACE'"; then
+        uci add network device >/dev/null
+        uci set network.@device[-1].name="$IFACE"
+        uci set network.@device[-1].type="bridge"
+        uci set network.@device[-1].bridge_empty="1"
+    fi
+    uci set network.voucher=interface
+    uci set network.voucher.device="$IFACE"
+    uci set network.voucher.proto="static"
+    uci set network.voucher.ipaddr="$IPADDR"
+    uci set network.voucher.netmask="$NETMASK"
+    uci set network.voucher.ipv6="0"
+fi
+
+# 2. DHCP
+if [ "$DHCP_ENABLED" = "1" ]; then
+    uci set dhcp.voucher=dhcp || exit 1
+    uci set dhcp.voucher.interface="voucher" || exit 1
+    uci set dhcp.voucher.ignore="0" || exit 1
+    uci set dhcp.voucher.start="$DHCP_START_IP" || exit 1
+    uci set dhcp.voucher.limit="$DHCP_LIMIT" || exit 1
+    uci set dhcp.voucher.leasetime="$DHCP_LEASETIME" || exit 1
+    uci set dhcp.voucher.dhcpv4="server" || exit 1
+    uci set dhcp.voucher.dhcpv6="disabled" || exit 1
+    uci set dhcp.voucher.ra="disabled" || exit 1
+
+    # Replace only previously configured IPv4 DNS option 6 entries.
+    # Preserve all other custom DHCP options on this section.
+    for DHCP_OPT in $(uci -q show dhcp.voucher 2>/dev/null |
+        sed -n "s/^dhcp\\.voucher\\.dhcp_option='\\(6,[0-9.,]*\\)'$/\\1/p"); do
+        uci -q del_list "dhcp.voucher.dhcp_option=$DHCP_OPT" || true
+    done
+
+    DNS_OPTION="6"
+    [ -n "$DNS1" ] && DNS_OPTION="$DNS_OPTION,$DNS1"
+    [ -n "$DNS2" ] && DNS_OPTION="$DNS_OPTION,$DNS2"
+
+    if [ "$DNS_OPTION" != "6" ]; then
+        uci add_list "dhcp.voucher.dhcp_option=$DNS_OPTION" || exit 1
+    fi
+else
+    # Keep the section and its settings, but stop dnsmasq serving DHCP here.
+    if uci -q show dhcp.voucher >/dev/null 2>&1; then
+        uci set dhcp.voucher.ignore="1" || exit 1
+    fi
+fi
+
+# 3. Firewall (same as your working version)
+# Maintain one canonical named OpenLink zone and remove older anonymous copies.
+uci set firewall.openlink=zone || exit 1
+uci set firewall.openlink.name='openlink' || exit 1
+uci set firewall.openlink.input='ACCEPT' || exit 1
+uci set firewall.openlink.output='ACCEPT' || exit 1
+uci set firewall.openlink.forward='ACCEPT' || exit 1
+uci set firewall.openlink.masq='1' || exit 1
+uci set firewall.openlink.network='voucher' || exit 1
+
+while :; do
+    legacy_index=$(uci show firewall 2>/dev/null | sed -n "s/^firewall\.@zone\[\([0-9][0-9]*\)\]\.name='openlink'$/\1/p" | head -n 1)
+    [ -n "$legacy_index" ] || break
+    uci -q delete "firewall.@zone[$legacy_index]" || {
+        echo "Failed to remove duplicate anonymous OpenLink firewall zone." >&2
+        exit 1
+    }
+done
+
+# Keep WAN forwarding as a distinct inter-zone forwarding section.
+# The zone's own "forward" policy is not the OpenLink-to-WAN permission.
+configure_openlink_wan_forwarding() {
+    FW_FORWARD="$(uci -q get openlink.settings.fw_forward 2>/dev/null || true)"
+    [ -n "$FW_FORWARD" ] || FW_FORWARD=1
+
+    case "$FW_FORWARD" in
+        1)
+            uci set firewall.openlink_wan=forwarding || return 1
+            uci set firewall.openlink_wan.src='openlink' || return 1
+            uci set firewall.openlink_wan.dest='wan' || return 1
+            ;;
+        0)
+            uci -q delete firewall.openlink_wan >/dev/null 2>&1 || true
+            ;;
+        *)
+            echo "Invalid openlink.settings.fw_forward value: $FW_FORWARD" >&2
+            return 1
+            ;;
+    esac
+
+    # Remove legacy anonymous or differently named duplicates matching only
+    # the OpenLink-to-WAN pair. Preserve unrelated LAN/WAN forwarding rules.
+    while :; do
+        duplicate_section=""
+        for section in $(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=forwarding$/\1/p'); do
+            [ "$section" = "openlink_wan" ] && continue
+            section_src="$(uci -q get "firewall.$section.src" 2>/dev/null || true)"
+            section_dest="$(uci -q get "firewall.$section.dest" 2>/dev/null || true)"
+            if [ "$section_src" = "openlink" ] && [ "$section_dest" = "wan" ]; then
+                duplicate_section="$section"
+                break
+            fi
+        done
+
+        [ -n "$duplicate_section" ] || break
+        uci -q delete "firewall.$duplicate_section" || {
+            echo "Could not remove duplicate OpenLink-to-WAN forwarding section: $duplicate_section" >&2
+            return 1
+        }
+    done
+}
+
+configure_openlink_wan_forwarding || exit 1
+
+# Remove duplicate OpenLink portal rules, including anonymous UCI sections.
+# Match only this portal rule's explicit name and source zone; preserve all
+# unrelated firewall rules and the canonical section.
+remove_duplicate_openlink_portal_rules() {
+    firewall_sections="$(uci show firewall 2>/dev/null)" || {
+        echo "Could not inspect firewall sections for duplicate portal rules." >&2
+        return 1
+    }
+
+    for section in $(printf '%s\n' "$firewall_sections" | \
+        sed -n 's/^firewall\.\([^.=]*\)=rule$/\1/p'); do
+        [ "$section" = "nds_portal" ] && continue
+
+        rule_name="$(uci -q get "firewall.$section.name" 2>/dev/null || true)"
+        rule_src="$(uci -q get "firewall.$section.src" 2>/dev/null || true)"
+
+        if [ "$rule_name" = "Allow-OpenLink-Portal" ] && [ "$rule_src" = "openlink" ]; then
+            uci -q delete "firewall.$section" || {
+                echo "Could not remove duplicate OpenLink portal rule: $section" >&2
+                return 1
+            }
+        fi
+    done
+}
+
+remove_duplicate_openlink_portal_rules || exit 1
+
+# Recreate one canonical named OpenLink portal allow rule.
+uci -q delete firewall.nds_portal >/dev/null 2>&1 || true
+uci set firewall.nds_portal=rule
+uci set firewall.nds_portal.name='Allow-OpenLink-Portal'
+uci set firewall.nds_portal.src='openlink'
+uci set firewall.nds_portal.proto='tcp udp'
+uci set firewall.nds_portal.dest_port='53 67 80 443 2050 7891'
+uci set firewall.nds_portal.target='ACCEPT'
+
+# 4. Configure voucher wireless SSIDs using detected radio bands.
+/usr/libexec/openlink-wireless apply || {
+    echo "OpenLink: wireless configuration failed; setup aborted." >&2
+    exit 1
+}
+
+# 5. openNDS Configuration (FAS Level 1)
+# Automatically detect the correct UCI section (opennds.setup or opennds.@opennds[0])
+NDS_SEC=$(uci show opennds 2>/dev/null | grep "=opennds" | head -1 | cut -d. -f2 | cut -d= -f1)
+[ -z "$NDS_SEC" ] && NDS_SEC="setup" && uci set opennds.$NDS_SEC=opennds
+
+uci set opennds.$NDS_SEC.enabled='1'
+uci set opennds.$NDS_SEC.fwhook_enabled='1'  # Critical for fw4 integration
+uci set opennds.$NDS_SEC.gatewayinterface="$IFACE"
+uci set opennds.$NDS_SEC.gatewayname='OpenLink Captive Portal'
+uci set opennds.$NDS_SEC.fasport='7891'
+uci set opennds.$NDS_SEC.faspath='/portal'
+uci set opennds.$NDS_SEC.fasremoteip="$IPADDR"
+# FAS level 1 hashes the client token; the FAS connection remains HTTP.
+# Preserve OpenNDS's generated per-router key. Rotate only the old shared key.
+if [ "$(uci -q get opennds.$NDS_SEC.faskey 2>/dev/null || true)" = "OpenLinkFASKey2026" ]; then
+    uci -q delete opennds.$NDS_SEC.faskey
+fi
+uci set opennds.$NDS_SEC.fas_secure_enabled='1'
+uci set opennds.$NDS_SEC.checkinterval='30'
+uci set opennds.$NDS_SEC.maxclients='250'
+
+# Walled garden: allow clients to reach the Go backend before authentication
+uci -q delete opennds.$NDS_SEC.walledgarden_fqdn_list
+uci add_list opennds.$NDS_SEC.walledgarden_fqdn_list="$IPADDR"
+
+# Preserve openNDS 11.0.0's default BinAuth handler.
+# It maintains the authenticated-client database used by auth_restore().
+# Custom policy integration must use the supported custombinauth hook,
+# never replace the default binauth handler.
+uci -q delete opennds.$NDS_SEC.binauth
+
+# 6. Commit and Apply
+uci commit network || exit 1
+uci commit dhcp || exit 1
+uci commit firewall || exit 1
+uci commit wireless || exit 1
+uci commit opennds || exit 1
+
+# Apply committed network and wireless configuration through netifd first.
+if ! /sbin/wifi reload; then
+    echo "OpenLink: netifd failed to apply network/wireless configuration." >&2
+    exit 1
+fi
+
+# Apply firewall after netifd knows the voucher interface.
+if ! /etc/init.d/firewall reload >/dev/null 2>&1; then
+    echo "Could not reload firewall after OpenLink configuration." >&2
+    exit 1
+fi
+
+# Apply DHCP configuration after the voucher network is active.
+if ! /etc/init.d/dnsmasq reload; then
+    echo "OpenLink: dnsmasq failed to reload the DHCP configuration." >&2
+    exit 1
+fi
+
+# Create required runtime directories (missing directories cause openNDS to crash).
+mkdir -p /tmp/nds/log /tmp/nds/htdocs /tmp/ndscids
+
+# Ensure ifb0 is UP (required for upload shaping).
+modprobe ifb 2>/dev/null || true
+ip link add ifb0 type ifb 2>/dev/null || true
+ip link set ifb0 up
+
+# Start openNDS
+/etc/init.d/opennds enable
+/etc/init.d/opennds restart
+
+# Start Go backend
+/etc/init.d/voucher restart
+
+exit 0

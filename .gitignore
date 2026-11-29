@@ -1,0 +1,31 @@
+# Build outputs
+/bin/
+/dist/
+/artifacts/
+/build_dir/
+/staging_dir/
+*.apk
+*.ipk
+*.tar.gz
+*.zip
+
+# Local build/config data
+.env
+.env.*
+*.log
+*.swp
+*~
+*.bak
+*.bak-*
+*.before-*
+*.backup-*
+
+# Runtime state and secrets
+voucher.json
+settings.json
+free_trials.json
+provider_pass_claims.json
+faskey
+credential.key
+*.pem
+*.key

@@ -1,0 +1,35 @@
+name: OpenLink backend tests
+
+on:
+  push:
+    paths:
+      - 'openlink-portal/backend/**'
+      - '.github/workflows/backend-tests.yml'
+  pull_request:
+    paths:
+      - 'openlink-portal/backend/**'
+      - '.github/workflows/backend-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: true
+          cache-dependency-path: openlink-portal/backend/go.sum
+      - name: Check formatting
+        working-directory: openlink-portal/backend
+        run: test -z "$(gofmt -l .)"
+      - name: Run unit and regression tests
+        working-directory: openlink-portal/backend
+        run: go test ./...
+      - name: Run vet
+        working-directory: openlink-portal/backend
+        run: go vet ./...

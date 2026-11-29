@@ -1,0 +1,751 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// subnetOf maps a client IP to its /24 zone label, e.g.
+// "192.168.8.42" -> "192.168.8.0/24". Empty for blank/malformed IPs.
+func subnetOf(ip string) string {
+	p := strings.Split(ip, ".")
+	if len(p) != 4 {
+		return ""
+	}
+	return fmt.Sprintf("%s.%s.%s.0/24", p[0], p[1], p[2])
+}
+
+var sessionCookieName = "voucher-admin-session"
+var frontendDir = "frontend"
+
+func init() {
+	// Check if we are on the router (production) or local (dev)
+	if _, err := os.Stat("/www/voucher"); err == nil {
+		frontendDir = "/www/voucher"
+	}
+}
+
+func generateVoucherCode() (string, error) {
+	bytes := make([]byte, 4) // 8 characters hex
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bytes), nil
+}
+
+func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		cookie, err := r.Cookie(sessionCookieName)
+		if err != nil || !adminSessions.Validate(cookie.Value) {
+			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+
+		required, err := getSetting("admin_password_change_required")
+		if err == nil && required == "1" {
+			switch r.URL.Path {
+			case "/admin/settings", "/admin/change-password":
+				// Permit the settings read and mandatory password change.
+			default:
+				http.Error(w, `{"error":"Password change required","code":"password_change_required"}`, http.StatusForbidden)
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	}
+}
+
+func setupLogging() {
+	// On OpenWRT, /tmp/ is a ramdisk, so this is fine for logging.
+	logFile, err := os.OpenFile("/tmp/voucher.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0666)
+	if err == nil {
+		log.SetOutput(logFile)
+	}
+}
+
+func main() {
+	if len(os.Args) > 1 {
+		if err := runAdminCLI(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	setupLogging()
+
+	// Setup database
+	if err := setupDatabase(); err != nil {
+		log.Fatalf("Failed to setup database: %v", err)
+	}
+
+	if err := initializeVoucherQuotaRuntime(); err != nil {
+		log.Printf("OpenLink nft quota initialization failed: %v", err)
+	}
+
+	// Initialize admin password if not set
+	if err := migrateAdminCredentials("openlinkadmin"); err != nil {
+		log.Fatalf("Failed to initialize admin password: %v", err)
+	}
+
+	if err := writeServerPID(); err != nil {
+		log.Fatalf("Failed to write voucher server PID: %v", err)
+	}
+	defer removeServerPID()
+	watchRuntimeReloadSignals()
+
+	// Setup routes
+	http.HandleFunc("/binauth-stage", binauthStageHandler)
+	http.HandleFunc("/trial-stage", freeTrialStageHandler)
+	http.HandleFunc("/provider-pass-stage", providerPassStageHandler)
+	http.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	http.HandleFunc("/binauth-check", binauthCheckHandler)
+	http.HandleFunc("/auth", authHandler)
+	http.HandleFunc("/portal", fasPortalHandler)
+
+	// Admin routes
+	http.HandleFunc("/admin/login", adminLoginSecureHandler)
+	http.HandleFunc("/admin/add", authMiddleware(adminAddHandler))
+	http.HandleFunc("/admin/update", authMiddleware(adminUpdateHandler))
+	http.HandleFunc("/admin/delete", authMiddleware(adminDeleteHandler))
+	http.HandleFunc("/admin/vouchers", authMiddleware(adminVouchersHandler))
+	http.HandleFunc("/admin/change-password", authMiddleware(adminChangePasswordSecureHandler))
+	http.HandleFunc("/admin/logout", adminLogoutSecureHandler)
+	http.HandleFunc("/admin/stats", authMiddleware(adminStatsHandler))
+	http.HandleFunc("/admin/settings", authMiddleware(adminGetSettingsHandler))
+	http.HandleFunc("/admin/update-settings", authMiddleware(adminUpdateSettingsHandler))
+
+	// Serve the portal with theme support
+	http.Handle("/admin/", http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))))
+	http.HandleFunc("/", rootHandler)
+
+	log.Printf("Starting server on :7891, serving from %s", frontendDir)
+	if err := http.ListenAndServe(":7891", nil); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func rootHandler(w http.ResponseWriter, r *http.Request) {
+	// Serve static files (admin.html, admin.js, etc.)
+	if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+		http.FileServer(http.Dir(frontendDir)).ServeHTTP(w, r)
+		return
+	}
+
+	// For the root or index.html, serve the themed template
+	theme, err := getSetting("active_theme")
+	if err != nil || !isSupportedPortalTheme(theme) {
+		theme = "default"
+	}
+
+	themePath := fmt.Sprintf("%s/themes/%s.html", frontendDir, theme)
+	if _, err := os.Stat(themePath); os.IsNotExist(err) {
+		themePath = fmt.Sprintf("%s/themes/default.html", frontendDir)
+	}
+
+	content, err := os.ReadFile(themePath)
+	if err != nil {
+		http.Error(w, "Portal unavailable", http.StatusInternalServerError)
+		return
+	}
+
+	brand, err := getSetting("brand_name")
+	if err != nil || brand == "" {
+		brand = "OpenLink"
+	}
+	page := renderPortalThemeWithSettings(content, brand, readPortalDisplaySettings())
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(page))
+}
+
+func validateVoucher(voucherCode string) (*Voucher, string) {
+	if voucherCode == "" {
+		return nil, "Voucher code is required"
+	}
+
+	voucher, err := getVoucherByCode(voucherCode)
+	if err != nil {
+		return nil, "Invalid voucher code"
+	}
+
+	if !voucher.IsReusable && voucher.IsUsed {
+		return nil, "Voucher has already been used"
+	}
+
+	// Only check absolute expiration if the voucher has actually been used
+	if voucher.IsUsed && !voucher.Expiration.IsZero() && time.Now().After(voucher.Expiration) {
+		return nil, "Voucher has expired"
+	}
+
+	if voucher.IsUsed && voucher.Duration > 0 {
+		if time.Since(voucher.StartTime).Minutes() > float64(voucher.Duration) {
+			return nil, "Voucher access duration has expired"
+		}
+	}
+
+	return voucher, ""
+}
+
+// retiredLegacyAuthHandler rejects the old MAC-based authentication endpoints.
+func retiredLegacyAuthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(
+		w,
+		"This legacy endpoint is retired. Submit vouchers through the portal.",
+		http.StatusGone,
+	)
+}
+
+func authHandler(w http.ResponseWriter, r *http.Request) {
+	retiredLegacyAuthHandler(w, r)
+}
+
+func adminAddHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var v Voucher
+	if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
+		http.Error(w, `{"error": "Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+
+	newVoucher, err := addVoucherWithQuota(v, newNftRuntime(), "")
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch err.Error() {
+		case "duration must be greater than zero",
+			"data limit cannot be negative",
+			"price must be a finite non-negative number",
+			"voucher upload limit must be between 0 and 2147483647",
+			"voucher download limit must be between 0 and 2147483647":
+			status = http.StatusBadRequest
+		}
+		if errors.Is(err, errVoucherCodeExists) || errors.Is(err, errVoucherHasActiveClients) {
+			status = http.StatusConflict
+		} else if strings.Contains(err.Error(), "quota") || strings.Contains(err.Error(), "nft") {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, status)
+		return
+	}
+	if err := json.NewEncoder(w).Encode(newVoucher); err != nil {
+		log.Printf("Could not encode new voucher response: %v", err)
+	}
+}
+
+func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	var payload struct {
+		ID            int      `json:"id"`
+		Code          string   `json:"code"`
+		Name          string   `json:"name"`
+		Duration      *int     `json:"duration"`
+		Price         *float64 `json:"price"`
+		DataLimit     *int     `json:"data_limit"`
+		UploadLimit   *int     `json:"upload_limit"`
+		DownloadLimit *int     `json:"download_limit"`
+		IsReusable    *bool    `json:"is_reusable"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	if payload.UploadLimit != nil && (*payload.UploadLimit < 0 || *payload.UploadLimit > 2147483647) {
+		http.Error(w, `{"error":"voucher upload limit must be between 0 and 2147483647"}`, http.StatusBadRequest)
+		return
+	}
+	if payload.DownloadLimit != nil && (*payload.DownloadLimit < 0 || *payload.DownloadLimit > 2147483647) {
+		http.Error(w, `{"error":"voucher download limit must be between 0 and 2147483647"}`, http.StatusBadRequest)
+		return
+	}
+	// All editable numeric and boolean values must be explicitly supplied.
+	// Missing JSON fields must never silently reset existing voucher settings.
+	if payload.ID <= 0 ||
+		payload.Duration == nil || *payload.Duration <= 0 ||
+		payload.DataLimit == nil || *payload.DataLimit < 0 ||
+		payload.Price == nil || *payload.Price < 0 ||
+		payload.IsReusable == nil {
+		http.Error(w, `{"error":"All voucher fields are required and must be valid"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Older management clients may omit the new optional rate fields.
+	// Preserve their existing values rather than silently resetting them.
+	uploadLimit, downloadLimit := 0, 0
+	dataMutex.RLock()
+	for _, current := range vouchersCache {
+		if current.ID == payload.ID {
+			uploadLimit = current.UploadLimit
+			downloadLimit = current.DownloadLimit
+			break
+		}
+	}
+	dataMutex.RUnlock()
+	if payload.UploadLimit != nil {
+		uploadLimit = *payload.UploadLimit
+	}
+	if payload.DownloadLimit != nil {
+		downloadLimit = *payload.DownloadLimit
+	}
+
+	updated, err := updateVoucherWithQuotaAndRates(
+		payload.ID,
+		payload.Code,
+		payload.Name,
+		*payload.Duration,
+		*payload.Price,
+		*payload.DataLimit,
+		uploadLimit,
+		downloadLimit,
+		*payload.IsReusable,
+		newNftRuntime(),
+		"",
+	)
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch err.Error() {
+		case "voucher not found":
+			status = http.StatusNotFound
+		case "voucher code already exists":
+			status = http.StatusConflict
+		case "duration must be greater than zero", "data limit cannot be negative",
+			"price must be a finite non-negative number",
+			"voucher upload limit must be between 0 and 2147483647",
+			"voucher download limit must be between 0 and 2147483647":
+			status = http.StatusBadRequest
+		}
+		if errors.Is(err, errVoucherHasActiveClients) {
+			status = http.StatusConflict
+		} else if strings.Contains(err.Error(), "quota") || strings.Contains(err.Error(), "nft") {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, status)
+		return
+	}
+
+	if err := json.NewEncoder(w).Encode(updated); err != nil {
+		log.Printf("Could not encode updated voucher response: %v", err)
+	}
+}
+
+func adminDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var payload struct {
+		ID int `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	if payload.ID <= 0 {
+		http.Error(w, `{"error":"Voucher ID must be positive"}`, http.StatusBadRequest)
+		return
+	}
+
+	if err := deleteVoucherWithCleanup(
+		payload.ID, newNftRuntime(), deauthenticateVoucherSession,
+	); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, errVoucherNotFound) {
+			status = http.StatusNotFound
+		}
+		if status == http.StatusInternalServerError && strings.Contains(err.Error(), "deauthenticate voucher session") {
+			status = http.StatusBadGateway
+		}
+		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, status)
+		return
+	}
+	w.Write([]byte(`{"status":"success"}`))
+}
+
+func adminVouchersHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	vouchers, err := getVouchers()
+	if err != nil {
+		http.Error(w, `{"error": "Internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(vouchers)
+}
+
+func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	settings := make(map[string]string)
+	dataMutex.RLock()
+	for _, key := range []string{"brand_name", "currency_symbol", "active_theme"} {
+		if value, ok := settingsCache[key]; ok {
+			settings[key] = value
+		}
+	}
+	dataMutex.RUnlock()
+
+	if _, ok := settings["currency_symbol"]; !ok {
+		settings["currency_symbol"] = "$"
+	}
+	if _, ok := settings["brand_name"]; !ok {
+		settings["brand_name"] = "OpenLink"
+	}
+	json.NewEncoder(w).Encode(settings)
+}
+
+func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	var newSettings map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&newSettings); err != nil {
+		http.Error(w, `{"error": "Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	for k, v := range newSettings {
+		if k == "currency_symbol" || k == "active_theme" || k == "brand_name" {
+			setSetting(k, v)
+		}
+	}
+	w.Write([]byte(`{"status": "success"}`))
+}
+
+func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	vouchers, _ := getVouchers()
+	now := time.Now()
+	var totalRevenue float64
+	activeVouchers := 0
+	expiredCount := 0
+	unusedCount := 0
+
+	salesByMonth := make(map[string]float64)
+	sixMonthsAgo := now.AddDate(0, -6, 0)
+	topPlans := make(map[string]int)
+	zoneCounts := make(map[string]int) // redeemed sessions per /24 subnet
+
+	for _, v := range vouchers {
+		totalRevenue += v.Price
+		if v.Name != "" {
+			topPlans[v.Name]++
+		}
+		if v.IsUsed {
+			if zone := subnetOf(v.UserIP); zone != "" {
+				zoneCounts[zone]++
+			}
+		}
+		if !v.CreatedAt.IsZero() && v.CreatedAt.After(sixMonthsAgo) {
+			month := v.CreatedAt.Format("2006-01")
+			salesByMonth[month] += v.Price
+		}
+		if v.IsUsed {
+			expires := v.StartTime.Add(time.Duration(v.Duration) * time.Minute)
+			if now.After(expires) {
+				expiredCount++
+			} else {
+				activeVouchers++
+			}
+		} else {
+			unusedCount++
+		}
+	}
+
+	salesLabels := make([]string, 0)
+	salesData := make([]float64, 0)
+	for i := 5; i >= 0; i-- {
+		month := now.AddDate(0, -i, 0)
+		monthKey := month.Format("2006-01")
+		salesLabels = append(salesLabels, month.Format("Jan"))
+		salesData = append(salesData, salesByMonth[monthKey])
+	}
+
+	type plan struct {
+		Name  string `json:"name"`
+		Sales int    `json:"sales"`
+	}
+	planList := make([]plan, 0)
+	for name, sales := range topPlans {
+		planList = append(planList, plan{Name: name, Sales: sales})
+	}
+
+	// Sort zones by label so the dashboard radar stays stable across requests.
+	zoneLabels := make([]string, 0, len(zoneCounts))
+	for zone := range zoneCounts {
+		zoneLabels = append(zoneLabels, zone)
+	}
+	sort.Strings(zoneLabels)
+	zoneData := make([]int, 0, len(zoneLabels))
+	for _, zone := range zoneLabels {
+		zoneData = append(zoneData, zoneCounts[zone])
+	}
+
+	stats := map[string]interface{}{
+		"total_revenue":   totalRevenue,
+		"active_vouchers": activeVouchers,
+		"live_users":      activeVouchers,
+		"sales_stats":     map[string]interface{}{"labels": salesLabels, "data": salesData},
+		"voucher_status":  map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
+		"top_plans":       planList,
+		"traffic_by_zone": map[string]interface{}{"labels": zoneLabels, "data": zoneData},
+	}
+	json.NewEncoder(w).Encode(stats)
+}
+
+// ndsctlAuthSucceeded recognizes the affirmative response from openNDS.
+// A zero process exit status alone does not mean the client was authorized.
+func ndsctlAuthSucceeded(output []byte) bool {
+	response := strings.TrimSpace(string(output))
+
+	// Support the raw affirmative response as well as the formatted
+	// success sentence emitted by the OpenNDS ndsctl command-line client.
+	if response == "Yes" {
+		return true
+	}
+
+	const prefix = "Client "
+	const suffix = " authenticated."
+	if !strings.HasPrefix(response, prefix) ||
+		!strings.HasSuffix(response, suffix) {
+		return false
+	}
+
+	clientInfo := strings.TrimSpace(strings.TrimSuffix(
+		strings.TrimPrefix(response, prefix), suffix,
+	))
+	return clientInfo != "" && !strings.ContainsAny(clientInfo, "\r\n")
+}
+
+func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"POST required"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, `{"error":"Invalid authentication request"}`, http.StatusBadRequest)
+		return
+	}
+
+	voucherCode := strings.TrimSpace(r.PostFormValue("voucher"))
+	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
+	token := strings.TrimSpace(r.PostFormValue("tok"))
+	rhid := strings.TrimSpace(r.PostFormValue("rhid"))
+	deviceID := strings.TrimSpace(r.PostFormValue("device_id"))
+
+	// Browser IDs are generated as 32 random bytes encoded as 64 hex chars.
+	// Hash before persistence; never store or log the raw browser identifier.
+	if len(deviceID) != 64 {
+		http.Error(w, `{"error":"Browser device ID is missing or invalid; enable site storage and reload the portal"}`, http.StatusBadRequest)
+		return
+	}
+	if _, err := hex.DecodeString(deviceID); err != nil {
+		http.Error(w, `{"error":"Browser device ID is invalid"}`, http.StatusBadRequest)
+		return
+	}
+	deviceDigest := sha256.Sum256([]byte(deviceID))
+	deviceHash := hex.EncodeToString(deviceDigest[:])
+
+	// Preferred FAS flow: the browser submits only a random opaque handle.
+	// The router resolves that handle, rechecks its IP binding, and asks
+	// OpenNDS to resolve the stored RHID again before authorizing anything.
+	var ndsClient ndsClientInfo
+	var authTarget string
+
+	if fasSessionID != "" {
+		if token != "" || rhid != "" {
+			http.Error(w, `{"error":"Do not combine FAS session and legacy credentials"}`, http.StatusBadRequest)
+			return
+		}
+
+		session, resolvedClient, resolveErr := resolveOpenLinkFASSession(
+			fasSessionID, r.RemoteAddr,
+		)
+		if resolveErr != nil {
+			log.Printf("Could not resolve voucher FAS session: %v", resolveErr)
+			http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+			return
+		}
+		ndsClient = resolvedClient
+		authTarget = session.RHID
+	} else {
+		// Temporary compatibility path for older portal pages during theme
+		// migration. New FAS pages never receive or submit these credentials.
+		if rhid != "" && !isLoopbackRequest(r) {
+			http.Error(w, `{"error":"Router-local authentication required"}`, http.StatusForbidden)
+			return
+		}
+		var resolveErr error
+		ndsClient, authTarget, resolveErr = resolveNDSPortalClient(
+			r, token, rhid, resolveNDSClient, resolveNDSClientByRHID,
+		)
+		if resolveErr != nil {
+			log.Printf("Could not resolve preauthenticated openNDS client: %v", resolveErr)
+			http.Error(w, `{"error":"Client session is missing, stale, or not awaiting authentication"}`, http.StatusUnauthorized)
+			return
+		}
+	}
+
+	clientMAC := ndsClient.MAC
+	clientIP := ndsClient.IP
+
+	uciUp, _ := exec.Command("uci", "get", "openlink.settings.upload_limit").Output()
+	uciDown, _ := exec.Command("uci", "get", "openlink.settings.download_limit").Output()
+	upLimit := strings.TrimSpace(string(uciUp))
+	downLimit := strings.TrimSpace(string(uciDown))
+	if upLimit == "" {
+		upLimit = "0"
+	}
+	if downLimit == "" {
+		downLimit = "0"
+	}
+
+	upValue, upErr := strconv.ParseInt(upLimit, 10, 32)
+	downValue, downErr := strconv.ParseInt(downLimit, 10, 32)
+	if upErr != nil || downErr != nil || upValue < 0 || downValue < 0 {
+		http.Error(w, `{"error":"Invalid OpenLink bandwidth limit configuration"}`, http.StatusInternalServerError)
+		return
+	}
+
+	// Read OpenNDS's own configured defaults. These must be supplied
+	// explicitly because ndsctl auth requires positional arguments before
+	// its custom-data field.
+	ndsDefaults, err := readNDSAuthLimits()
+	if err != nil {
+		log.Printf("Could not read OpenNDS rate/quota defaults: %v", err)
+		http.Error(w, `{"error":"Could not read OpenNDS bandwidth configuration"}`, http.StatusInternalServerError)
+		return
+	}
+
+	// Preserve existing OpenLink behavior: if either OpenLink global rate
+	// is configured, both OpenLink direction values override OpenNDS rates.
+	// Otherwise retain the OpenNDS configured rates.
+	effectiveLimits := selectNDSAuthLimits(upValue, downValue, ndsDefaults)
+
+	authorized := false
+	var rollbackQuotaMapping func() error
+
+	authorize := func(voucher Voucher) error {
+		if voucher.Duration <= 0 {
+			return errors.New("voucher duration must be greater than zero")
+		}
+		if voucher.DataLimit < 0 {
+			return errors.New("voucher data limit cannot be negative")
+		}
+
+		voucherLimits := selectVoucherNDSAuthLimits(voucher, effectiveLimits)
+		args, err := buildNDSAuthArgs(authTarget, voucher, voucherLimits, deviceHash)
+		if err != nil {
+			return err
+		}
+
+		// Install quota enforcement before granting Internet access.
+		if voucher.DataLimit > 0 {
+			rollback, mapErr := prepareVoucherQuotaMapping(
+				voucher, deviceHash, clientIP,
+			)
+			if mapErr != nil {
+				return fmt.Errorf("prepare voucher quota mapping: %w", mapErr)
+			}
+			rollbackQuotaMapping = rollback
+		}
+
+		var output []byte
+		var commandErr error
+		for attempt := 1; attempt <= 3; attempt++ {
+			output, commandErr = exec.Command("/usr/bin/ndsctl", args...).CombinedOutput()
+			if commandErr == nil && ndsctlAuthSucceeded(output) {
+				authorized = true
+				return nil
+			}
+			log.Printf("openNDS auth attempt %d/3 failed: output=%q error=%v",
+				attempt, strings.TrimSpace(string(output)), commandErr)
+			if attempt < 3 {
+				time.Sleep(time.Second)
+			}
+		}
+
+		if rollbackQuotaMapping != nil {
+			if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
+				log.Printf("Could not roll back failed voucher quota mapping: %v", cleanupErr)
+			}
+			rollbackQuotaMapping = nil
+		}
+		return errors.New("openNDS did not confirm client authorization")
+	}
+
+	// Current policy remains one browser device per voucher. The database
+	// method accepts a policy limit so configurable limits can be added later.
+	voucher, err := redeemVoucherWithSession(
+		voucherCode,
+		deviceHash,
+		clientIP,
+		clientMAC,
+		ndsClient.Token,
+		1,
+		authorize,
+	)
+	if err != nil {
+		if authorized {
+			revokeOut, revokeErr := exec.Command("/usr/bin/ndsctl", "deauth", ndsClient.Token).CombinedOutput()
+			if revokeErr != nil {
+				log.Printf("Could not revoke client after redemption persistence failure: output=%q error=%v",
+					strings.TrimSpace(string(revokeOut)), revokeErr)
+			}
+			if revokeErr == nil && rollbackQuotaMapping != nil {
+				if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
+					log.Printf("Could not roll back voucher quota mapping: %v", cleanupErr)
+				}
+				rollbackQuotaMapping = nil
+			}
+		}
+		log.Printf("Voucher redemption rejected: %v", err)
+		http.Error(w, `{"error":"Voucher redemption or client authorization failed"}`, http.StatusUnauthorized)
+		return
+	}
+
+	if fasSessionID != "" {
+		openlinkFASessions.Delete(fasSessionID)
+	}
+
+	log.Printf("Voucher authorization confirmed: voucher_id=%d duration=%d",
+		voucher.ID, voucher.Duration)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "success",
+		"duration": voucher.Duration,
+	})
+}
+
+func binauthCheckHandler(w http.ResponseWriter, r *http.Request) {
+	retiredLegacyAuthHandler(w, r)
+}
