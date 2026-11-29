@@ -204,8 +204,8 @@ func TestBuildPortalDisplaySettingsLoadsBusinessProfile(t *testing.T) {
 		"provider_business_name":   "সেবা কেন্দ্র",
 		"provider_tagline":         "সব সেবা এক ঠিকানায়",
 		"provider_address":         "Bogura",
-		"provider_opening_hours":  "সকাল ৯টা – রাত ৮টা",
-		"provider_services":       "কম্পিউটার কম্পোজ\nফটোকপি\nলেমিনেশন",
+		"provider_opening_hours":   "সকাল ৯টা – রাত ৮টা",
+		"provider_services":        "কম্পিউটার কম্পোজ\nফটোকপি\nলেমিনেশন",
 	}
 	settings := buildPortalDisplaySettings(values)
 	if settings.BusinessName != values["provider_business_name"] ||
