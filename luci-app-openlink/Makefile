@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=23
+PKG_RELEASE:=24
 include $(INCLUDE_DIR)/package.mk
 
 define Package/luci-app-openlink
@@ -11,7 +11,7 @@ define Package/luci-app-openlink
   SUBMENU:=3. Applications
   TITLE:=OpenLink Captive Portal UI
   DEPENDS:=+luci-base +luci-compat +openlink-portal +jshn +jsonfilter +uci +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci
-  EXTRA_DEPENDS:=openlink-portal (>=1.0-r17)
+  EXTRA_DEPENDS:=openlink-portal (>=1.0-r20)
 endef
 
 define Build/Compile
