@@ -309,21 +309,39 @@ func (r *nftRuntime) ensureAccessQuota(
 		return fmt.Errorf("inspect OpenLink access quota: %w", err)
 	}
 	if !snapshot.TableExists {
-		script, buildErr := buildNftQuotaBootstrapWithAccess(
-			nil,
-			[]nftAccessQuota{{Name: name, LimitBytes: limitBytes, UsedBytes: usedBytes}},
-			bridge,
-		)
-		if buildErr != nil {
-			return buildErr
+		// Reconcile voucher quotas before bootstrapping the common table.
+		// If the table disappeared, this marks active voucher sessions exhausted
+		// before restoring their counters and mappings; a Trial/Pass quota must
+		// never replace or reset an unrelated voucher quota.
+		if err := initializeVoucherQuotaRuntime(); err != nil {
+			return fmt.Errorf("recover existing voucher quotas before adding access quota: %w", err)
 		}
-		if script == "" {
-			return errors.New("access quota bootstrap is empty")
+		snapshot, err = r.inspect(ctx)
+		if err != nil {
+			return fmt.Errorf("reinspect OpenLink quota table after voucher recovery: %w", err)
 		}
-		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
-			return fmt.Errorf("create OpenLink access quota table: %w", err)
+		if !snapshot.TableExists {
+			vouchers, getErr := getVouchers()
+			if getErr != nil {
+				return fmt.Errorf("load vouchers for shared quota bootstrap: %w", getErr)
+			}
+			script, buildErr := buildNftQuotaBootstrapWithAccess(
+				vouchers,
+				[]nftAccessQuota{{Name: name, LimitBytes: limitBytes, UsedBytes: usedBytes}},
+				bridge,
+			)
+			if buildErr != nil {
+				return buildErr
+			}
+			if script == "" {
+				return errors.New("access quota bootstrap is empty")
+			}
+			if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+				return fmt.Errorf("create OpenLink access quota table: %w", err)
+			}
 		}
-	} else if existing, ok := snapshot.Quotas[name]; ok {
+	}
+	if existing, ok := snapshot.Quotas[name]; ok {
 		if existing.LimitBytes != limitBytes {
 			return fmt.Errorf("access quota %s limit mismatch; refusing to reset its counter", name)
 		}
