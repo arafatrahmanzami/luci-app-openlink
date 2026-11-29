@@ -1,0 +1,226 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+	"time"
+)
+
+const maxAccessDataLimitMB int64 = 2147483647
+
+var errProviderPassSessionCleanupPending = errors.New("previous provider-pass session cleanup is still pending")
+
+func validateAccessQuotaClaim(claim AccessQuotaClaim) error {
+	if claim.DataLimitMB < 0 || claim.DataLimitMB > maxAccessDataLimitMB {
+		return errors.New("access data limit is outside the supported range")
+	}
+	if claim.DataLimitMB == 0 {
+		if claim.DataUsedBytes != 0 || claim.IP != "" || claim.MAC != "" ||
+			claim.SessionToken != "" || claim.QuotaName != "" {
+			return errors.New("unlimited access claim must not contain quota state")
+		}
+		return nil
+	}
+	limitBytes, err := accessQuotaLimitBytes(claim.DataLimitMB)
+	if err != nil {
+		return err
+	}
+	if claim.DataUsedBytes > limitBytes {
+		return errors.New("access quota usage exceeds its configured limit")
+	}
+	if err := validateOpenLinkQuotaName(claim.QuotaName); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(claim.QuotaName, "olt_") &&
+		!strings.HasPrefix(claim.QuotaName, "olp_") {
+		return errors.New("access quota name has the wrong prefix")
+	}
+	ip, err := normalizeNftClientIPv4(claim.IP)
+	if err != nil || ip != claim.IP {
+		return errors.New("access quota claim has an invalid IPv4 address")
+	}
+	mac, err := net.ParseMAC(claim.MAC)
+	if err != nil || len(mac) != 6 || strings.ToLower(mac.String()) != claim.MAC {
+		return errors.New("access quota claim has an invalid MAC address")
+	}
+	if _, err := validateNDSClientToken(claim.SessionToken); err != nil {
+		return err
+	}
+	return nil
+}
+
+// prepareAccessQuotaMapping installs a combined upload+download nftables
+// quota before the client is authorized by OpenNDS. Its rollback removes both
+// the IP mapping and the new quota if authorization or persistence fails.
+func prepareAccessQuotaMapping(
+	deviceHash string,
+	client ndsClientInfo,
+	quotaName string,
+	limitMB int64,
+) (AccessQuotaClaim, func() error, error) {
+	if limitMB < 1 || limitMB > maxAccessDataLimitMB {
+		return AccessQuotaClaim{}, nil, errors.New("access data limit must be between 1 and 2147483647 MB")
+	}
+	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	if err := validateOpenLinkQuotaName(quotaName); err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	if _, err := validateNDSClientToken(client.Token); err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	ip, err := normalizeNftClientIPv4(client.IP)
+	if err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	mac, err := net.ParseMAC(client.MAC)
+	if err != nil || len(mac) != 6 {
+		return AccessQuotaClaim{}, nil, errors.New("invalid OpenNDS client MAC")
+	}
+	limitBytes, err := accessQuotaLimitBytes(limitMB)
+	if err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+
+	bridge, err := readOpenLinkVoucherBridge()
+	if err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	runtime := newNftRuntime()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if err := runtime.ensureAccessQuota(ctx, bridge, quotaName, limitBytes, 0); err != nil {
+		return AccessQuotaClaim{}, nil, err
+	}
+	if err := runtime.addClientMappingForQuota(ctx, ip, quotaName); err != nil {
+		_ = runtime.deleteAccessQuota(context.Background(), quotaName)
+		return AccessQuotaClaim{}, nil, err
+	}
+
+	claim := AccessQuotaClaim{
+		DataLimitMB:  limitMB,
+		IP:           ip,
+		MAC:          strings.ToLower(mac.String()),
+		SessionToken: client.Token,
+		QuotaName:    quotaName,
+	}
+	rollback := func() error {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		removeErr := runtime.removeClientMapping(cleanupCtx, ip)
+		deleteErr := runtime.deleteAccessQuota(cleanupCtx, quotaName)
+		if removeErr != nil {
+			return fmt.Errorf("remove access quota mapping: %w", removeErr)
+		}
+		if deleteErr != nil {
+			return fmt.Errorf("delete access quota: %w", deleteErr)
+		}
+		return nil
+	}
+	return claim, rollback, nil
+}
+
+// finalizeAccessNDSDeauth persists the combined nftables counter before
+// removing the session mapping and quota object. Missing counters fail closed.
+func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
+	if _, err := validateNDSClientToken(sessionToken); err != nil {
+		return err
+	}
+	if runtime == nil {
+		return errors.New("missing nft runtime")
+	}
+
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	type match struct {
+		kind  string
+		index int
+		claim AccessQuotaClaim
+	}
+	var found *match
+	matches := 0
+
+	for i, claim := range freeTrialClaimsCache {
+		if claim.SessionToken == sessionToken {
+			matches++
+			found = &match{kind: "trial", index: i, claim: claim.AccessQuotaClaim}
+		}
+	}
+	for i, claim := range providerPassClaimsCache {
+		if claim.SessionToken == sessionToken {
+			matches++
+			found = &match{kind: "provider-pass", index: i, claim: claim.AccessQuotaClaim}
+		}
+	}
+	if matches == 0 {
+		return nil
+	}
+	if matches != 1 || found == nil {
+		return errors.New("OpenLink session token matches multiple access quota claims")
+	}
+
+	old := found.claim
+	updated := old
+	if old.DataLimitMB > 0 {
+		limitBytes, err := accessQuotaLimitBytes(old.DataLimitMB)
+		if err != nil {
+			return err
+		}
+		snapshot, inspectErr := runtime.inspect(context.Background())
+		if inspectErr != nil {
+			return fmt.Errorf("inspect access quota during deauthentication: %w", inspectErr)
+		}
+		if !snapshot.TableExists {
+			updated.DataUsedBytes = limitBytes
+		} else if quota, ok := snapshot.Quotas[old.QuotaName]; !ok ||
+			quota.LimitBytes != limitBytes {
+			updated.DataUsedBytes = limitBytes
+		} else if quota.UsedBytes > updated.DataUsedBytes {
+			updated.DataUsedBytes = quota.UsedBytes
+		}
+		if updated.DataUsedBytes > limitBytes {
+			updated.DataUsedBytes = limitBytes
+		}
+	}
+
+	updated.IP = ""
+	updated.MAC = ""
+	updated.SessionToken = ""
+	updated.QuotaName = ""
+
+	if found.kind == "trial" {
+		previous := freeTrialClaimsCache[found.index]
+		freeTrialClaimsCache[found.index].AccessQuotaClaim = updated
+		if err := saveFreeTrialClaimsLocked(); err != nil {
+			freeTrialClaimsCache[found.index] = previous
+			return fmt.Errorf("persist Free Trial quota usage: %w", err)
+		}
+	} else {
+		previous := providerPassClaimsCache[found.index]
+		providerPassClaimsCache[found.index].AccessQuotaClaim = updated
+		if err := saveProviderPassClaimsLocked(); err != nil {
+			providerPassClaimsCache[found.index] = previous
+			return fmt.Errorf("persist Provider Pass quota usage: %w", err)
+		}
+	}
+
+	if old.DataLimitMB > 0 && old.IP != "" {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := runtime.removeClientMapping(cleanupCtx, old.IP); err != nil {
+			return fmt.Errorf("remove access quota mapping: %w", err)
+		}
+		if old.QuotaName != "" {
+			if err := runtime.deleteAccessQuota(cleanupCtx, old.QuotaName); err != nil {
+				return fmt.Errorf("delete completed access quota: %w", err)
+			}
+		}
+	}
+	return nil
+}
