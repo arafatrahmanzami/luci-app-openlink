@@ -84,10 +84,11 @@ jobs:
           ./scripts/feeds update packages
           ./scripts/feeds install -p packages golang golang1.27 golang-bootstrap
 
-          # The SDK ships with a pre-populated .config. Replace existing
-          # values instead of appending duplicate Kconfig assignments.
+          # An exported SDK may omit .config. Generate the SDK's default
+          # baseline first, then override the package-manager selections.
+          make defconfig
           test -s .config || {
-            echo "The exported X-WRT SDK is missing its preconfigured .config."
+            echo "X-WRT make defconfig did not create the SDK baseline .config."
             exit 1
           }
           set_config() {
