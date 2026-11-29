@@ -13,7 +13,7 @@ Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlin
 - Free Trial settings (enable, duration, upload/download rates, and optional free_trial_data_limit) are policy-only changes in the LuCI transaction code.
 - A policy-only Save does not stage network, DHCP, firewall, wireless, or OpenNDS changes. The transaction code returns before applying those secondary changes, and the LuCI hook confirms the UCI transaction without restarting network services.
 - The Free Trial HTTP handler calls ndsctl auth after validating the short-lived FAS session and current OpenNDS client. On an unsuccessful authorization response it tries at most three times, with two one-second retry pauses. Those pauses alone cannot explain a multi-minute Save operation. A slow or blocked ndsctl command, router-side process contention, or an unrelated service loop still needs to be measured.
-- The backend stores a hashed browser-profile identifier in /data/free_trials.json. The current claim is not a hardware identity and the claim record is not a per-session expiry timer. OpenNDS is responsible for ending the authorized session at the configured duration.
+- The backend stores a hashed browser-profile identifier in /data/free_trials.json. It is not a hardware identity. The one-time claim record is not a per-session expiry timer; OpenNDS is responsible for ending the authorized session at the configured duration.
 - Candidate r20 adds an optional combined upload+download data allowance in decimal MB for each one-time browser identity. One nftables quota counter is mapped to the client's OpenNDS-verified IP; no periodic accounting daemon is used.
 
 ### What remains unproven
@@ -48,7 +48,7 @@ The theme markup exists, but the repository's music.mp3 was checked and contains
 
 ## 4. Provider Contact Pass renewal
 
-**Status: candidate implementation added; final validation pending.**
+**Status: candidate implementation added and CI-validated; router validation pending.**
 
 The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Separate cumulative data allowances for Provider Pass remain unimplemented.
 
