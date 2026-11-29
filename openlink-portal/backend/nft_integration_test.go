@@ -269,7 +269,7 @@ func TestPrepareVoucherQuotaMappingMovesIPAtomically(t *testing.T) {
 
 	script := string(fake.calls[6].input)
 	for _, fragment := range []string{
-		 "destroy element inet openlink_quota client_quota { 192.0.2.52 }",
+		"destroy element inet openlink_quota client_quota { 192.0.2.52 }",
 		"destroy element inet openlink_quota clients { 192.0.2.52 }",
 		`add element inet openlink_quota client_quota { 192.0.2.53 : "olq_52" }`,
 		"add element inet openlink_quota clients { 192.0.2.53 }",
