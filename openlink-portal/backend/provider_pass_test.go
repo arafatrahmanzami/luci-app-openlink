@@ -377,29 +377,29 @@ func TestProviderPassRenewalPolicyFromSettings(t *testing.T) {
 		{name: "missing legacy option defaults to once", values: map[string]string{}, want: "once"},
 		{name: "legacy daily preserved", values: map[string]string{"provider_pass_renewal": "daily"}, want: "daily"},
 		{name: "custom minutes", values: map[string]string{
-			"provider_pass_renewal": "interval",
+			"provider_pass_renewal":          "interval",
 			"provider_pass_renewal_interval": "15",
-			"provider_pass_renewal_unit": "minutes",
+			"provider_pass_renewal_unit":     "minutes",
 		}, want: "interval:15:minutes"},
 		{name: "custom years", values: map[string]string{
-			"provider_pass_renewal": "interval",
+			"provider_pass_renewal":          "interval",
 			"provider_pass_renewal_interval": "2",
-			"provider_pass_renewal_unit": "years",
+			"provider_pass_renewal_unit":     "years",
 		}, want: "interval:2:years"},
 		{name: "zero interval rejected", values: map[string]string{
-			"provider_pass_renewal": "interval",
+			"provider_pass_renewal":          "interval",
 			"provider_pass_renewal_interval": "0",
-			"provider_pass_renewal_unit": "days",
+			"provider_pass_renewal_unit":     "days",
 		}, bad: true},
 		{name: "unsupported unit rejected", values: map[string]string{
-			"provider_pass_renewal": "interval",
+			"provider_pass_renewal":          "interval",
 			"provider_pass_renewal_interval": "1",
-			"provider_pass_renewal_unit": "fortnights",
+			"provider_pass_renewal_unit":     "fortnights",
 		}, bad: true},
 		{name: "too large interval rejected", values: map[string]string{
-			"provider_pass_renewal": "interval",
+			"provider_pass_renewal":          "interval",
 			"provider_pass_renewal_interval": "10001",
-			"provider_pass_renewal_unit": "days",
+			"provider_pass_renewal_unit":     "days",
 		}, bad: true},
 	}
 
