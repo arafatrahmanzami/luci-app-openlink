@@ -1,0 +1,89 @@
+# OpenLink Captive Portal — candidate backend r20 / LuCI r24
+
+<sup>Release-candidate notes only. This is not a published GitHub Release. No installable APK/IPK assets are attached.</sup>
+
+## Package revisions
+
+| Package | Candidate version |
+|---|---|
+| Go backend and portal assets | `openlink-portal 1.0-r20` |
+| LuCI management application | `luci-app-openlink 1.0-r24` |
+| Convenience meta-package | `luci-app-openlink-captive-portal 1.0-r1` |
+
+The convenience meta-package remains r1 because its dependency-only package contents did not change. The LuCI package now requires backend r20.
+
+## Source/CI verification
+
+The candidate has passed:
+- Go formatting.
+- Backend unit and regression tests.
+- `go vet`.
+- Shell script syntax validation.
+- Tracked JSON validation.
+- Linux MIPSLE soft-float Go backend cross-compilation.
+- CI artifact upload.
+
+The generated CI artifact contains only the `voucher_server` smoke-test executable, `BUILD-INFO.txt`, and `SHA256SUMS`. It is **not an installable OpenWrt/X-WRT APK/IPK package** and must not be installed as a package replacement.
+
+## Highlights
+
+### Combined Trial and Provider Pass data allowances
+
+- Free Trial has an optional total data allowance in decimal MB; 0 means unlimited.
+- Provider Contact Pass has an optional total data allowance in decimal MB for each successful renewal period; 0 means unlimited.
+- Upload and download share one nftables quota counter per claim/renewal, rather than separate upload-only and download-only caps.
+- Enforcement uses the existing OpenLink nftables quota table/map/set and does not add a traffic-accounting polling daemon.
+- The quota is installed for the verified OpenNDS client IP before requesting authorization.
+- The kernel counter is persisted on OpenNDS deauthentication, then its client mapping and quota object are removed.
+- Active identity quota sessions are reconciled on backend startup. If an active counter is missing or mismatched and its usage cannot be reconstructed, the implementation fails closed by exhausting the persisted allowance rather than silently granting a fresh one.
+- Provider Pass renewals use a distinct quota object for each new renewal period; a previous active limited session must finish cleanup before its next renewal is authorized.
+
+**Exhaustion behavior:** nftables drops subsequent client traffic when the quota is reached. This does not itself send an immediate `ndsctl deauth` event to OpenNDS. The OpenNDS session can remain authenticated until its normal deauthentication or timeout event; an instant captive-portal re-prompt is therefore not guaranteed. Router testing must verify the actual behavior with OpenNDS 11.2.0.
+
+### Provider Contact Pass renewal intervals
+
+- Preserves legacy once, daily, monthly and yearly policies.
+- Adds configurable rolling intervals from 1 to 10,000 minutes, hours, days, weeks, months or years.
+- Custom intervals are anchored at the previous successful claim.
+- Month/year arithmetic clamps month-end dates safely (for example, a January 31 claim advances to the last valid date of the target month).
+- Backend tests cover interval boundaries and invalid settings.
+
+### Bangla Business / Service Center theme
+
+- Adds a fifth selectable customer-portal theme.
+- Editable business name, tagline, address, opening hours, and one-service-per-line list.
+- Business fields and service lines are HTML-escaped; service-list rendering is bounded.
+- Reuses existing OpenNDS FAS voucher, Free Trial and Provider Pass flows.
+- Browser/mobile visual validation on the reference router remains pending.
+
+### OpenNDS command timeout
+
+Trial and Provider Pass `ndsctl` subprocess calls now use a three-second execution deadline, preventing a single stuck command from hanging a portal request indefinitely. This does not by itself resolve the reported LuCI Free Trial settings-save delay or sustained CPU usage.
+
+## Important limitations / release blockers
+
+- The reported Free Trial LuCI save delay, prolonged CPU use, unexpected session-expiry and re-prompt behavior remain under investigation ([issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2)).
+- Duplicate OpenLink firewall entries remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
+- The current admin `live_users` statistic is based on active voucher records, not actual OpenNDS live clients. Correct live-client reporting is tracked in [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
+- Automatic MFS payment creation, trusted server-side payment verification and voucher issuance after a verified callback are not implemented. Current provider payment details remain manual display only. Official merchant/aggregator API access and sandbox credentials are prerequisites; see [issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
+- Music theme has no bundled licensed audio asset.
+- Browser identity is a browser-profile identifier, not a hardware ID or tamper-proof device identity.
+- Only MIPSLE soft-float has a backend smoke cross-build. Additional targets are not certified.
+
+## Package and router validation still required
+
+1. Build all three packages through the exact matching X-WRT SDK/build tree and Go host toolchain.
+2. Inspect package metadata, target architecture, APK/IPK format, dependencies, scripts, file contents and permissions.
+3. Generate SHA-256 checksums for the installable packages and preserve build logs/metadata.
+4. Fresh-install and upgrade on a recoverable Xiaomi Mi Router 3 test router.
+5. Verify existing vouchers, claims, credentials, FAS key, UCI settings and service state survive upgrade.
+6. Verify Trial and Provider Pass quota enforcement in both directions using controlled traffic and real nftables counters.
+7. Verify deauthentication persistence, counter cleanup, backend restart recovery, router reboot and the fail-closed missing-counter path.
+8. Verify quota exhaustion behavior and record whether/when OpenNDS deauthenticates and re-prompts the client.
+9. Verify custom renewal intervals on the router, including minute/hour intervals and month/year boundary cases.
+10. Verify Bangla Business theme layout, Bengali text, all existing access forms and mobile captive-assistant/browser behavior.
+11. Measure Free Trial save latency/CPU and identify the duplicate firewall object using sanitized router evidence.
+
+## Publication status
+
+This draft is not a stable release tag and does not certify a downloadable router package. Publish only after the matching SDK package build and router acceptance gates pass. Do not attach the Go CI smoke executable as if it were an APK/IPK package.
