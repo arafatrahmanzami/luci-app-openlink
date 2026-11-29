@@ -42,6 +42,7 @@ func newProviderPassHTTPTestHandler(
 			"provider_pass_duration":      7,
 			"provider_pass_upload_rate":   128,
 			"provider_pass_download_rate": 256,
+			"provider_pass_data_limit":    0,
 		},
 		renewalPolicy: "daily",
 	}
