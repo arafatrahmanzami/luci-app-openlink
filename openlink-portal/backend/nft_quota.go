@@ -27,6 +27,71 @@ type nftQuotaSnapshot struct {
 	Exceeded   bool
 }
 
+type nftAccessQuota struct {
+	Name       string
+	LimitBytes uint64
+	UsedBytes  uint64
+	IP         string
+}
+
+func nftTrialQuotaName(deviceHash string) (string, error) {
+	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
+		return "", err
+	}
+	return "olt_" + deviceHash, nil
+}
+
+func nftProviderPassQuotaName(deviceHash string, claimedAtUnixNano int64) (string, error) {
+	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
+		return "", err
+	}
+	if claimedAtUnixNano <= 0 {
+		return "", errors.New("provider-pass quota timestamp must be positive")
+	}
+	return "olp_" + deviceHash + "_" + strconv.FormatInt(claimedAtUnixNano, 10), nil
+}
+
+func validateOpenLinkQuotaName(name string) error {
+	if strings.HasPrefix(name, "olq_") {
+		idText := strings.TrimPrefix(name, "olq_")
+		id, err := strconv.Atoi(idText)
+		if err != nil || id <= 0 {
+			return fmt.Errorf("invalid voucher quota name %q", name)
+		}
+		return nil
+	}
+
+	if strings.HasPrefix(name, "olt_") {
+		return validateFreeTrialDeviceHash(strings.TrimPrefix(name, "olt_"))
+	}
+	if strings.HasPrefix(name, "olp_") {
+		parts := strings.Split(strings.TrimPrefix(name, "olp_"), "_")
+		if len(parts) != 2 {
+			return fmt.Errorf("invalid provider-pass quota name %q", name)
+		}
+		if err := validateFreeTrialDeviceHash(parts[0]); err != nil {
+			return fmt.Errorf("invalid provider-pass quota name %q: %w", name, err)
+		}
+		stamp, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || stamp <= 0 {
+			return fmt.Errorf("invalid provider-pass quota timestamp in %q", name)
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown OpenLink quota name %q", name)
+}
+
+func accessQuotaLimitBytes(limitMB int64) (uint64, error) {
+	if limitMB < 0 {
+		return 0, errors.New("data limit cannot be negative")
+	}
+	limit := uint64(limitMB)
+	if limit > math.MaxUint64/megabyteBytes {
+		return 0, errors.New("data limit overflows bytes")
+	}
+	return limit * megabyteBytes, nil
+}
+
 func nftQuotaName(voucherID int) (string, error) {
 	if voucherID <= 0 {
 		return "", errors.New("voucher ID must be positive")
@@ -66,13 +131,24 @@ func validateNftBridgeName(bridge string) error {
 // leaving it. Both directions reference the same named quota for each IP.
 // Traffic routed back out through the voucher interface is excluded.
 func buildNftQuotaBootstrap(vouchers []Voucher, bridge string) (string, error) {
+	return buildNftQuotaBootstrapWithAccess(vouchers, nil, bridge)
+}
+
+// buildNftQuotaBootstrapWithAccess creates the shared quota table for voucher,
+// Free Trial, and Provider Pass clients. Both traffic directions use one named
+// quota counter per voucher or browser-identity claim.
+func buildNftQuotaBootstrapWithAccess(
+	vouchers []Voucher,
+	accessQuotas []nftAccessQuota,
+	bridge string,
+) (string, error) {
 	if err := validateNftBridgeName(bridge); err != nil {
 		return "", err
 	}
 
 	seen := make(map[int]bool)
 	clientQuota := make(map[string]string)
-	hasLimitedVoucher := false
+	hasQuota := false
 
 	for _, voucher := range vouchers {
 		if voucher.ID <= 0 {
@@ -91,7 +167,7 @@ func buildNftQuotaBootstrap(vouchers []Voucher, bridge string) (string, error) {
 			continue
 		}
 
-		hasLimitedVoucher = true
+		hasQuota = true
 		name, err := nftQuotaName(voucher.ID)
 		if err != nil {
 			return "", err
@@ -119,7 +195,29 @@ func buildNftQuotaBootstrap(vouchers []Voucher, bridge string) (string, error) {
 		}
 	}
 
-	if !hasLimitedVoucher {
+	for _, access := range accessQuotas {
+		if err := validateOpenLinkQuotaName(access.Name); err != nil {
+			return "", err
+		}
+		if access.LimitBytes == 0 || access.UsedBytes > access.LimitBytes {
+			return "", fmt.Errorf("access quota %s has invalid byte counters", access.Name)
+		}
+		hasQuota = true
+		if access.IP == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(access.IP)
+		if err != nil || !addr.Is4() {
+			return "", fmt.Errorf("access quota %s has invalid active IPv4 address %q", access.Name, access.IP)
+		}
+		ip := addr.String()
+		if previous, exists := clientQuota[ip]; exists && previous != access.Name {
+			return "", fmt.Errorf("active client IP %s is assigned to multiple OpenLink quotas", ip)
+		}
+		clientQuota[ip] = access.Name
+	}
+
+	if !hasQuota {
 		return "", nil
 	}
 
@@ -147,6 +245,14 @@ func buildNftQuotaBootstrap(vouchers []Voucher, bridge string) (string, error) {
 			"add quota %s %s %s { until %d bytes used %d bytes; }\n",
 			openLinkQuotaFamily, openLinkQuotaTable, name,
 			limit, voucher.DataUsedBytes,
+		)
+	}
+
+	for _, access := range accessQuotas {
+		fmt.Fprintf(&commands,
+			"add quota %s %s %s { until %d bytes used %d bytes; }\\n",
+			openLinkQuotaFamily, openLinkQuotaTable, access.Name,
+			access.LimitBytes, access.UsedBytes,
 		)
 	}
 
@@ -231,11 +337,13 @@ func parseNftQuotaListJSON(data []byte) (map[string]nftQuotaSnapshot, error) {
 		if record.Table != "" && record.Table != openLinkQuotaTable {
 			continue
 		}
-		if !strings.HasPrefix(record.Name, "olq_") {
+		if !strings.HasPrefix(record.Name, "olq_") &&
+			!strings.HasPrefix(record.Name, "olt_") &&
+			!strings.HasPrefix(record.Name, "olp_") {
 			continue
 		}
-		if _, err := strconv.Atoi(strings.TrimPrefix(record.Name, "olq_")); err != nil {
-			return nil, fmt.Errorf("invalid OpenLink quota name %q", record.Name)
+		if err := validateOpenLinkQuotaName(record.Name); err != nil {
+			return nil, err
 		}
 		if record.Bytes == nil {
 			return nil, fmt.Errorf("quota %s has no byte threshold", record.Name)
