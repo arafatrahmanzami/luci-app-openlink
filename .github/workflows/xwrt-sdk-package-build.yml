@@ -1,0 +1,132 @@
+name: Experimental X-WRT 26.10 MIPSLE package build
+
+on:
+  push:
+    branches:
+      - 'release-candidate/mipsle-20261129'
+    paths:
+      - 'openlink-portal/**'
+      - 'luci-app-openlink/**'
+      - 'luci-app-openlink-captive-portal/**'
+      - '.github/workflows/xwrt-sdk-package-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openlink-xwrt-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-packages:
+    name: Build all three packages with official X-WRT 26.10 ramips/mt7620 SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out candidate source
+        uses: actions/checkout@v7
+
+      - name: Download official X-WRT 26.10 ramips/mt7620 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_url="https://downloads.x-wrt.com/rom/sdk/x-wrt-sdk-26.10_b202611201234-ramips-mt7620_gcc-15.3.0_musl.Linux-x86_64.tar.zst"
+          archive="$RUNNER_TEMP/x-wrt-sdk-26.10-ramips-mt7620.tar.zst"
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 "$sdk_url" --output "$archive"
+          test -s "$archive"
+          sha256sum "$archive" | tee "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt"
+          mkdir -p "$RUNNER_TEMP/xwrt-sdk-extract"
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP/xwrt-sdk-extract"
+          target_mk="$(find "$RUNNER_TEMP/xwrt-sdk-extract" -type f -path '*/include/target.mk' -print -quit)"
+          test -n "$target_mk"
+          sdk_root="${target_mk%/include/target.mk}"
+          test -f "$sdk_root/Makefile"
+          echo "SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "SDK archive: $sdk_url"
+          echo "SDK root: $sdk_root"
+          grep -E '^(CONFIG_TARGET|CONFIG_ARCH|CONFIG_USE_APK|CONFIG_USE_MUSL)' "$sdk_root/.config" | head -40 || true
+
+      - name: Verify SDK target and ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$SDK_ROOT/.config"
+          grep -q '^CONFIG_TARGET_ramips=y' "$SDK_ROOT/.config"
+          grep -q '^CONFIG_TARGET_ramips_mt7620=y' "$SDK_ROOT/.config"
+          arch_packages="$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="([^"]*)"/\1/p' "$SDK_ROOT/.config")"
+          if [ "$arch_packages" != "mipsel_24kc" ]; then
+            echo "Unexpected SDK target package ABI: $arch_packages"
+            exit 1
+          fi
+          echo "Verified SDK target: ramips/mt7620, ABI mipsel_24kc."
+
+      - name: Install the OpenLink package directories into the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SDK_ROOT/package/openlink-portal"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink-captive-portal"
+          cp -a "$GITHUB_WORKSPACE/openlink-portal/." "$SDK_ROOT/package/openlink-portal/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink/." "$SDK_ROOT/package/luci-app-openlink/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
+
+      - name: Build Go backend package with SDK host toolchain
+        working-directory: ${{ env.SDK_ROOT }}
+        run: make package/openlink-portal/compile V=s -j2
+
+      - name: Build LuCI application package
+        working-directory: ${{ env.SDK_ROOT }}
+        run: make package/luci-app-openlink/compile V=s -j2
+
+      - name: Build convenience meta-package
+        working-directory: ${{ env.SDK_ROOT }}
+        run: make package/luci-app-openlink-captive-portal/compile V=s -j2
+
+      - name: Collect and inspect installable packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/openlink-xwrt-26.10-mt7620"
+          mkdir -p "$output/packages"
+          mapfile -t packages < <(find "$SDK_ROOT/bin/packages" -type f \( -name '*.apk' -o -name '*.ipk' \) | grep -E '/(openlink-portal|luci-app-openlink|luci-app-openlink-captive-portal)[_-].*\.(apk|ipk)$' | sort)
+          printf '%s\n' "${packages[@]}"
+          test "${#packages[@]}" -eq 3 || {
+            echo "Expected exactly three OpenLink package archives, found ${#packages[@]}."
+            exit 1
+          }
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *.apk) tar -tf "$package" >/dev/null ;;
+              *.ipk) ar t "$package" >/dev/null ;;
+              *) exit 1 ;;
+            esac
+            cp "$package" "$output/packages/"
+          done
+          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          {
+            echo "Build: Experimental X-WRT 26.10 package build"
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            echo "Target: ramips/mt7620"
+            echo "Architecture: mipsel_24kc"
+            echo "Compiler: GCC 15.3.0 / musl"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "Backend package revision: 1.0-r20"
+            echo "LuCI package revision: 1.0-r24"
+            echo "Meta-package revision: 1.0-r1"
+            echo "Package manager: determined by the SDK .config and archive extensions"
+            echo "IMPORTANT: These packages are built against X-WRT 26.10, not certified against the maintainer's older r33269 snapshot."
+            echo "Do not install on a different firmware release/package ABI without matching validation."
+            echo "This is a package-build artifact, not a stable release."
+          } > "$output/BUILD-INFO.txt"
+          (cd "$output" && sha256sum packages/* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-26.10-mt7620-packages.tar.gz" -C "$output" .
+
+      - name: Upload experimental APK/IPK package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-ramips-mt7620-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-26.10-mt7620-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14
