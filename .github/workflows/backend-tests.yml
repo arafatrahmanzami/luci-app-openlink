@@ -85,6 +85,9 @@ jobs:
           print(f"Shell syntax checks passed for {len(checked)} scripts.")
           PY
 
+      - name: Test OpenNDS BinAuth reason matching
+        run: sh openlink-portal/tests/custombinauth-reasons.sh
+
       - name: Check Lua 5.1 syntax
         run: |
           sudo apt-get update
