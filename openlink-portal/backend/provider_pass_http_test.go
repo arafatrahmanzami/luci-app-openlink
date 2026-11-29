@@ -490,11 +490,11 @@ func TestProviderPassBlocksRenewalUntilPreviousQuotaSessionCleanup(t *testing.T)
 		DeviceHash: hash,
 		ClaimedAt:  time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
 		AccessQuotaClaim: AccessQuotaClaim{
-			DataLimitMB: 10,
-			IP: "192.0.2.10",
-			MAC: "02:00:00:00:00:10",
+			DataLimitMB:  10,
+			IP:           "192.0.2.10",
+			MAC:          "02:00:00:00:00:10",
 			SessionToken: "active-token-123",
-			QuotaName: "olp_" + hash + "_1793534400000000000",
+			QuotaName:    "olp_" + hash + "_1793534400000000000",
 		},
 	}
 	providerPassClaimsCache = []ProviderPassClaim{claim}
