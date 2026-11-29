@@ -274,36 +274,41 @@ func prepareVoucherQuotaMappingWithRuntime(
 		return nil, nil
 	}
 
+	quotaName, err := nftQuotaName(voucher.ID)
+	if err != nil {
+		return nil, err
+	}
 	if oldIP != "" {
-		if err := runtime.moveClientMapping(
-			context.Background(), oldIP, newIP, voucher.ID,
+		if err := runtime.moveClientMappingForQuota(
+			context.Background(), oldIP, newIP, quotaName,
 		); err != nil {
 			// The previous mapping may have disappeared while the portal
-			// server was restarting. Try installing the current mapping.
-			if addErr := runtime.addClientMapping(
-				context.Background(), newIP, voucher.ID,
+			// server was restarting. Restore only an unmapped address or one
+			// already owned by this same voucher; never replace another quota.
+			if addErr := runtime.ensureClientMappingForQuota(
+				context.Background(), newIP, quotaName,
 			); addErr != nil {
-				return nil, fmt.Errorf("move mapping failed (%v); add new mapping failed: %w",
+				return nil, fmt.Errorf("move mapping failed (%v); add/reconcile new mapping failed: %w",
 					err, addErr)
 			}
 			return func() error {
-				return runtime.removeClientMapping(context.Background(), newIP)
+				return runtime.removeClientMappingForQuota(context.Background(), newIP, quotaName)
 			}, nil
 		}
 		return func() error {
-			return runtime.moveClientMapping(
-				context.Background(), newIP, oldIP, voucher.ID,
+			return runtime.moveClientMappingForQuota(
+				context.Background(), newIP, oldIP, quotaName,
 			)
 		}, nil
 	}
 
-	if err := runtime.addClientMapping(
-		context.Background(), newIP, voucher.ID,
+	if err := runtime.ensureClientMappingForQuota(
+		context.Background(), newIP, quotaName,
 	); err != nil {
 		return nil, err
 	}
 	return func() error {
-		return runtime.removeClientMapping(context.Background(), newIP)
+		return runtime.removeClientMappingForQuota(context.Background(), newIP, quotaName)
 	}, nil
 }
 
@@ -384,10 +389,14 @@ func finalizeVoucherNDSDeauth(
 	}
 
 	if old.DataLimit > 0 && snapshot.TableExists && binding.IP != "" {
-		if err := runtime.removeClientMapping(
-			context.Background(), binding.IP,
+		quotaName, err := nftQuotaName(old.ID)
+		if err != nil {
+			return err
+		}
+		if err := runtime.removeClientMappingForQuota(
+			context.Background(), binding.IP, quotaName,
 		); err != nil {
-			return fmt.Errorf("remove deauthenticated voucher IP mapping: %w", err)
+			return fmt.Errorf("remove owned deauthenticated voucher IP mapping: %w", err)
 		}
 	}
 
