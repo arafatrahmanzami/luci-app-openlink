@@ -52,7 +52,13 @@ The theme markup exists, but the repository's music.mp3 was checked and contains
 
 The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Separate cumulative data allowances for Provider Pass remain unimplemented.
 
-## 5. Target architecture coverage
+## 5. Bangla Business theme
+
+**Status: implemented on the release-candidate branch; router/browser verification pending.**
+
+The candidate includes a fifth selectable theme with editable business name, tagline, address, opening hours, and a bounded service list (one service per line). Business strings and list entries are HTML-escaped, and list rendering is bounded to 24 entries. The theme reuses the existing OpenNDS FAS voucher, Free Trial, and Provider Pass handlers. It has backend rendering tests, but still requires browser/layout validation on the reference router.
+
+## 6. Target architecture coverage
 
 **Status: limited to the documented baseline.**
 
