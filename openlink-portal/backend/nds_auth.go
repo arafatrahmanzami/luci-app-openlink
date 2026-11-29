@@ -14,6 +14,8 @@ import (
 
 const ndsAuthAttempts = 3
 
+var errNDSAuthOutcomeUnknown = errors.New("OpenNDS authorization outcome could not be verified")
+
 // ndsctlAuthSucceeded recognizes the affirmative response from OpenNDS.
 // A zero process exit status alone does not mean the client was authorized.
 func ndsctlAuthSucceeded(output []byte) bool {
@@ -116,13 +118,13 @@ func authorizeNDSClientWithRetry(
 	}
 	if stateErr != nil {
 		return false, false, fmt.Errorf(
-			"OpenNDS authorization outcome is unknown (auth: %v; state lookup: %v; deauth: %v)",
-			lastError, stateErr, deauthErr,
+			"%w (auth: %v; state lookup: %v; deauth: %v)",
+			errNDSAuthOutcomeUnknown, lastError, stateErr, deauthErr,
 		)
 	}
 	return false, false, fmt.Errorf(
-		"OpenNDS authorization outcome is unknown (auth: %v; client identity/state did not match; deauth: %v)",
-		lastError, deauthErr,
+		"%w (auth: %v; client identity/state did not match; deauth: %v)",
+		errNDSAuthOutcomeUnknown, lastError, deauthErr,
 	)
 }
 
