@@ -146,9 +146,12 @@ func redeemVoucherWithSession(
 		}
 	}
 
-	// Do not consume a voucher unless openNDS confirms authorization.
-	if err := authorize(old); err != nil {
-		return Voucher{}, fmt.Errorf("openNDS authorization failed: %w", err)
+	// Do not consume a voucher when authorization is definitively rejected.
+	// An unknown outcome is different: retain a durable browser/session binding
+	// so startup recovery can restore or safely finalize its prepared quota.
+	authorizationErr := authorize(old)
+	if authorizationErr != nil && !errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+		return Voucher{}, fmt.Errorf("openNDS authorization failed: %w", authorizationErr)
 	}
 
 	updated := old
@@ -217,6 +220,9 @@ func redeemVoucherWithSession(
 		}
 	}
 
+	if authorizationErr != nil {
+		return updated, fmt.Errorf("voucher redemption reserved for OpenNDS reconciliation: %w", authorizationErr)
+	}
 	return updated, nil
 }
 
