@@ -26,7 +26,8 @@ It is designed for routers and small network deployments where voucher access, c
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Draft release notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
+- [Candidate r20/r24 release notes](docs/releases/CANDIDATE-r20-r24-DRAFT.md)
+- [Historical r19/r23 baseline notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
 - [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
 - [Backend HTTP endpoints](#backend-http-endpoints)
 - [Diagnostics](#diagnostics)
@@ -134,7 +135,7 @@ Administrators can optionally display provider information on the customer porta
 - bKash, Nagad, and Rocket payment details.
 - Free-text payment instructions displayed as plain text.
 
-Payment details are **manual information only**. This release does not initiate MFS transactions, receive payment callbacks, or automatically verify payments.
+Payment details are **manual information only**. This release does not initiate MFS transactions, receive payment callbacks, or automatically verify payments ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
 
 ### 6. Guest network, wireless, DHCP, and firewall configuration
 
@@ -267,7 +268,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package baseline has [draft release notes](docs/releases/BASELINE-r19-r23-DRAFT.md); these are not a published release.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r20/r24 release notes](docs/releases/CANDIDATE-r20-r24-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
 
 ## Package dependencies and runtime locations
 
@@ -350,7 +351,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Provider Pass renewal:** candidate r20 adds configurable rolling intervals in minutes, hours, days, weeks, months, and years (1–10,000), while retaining legacy once/daily/monthly/yearly policies. CI coverage passes; router-side validation remains pending.
 - **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
 - **Bangla Business theme:** implemented on the release-candidate branch with escaped business/service fields. It is not part of the previously installed r19/r23 baseline and still requires browser/layout testing on the reference router before release.
-- **Admin live-client count:** the existing dashboard statistic is based on voucher records and is not yet a faithful OpenNDS live-session count.
+- **Admin live-client count:** the existing dashboard statistic is based on voucher records and is not yet a faithful OpenNDS live-session count ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
 - **Feature verification:** successful Go tests and a MIPSLE backend smoke build do not replace X-WRT SDK package builds or router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
 These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
