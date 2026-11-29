@@ -37,7 +37,13 @@ jobs:
         run: |
           files="$(gofmt -l .)"
           if [ -n "$files" ]; then
-            printf '%s\n' "$files"
+            printf 'Files requiring gofmt:\n%s\n' "$files"
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              gofmt -d "$file"
+            done <<EOF
+          $files
+          EOF
             exit 1
           fi
 
