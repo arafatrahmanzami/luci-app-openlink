@@ -274,3 +274,150 @@ func TestLoadMissingProviderPassDatabaseStartsEmpty(t *testing.T) {
 		t.Fatalf("got %d claims, want zero", len(claims))
 	}
 }
+
+func TestProviderPassCustomRenewalIntervals(t *testing.T) {
+	location := time.FixedZone("router-local", 6*60*60)
+	jan31 := time.Date(2027, time.January, 31, 12, 0, 0, 0, location)
+	feb28 := time.Date(2027, time.February, 28, 12, 0, 0, 0, location)
+	leapDay := time.Date(2028, time.February, 29, 12, 0, 0, 0, location)
+	leapYearAnniversary := time.Date(2029, time.February, 28, 12, 0, 0, 0, location)
+
+	tests := []struct {
+		name      string
+		policy    string
+		claimedAt time.Time
+		blockedAt time.Time
+		allowedAt time.Time
+	}{
+		{
+			name:      "minutes",
+			policy:    "interval:5:minutes",
+			claimedAt: time.Date(2026, 11, 23, 12, 0, 0, 0, location),
+			blockedAt: time.Date(2026, 11, 23, 12, 4, 59, 0, location),
+			allowedAt: time.Date(2026, 11, 23, 12, 5, 0, 0, location),
+		},
+		{
+			name:      "hours",
+			policy:    "interval:2:hours",
+			claimedAt: time.Date(2026, 11, 23, 12, 0, 0, 0, location),
+			blockedAt: time.Date(2026, 11, 23, 13, 59, 59, 0, location),
+			allowedAt: time.Date(2026, 11, 23, 14, 0, 0, 0, location),
+		},
+		{
+			name:      "days",
+			policy:    "interval:3:days",
+			claimedAt: time.Date(2026, 11, 23, 12, 0, 0, 0, location),
+			blockedAt: time.Date(2026, 11, 26, 11, 59, 59, 0, location),
+			allowedAt: time.Date(2026, 11, 26, 12, 0, 0, 0, location),
+		},
+		{
+			name:      "weeks",
+			policy:    "interval:2:weeks",
+			claimedAt: time.Date(2026, 11, 23, 12, 0, 0, 0, location),
+			blockedAt: time.Date(2026, 12, 7, 11, 59, 59, 0, location),
+			allowedAt: time.Date(2026, 12, 7, 12, 0, 0, 0, location),
+		},
+		{
+			name:      "months clamp month end",
+			policy:    "interval:1:months",
+			claimedAt: jan31,
+			blockedAt: feb28.Add(-time.Nanosecond),
+			allowedAt: feb28,
+		},
+		{
+			name:      "years clamp leap day anniversary",
+			policy:    "interval:1:years",
+			claimedAt: leapDay,
+			blockedAt: leapYearAnniversary.Add(-time.Nanosecond),
+			allowedAt: leapYearAnniversary,
+		},
+	}
+
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateProviderPassDatabase(t)
+			hash := providerPassTestHash(byte('m' + i))
+
+			if err := claimProviderPassWithSession(hash, tc.policy, tc.claimedAt, func() error {
+				return nil
+			}); err != nil {
+				t.Fatalf("initial claim: %v", err)
+			}
+
+			err := claimProviderPassWithSession(hash, tc.policy, tc.blockedAt, func() error {
+				t.Fatal("authorization ran before the configured renewal interval expired")
+				return nil
+			})
+			if !errors.Is(err, errProviderPassAlreadyClaimed) {
+				t.Fatalf("got %v, want already-claimed error", err)
+			}
+
+			if err := claimProviderPassWithSession(hash, tc.policy, tc.allowedAt, func() error {
+				return nil
+			}); err != nil {
+				t.Fatalf("claim at renewal boundary: %v", err)
+			}
+			if len(providerPassClaimsCache) != 1 {
+				t.Fatalf("got %d records, want one updated record", len(providerPassClaimsCache))
+			}
+			if !providerPassClaimsCache[0].ClaimedAt.Equal(tc.allowedAt.UTC()) {
+				t.Fatalf("renewal timestamp = %v, want %v", providerPassClaimsCache[0].ClaimedAt, tc.allowedAt.UTC())
+			}
+		})
+	}
+}
+
+func TestProviderPassRenewalPolicyFromSettings(t *testing.T) {
+	cases := []struct {
+		name   string
+		values map[string]string
+		want   string
+		bad    bool
+	}{
+		{name: "missing legacy option defaults to once", values: map[string]string{}, want: "once"},
+		{name: "legacy daily preserved", values: map[string]string{"provider_pass_renewal": "daily"}, want: "daily"},
+		{name: "custom minutes", values: map[string]string{
+			"provider_pass_renewal": "interval",
+			"provider_pass_renewal_interval": "15",
+			"provider_pass_renewal_unit": "minutes",
+		}, want: "interval:15:minutes"},
+		{name: "custom years", values: map[string]string{
+			"provider_pass_renewal": "interval",
+			"provider_pass_renewal_interval": "2",
+			"provider_pass_renewal_unit": "years",
+		}, want: "interval:2:years"},
+		{name: "zero interval rejected", values: map[string]string{
+			"provider_pass_renewal": "interval",
+			"provider_pass_renewal_interval": "0",
+			"provider_pass_renewal_unit": "days",
+		}, bad: true},
+		{name: "unsupported unit rejected", values: map[string]string{
+			"provider_pass_renewal": "interval",
+			"provider_pass_renewal_interval": "1",
+			"provider_pass_renewal_unit": "fortnights",
+		}, bad: true},
+		{name: "too large interval rejected", values: map[string]string{
+			"provider_pass_renewal": "interval",
+			"provider_pass_renewal_interval": "10001",
+			"provider_pass_renewal_unit": "days",
+		}, bad: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := providerPassRenewalPolicyFromSettings(tc.values)
+			if tc.bad {
+				if err == nil {
+					t.Fatalf("got policy %q, want validation error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("normalize policy: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("policy = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
