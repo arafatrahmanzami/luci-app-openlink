@@ -340,7 +340,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Duplicate firewall-rule display:** duplicate OpenLink voucher-related firewall rules have been reported and remain under investigation.
 - **Trial/pass data allowances:** there are currently no separate cumulative per-browser data-limit controls for Free Trial or Provider Contact Pass. Their authorization currently inherits OpenNDS quota defaults; per-voucher nftables data limits are a separate feature.
 - **Provider Pass renewal:** only once, daily, monthly, and yearly renewal policies are implemented in this baseline.
-- **Music theme audio:** the Music theme HTML is present, but the committed **music.mp3** file is currently a text placeholder rather than playable audio. The theme's visual design is available, but the candidate source tree ships no audio file; bundled background music is not functional until a valid licensed audio asset is supplied.
+- **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
 - **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
 These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
