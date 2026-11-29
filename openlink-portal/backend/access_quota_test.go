@@ -253,7 +253,6 @@ func TestDeleteAccessQuotaRejectsVoucherNames(t *testing.T) {
 	}
 }
 
-
 func accessQuotaDeauthResponses(name string, used uint64, removeErr, deleteErr error) []nftFakeResponse {
 	tableList := []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)
 	quotaList := []byte(fmt.Sprintf(
