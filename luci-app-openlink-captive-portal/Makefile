@@ -1,14 +1,11 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-openlink-captive-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 include $(INCLUDE_DIR)/package.mk
 
-# A meta-package has no build system or runtime files of its own.
-define Build/Compile
-	true
-endef
-
+# This convenience package contains no source code; it only pulls in the
+# backend, LuCI app, and OpenNDS dependencies.
 define Package/luci-app-openlink-captive-portal
   SECTION:=net
   CATEGORY:=Network
@@ -20,8 +17,13 @@ define Package/luci-app-openlink-captive-portal/description
   Full suite for OpenLink Captive Portal with Go backend and LuCI.
 endef
 
-# This is an intentionally empty convenience meta-package. The runtime files
-# are installed by luci-app-openlink and openlink-portal.
+# Override the package framework's default make invocation. The package
+# payload is intentionally empty; its runtime files are installed by the
+# luci-app-openlink and openlink-portal dependencies.
+define Build/Compile
+:
+endef
+
 define Package/luci-app-openlink-captive-portal/install
 	$(INSTALL_DIR) $(1)
 endef
