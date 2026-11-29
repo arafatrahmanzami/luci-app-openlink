@@ -1,114 +1,332 @@
 # OpenLink Captive Portal
 
-OpenLink is an OpenWrt captive-portal and voucher-management project built around **OpenNDS**. It combines a Go backend, a customer-facing portal, a bundled web administration interface, and a native LuCI application for router configuration and management.
+[![Backend tests](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml/badge.svg?branch=main)](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml)
 
-This repository publishes the current verified source baseline from the maintainer's X-WRT build tree:
+**OpenLink Captive Portal** is an OpenWrt/X-WRT guest Wi-Fi and voucher-management system built around **OpenNDS**, a lightweight Go backend, a browser-based portal, and a native **LuCI** management application.
 
-- `openlink-portal/` — Go backend, OpenNDS/FAS integration, portal themes and static admin assets.
-- `luci-app-openlink/` — LuCI CBI interface, transactional configuration logic, Ucode/rpcd worker, ACLs and management helpers.
-- `luci-app-openlink-captive-portal/` — optional convenience meta-package.
+It is designed for routers and small network deployments where voucher access, controlled guest Wi-Fi, simple administration, and low resource consumption matter. The project combines the captive-portal and authentication lineage of [RoseNet Captive Portal](https://github.com/nhAsif/RoseNet-Captive-Portal) with OpenLink's voucher, quota, optional-access, security, and LuCI integration work.
 
-## Verified baseline and support status
+> [!IMPORTANT]
+> This repository contains the current **OpenNDS + LuCI package implementation**. It is not the old standalone NoDogSplash installer described in earlier OpenLink-Captive-Portal documentation. Do not use the old NoDogSplash one-line installer or assume its configuration, package layout, default credentials, or installation steps apply here.
 
-| Item | Verified baseline |
+## Project status
+
+This is the current source baseline, not a claim that every feature has completed field testing on every router.
+
+| Component | Package revision |
+|---|---:|
+| Go backend and portal assets — **openlink-portal** | **1.0-r19** |
+| LuCI application — **luci-app-openlink** | **1.0-r23** |
+| Convenience meta-package — **luci-app-openlink-captive-portal** | **1.0-r1** |
+
+### Verified hardware/build baseline
+
+| Item | Maintainer-verified baseline |
 |---|---|
-| Backend package | `openlink-portal` 1.0-r19 |
-| LuCI package | `luci-app-openlink` 1.0-r23 |
-| Meta-package | `luci-app-openlink-captive-portal` 1.0-r1 |
-| Tested target | X-WRT `ramips/mt7620`, `mipsel_24kc` |
-| Test device | Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`) |
-| Captive engine | OpenNDS 11.2.0 |
-| Go host toolchain used for the X-WRT build | Go 1.27.x |
+| Firmware/build tree | X-WRT snapshot **r33269+216-89f57d48f94** |
+| Router | Xiaomi Mi Router 3 (**xiaomi,miwifi-r3**) |
+| OpenWrt target | **ramips/mt7620** |
+| Go target ABI | **mipsel_24kc / MIPSLE soft-float** |
+| Captive portal engine | OpenNDS **11.2.0** |
+| Backend | Go, CGO disabled |
+| Verified package revisions | Backend r19, LuCI r23 |
 
-The maintainer previously confirmed these package revisions installed and ran on the above X-WRT target. The theme reload path was also tested with the four portal themes, without restarting the Go backend or OpenNDS. This is **not** a claim that every optional feature has passed every possible scenario or that other architectures are already supported.
+The package revisions above were reported installed and running on the listed X-WRT/Mi Router 3 environment. The four portal theme selections and theme reload path were also checked on that setup. This does **not** certify every optional feature or every other firmware/architecture combination.
 
-**Multi-architecture status:** the r19 backend Makefile in this baseline hardcodes `mipsle`. Other target architectures are not certified by this baseline. Multi-architecture build-system changes, SDK builds and installation tests must be completed and recorded before advertising additional targets as supported. Do not install a package built for a different architecture, ABI, OpenWrt release or package manager.
+**Architecture warning:** the backend Makefile in this baseline explicitly builds **GOARCH=mipsle** with **GOMIPS=softfloat**. Do not install that backend on ARM, MIPSBE, x86-64, or another ABI. Each additional target requires its own matching OpenWrt/X-WRT SDK build and router installation test. See [Compatibility](docs/COMPATIBILITY.md).
 
-## Main features represented in the source
+**Release status:** no prebuilt GitHub release packages are currently published. Build the packages from this repository using a matching firmware build tree or SDK.
 
-### Captive portal and authentication
+## Features
 
-- OpenNDS FAS integration and custom BinAuth/deauthentication integration.
-- Client/session resolution and validation using OpenNDS client state and RHID/FAS data.
-- Customer portal themes: Default, Modern, Corporate and Music.
-- Bundled browser-based administration UI.
+### 1. OpenNDS captive portal and authentication
 
-### Voucher management
+- OpenNDS provides captive interception and owns the router-side client authorization/session lifecycle.
+- The Go backend provides the FAS portal, voucher validation, access-method handlers, and administration API.
+- The FAS handler validates the OpenNDS request, derives and checks the RHID using the router-side FAS key, and verifies the requesting client's IP and MAC against OpenNDS client state.
+- The browser receives an opaque, short-lived OpenLink FAS session handle. The raw OpenNDS token, HID, RHID, and FAS key are not sent to the portal JavaScript.
+- Voucher/trial/pass requests are bound to that validated FAS session before the backend asks OpenNDS to authorize the client.
+- A custom BinAuth integration informs the backend about deauthentication and cleanup events while retaining OpenNDS's normal BinAuth lifecycle.
 
-- Create individual or batches of vouchers.
-- Configure code/name, duration, price and reusable policy.
-- List, edit/update, print and delete vouchers.
-- Bind voucher use to browser-profile identity where configured. This is not hardware-level device identity.
-- Per-voucher data allowance with nftables quota mapping and kernel-side usage tracking.
-- Per-voucher upload/download rate overrides through OpenNDS authorization limits.
-- Safer update/delete handling, cleanup and concurrency protection.
+### 2. Voucher management
 
-### Optional access methods
+Manage vouchers from the LuCI **Voucher Management** and **Vouchers List** tabs.
 
-- Free Internet Trial with claim tracking, configurable duration and independent rate limits.
-- Provider Pass with claim tracking, renewal policy and independent rate limits.
-- Provider/contact/payment information presentation settings.
+- Create one voucher or generate a batch of vouchers.
+- Automatically generate a unique code or supply a custom code.
+- Set a voucher name/plan, duration, and price.
+- Choose duration in minutes, hours, days, months, or years.
+- Choose **single-use** or **reusable** vouchers.
+- Edit existing voucher information and limits.
+- Delete a voucher or delete a selected ID range.
+- View voucher records and print selected vouchers in a compact, low-ink layout with locally generated QR codes.
+- Apply a per-voucher upload and download speed limit independently. A value of **0** inherits the global OpenLink/OpenNDS policy.
+- Set an optional per-voucher data allowance in decimal MB. A value of **0** means unlimited.
 
-These capabilities are configurable and may be disabled. Their presence in source does not mean they are enabled by default or that every policy combination has been field-tested.
+Per-voucher data allowances are enforced using OpenLink's nftables quota table and kernel quota counters; they do not require a separate traffic-accounting polling daemon. The upload and download directions use OpenNDS authorization limits. A rate limit affects the next authorization; changing it does not automatically reconfigure an already active session.
 
-### Administration and router configuration
+### 3. Optional Free Internet Trial
 
-- Native LuCI configuration and service/status management.
-- Network, wireless, DHCP, firewall and OpenNDS settings managed through validation and transactional apply/confirm/rollback logic.
-- rpcd ACLs and Ucode RPC provider/worker.
-- Password hashing, protected admin sessions, login-failure protection, credential migration and recovery support.
-- Locally generated QR codes for management/portal workflows.
+The customer portal can display a Free Internet Trial action when it is enabled by the administrator.
 
-## Package layout and build
+- Disabled by default.
+- Configurable trial duration in minutes.
+- Independent upload and download rate settings in kbit/s; **0** means no OpenLink-specific rate cap.
+- A browser identity can claim one trial under the current claim policy.
+- The feature can be enabled or disabled in LuCI without removing the portal or voucher functionality.
 
-Each package is a normal OpenWrt package directory and can be copied into an OpenWrt/X-WRT build tree's `package/` directory or included in a local feed:
+**Identity limitation:** the current browser identity is a random value stored in that browser profile and hashed by the backend. It is not a hardware ID or tamper-proof device identity. Clearing browser storage, using another browser profile, or switching devices can create a different identity.
 
-```text
-luci-app-openlink/
+### 4. Provider Contact Pass
+
+Provider Contact Pass is a separate optional way to grant general internet access without redeeming a voucher.
+
+- Independent of voucher redemption and Free Internet Trial.
+- Configurable duration in minutes.
+- Renewal choices currently supported: **Once (lifetime)**, **once per local calendar day**, **once per local calendar month**, or **once per local calendar year**.
+- Separate upload and download speed limits; both must be positive before the pass can be enabled.
+- Claim tracking uses the same browser-profile identity model described above.
+
+The renewal calendar uses the router's local date and time. Minute-, hour-, and week-based renewal schedules are not currently available.
+
+### 5. Provider information and manual payment instructions
+
+Administrators can optionally display provider information on the customer portal:
+
+- Business/provider name.
+- Contact email and phone.
+- WhatsApp contact.
+- bKash, Nagad, and Rocket payment details.
+- Free-text payment instructions displayed as plain text.
+
+Payment details are **manual information only**. This release does not initiate MFS transactions, receive payment callbacks, or automatically verify payments.
+
+### 6. Guest network, wireless, DHCP, and firewall configuration
+
+The LuCI **Network & Wireless** and **General Settings** tabs expose the main guest-network controls, including:
+
+- Optional automatic creation/configuration of the voucher bridge interface and portal gateway IP/subnet.
+- Separate 2.4 GHz and 5 GHz voucher SSID enable switches and SSID names.
+- Wireless security choices: open, WPA2-PSK, or WPA3-SAE, with separate band passwords where applicable.
+- Global upload and download limits in kbit/s.
+- DHCP server enablement, pool start address, pool size, and lease time.
+- Primary and secondary DNS settings.
+- Portal-interface IPv6 disable option.
+- WAN forwarding control and guest-network firewall setup.
+- OpenNDS client/session limits and pre-authentication, inactivity, and session timeout settings.
+
+Network changes are applied through the LuCI configuration workflow. Review the selected gateway interface, subnet, firewall, DHCP, and wireless settings before confirming changes, especially when administering the router remotely.
+
+### 7. LuCI management and service health
+
+The native LuCI application includes:
+
+- Portal Status view for overall portal, voucher-server, OpenNDS, voucher-database, and configuration health.
+- Explicit Start Portal and Stop Portal actions.
+- General, network/wireless, trial, provider pass, provider information/payment, voucher-list, voucher-management, and help tabs.
+- Authenticated administrator password update.
+- ACL-protected rpcd/Ucode integration.
+- Validated configuration changes with a checked apply/confirm/rollback workflow.
+- Locally generated QR codes for the customer portal URL and administrator URL.
+
+The status view reads the current state when the tab is rendered; it does not run a continuous status-polling daemon.
+
+### 8. Browser-based administrator panel
+
+The Go backend serves the bundled web administrator panel at **/admin/**. Its backend API supports protected voucher operations, dashboard statistics, and portal display settings such as brand name, currency symbol, and active theme. The administrator password is managed separately from the ordinary UCI settings.
+
+## Architecture
+
+OpenLink runs on the router and is made up of three principal layers:
+
+| Layer | Responsibility |
+|---|---|
+| OpenNDS | Captive interception, FAS hand-off, client authorization, session lifecycle |
+| Go backend (**voucher_server**) | FAS validation, voucher/trial/provider-pass logic, persistence, nftables voucher quotas, admin API |
+| LuCI + browser UI | Router configuration and service management in LuCI; customer portal and web administration in the browser |
+
+### Authentication flow
+
+~~~mermaid
+sequenceDiagram
+    participant C as Wi-Fi client
+    participant N as OpenNDS
+    participant B as OpenLink Go backend
+    participant L as LuCI / Admin
+
+    C->>N: Connects and requests internet
+    N->>C: Redirects to OpenLink FAS portal
+    C->>B: Opens /portal with OpenNDS FAS data
+    B->>N: Validates RHID against local OpenNDS client state
+    B->>C: Renders selected theme with opaque FAS session handle
+    C->>B: Submits voucher, trial, or provider-pass request
+    B->>B: Validates claim and access policy
+    B->>N: Requests client authorization through ndsctl
+    N-->>C: Grants access under the selected limits
+    L->>B: Protected administration and voucher operations
+~~~
+
+OpenNDS is responsible for the captive gateway and authorization state. OpenLink supplies the portal experience, business rules, voucher records, claim records, and its voucher quota integration.
+
+## Using OpenLink
+
+### Router management
+
+After installing the packages, sign in to LuCI and open **Services → OpenLink** (the exact menu placement can depend on the LuCI build).
+
+Start with the **Portal Status** tab. Confirm that the voucher server, OpenNDS, database, and OpenLink configuration are healthy. Review **Network & Wireless** and **General Settings** before enabling the portal. Configure a reachable guest gateway interface, IP/subnet, SSIDs, DHCP pool, firewall forwarding, and any required bandwidth/time limits.
+
+### Customer portal
+
+The portal is served on TCP port **7891**:
+
+- Customer portal: **http://<portal-gateway-ip>:7891/**
+- Web administrator: **http://<portal-gateway-ip>:7891/admin/**
+
+The LuCI Help tab also displays the portal and administrator addresses and generates local QR codes for them. Use the actual portal gateway IP configured on your router; **192.168.254.1** is only the default example.
+
+### First administrator login
+
+Follow the router-local first-login or recovery instructions for the installed package revision. Change the initial administrator credential immediately. Do not copy passwords, recovery keys, session cookies, or credential files into issues, screenshots, or this public repository.
+
+## Build from source
+
+The package directories can be copied into the **package/** directory of a matching OpenWrt/X-WRT build tree or added to a local feed:
+
+~~~text
 openlink-portal/
+luci-app-openlink/
 luci-app-openlink-captive-portal/
-```
+~~~
 
-For the verified X-WRT MIR3 baseline, use the same X-WRT tree and feeds/toolchain used to build the r19/r23 packages. From the X-WRT tree:
+For the verified X-WRT MIPSLE baseline, from the matching X-WRT build tree:
 
-```sh
+~~~sh
 make package/openlink-portal/clean
 make package/openlink-portal/compile V=s
 make package/luci-app-openlink/compile V=s
 make package/luci-app-openlink-captive-portal/compile V=s
-```
+~~~
 
-The exact commands and output paths may vary by build tree. Inspect the generated package metadata and filename before installation. The backend is a native Go executable and must be compiled for the target architecture/ABI. The LuCI package is interpreted Lua/Ucode plus web assets; verify its dependency versions against the target firmware.
+Inspect the generated package files under **bin/packages/**. Confirm their architecture, ABI, dependencies, package-manager format, and firmware compatibility before installation. Install the backend and LuCI application together; the convenience meta-package is optional.
 
-See [`docs/BUILDING.md`](docs/BUILDING.md), [`docs/INSTALLATION.md`](docs/INSTALLATION.md), and [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+Use the package manager belonging to the firmware image:
 
-## Installation and upgrades
+- Use **apk** for APK-based firmware.
+- Use **opkg** for OPKG/IPK-based firmware.
+- Never mix APK and IPK packages or install packages built for a different release, target, subtarget, architecture, or ABI.
 
-Install only packages produced by a matching firmware build or SDK. Install the backend and LuCI package together; the meta-package is optional. Use the router's native package manager (`apk` on APK-based builds or `opkg` on OPKG/IPK-based builds) and the exact package files emitted by that build. Do not mix APK and IPK packages.
+The backend is compiled for the target architecture by the build system; no Go compiler is needed on the router. The current backend Makefile expects the X-WRT-staged Go 1.27 host toolchain and builds MIPSLE soft-float.
 
-Before upgrading, back up `/etc/config/openlink`, `/data/voucher.json`, `/data/settings.json`, Free Trial and Provider Pass claim data, and `/etc/openlink/credential.key`. Keep those backups private. The package's conffile and upgrade hooks are designed to preserve router configuration and avoid unnecessarily restarting OpenNDS/firewall; inspect the package scripts for the exact revision being installed.
+### Run backend tests
 
-See [`docs/INSTALLATION.md`](docs/INSTALLATION.md) for further instructions.
+The Go module is in **openlink-portal/backend/**. Use Go 1.26 or newer as required by go.mod; the verified X-WRT package build used Go 1.27.x.
 
-## Runtime data and security
+~~~sh
+cd openlink-portal/backend
+gofmt -l *.go
+go test ./...
+go vet ./...
+~~~
 
-Persistent runtime data belongs on the router and must never be committed to this repository. In particular, do not publish real voucher records, claim databases, admin passwords, session tokens, FAS keys, credential-encryption keys, router backups or signing private keys.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements.
 
-The first-login password/recovery flow is described in the installation guide. Change the initial administrator password immediately and restrict management access to a trusted network.
+## Package dependencies and runtime locations
 
-## Known issues and release limitations
+The backend package depends on OpenNDS, curl, CA certificates, and nftables JSON support. The LuCI package depends on LuCI, rpcd, Ucode, and the required UCI/JSON modules.
 
-- This repository baseline is verified on the listed X-WRT/MIR3 environment only. Other architectures and firmware families remain unverified until their own SDK build and router installation tests pass.
-- Free Internet Trial enable/disable latency, prolonged CPU usage and unexpected portal re-prompt behavior have been reported and remain under investigation; this README does not claim those reports are fixed.
-- Duplicate voucher-related firewall-rule display has been reported and remains under investigation.
-- A successful compilation is not a substitute for runtime verification of vouchers, quotas, trials, Provider Pass, upgrades and service lifecycle.
+Important router-side paths include:
 
-See [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) and [`CHANGELOG.md`](CHANGELOG.md) for the current status.
+| Path | Purpose |
+|---|---|
+| **/opt/voucher/voucher_server** | Go backend executable |
+| **/etc/init.d/voucher** | procd service controller |
+| **/www/voucher/** | Customer portal, themes, and admin web assets |
+| **/etc/config/openlink** | OpenLink LuCI/UCI settings |
+| **/data/voucher.json** | Persistent voucher records |
+| **/data/settings.json** | Portal display/admin settings |
+| **/tmp/voucher.log** | Backend log |
+| **/etc/openlink/credential.key** | Credential-recovery key; keep private |
 
-## Upstream lineage
+Back up the OpenLink configuration and the complete persistent **/data** content before upgrading. Also protect the credential key and any OpenNDS FAS secret. Never publish voucher databases, claim records, session data, router backups, logs containing client information, passwords, or keys.
 
-OpenLink builds on the OpenNDS-based RoseNet Captive Portal project by [nhAsif](https://github.com/nhAsif/RoseNet-Captive-Portal), with additional backend, quota, access-policy and LuCI management development.
+## Backend HTTP endpoints
+
+These endpoints describe the current Go backend routes. Internal integration endpoints are for the router/OpenNDS and should not be exposed as public management APIs.
+
+| Endpoint | Method | Purpose / access |
+|---|---|---|
+| **/portal** | GET | OpenNDS FAS entry point; validates FAS data and renders the selected portal theme |
+| **/binauth-stage** | POST | Validates and stages voucher redemption |
+| **/trial-stage** | POST | Requests a Free Internet Trial, if enabled |
+| **/provider-pass-stage** | POST | Requests a Provider Contact Pass, if enabled |
+| **/binauth-check** | Internal | BinAuth callback used to check staged authorization state |
+| **/nds-deauth** | Internal | Router-local deauthentication and cleanup callback |
+| **/admin/** | GET | Serves the web administrator assets |
+| **/admin/login** | POST | Administrator login |
+| **/admin/logout** | Handler | Ends the administrator session |
+| **/admin/vouchers** | GET | Lists voucher records; requires administrator session |
+| **/admin/add** | POST | Creates a voucher; requires administrator session |
+| **/admin/update** | POST | Updates a voucher; requires administrator session |
+| **/admin/delete** | POST | Deletes/revokes a voucher; requires administrator session |
+| **/admin/stats** | GET | Returns dashboard statistics; requires administrator session |
+| **/admin/settings** | GET | Reads portal display settings; requires administrator session |
+| **/admin/update-settings** | POST | Updates supported portal display settings; requires administrator session |
+| **/admin/change-password** | POST | Changes administrator password; requires administrator session |
+
+The legacy **/auth** endpoint is retired and returns HTTP 410. New portal flows use the FAS session-based endpoints.
+
+## Diagnostics
+
+Run these commands over SSH as root when diagnosing installation or runtime problems:
+
+~~~sh
+# OpenNDS status and current clients
+ndsctl status
+ndsctl json
+
+# OpenLink service and process
+/etc/init.d/voucher status
+pgrep -af voucher_server
+
+# OpenLink and OpenNDS logs
+tail -n 100 /tmp/voucher.log
+logread | grep -E 'opennds|openlink|voucher'
+
+# Current OpenLink/OpenNDS configuration
+uci show openlink
+uci show opennds
+
+# Voucher quota table (present when quota-limited vouchers are active)
+nft list table inet openlink_quota
+~~~
+
+Remove or redact voucher codes, client IP/MAC addresses, session tokens, and other private information before sharing diagnostic output.
+
+## Known limitations and active work
+
+- **Limited target certification:** the published package baseline is verified on the X-WRT Xiaomi Mi Router 3 MIPSLE environment listed above. Other targets require independent SDK builds and installation tests.
+- **Free Trial service behavior:** slow enable/disable operations, prolonged CPU usage, expiry, and unexpected re-prompt behavior have been reported and remain under investigation. Do not treat these reports as fixed.
+- **Duplicate firewall-rule display:** duplicate OpenLink voucher-related firewall rules have been reported and remain under investigation.
+- **Trial/pass data allowances:** there are currently no separate cumulative per-browser data-limit controls for Free Trial or Provider Contact Pass. Their authorization currently inherits OpenNDS quota defaults; per-voucher nftables data limits are a separate feature.
+- **Provider Pass renewal:** only once, daily, monthly, and yearly renewal policies are implemented in this baseline.
+- **Music theme audio:** the Music theme HTML is present, but the committed **music.mp3** file is currently a text placeholder rather than playable audio. The theme's visual design is available; bundled background music is not functional until a valid licensed audio asset is supplied.
+- **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
+
+These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide.
+
+## Project lineage
+
+OpenLink acknowledges the OpenNDS captive-portal foundation and project work in [RoseNet Captive Portal](https://github.com/nhAsif/RoseNet-Captive-Portal). The earlier [OpenLink-Captive-Portal repository](https://github.com/arafatrahmanzami/OpenLink-Captive-Portal) documents a predecessor standalone deployment and its historical UI and installer work. The package architecture and installation instructions in this repository are the current source of truth.
+
+## Contributing
+
+Contributions, bug reports, and suggestions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. Preserve existing authentication/session contracts, keep optional features lightweight by default, prefer native OpenNDS/nftables enforcement, and include tests for backend behavior.
+
+## Security
+
+For vulnerability reports, follow [SECURITY.md](SECURITY.md). Do not post real voucher records, passwords, credential-recovery keys, FAS secrets, cookies, session tokens, or unredacted router logs in public issues.
 
 ## License
 
-OpenLink is distributed under GPL-3.0. The QR-code generator retains its separate MIT license in `luci-app-openlink/files/licenses/`.
+OpenLink is distributed under [GPL-3.0](LICENSE). The bundled QR-code generator retains its separate MIT license in **luci-app-openlink/files/licenses/**.
