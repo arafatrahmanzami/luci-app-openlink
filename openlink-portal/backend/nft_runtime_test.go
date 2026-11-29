@@ -547,6 +547,32 @@ func TestNftRuntimeReconcileRejectsInvalidBridge(t *testing.T) {
 	}
 }
 
+func TestParseNftClientQuotaMapJSONValidatesAndExtractsOwnership(t *testing.T) {
+	name := "olt_" + strings.Repeat("a", 64)
+	data := testNftClientQuotaMap(name, "192.0.2.10")
+	mappings, err := parseNftClientQuotaMapJSON(data)
+	if err != nil {
+		t.Fatalf("parse map: %v", err)
+	}
+	if mappings["192.0.2.10"] != name || len(mappings) != 1 {
+		t.Fatalf("parsed mappings = %#v, want only 192.0.2.10 -> %s", mappings, name)
+	}
+
+	badJSON := []byte(`{"nftables":[{"map":{"family":"inet","table":"openlink_quota","name":"client_quota","elem":[["not-an-ip","` + name + `"]]}}]}`)
+	if _, err := parseNftClientQuotaMapJSON(badJSON); err == nil {
+		t.Fatal("invalid IPv4 key was accepted")
+	}
+
+	duplicateJSON := []byte(`{"nftables":[{"map":{"family":"inet","table":"openlink_quota","name":"client_quota","elem":[["192.0.2.10","` + name + `],["192.0.2.10","` + name + `"]]}}]}`)
+	if _, err := parseNftClientQuotaMapJSON(duplicateJSON); err == nil {
+		t.Fatal("duplicate IPv4 keys were accepted")
+	}
+
+	if _, err := parseNftClientQuotaMapJSON([]byte(`{"nftables":[]}`)); err == nil {
+		t.Fatal("missing client-quota map was accepted")
+	}
+}
+
 func testNftClientQuotaMap(name, ip string) []byte {
 	elements := "[]"
 	if ip != "" {
