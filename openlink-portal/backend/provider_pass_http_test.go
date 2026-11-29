@@ -106,7 +106,8 @@ func newProviderPassHTTPTestHandler(
 		now: func() time.Time {
 			return time.Date(2026, 11, 23, 12, 30, 0, 0, time.FixedZone("router-local", 6*60*60))
 		},
-		claim: claimProviderPassWithSession,
+		claim:          claimProviderPassWithSession,
+		claimWithQuota: claimProviderPassWithAccessQuota,
 	}
 
 	f.handler = func(w http.ResponseWriter, r *http.Request) {
@@ -435,5 +436,79 @@ func TestProviderPassHTTPDeauthsWhenDuplicateFoundAfterAuthorization(t *testing.
 	}
 	if len(f.deleted) != 0 {
 		t.Fatalf("FAS session should remain after rejected duplicate claim: %#v", f.deleted)
+	}
+}
+
+func TestProviderPassHTTPEnforcesCombinedDataQuota(t *testing.T) {
+	f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
+	f.settings["provider_pass_data_limit"] = 50
+	rollbackCalls := 0
+	f.deps.prepareQuota = func(hash string, client ndsClientInfo, name string, limit int64) (AccessQuotaClaim, func() error, error) {
+		wantName, err := nftProviderPassQuotaName(hash, f.deps.now().UnixNano())
+		if err != nil || name != wantName {
+			t.Fatalf("quota name = %q, want %q (err=%v)", name, wantName, err)
+		}
+		if limit != 50 || client.IP != "192.0.2.10" || client.Token != "valid-token-123" {
+			t.Fatalf("unexpected quota preparation input: limit=%d client=%#v", limit, client)
+		}
+		return AccessQuotaClaim{
+			DataLimitMB:  limit,
+			IP:           client.IP,
+			MAC:          strings.ToLower(client.MAC),
+			SessionToken: client.Token,
+			QuotaName:    name,
+		}, func() error { rollbackCalls++; return nil }, nil
+	}
+
+	rec := providerPassHTTPRequest(
+		f.handler, strings.Repeat("e", 64), strings.Repeat("f", 64), nil,
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got HTTP %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if f.authCalls != 1 {
+		t.Fatalf("ndsctl auth calls = %d, want 1", f.authCalls)
+	}
+	if rollbackCalls != 0 {
+		t.Fatalf("successful Provider Pass unexpectedly rolled back quota %d times", rollbackCalls)
+	}
+	if len(providerPassClaimsCache) != 1 {
+		t.Fatalf("provider pass claims = %d, want 1", len(providerPassClaimsCache))
+	}
+	claim := providerPassClaimsCache[0]
+	if claim.DataLimitMB != 50 || claim.IP != "192.0.2.10" ||
+		claim.MAC != "02:00:00:00:00:10" || claim.SessionToken != "valid-token-123" ||
+		!strings.HasPrefix(claim.QuotaName, "olp_") {
+		t.Fatalf("combined quota/session binding not persisted: %#v", claim.AccessQuotaClaim)
+	}
+}
+
+func TestProviderPassBlocksRenewalUntilPreviousQuotaSessionCleanup(t *testing.T) {
+	isolateProviderPassDatabase(t)
+	hash := strings.Repeat("a", 64)
+	claim := ProviderPassClaim{
+		DeviceHash: hash,
+		ClaimedAt:  time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB: 10,
+			IP: "192.0.2.10",
+			MAC: "02:00:00:00:00:10",
+			SessionToken: "active-token-123",
+			QuotaName: "olp_" + hash + "_1793534400000000000",
+		},
+	}
+	providerPassClaimsCache = []ProviderPassClaim{claim}
+	authorized := false
+	err := claimProviderPassWithAccessQuota(hash, "daily",
+		time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC),
+		func() (AccessQuotaClaim, error) {
+			authorized = true
+			return AccessQuotaClaim{}, nil
+		})
+	if !errors.Is(err, errProviderPassSessionCleanupPending) {
+		t.Fatalf("got %v, want cleanup-pending error", err)
+	}
+	if authorized {
+		t.Fatal("authorization ran while previous limited pass session was still active")
 	}
 }
