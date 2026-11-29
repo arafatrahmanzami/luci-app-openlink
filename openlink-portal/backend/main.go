@@ -727,12 +727,13 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if authorized {
-			revokeOut, revokeErr := exec.Command("/usr/bin/ndsctl", "deauth", ndsClient.Token).CombinedOutput()
-			if revokeErr != nil {
-				log.Printf("Could not revoke client after redemption persistence failure: output=%q error=%v",
+			revokeOut, revokeErr := runNDSCommand("/usr/bin/ndsctl", "deauth", ndsClient.Token)
+			revokeConfirmed := revokeErr == nil && ndsctlDeauthSucceeded(revokeOut)
+			if !revokeConfirmed {
+				log.Printf("Could not confirm voucher client deauthentication after redemption persistence failure; retaining quota mapping: output=%q error=%v",
 					strings.TrimSpace(string(revokeOut)), revokeErr)
 			}
-			if revokeErr == nil && ndsctlAuthSucceeded(revokeOut) && rollbackQuotaMapping != nil {
+			if revokeConfirmed && rollbackQuotaMapping != nil {
 				if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
 					log.Printf("Could not roll back voucher quota mapping: %v", cleanupErr)
 				}
