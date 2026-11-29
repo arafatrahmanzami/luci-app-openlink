@@ -75,6 +75,17 @@ func newProviderPassHTTPTestHandler(
 				State: ndsStatePreauthenticated,
 			}, nil
 		},
+		resolveClientState: func(token string) (ndsClientInfo, error) {
+			if token != "valid-token-123" {
+				return ndsClientInfo{}, errors.New("invalid test token")
+			}
+			return ndsClientInfo{
+				Token: token,
+				IP:    "192.0.2.10",
+				MAC:   "02:00:00:00:00:10",
+				State: ndsStatePreauthenticated,
+			}, nil
+		},
 		deleteFAS: func(id string) {
 			f.deleted = append(f.deleted, id)
 		},
