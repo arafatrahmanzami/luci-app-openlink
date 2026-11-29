@@ -330,7 +330,7 @@ func (r *nftRuntime) ensureAccessQuota(
 		return nil
 	} else {
 		script := fmt.Sprintf(
-			"add quota %s %s %s { until %d bytes used %d bytes; }\\n",
+			"add quota %s %s %s { until %d bytes used %d bytes; }\n",
 			openLinkQuotaFamily, openLinkQuotaTable, name, limitBytes, usedBytes,
 		)
 		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
@@ -361,8 +361,8 @@ func (r *nftRuntime) addClientMappingForQuota(
 	}
 
 	script := fmt.Sprintf(
-		"add element %s %s %s { %s : %q }\\n"+
-			"add element %s %s %s { %s }\\n",
+		"add element %s %s %s { %s : %q }\n"+
+			"add element %s %s %s { %s }\n",
 		openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap,
 		ip, name,
 		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet,
@@ -396,7 +396,7 @@ func (r *nftRuntime) deleteAccessQuota(ctx context.Context, name string) error {
 	if !strings.HasPrefix(name, "olt_") && !strings.HasPrefix(name, "olp_") {
 		return errors.New("refusing to delete a non-access OpenLink quota")
 	}
-	script := fmt.Sprintf("delete quota %s %s %s\\n",
+	script := fmt.Sprintf("delete quota %s %s %s\n",
 		openLinkQuotaFamily, openLinkQuotaTable, name)
 	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
 		return fmt.Errorf("delete OpenLink access quota %s: %w", name, err)
