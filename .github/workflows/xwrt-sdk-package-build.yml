@@ -16,7 +16,9 @@ permissions:
 
 concurrency:
   group: openlink-xwrt-sdk-${{ github.ref }}
-  cancel-in-progress: false
+  # Stop an obsolete candidate build when a newer commit is pushed.
+  # The build produces no deliverable until all three packages are inspected.
+  cancel-in-progress: true
 
 jobs:
   build-packages:
