@@ -39,6 +39,8 @@ func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 		"provider_pass_enabled":       "1",
 		"provider_pass_duration":      "5",
 		"provider_pass_renewal":       "once",
+		"provider_pass_renewal_interval": "1",
+		"provider_pass_renewal_unit":     "days",
 		"provider_pass_upload_rate":   "128",
 		"provider_pass_download_rate": "256",
 	}
@@ -95,6 +97,31 @@ func TestPortalDisplaySettingsUsesHandlerDefaultsForUnsetOptions(t *testing.T) {
 	values["provider_pass_renewal"] = ""
 	if buildPortalDisplaySettings(values).ProviderPassEnabled {
 		t.Fatal("explicitly empty renewal policy must fail closed")
+	}
+}
+
+func TestPortalDisplaySettingsSupportsCustomProviderPassRenewal(t *testing.T) {
+	values := map[string]string{
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "interval",
+		"provider_pass_renewal_interval": "15",
+		"provider_pass_renewal_unit":     "minutes",
+		"provider_pass_upload_rate":      "128",
+		"provider_pass_download_rate":    "256",
+	}
+	if !buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("valid custom Provider Pass renewal was hidden")
+	}
+
+	values["provider_pass_renewal_interval"] = "0"
+	if buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("zero custom renewal interval must hide Provider Pass")
+	}
+	values["provider_pass_renewal_interval"] = "15"
+	values["provider_pass_renewal_unit"] = "fortnights"
+	if buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("unsupported custom renewal unit must hide Provider Pass")
 	}
 }
 
