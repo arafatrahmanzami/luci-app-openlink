@@ -85,6 +85,9 @@ func accessQuotaLimitBytes(limitMB int64) (uint64, error) {
 	if limitMB < 0 {
 		return 0, errors.New("data limit cannot be negative")
 	}
+	if limitMB > maxAccessDataLimitMB {
+		return 0, errors.New("data limit exceeds the supported maximum")
+	}
 	limit := uint64(limitMB)
 	if limit > math.MaxUint64/megabyteBytes {
 		return 0, errors.New("data limit overflows bytes")
