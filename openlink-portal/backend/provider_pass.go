@@ -5,17 +5,67 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
+
+const maxProviderPassRenewalInterval = 10000
 
 var errProviderPassAlreadyClaimed = errors.New("provider pass already claimed in this renewal period")
 
 // ProviderPassClaim stores only the hashed browser identity and its most
 // recent successful claim time. One record per identity supports every
-// renewal policy without accumulating a daily history.
+// renewal policy without accumulating a history of every claim.
 type ProviderPassClaim struct {
 	DeviceHash string    `json:"device_hash"`
 	ClaimedAt  time.Time `json:"claimed_at"`
+}
+
+// providerPassRenewalPolicyFromSettings normalizes the persisted UCI options
+// into a policy string. Legacy once/daily/monthly/yearly values remain valid;
+// custom intervals are represented as interval:<count>:<unit>.
+func providerPassRenewalPolicyFromSettings(values map[string]string) (string, error) {
+	policy, exists := values["provider_pass_renewal"]
+	if !exists {
+		return "once", nil
+	}
+	policy = strings.TrimSpace(policy)
+	if policy != "interval" {
+		if !validProviderPassRenewalPolicy(policy) {
+			return "", errors.New("invalid provider-pass renewal policy")
+		}
+		return policy, nil
+	}
+
+	countText := strings.TrimSpace(values["provider_pass_renewal_interval"])
+	unit := strings.TrimSpace(values["provider_pass_renewal_unit"])
+	count, err := strconv.Atoi(countText)
+	if err != nil || count < 1 || count > maxProviderPassRenewalInterval {
+		return "", errors.New("provider-pass renewal interval must be between 1 and 10000")
+	}
+	normalized := fmt.Sprintf("interval:%d:%s", count, unit)
+	if !validProviderPassRenewalPolicy(normalized) {
+		return "", errors.New("invalid provider-pass renewal interval unit")
+	}
+	return normalized, nil
+}
+
+func parseProviderPassRenewalInterval(policy string) (int, string, bool) {
+	parts := strings.Split(policy, ":")
+	if len(parts) != 3 || parts[0] != "interval" {
+		return 0, "", false
+	}
+	count, err := strconv.Atoi(parts[1])
+	if err != nil || count < 1 || count > maxProviderPassRenewalInterval {
+		return 0, "", false
+	}
+	switch parts[2] {
+	case "minutes", "hours", "days", "weeks", "months", "years":
+		return count, parts[2], true
+	default:
+		return 0, "", false
+	}
 }
 
 func validProviderPassRenewalPolicy(policy string) bool {
@@ -23,7 +73,8 @@ func validProviderPassRenewalPolicy(policy string) bool {
 	case "once", "daily", "monthly", "yearly":
 		return true
 	default:
-		return false
+		_, _, ok := parseProviderPassRenewalInterval(policy)
+		return ok
 	}
 }
 
@@ -67,9 +118,58 @@ func saveProviderPassClaimsLocked() error {
 	return writeJSONAtomic(providerPassClaimsPath, providerPassClaimsCache, 0600)
 }
 
-// providerPassClaimIsCurrent evaluates calendar renewal periods in the
-// supplied time's location. Production passes time.Now(), which uses the
-// router's configured local timezone. Stored timestamps remain UTC.
+// addCalendarMonthsClamped advances in the router's local timezone while
+// clamping month-end dates (for example, Jan 31 + 1 month becomes Feb 28/29).
+func addCalendarMonthsClamped(value time.Time, months int) time.Time {
+	location := value.Location()
+	year, month, day := value.Date()
+	hour, minute, second := value.Clock()
+	nanosecond := value.Nanosecond()
+
+	firstOfTargetMonth := time.Date(year, month, 1, hour, minute, second, nanosecond, location).
+		AddDate(0, months, 0)
+	lastDay := time.Date(
+		firstOfTargetMonth.Year(),
+		firstOfTargetMonth.Month()+1,
+		0, 0, 0, 0, 0, location,
+	).Day()
+	if day > lastDay {
+		day = lastDay
+	}
+	return time.Date(
+		firstOfTargetMonth.Year(),
+		firstOfTargetMonth.Month(),
+		day,
+		hour, minute, second, nanosecond, location,
+	)
+}
+
+func providerPassRenewalExpiry(claimed time.Time, policy string) (time.Time, bool) {
+	count, unit, ok := parseProviderPassRenewalInterval(policy)
+	if !ok {
+		return time.Time{}, false
+	}
+	switch unit {
+	case "minutes":
+		return claimed.Add(time.Duration(count) * time.Minute), true
+	case "hours":
+		return claimed.Add(time.Duration(count) * time.Hour), true
+	case "days":
+		return claimed.AddDate(0, 0, count), true
+	case "weeks":
+		return claimed.AddDate(0, 0, count*7), true
+	case "months":
+		return addCalendarMonthsClamped(claimed, count), true
+	case "years":
+		return addCalendarMonthsClamped(claimed, count*12), true
+	default:
+		return time.Time{}, false
+	}
+}
+
+// providerPassClaimIsCurrent evaluates legacy daily/monthly/yearly policies
+// at router-local calendar boundaries. Custom intervals are rolling periods
+// anchored at the successful claim time, using the router's local timezone.
 func providerPassClaimIsCurrent(
 	claim ProviderPassClaim,
 	policy string,
@@ -95,7 +195,8 @@ func providerPassClaimIsCurrent(
 	case "yearly":
 		return claimedYear == currentYear
 	default:
-		return false
+		expiresAt, ok := providerPassRenewalExpiry(claimed, policy)
+		return ok && current.Before(expiresAt)
 	}
 }
 
