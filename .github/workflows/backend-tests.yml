@@ -106,6 +106,8 @@ jobs:
           GOMIPS: softfloat
           CGO_ENABLED: '0'
           GOTOOLCHAIN: local
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
           output="$RUNNER_TEMP/openlink-mipsle"
@@ -115,7 +117,11 @@ jobs:
           (cd "$output" && sha256sum voucher_server > SHA256SUMS && sha256sum -c SHA256SUMS)
           {
             echo "Artifact: OpenLink backend MIPSLE cross-compile smoke build"
-            echo "Commit: $GITHUB_SHA"
+            echo "Workflow event: $GITHUB_EVENT_NAME"
+            echo "Workflow SHA: $GITHUB_SHA"
+            echo "Source head SHA: ${PR_HEAD_SHA:-$GITHUB_SHA}"
+            echo "PR base SHA: ${PR_BASE_SHA:-not-applicable}"
+            echo "Source ref: ${GITHUB_HEAD_REF:-$GITHUB_REF}"
             echo "Go: $(go version)"
             echo "Target: linux/mipsle"
             echo "ABI: GOMIPS=softfloat (mipsel_24kc)"
