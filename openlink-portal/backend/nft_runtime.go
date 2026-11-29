@@ -643,6 +643,85 @@ func (r *nftRuntime) moveClientMapping(
 	return nil
 }
 
+// moveClientMappingForQuota moves a tracked mapping only when the old IP
+// still belongs to this quota and the new IP is either unassigned or already
+// assigned to the same quota. Ownership checks happen before one atomic batch;
+// nft itself rejects races that occur between inspection and mutation.
+func (r *nftRuntime) moveClientMappingForQuota(
+	ctx context.Context,
+	oldIP string,
+	newIP string,
+	name string,
+) error {
+	oldIP, err := normalizeNftClientIPv4(oldIP)
+	if err != nil {
+		return fmt.Errorf("old client IP: %w", err)
+	}
+	newIP, err = normalizeNftClientIPv4(newIP)
+	if err != nil {
+		return fmt.Errorf("new client IP: %w", err)
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return err
+	}
+	if oldIP == newIP {
+		return r.ensureClientMappingForQuota(ctx, newIP, name)
+	}
+
+	oldName, oldExists, err := r.clientQuotaMapping(ctx, oldIP)
+	if err != nil {
+		return err
+	}
+	if oldExists && oldName != name {
+		return fmt.Errorf(
+			"old client IPv4 address %s belongs to quota %s, not %s; refusing to move it",
+			oldIP, oldName, name,
+		)
+	}
+	newName, newExists, err := r.clientQuotaMapping(ctx, newIP)
+	if err != nil {
+		return err
+	}
+	if newExists && newName != name {
+		return fmt.Errorf(
+			"new client IPv4 address %s already belongs to quota %s, not %s; refusing to replace it",
+			newIP, newName, name,
+		)
+	}
+
+	var script strings.Builder
+	if oldExists {
+		fmt.Fprintf(&script,
+			"destroy element %s %s %s { %s }\n"+
+				"destroy element %s %s %s { %s }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, oldIP,
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, oldIP,
+		)
+	}
+	if !newExists {
+		fmt.Fprintf(&script,
+			"add element %s %s %s { %s : %q }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, newIP, name,
+		)
+	}
+	fmt.Fprintf(&script,
+		"destroy element %s %s %s { %s }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, newIP,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, newIP,
+	)
+	if script.Len() == 0 {
+		return nil
+	}
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script.String())); err != nil {
+		return fmt.Errorf("move owned OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
 // removeClientMapping removes an IP from the map and set atomically.
 // The caller should invoke this only for a binding it has already tracked.
 func (r *nftRuntime) removeClientMapping(
