@@ -353,6 +353,14 @@ func providerPassStageHandlerWithDeps(
 	}
 
 	if err != nil {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				deps.deleteFAS(fasSessionID)
+			}
+			writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+				map[string]interface{}{"error": "OpenNDS could not confirm the provider pass. This renewal period is reserved and any configured data quota is retained for recovery. Reconnect before trying again."})
+			return
+		}
 		if errors.Is(err, errProviderPassAlreadyClaimed) ||
 			errors.Is(err, errProviderPassSessionCleanupPending) {
 			if authorized {
