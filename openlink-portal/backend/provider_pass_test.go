@@ -336,7 +336,7 @@ func TestProviderPassCustomRenewalIntervals(t *testing.T) {
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateProviderPassDatabase(t)
-			hash := providerPassTestHash(byte('m' + i))
+			hash := providerPassTestHash(byte('a' + i))
 
 			if err := claimProviderPassWithSession(hash, tc.policy, tc.claimedAt, func() error {
 				return nil
