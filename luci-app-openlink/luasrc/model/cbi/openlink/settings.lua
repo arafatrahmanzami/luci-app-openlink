@@ -2042,6 +2042,11 @@ m.on_after_apply = function(self)
 
     local action = self.openlink_r15_action or {}
 
+    if not action.changed then
+        self.message = translate("No OpenLink settings were changed.")
+        return
+    end
+
     if self.openlink_r15_fast_apply then
         if self.openlink_r15_apply_success ~= true then
             self.message = translate("OpenLink policy settings could not be applied: ") ..
@@ -2060,11 +2065,6 @@ m.on_after_apply = function(self)
         self.message = translate(
             "OpenLink policy and content settings were saved without a checked rollback or network service restart."
         )
-        return
-    end
-
-    if not action.changed then
-        self.message = translate("No OpenLink settings were changed.")
         return
     end
 
