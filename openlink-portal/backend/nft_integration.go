@@ -169,12 +169,16 @@ func initializeVoucherQuotaRuntime() error {
 					continue
 				}
 
-				if err := runtime.addClientMapping(ctx, binding.IP, voucher.ID); err != nil {
-					output, deauthErr := exec.Command(
+				quotaName, nameErr := nftQuotaName(voucher.ID)
+				if nameErr != nil {
+					return nameErr
+				}
+				if err := runtime.ensureClientMappingForQuota(ctx, binding.IP, quotaName); err != nil {
+					output, deauthErr := runNDSCommand(
 						"/usr/bin/ndsctl", "deauth", binding.SessionToken,
-					).CombinedOutput()
-					if deauthErr != nil {
-						log.Printf("Could not deauthenticate client after quota restore failure: output=%q error=%v",
+					)
+					if deauthErr != nil || !ndsctlDeauthSucceeded(output) {
+						log.Printf("Could not confirm deauthentication after voucher quota restore failure: output=%q error=%v; durable binding retained",
 							strings.TrimSpace(string(output)), deauthErr)
 					}
 					return fmt.Errorf("restore exhausted voucher mapping %d: %w", voucher.ID, err)
