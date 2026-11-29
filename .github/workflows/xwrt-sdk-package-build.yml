@@ -86,8 +86,8 @@ jobs:
 
           # The SDK ships with a pre-populated .config. Replace existing
           # values instead of appending duplicate Kconfig assignments.
-          grep -Eq '^[[:space:]]*config USE_APK([[:space:]]|$)' config/Config-build.in || {
-            echo "This X-WRT SDK does not expose the USE_APK package-manager option."
+          test -s .config || {
+            echo "The exported X-WRT SDK is missing its preconfigured .config."
             exit 1
           }
           set_config() {
@@ -101,8 +101,12 @@ jobs:
           set_config PACKAGE_apk-openssl 'CONFIG_PACKAGE_apk-openssl=y'
           set_config PACKAGE_apk-mbedtls '# CONFIG_PACKAGE_apk-mbedtls is not set'
           set_config SIGN_EACH_PACKAGE '# CONFIG_SIGN_EACH_PACKAGE is not set'
+          echo "SDK .config package-manager settings before defconfig:"
+          grep -E '^(# )?CONFIG_(USE_APK|PACKAGE_apk-(openssl|mbedtls)|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
           make defconfig
 
+          echo "SDK .config package-manager settings after defconfig:"
+          grep -E '^(# )?CONFIG_(USE_APK|PACKAGE_apk-(openssl|mbedtls)|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
           for setting in \
             'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' \
             'CONFIG_USE_APK=y' \
