@@ -64,7 +64,7 @@ Trial and Provider Pass `ndsctl` subprocess calls now use a three-second executi
 
 - The reported Free Trial LuCI save delay, prolonged CPU use, unexpected session-expiry and re-prompt behavior remain under investigation ([issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2)).
 - Duplicate OpenLink firewall entries remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
-- The current admin `live_users` statistic is based on active voucher records, not actual OpenNDS live clients. Correct live-client reporting is tracked in [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
+- Candidate r24 changes the admin `live_users` statistic to query OpenNDS `ndsctl json` per authenticated dashboard request and count `Authenticated` clients only. It includes voucher, Trial and Provider Pass sessions; errors render as unavailable, with no polling daemon. CI/MIR3 verification is pending; see [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
 - Automatic MFS payment creation, trusted server-side payment verification and voucher issuance after a verified callback are not implemented. Current provider payment details remain manual display only. Official merchant/aggregator API access and sandbox credentials are prerequisites; see [issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
 - Music theme has no bundled licensed audio asset.
 - Browser identity is a browser-profile identifier, not a hardware ID or tamper-proof device identity.
