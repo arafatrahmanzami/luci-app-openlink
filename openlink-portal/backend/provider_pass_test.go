@@ -422,7 +422,6 @@ func TestProviderPassRenewalPolicyFromSettings(t *testing.T) {
 	}
 }
 
-
 func TestProviderPassPersistsClaimAndQuotaOnUnknownAuthorization(t *testing.T) {
 	isolateProviderPassDatabase(t)
 
