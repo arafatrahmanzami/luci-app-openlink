@@ -375,3 +375,45 @@ func TestRecordVoucherQuotaUsageRejectsUnknownBinding(t *testing.T) {
 		t.Fatal("expected unknown device binding to be rejected")
 	}
 }
+
+
+func TestRedeemVoucherPersistsBindingWhenAuthorizationOutcomeIsUnknown(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID:        80,
+		Code:      "PENDING-AUTH",
+		Duration:  45,
+		DataLimit: 128,
+	})
+
+	hash := testDeviceHash(80)
+	voucher, err := redeemVoucherWithSession(
+		"PENDING-AUTH",
+		hash,
+		"192.0.2.80",
+		"02:00:00:00:00:80",
+		"valid-token-80",
+		1,
+		func(Voucher) error { return errNDSAuthOutcomeUnknown },
+	)
+	if !errors.Is(err, errNDSAuthOutcomeUnknown) {
+		t.Fatalf("got %v, want unresolved OpenNDS authorization error", err)
+	}
+	if !voucher.IsUsed || len(voucher.DeviceHashes) != 1 || len(voucher.DeviceBindings) != 1 {
+		t.Fatalf("unknown authorization did not reserve voucher redemption: %#v", voucher)
+	}
+	binding := voucher.DeviceBindings[0]
+	if binding.DeviceHash != hash || binding.IP != "192.0.2.80" ||
+		binding.MAC != "02:00:00:00:00:80" || binding.SessionToken != "valid-token-80" {
+		t.Fatalf("pending voucher binding was not retained: %#v", binding)
+	}
+
+	persisted, getErr := getVoucherByCode("PENDING-AUTH")
+	if getErr != nil {
+		t.Fatalf("read persisted voucher: %v", getErr)
+	}
+	if !persisted.IsUsed || len(persisted.DeviceBindings) != 1 ||
+		persisted.DeviceBindings[0].SessionToken != "valid-token-80" {
+		t.Fatalf("pending voucher binding did not survive reload: %#v", persisted)
+	}
+}
