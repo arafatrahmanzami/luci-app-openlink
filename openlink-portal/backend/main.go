@@ -695,7 +695,7 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			// The client may already be authenticated. Keep its nft quota mapping
 			// in place rather than risk leaving an online client unmetered.
 			log.Printf("OpenNDS voucher authorization outcome is unknown; retaining quota mapping")
-			return errors.New("openNDS authorization could not be verified; any prepared quota remains enforced")
+			return fmt.Errorf("%w: voucher quota binding retained for startup reconciliation", errNDSAuthOutcomeUnknown)
 		}
 
 		if rollbackQuotaMapping != nil {
@@ -719,6 +719,13 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		authorize,
 	)
 	if err != nil {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				openlinkFASessions.Delete(fasSessionID)
+			}
+			http.Error(w, `{"error":"OpenNDS could not confirm this voucher session. The redemption is reserved and any configured quota is retained for recovery. Reconnect before trying again."}`, http.StatusServiceUnavailable)
+			return
+		}
 		if authorized {
 			revokeOut, revokeErr := exec.Command("/usr/bin/ndsctl", "deauth", ndsClient.Token).CombinedOutput()
 			if revokeErr != nil {
