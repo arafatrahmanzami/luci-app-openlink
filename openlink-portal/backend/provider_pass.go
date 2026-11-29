@@ -215,6 +215,21 @@ func claimProviderPassWithSession(
 	now time.Time,
 	authorize func() error,
 ) error {
+	return claimProviderPassWithAccessQuota(
+		deviceHash, policy, now, AccessQuotaClaim{}, authorize,
+	)
+}
+
+// claimProviderPassWithAccessQuota records the current renewal-cycle quota.
+// A new cycle gets a new nft quota object so old kernel counters are never
+// reset or reused across successful renewals.
+func claimProviderPassWithAccessQuota(
+	deviceHash string,
+	policy string,
+	now time.Time,
+	quota AccessQuotaClaim,
+	authorize func() error,
+) error {
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return err
 	}
@@ -223,6 +238,9 @@ func claimProviderPassWithSession(
 	}
 	if now.IsZero() {
 		return errors.New("missing provider-pass claim time")
+	}
+	if err := validateAccessQuotaClaim(quota); err != nil {
+		return err
 	}
 	if authorize == nil {
 		return errors.New("missing provider-pass authorization callback")
@@ -234,10 +252,16 @@ func claimProviderPassWithSession(
 	dataMutex.RLock()
 	alreadyClaimed := false
 	for _, claim := range providerPassClaimsCache {
-		if claim.DeviceHash == deviceHash &&
-			providerPassClaimIsCurrent(claim, policy, now) {
+		if claim.DeviceHash != deviceHash {
+			continue
+		}
+		if providerPassClaimIsCurrent(claim, policy, now) {
 			alreadyClaimed = true
 			break
+		}
+		if claim.SessionToken != "" {
+			dataMutex.RUnlock()
+			return errProviderPassSessionCleanupPending
 		}
 	}
 	dataMutex.RUnlock()
@@ -260,6 +284,9 @@ func claimProviderPassWithSession(
 			if providerPassClaimIsCurrent(claim, policy, now) {
 				return errProviderPassAlreadyClaimed
 			}
+			if claim.SessionToken != "" {
+				return errProviderPassSessionCleanupPending
+			}
 			index = i
 			break
 		}
@@ -268,8 +295,9 @@ func claimProviderPassWithSession(
 	oldClaims := providerPassClaimsCache
 	updated := append([]ProviderPassClaim(nil), oldClaims...)
 	newClaim := ProviderPassClaim{
-		DeviceHash: deviceHash,
-		ClaimedAt:  now.UTC(),
+		DeviceHash:       deviceHash,
+		ClaimedAt:        now.UTC(),
+		AccessQuotaClaim: quota,
 	}
 
 	if index >= 0 {
