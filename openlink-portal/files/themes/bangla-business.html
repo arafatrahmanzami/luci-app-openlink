@@ -91,12 +91,6 @@
     <div class="brand-tagline">{{BUSINESS_TAGLINE}}</div>
   </div>
 
-  <div class="top-bar"></div>
-  <div class="nav">
-    <div class="brand">{{BUSINESS_NAME}}</div>
-    <div class="brand-tagline">{{BUSINESS_TAGLINE}}</div>
-  </div>
-
   <div class="main-content">
     <section class="hero">
       <div class="eyebrow">আপনার বিশ্বস্ত ডিজিটাল সেবা কেন্দ্র</div>
@@ -182,11 +176,11 @@ document.getElementById('voucherForm').addEventListener('submit', async function
 
       try {
         if (!window.OPENLINK_FAS_SESSION) {
-          throw new Error('Reconnect to WiFi and reload the portal.');
+          throw new Error('ওয়াই-ফাই পুনরায় সংযোগ করে পোর্টাল রিফ্রেশ করুন।');
         }
         const deviceID = getOpenLinkDeviceID();
         if (!deviceID) {
-          throw new Error('Browser storage is unavailable. Enable site storage and reload this page.');
+          throw new Error('ব্রাউজার স্টোরেজ চালু করে পেজটি রিফ্রেশ করুন।');
         }
         const authParams = new URLSearchParams({
           device_id: deviceID,
@@ -201,7 +195,7 @@ document.getElementById('voucherForm').addEventListener('submit', async function
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Unknown error');
         
-        successMessage.textContent = `Access granted for ${data.duration} minutes. পুনঃনির্দেশ করা হচ্ছে...`;
+        successMessage.textContent = `${data.duration} মিনিটের ইন্টারনেট চালু হয়েছে। পুনঃনির্দেশ করা হচ্ছে...`;
         btn.textContent = 'Activated';
         
         setTimeout(() => {
@@ -346,7 +340,7 @@ document.getElementById('voucherForm').addEventListener('submit', async function
         monthly: 'প্রতি মাসে',
         yearly: 'প্রতি বছর'
       };
-      const policyText = policyLabels[data.renewal_policy] || 'configured renewal';
+      const policyText = policyLabels[data.renewal_policy] || 'নির্ধারিত নবায়ন';
 
       message.textContent =
         'প্রোভাইডার পাস চালু হয়েছে: ' + durationText +
