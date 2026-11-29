@@ -30,7 +30,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Fresh installation and first-boot defaults complete without LuCI lockout.
 - [ ] Upgrade preserves /etc/config/openlink, vouchers, settings, trial/pass claims, administrator credential state, and the OpenNDS FAS key.
 - [ ] OpenLink and OpenNDS start/stop/enable/disable behavior is correct and remains consistent after reboot.
-- [ ] Customer portal, administrator login, password update/recovery, and all four themes work.
+- [ ] Customer portal, administrator login, password update/recovery, and all five candidate themes (including Bangla Business) work.
 - [ ] Voucher create, batch create, edit, print/QR, delete, reusable/single-use, expiry, and deauthentication paths pass.
 - [ ] Per-voucher upload/download rates and nftables data quota are verified in both directions, including exhaustion and cleanup.
 - [ ] Free Trial combined upload+download data allowance is checked on the MIR3; usage persists across backend restart and is finalized on OpenNDS deauthentication.
@@ -39,6 +39,8 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Quota exhaustion blocks subsequent traffic, and the actual OpenNDS portal re-prompt/deauthentication behavior is measured and documented (do not assume immediate deauth).
 - [ ] Custom Provider Pass interval settings work for minutes/hours/days/weeks/months/years, including month-end and leap-year boundaries.
 - [ ] Bangla Business theme is visually checked on mobile and desktop browser clients; provider/business values are escaped and existing voucher/Trial/Pass forms work.
+- [ ] Dashboard live-client statistic is checked against `ndsctl json` and reflects actual OpenNDS sessions, not voucher records alone ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
+- [ ] MFS payment verification remains disabled until official merchant/aggregator APIs and signed sandbox callbacks are validated; no unverified payment may issue a voucher ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
 - [ ] Free Trial setting saves do not trigger unrelated network restarts; trial duration/expiry and re-prompt behavior are verified with timestamps and OpenNDS state.
 - [ ] Provider Contact Pass renewal and rate limits are verified.
 - [ ] Guest network isolation, DHCP, DNS, firewall forwarding, captive interception, and recovery after network/firewall reload are verified.
