@@ -432,7 +432,6 @@ func TestAuthorizeNDSClientWithRetryRejectsDifferentClientIdentity(t *testing.T)
 	}
 }
 
-
 func TestNDSCTLDeauthSucceededUsesDeauthenticatedResponse(t *testing.T) {
 	tests := []struct {
 		name   string
