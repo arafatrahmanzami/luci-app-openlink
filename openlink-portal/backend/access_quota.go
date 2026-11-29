@@ -272,8 +272,12 @@ func initializeAccessQuotaRuntime() error {
 		if !exists || quota.LimitBytes == limit {
 			continue
 		}
-		if _, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", item.claim.SessionToken); deauthErr != nil {
-			return fmt.Errorf("deauthenticate session with mismatched quota %s: %w", item.claim.QuotaName, deauthErr)
+		deauthOutput, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", item.claim.SessionToken)
+		if deauthErr != nil || !ndsctlDeauthSucceeded(deauthOutput) {
+			return fmt.Errorf(
+				"could not confirm deauthentication for session with mismatched quota %s (output=%q, error=%v); retaining its durable quota binding",
+				item.claim.QuotaName, strings.TrimSpace(string(deauthOutput)), deauthErr,
+			)
 		}
 		if finalizeErr := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); finalizeErr != nil {
 			return fmt.Errorf("finalize mismatched access quota %s: %w", item.claim.QuotaName, finalizeErr)
@@ -368,26 +372,83 @@ func initializeAccessQuotaRuntime() error {
 			return fmt.Errorf("restore access quota %s: %w", item.claim.QuotaName, err)
 		}
 
-		client, resolveErr := resolveNDSAuthenticatedClient(item.claim.SessionToken)
-		if resolveErr != nil || client.IP != item.claim.IP || client.MAC != item.claim.MAC {
-			// OpenNDS no longer recognizes this exact client session. Finalize
-			// its counter and clear the stale binding instead of restoring it.
+		client, resolveErr := resolveNDSClientAnyState(item.claim.SessionToken)
+		if resolveErr == nil && client.Token == item.claim.SessionToken &&
+			client.State == ndsStatePreauthenticated {
+			// A preauthenticated session cannot access the Internet. Clear the
+			// reservation only after this authoritative state has been observed.
 			if err := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); err != nil {
-				return fmt.Errorf("finalize stale access quota session: %w", err)
+				return fmt.Errorf("finalize preauthenticated access quota session: %w", err)
 			}
 			continue
 		}
-		if err := runtime.addClientMappingForQuota(ctx, item.claim.IP, item.claim.QuotaName); err != nil {
-			_, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", item.claim.SessionToken)
-			finalizeErr := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime)
-			if deauthErr != nil {
-				log.Printf("Could not deauthenticate client after access quota restore failure: %v", deauthErr)
+
+		if resolveErr == nil && client.Token == item.claim.SessionToken &&
+			client.State == ndsStateAuthenticated {
+			// The token is authoritative even if DHCP changed the client's IP.
+			// Reconcile the map atomically to the address OpenNDS reports, then
+			// persist that address before removing the previous mapping.
+			if err := runtime.ensureClientMappingForQuota(
+				ctx, client.IP, item.claim.QuotaName,
+			); err != nil {
+				deauthOutput, deauthErr := runNDSCommand(
+					"/usr/bin/ndsctl", "deauth", item.claim.SessionToken,
+				)
+				if deauthErr == nil && ndsctlDeauthSucceeded(deauthOutput) {
+					if finalizeErr := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); finalizeErr != nil {
+						return fmt.Errorf("finalize access quota after mapping failure: %w", finalizeErr)
+					}
+					continue
+				}
+				return fmt.Errorf(
+					"restore authenticated access quota mapping %s failed (%v); deauthentication was not confirmed (output=%q, error=%v), so the durable binding was retained",
+					item.claim.QuotaName, err, strings.TrimSpace(string(deauthOutput)), deauthErr,
+				)
 			}
-			if finalizeErr != nil {
-				log.Printf("Could not finalize failed access quota restore: %v", finalizeErr)
+
+			oldIP, bindingErr := updateAccessQuotaSessionBinding(
+				item.kind, item.index, item.claim.SessionToken, client,
+			)
+			if bindingErr != nil {
+				return fmt.Errorf("persist current access quota session address: %w", bindingErr)
 			}
-			return fmt.Errorf("restore access quota mapping %s: %w", item.claim.QuotaName, err)
+			if oldIP != "" && oldIP != client.IP {
+				if err := runtime.removeClientMapping(ctx, oldIP); err != nil {
+					// The new mapping and durable binding are already active. Keep
+					// the stale old-IP element rather than risking quota loss.
+					log.Printf("Could not remove stale access quota mapping for old IP %s: %v", oldIP, err)
+				}
+			}
+			continue
 		}
+
+		// A failed json lookup is not proof that a session is gone (OpenNDS
+		// may simply be busy or restarting). Deauthenticate by the exact stored
+		// token and clear the record only after its affirmative response.
+		deauthOutput, deauthErr := runNDSCommand(
+			"/usr/bin/ndsctl", "deauth", item.claim.SessionToken,
+		)
+		if deauthErr == nil && ndsctlDeauthSucceeded(deauthOutput) {
+			if err := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); err != nil {
+				return fmt.Errorf("finalize deauthenticated access quota session: %w", err)
+			}
+			continue
+		}
+
+		// Deauth was inconclusive. Keep the durable token/quota binding and
+		// install the saved-IP mapping idempotently as a best-effort guard.
+		if err := runtime.ensureClientMappingForQuota(
+			ctx, item.claim.IP, item.claim.QuotaName,
+		); err != nil {
+			return fmt.Errorf(
+				"access quota session %s remains unresolved (json=%v, deauth output=%q error=%v) and its saved-IP mapping could not be restored: %w",
+				item.claim.QuotaName, resolveErr, strings.TrimSpace(string(deauthOutput)), deauthErr, err,
+			)
+		}
+		log.Printf(
+			"Access quota session %s remains pending: OpenNDS state/deauthentication could not be confirmed; durable claim and saved-IP mapping retained",
+			item.claim.QuotaName,
+		)
 	}
 	return nil
 }
