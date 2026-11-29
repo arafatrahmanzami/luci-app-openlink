@@ -1,6 +1,7 @@
 -- OpenLink configuration transaction helpers.
--- All changes are staged through the authenticated LuCI UCI cursor so rpcd's
--- checked Apply snapshot covers every affected package in one transaction.
+-- Structural changes are staged through the authenticated LuCI UCI cursor
+-- and use rpcd checked Apply. Policy-only changes commit only the OpenLink
+-- package so unrelated configuration subscribers are not notified.
 
 local M = {}
 
@@ -755,6 +756,45 @@ function M.classify(changes)
     end
 
     return action
+end
+
+-- Commit only OpenLink's own policy/content delta. Do not call UCI apply()
+-- here: rpcd's checked-apply snapshot is unnecessary for settings that cannot
+-- alter connectivity, and CBI's apply_on_parse=false commits every chained
+-- config package (emitting config.change even for untouched packages).
+function M.commit_policy_only(uci)
+    if type(uci) ~= "table" or type(uci.changes) ~= "function" or
+        type(uci.commit) ~= "function" then
+        return false, "Invalid UCI cursor for policy-only commit"
+    end
+
+    local changes, changes_error = uci:changes()
+    if type(changes) ~= "table" then
+        return false, changes_error or "Could not inspect pending UCI changes"
+    end
+
+    for config, records in pairs(changes) do
+        if config ~= "openlink" then
+            if type(records) ~= "table" then
+                return false, "Malformed pending UCI changes for " .. tostring(config)
+            end
+            if #records > 0 then
+                return false, "Refusing policy-only commit with pending changes in " ..
+                    tostring(config)
+            end
+        end
+    end
+
+    local pending = changes.openlink
+    if pending ~= nil and type(pending) ~= "table" then
+        return false, "Malformed pending OpenLink UCI changes"
+    end
+
+    if type(pending) == "table" and #pending > 0 then
+        return uci:commit("openlink")
+    end
+
+    return true
 end
 
 function M.stage(uci, action)
