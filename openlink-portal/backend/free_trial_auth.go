@@ -109,6 +109,7 @@ type freeTrialHandlerDeps struct {
 	sleep               func(time.Duration)
 	claim               func(string, func() error) error
 	claimWithQuota      func(string, func() (AccessQuotaClaim, error)) error
+	prepareQuota        func(string, ndsClientInfo, string, int64) (AccessQuotaClaim, func() error, error)
 }
 
 func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
@@ -123,6 +124,7 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		sleep: time.Sleep,
 		claim:          claimFreeTrialWithSession,
 		claimWithQuota: claimFreeTrialWithAccessQuota,
+		prepareQuota:   prepareAccessQuotaMapping,
 	}
 }
 
@@ -288,7 +290,10 @@ func freeTrialStageHandlerWithDeps(
 				return AccessQuotaClaim{}, nameErr
 			}
 			var prepareErr error
-			quota, quotaRollback, prepareErr = prepareAccessQuotaMapping(
+			if deps.prepareQuota == nil {
+				return AccessQuotaClaim{}, errors.New("Free Trial quota preparation is unavailable")
+			}
+			quota, quotaRollback, prepareErr = deps.prepareQuota(
 				deviceHash, client, quotaName, dataLimitMB,
 			)
 			if prepareErr != nil {
