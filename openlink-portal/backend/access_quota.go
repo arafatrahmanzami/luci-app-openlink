@@ -135,14 +135,6 @@ func prepareAccessQuotaMapping(
 // removing the session mapping and quota object. Missing counters fail closed.
 
 func initializeAccessQuotaRuntime() error {
-	bridge, err := readOpenLinkVoucherBridge()
-	if err != nil {
-		return err
-	}
-	runtime := newNftRuntime()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
 	collectActive := func() []struct {
 		kind  string
 		index int
@@ -180,6 +172,14 @@ func initializeAccessQuotaRuntime() error {
 	if len(active) == 0 {
 		return nil
 	}
+
+	bridge, err := readOpenLinkVoucherBridge()
+	if err != nil {
+		return err
+	}
+	runtime := newNftRuntime()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
 	snapshot, err := runtime.inspect(ctx)
 	if err != nil {
@@ -370,13 +370,18 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		if inspectErr != nil {
 			return fmt.Errorf("inspect access quota during deauthentication: %w", inspectErr)
 		}
+		quotaTableExists := snapshot.TableExists
+		quotaExists := false
 		if !snapshot.TableExists {
 			updated.DataUsedBytes = limitBytes
 		} else if quota, ok := snapshot.Quotas[old.QuotaName]; !ok ||
 			quota.LimitBytes != limitBytes {
 			updated.DataUsedBytes = limitBytes
-		} else if quota.UsedBytes > updated.DataUsedBytes {
-			updated.DataUsedBytes = quota.UsedBytes
+		} else {
+			quotaExists = true
+			if quota.UsedBytes > updated.DataUsedBytes {
+				updated.DataUsedBytes = quota.UsedBytes
+			}
 		}
 		if updated.DataUsedBytes > limitBytes {
 			updated.DataUsedBytes = limitBytes
@@ -404,13 +409,13 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		}
 	}
 
-	if old.DataLimitMB > 0 && old.IP != "" {
+	if old.DataLimitMB > 0 && old.IP != "" && quotaTableExists {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := runtime.removeClientMapping(cleanupCtx, old.IP); err != nil {
 			return fmt.Errorf("remove access quota mapping: %w", err)
 		}
-		if old.QuotaName != "" {
+		if old.QuotaName != "" && quotaExists {
 			if err := runtime.deleteAccessQuota(cleanupCtx, old.QuotaName); err != nil {
 				return fmt.Errorf("delete completed access quota: %w", err)
 			}
