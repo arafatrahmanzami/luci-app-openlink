@@ -268,7 +268,7 @@ func TestFreeTrialPersistsClaimAndQuotaOnUnknownAuthorization(t *testing.T) {
 func TestFreeTrialReservesIdentityWhenUnknownAuthorizationHasNoDataQuota(t *testing.T) {
 	isolateFreeTrialDatabase(t)
 
-	hash := trialTestHash('g')
+	hash := trialTestHash('9')
 	err := claimFreeTrialWithSession(hash, func() error {
 		return errNDSAuthOutcomeUnknown
 	})
