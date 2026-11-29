@@ -10,15 +10,15 @@ Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlin
 
 ### What the current source establishes
 
-- The four Free Trial settings (free_trial_enabled, free_trial_duration, free_trial_upload_rate, and free_trial_download_rate) are classified as policy-only changes in the LuCI transaction code.
+- Free Trial settings (enable, duration, upload/download rates, and optional free_trial_data_limit) are policy-only changes in the LuCI transaction code.
 - A policy-only Save does not stage network, DHCP, firewall, wireless, or OpenNDS changes. The transaction code returns before applying those secondary changes, and the LuCI hook confirms the UCI transaction without restarting network services.
 - The Free Trial HTTP handler calls ndsctl auth after validating the short-lived FAS session and current OpenNDS client. On an unsuccessful authorization response it tries at most three times, with two one-second retry pauses. Those pauses alone cannot explain a multi-minute Save operation. A slow or blocked ndsctl command, router-side process contention, or an unrelated service loop still needs to be measured.
 - The backend stores a hashed browser-profile identifier in /data/free_trials.json. The current claim is not a hardware identity and the claim record is not a per-session expiry timer. OpenNDS is responsible for ending the authorized session at the configured duration.
-- Trial authorization currently inherits OpenNDS upload/download quota defaults; it does not have a separate cumulative per-browser data allowance.
+- Candidate r20 adds an optional combined upload+download data allowance in decimal MB for each one-time browser identity. One nftables quota counter is mapped to the client's OpenNDS-verified IP; no periodic accounting daemon is used.
 
 ### What remains unproven
 
-The source does not establish why the reported router continues forwarding traffic after the intended trial duration, or why CPU remains high after a Free Trial setting is saved. Do not change authorization duration, retry behavior, session cleanup, or firewall handling based only on the symptom description.
+The source does not establish why the reported router continues forwarding traffic after the configured trial duration, or why CPU remains high after a Free Trial setting is saved. The new data cap blocks further packets when its nftables counter is exhausted, but it does not force an immediate OpenNDS deauthentication event; the normal OpenNDS session timeout/deauth event is still responsible for clearing the client and triggering a portal re-prompt. Do not claim that the reported duration/CPU/re-prompt bug is fixed without a controlled MIR3 test.
 
 ### Required runtime evidence
 
@@ -58,7 +58,19 @@ The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, 
 
 The candidate includes a fifth selectable theme with editable business name, tagline, address, opening hours, and a bounded service list (one service per line). Business strings and list entries are HTML-escaped, and list rendering is bounded to 24 entries. The theme reuses the existing OpenNDS FAS voucher, Free Trial, and Provider Pass handlers. It has backend rendering tests, but still requires browser/layout validation on the reference router.
 
-## 6. Target architecture coverage
+## 6. Verified MFS payments and voucher issuance
+
+Tracking: [GitHub issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
+
+**Status: not implemented.** The portal currently displays manual bKash/Nagad/Rocket payment details only. Automatic payment initiation, trusted server-side callback verification, idempotent transaction reconciliation, and voucher issuance after verified payment require authorized merchant/aggregator API access and sandbox credentials.
+
+## 7. Administrator live-client count
+
+Tracking: [GitHub issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
+
+**Status: not implemented correctly.** The current dashboard's `live_users` statistic is based on active voucher records, not the actual OpenNDS live-client list. It can therefore omit Trial/Provider Pass clients and retain stale counts after deauthentication. A future fix should read OpenNDS state on a protected dashboard request, without adding a permanent polling daemon.
+
+## 8. Target architecture coverage
 
 **Status: limited to the documented baseline.**
 
