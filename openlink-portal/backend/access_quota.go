@@ -137,6 +137,74 @@ func prepareAccessQuotaMapping(
 // the binding until cleanup succeeds makes failed cleanup retryable. Missing
 // counters fail closed.
 
+// updateAccessQuotaSessionBinding records the authoritative current address
+// for a still-authenticated OpenNDS token. It keeps the quota identity and
+// counter unchanged while allowing DHCP address changes to be reconciled.
+func updateAccessQuotaSessionBinding(
+	kind string,
+	index int,
+	sessionToken string,
+	client ndsClientInfo,
+) (string, error) {
+	if client.State != ndsStateAuthenticated {
+		return "", errors.New("only an authenticated OpenNDS client can update an access quota binding")
+	}
+	if _, err := validateNDSClientToken(sessionToken); err != nil || client.Token != sessionToken {
+		return "", errors.New("OpenNDS session token does not match the access quota binding")
+	}
+	ip, err := normalizeNftClientIPv4(client.IP)
+	if err != nil {
+		return "", err
+	}
+	mac, err := net.ParseMAC(client.MAC)
+	if err != nil || len(mac) != 6 {
+		return "", errors.New("OpenNDS returned an invalid MAC for access quota reconciliation")
+	}
+	macText := strings.ToLower(mac.String())
+
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	switch kind {
+	case "trial":
+		if index < 0 || index >= len(freeTrialClaimsCache) {
+			return "", errors.New("Free Trial claim index is no longer valid")
+		}
+		previous := freeTrialClaimsCache[index]
+		claim := &freeTrialClaimsCache[index]
+		if claim.SessionToken != sessionToken {
+			return "", errors.New("Free Trial session changed during startup reconciliation")
+		}
+		oldIP := claim.IP
+		claim.IP = ip
+		claim.MAC = macText
+		if err := saveFreeTrialClaimsLocked(); err != nil {
+			freeTrialClaimsCache[index] = previous
+			return "", fmt.Errorf("persist reconciled Free Trial client address: %w", err)
+		}
+		return oldIP, nil
+	case "provider-pass":
+		if index < 0 || index >= len(providerPassClaimsCache) {
+			return "", errors.New("Provider Pass claim index is no longer valid")
+		}
+		previous := providerPassClaimsCache[index]
+		claim := &providerPassClaimsCache[index]
+		if claim.SessionToken != sessionToken {
+			return "", errors.New("Provider Pass session changed during startup reconciliation")
+		}
+		oldIP := claim.IP
+		claim.IP = ip
+		claim.MAC = macText
+		if err := saveProviderPassClaimsLocked(); err != nil {
+			providerPassClaimsCache[index] = previous
+			return "", fmt.Errorf("persist reconciled Provider Pass client address: %w", err)
+		}
+		return oldIP, nil
+	default:
+		return "", errors.New("unknown access quota claim type")
+	}
+}
+
 func initializeAccessQuotaRuntime() error {
 	collectActive := func() []struct {
 		kind  string
