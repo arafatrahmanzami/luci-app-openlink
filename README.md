@@ -1,6 +1,6 @@
 # OpenLink Captive Portal
 
-[![Backend tests](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml/badge.svg?branch=main)](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml)
+[![OpenLink CI](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml/badge.svg?branch=main)](https://github.com/arafatrahmanzami/luci-app-openlink/actions/workflows/backend-tests.yml)
 
 **OpenLink Captive Portal** is an OpenWrt/X-WRT guest Wi-Fi and voucher-management system built around **OpenNDS**, a lightweight Go backend, a browser-based portal, and a native **LuCI** management application.
 
@@ -25,10 +25,13 @@ It is designed for routers and small network deployments where voucher access, c
 - [Architecture](#architecture)
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
+- [Release checklist](docs/RELEASE_CHECKLIST.md)
+- [Draft release notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
 - [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
 - [Backend HTTP endpoints](#backend-http-endpoints)
 - [Diagnostics](#diagnostics)
 - [Known limitations and active work](#known-limitations-and-active-work)
+- [Known-issue diagnosis](docs/KNOWN-ISSUES.md)
 - [Project lineage](#project-lineage)
 - [Contributing](#contributing)
 - [Security](#security)
@@ -243,6 +246,8 @@ Use the package manager belonging to the firmware image:
 
 The backend is compiled for the target architecture by the build system; no Go compiler is needed on the router. The current backend Makefile expects the X-WRT-staged Go 1.27 host toolchain and builds MIPSLE soft-float.
 
+The GitHub Actions workflow runs backend tests, Go vet, shell syntax checks, JSON validation, and a MIPSLE cross-compile smoke build. It uploads a short-lived CI artifact for inspection. **That artifact is only the Go backend executable; it is not an APK/IPK package and is not a complete router installation.** Installable packages still have to be built and checked using the matching X-WRT SDK/build tree.
+
 ### Run backend tests
 
 The Go module is in **openlink-portal/backend/**. Use Go 1.26 or newer as required by go.mod; the verified X-WRT package build used Go 1.27.x.
@@ -254,7 +259,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package baseline has [draft release notes](docs/releases/BASELINE-r19-r23-DRAFT.md); these are not a published release.
 
 ## Package dependencies and runtime locations
 
@@ -338,7 +343,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Music theme audio:** the Music theme HTML is present, but the committed **music.mp3** file is currently a text placeholder rather than playable audio. The theme's visual design is available; bundled background music is not functional until a valid licensed audio asset is supplied.
 - **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
-These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide.
+These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
 
 ## Project lineage
 
