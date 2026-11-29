@@ -837,6 +837,7 @@ o:value("default", translate("Default Theme"))
 o:value("modern", translate("Modern Theme"))
 o:value("corporate", translate("Corporate Theme"))
 o:value("music", translate("Music Theme"))
+o:value("bangla-business", translate("Bangla Business / Service Center Theme"))
 o.default = "modern"; o.retain = true
 
 o = s:taboption("general", DummyValue, "_hdr_timeout", "")
@@ -987,6 +988,20 @@ o.description = translate("Show the provider details below on the customer porta
 
 o = s:taboption("provider_info", Value, "provider_business_name", translate("Provider / Business Name"))
 o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_tagline", translate("Business Tagline"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+o.description = translate("Shown on the Bangla Business portal theme.")
+
+o = s:taboption("provider_info", Value, "provider_address", translate("Business Address"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_opening_hours", translate("Opening Hours"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", TextValue, "provider_services", translate("Services Offered"))
+o.rows = 6; o.wrap = "soft"; o.rmempty = true; o.retain = true
+o.description = translate("Enter one service per line, for example: Computer typing, Photocopy, Lamination, Online form assistance, Passport photo or Studio service.")
 
 o = s:taboption("provider_info", Value, "provider_contact_email", translate("Contact Email"))
 o.maxlength = 160; o.rmempty = true; o.retain = true
