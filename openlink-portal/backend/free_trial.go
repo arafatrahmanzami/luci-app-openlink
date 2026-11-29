@@ -90,7 +90,20 @@ func saveFreeTrialClaimsLocked() error {
 // persistence remain protected by dataMutex. The callback must not recursively
 // claim the same browser identity.
 func claimFreeTrialWithSession(deviceHash string, authorize func() error) error {
+	return claimFreeTrialWithAccessQuota(deviceHash, AccessQuotaClaim{}, authorize)
+}
+
+// claimFreeTrialWithAccessQuota records the verified session binding and its
+// optional cumulative upload+download quota with the one-time browser claim.
+func claimFreeTrialWithAccessQuota(
+	deviceHash string,
+	quota AccessQuotaClaim,
+	authorize func() error,
+) error {
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
+		return err
+	}
+	if err := validateAccessQuotaClaim(quota); err != nil {
 		return err
 	}
 	if authorize == nil {
@@ -131,8 +144,9 @@ func claimFreeTrialWithSession(deviceHash string, authorize func() error) error 
 	oldClaims := freeTrialClaimsCache
 	updated := append([]FreeTrialClaim(nil), oldClaims...)
 	updated = append(updated, FreeTrialClaim{
-		DeviceHash: deviceHash,
-		ClaimedAt:  time.Now().UTC(),
+		DeviceHash:      deviceHash,
+		ClaimedAt:       time.Now().UTC(),
+		AccessQuotaClaim: quota,
 	})
 
 	freeTrialClaimsCache = updated
