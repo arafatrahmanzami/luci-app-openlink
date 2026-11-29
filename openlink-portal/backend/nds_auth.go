@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-
 const ndsAuthAttempts = 3
 
 // ndsctlAuthSucceeded recognizes the affirmative response from OpenNDS.
