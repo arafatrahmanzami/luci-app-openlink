@@ -6,6 +6,14 @@
 |---|---|---|---|---|
 | Maintainer's X-WRT build tree (reported snapshot r33269+216-89f57d48f94) | `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r19, LuCI r23 | Installed and running; OpenNDS 11.2.0; portal theme reload and browser/captive-assistant checks reported passed |
 
+## Release-candidate status
+
+| Firmware/build | Target | Architecture/ABI | Package revisions | Runtime verification |
+|---|---|---|---|---|
+| Candidate source branch; MIPSLE Go smoke build only | Intended X-WRT `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r20, LuCI r24, meta r1 | Go tests/vet and MIPSLE smoke cross-build pass; **no APK/IPK SDK build or router installation test yet** |
+
+The r20/r24 source contains Trial/Provider Pass combined nftables data quotas, configurable Provider Pass renewal intervals, and the Bangla Business theme. These features are CI-validated at source level only; do not treat them as router-certified until the release checklist is complete.
+
 ## Not yet certified
 
 | Target family | Architecture | Status |
