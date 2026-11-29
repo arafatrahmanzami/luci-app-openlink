@@ -113,29 +113,29 @@ func buildNDSProviderPassAuthArgs(
 }
 
 type providerPassHandlerDeps struct {
-	readInteger   func(string, int) (int64, error)
-	readPolicy    func() (string, error)
-	resolveFAS    func(string, string) (fasPortalSession, ndsClientInfo, error)
-	deleteFAS     func(string)
-	readNDSLimits func() (ndsAuthLimits, error)
-	runCommand    func(string, ...string) ([]byte, error)
-	sleep         func(time.Duration)
-	now           func() time.Time
-	claim         func(string, string, time.Time, func() error) error
+	readInteger    func(string, int) (int64, error)
+	readPolicy     func() (string, error)
+	resolveFAS     func(string, string) (fasPortalSession, ndsClientInfo, error)
+	deleteFAS      func(string)
+	readNDSLimits  func() (ndsAuthLimits, error)
+	runCommand     func(string, ...string) ([]byte, error)
+	sleep          func(time.Duration)
+	now            func() time.Time
+	claim          func(string, string, time.Time, func() error) error
 	claimWithQuota func(string, string, time.Time, func() (AccessQuotaClaim, error)) error
 	prepareQuota   func(string, ndsClientInfo, string, int64) (AccessQuotaClaim, func() error, error)
 }
 
 func productionProviderPassHandlerDeps() providerPassHandlerDeps {
 	return providerPassHandlerDeps{
-		readInteger:   readOpenLinkProviderPassInteger,
-		readPolicy:    readOpenLinkProviderPassRenewalPolicy,
-		resolveFAS:    resolveOpenLinkFASSession,
-		deleteFAS:     openlinkFASessions.Delete,
-		readNDSLimits: readNDSAuthLimits,
-		runCommand: runNDSCommand,
-		sleep: time.Sleep,
-		now:   time.Now,
+		readInteger:    readOpenLinkProviderPassInteger,
+		readPolicy:     readOpenLinkProviderPassRenewalPolicy,
+		resolveFAS:     resolveOpenLinkFASSession,
+		deleteFAS:      openlinkFASessions.Delete,
+		readNDSLimits:  readNDSAuthLimits,
+		runCommand:     runNDSCommand,
+		sleep:          time.Sleep,
+		now:            time.Now,
 		claim:          claimProviderPassWithSession,
 		claimWithQuota: claimProviderPassWithAccessQuota,
 		prepareQuota:   prepareAccessQuotaMapping,
