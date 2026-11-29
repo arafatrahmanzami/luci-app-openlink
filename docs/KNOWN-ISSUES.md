@@ -50,7 +50,7 @@ The theme markup exists, but the repository's music.mp3 was checked and contains
 
 **Status: candidate implementation added and CI-validated; router validation pending.**
 
-The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Separate cumulative data allowances for Provider Pass remain unimplemented.
+The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Candidate r20 implements a separate combined upload+download data allowance for each successful Provider Pass renewal cycle. Both access-method quota counters are enforced in nftables without polling; exhaustion blocks further packets but is not itself an OpenNDS deauthentication signal.
 
 ## 5. Bangla Business theme
 
@@ -68,7 +68,7 @@ Tracking: [GitHub issue #4](https://github.com/arafatrahmanzami/luci-app-openlin
 
 Tracking: [GitHub issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
 
-**Status: not implemented correctly.** The current dashboard's `live_users` statistic is based on active voucher records, not the actual OpenNDS live-client list. It can therefore omit Trial/Provider Pass clients and retain stale counts after deauthentication. A future fix should read OpenNDS state on a protected dashboard request, without adding a permanent polling daemon.
+**Status: source implementation added; CI/MIR3 verification pending.** Candidate r24 now calls `ndsctl json` once per authenticated dashboard request and counts only OpenNDS clients whose state is `Authenticated`. This includes voucher, Trial and Provider Pass sessions; preauthenticated and trusted MAC records are not counted. The helper validates JSON size, MAC keys and matching client MACs, and the existing dashboard displays an unavailable marker if the OpenNDS query fails. No permanent polling daemon is used. Tracking remains in [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5) until candidate CI and router checks pass.
 
 ## 8. Target architecture coverage
 
