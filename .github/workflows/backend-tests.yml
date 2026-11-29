@@ -40,7 +40,7 @@ jobs:
             printf 'Files requiring gofmt:\n%s\n' "$files"
             while IFS= read -r file; do
               [ -n "$file" ] || continue
-              gofmt -d "$file"
+              gofmt -d "$file" || true
             done <<EOF
           $files
           EOF
