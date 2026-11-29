@@ -421,3 +421,45 @@ func TestProviderPassRenewalPolicyFromSettings(t *testing.T) {
 		})
 	}
 }
+
+
+func TestProviderPassPersistsClaimAndQuotaOnUnknownAuthorization(t *testing.T) {
+	isolateProviderPassDatabase(t)
+
+	now := time.Date(2026, 11, 29, 12, 30, 0, 0, time.Local)
+	hash := providerPassTestHash('f')
+	quotaName, err := nftProviderPassQuotaName(hash, now.UnixNano())
+	if err != nil {
+		t.Fatalf("build provider-pass quota name: %v", err)
+	}
+	quota := AccessQuotaClaim{
+		DataLimitMB:  48,
+		IP:           "192.0.2.45",
+		MAC:          "02:00:00:00:00:45",
+		SessionToken: "valid-token-123",
+		QuotaName:    quotaName,
+	}
+
+	err = claimProviderPassWithAccessQuota(hash, "daily", now, func() (AccessQuotaClaim, error) {
+		return quota, errNDSAuthOutcomeUnknown
+	})
+	if !errors.Is(err, errNDSAuthOutcomeUnknown) {
+		t.Fatalf("got %v, want unresolved OpenNDS authorization error", err)
+	}
+	if len(providerPassClaimsCache) != 1 {
+		t.Fatalf("pending Provider Pass claim was not reserved: %#v", providerPassClaimsCache)
+	}
+	stored := providerPassClaimsCache[0]
+	if stored.DeviceHash != hash || stored.SessionToken != quota.SessionToken ||
+		stored.IP != quota.IP || stored.MAC != quota.MAC ||
+		stored.QuotaName != quota.QuotaName || stored.DataLimitMB != quota.DataLimitMB {
+		t.Fatalf("pending Provider Pass quota binding was not persisted: %#v", stored)
+	}
+	loaded, err := loadProviderPassClaims(providerPassClaimsPath)
+	if err != nil {
+		t.Fatalf("reload pending Provider Pass claim: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].QuotaName != quotaName {
+		t.Fatalf("pending Provider Pass claim did not survive reload: %#v", loaded)
+	}
+}
