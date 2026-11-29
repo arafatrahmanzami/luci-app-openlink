@@ -14,9 +14,19 @@ var errFreeTrialAlreadyClaimed = errors.New("free trial already claimed on this 
 
 // FreeTrialClaim stores only the server-side browser identity hash and claim
 // time. It deliberately contains no raw browser ID, IP, MAC, or voucher data.
+type AccessQuotaClaim struct {
+	DataLimitMB   int64     `json:"data_limit_mb,omitempty"`
+	DataUsedBytes uint64    `json:"data_used_bytes,omitempty"`
+	IP            string    `json:"ip,omitempty"`
+	MAC           string    `json:"mac,omitempty"`
+	SessionToken  string    `json:"session_token,omitempty"`
+	QuotaName     string    `json:"quota_name,omitempty"`
+}
+
 type FreeTrialClaim struct {
 	DeviceHash string    `json:"device_hash"`
 	ClaimedAt  time.Time `json:"claimed_at"`
+	AccessQuotaClaim
 }
 
 func validateFreeTrialDeviceHash(hash string) error {
