@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 )
 
-const maxNDSDashboardJSONBytes = 4 << 20
+const maxNDSDashboardJSONBytes = 1 << 20
 
 type ndsDashboardClient struct {
+	MAC   string `json:"mac"`
 	State string `json:"state"`
 }
 
@@ -20,7 +22,7 @@ type ndsDashboardClientList struct {
 // parseNDSDashboardAuthenticatedCount reports only clients OpenNDS currently
 // marks Authenticated. Preauthenticated clients have not completed portal
 // authorization and must not be included in the live-online count.
-func parseNDSDashboardAuthenticatedCount(data []byte) (int, error) {
+func parseOpenNDSLiveClientCount(data []byte) (int, error) {
 	if len(data) == 0 || len(data) > maxNDSDashboardJSONBytes {
 		return 0, errors.New("OpenNDS client-list JSON has an invalid size")
 	}
@@ -44,6 +46,12 @@ func parseNDSDashboardAuthenticatedCount(data []byte) (int, error) {
 		if err := json.Unmarshal(raw, &client); err != nil {
 			return 0, fmt.Errorf("decode OpenNDS client entry: %w", err)
 		}
+		clientMAC, err := net.ParseMAC(strings.TrimSpace(client.MAC))
+		if err != nil || len(clientMAC) != 6 ||
+			strings.ToLower(clientMAC.String()) != strings.ToLower(mac.String()) {
+			return 0, errors.New("OpenNDS client-list MAC key does not match client record")
+		}
+
 		switch client.State {
 		case ndsStateAuthenticated:
 			count++
@@ -57,6 +65,10 @@ func parseNDSDashboardAuthenticatedCount(data []byte) (int, error) {
 	return count, nil
 }
 
+func parseNDSDashboardAuthenticatedCount(data []byte) (int, error) {
+	return parseOpenNDSLiveClientCount(data)
+}
+
 // readNDSDashboardAuthenticatedCount performs a single bounded local query.
 // It does not create a polling goroutine or retain client identifiers.
 func readNDSDashboardAuthenticatedCount() (int, error) {
@@ -65,4 +77,8 @@ func readNDSDashboardAuthenticatedCount() (int, error) {
 		return 0, fmt.Errorf("query OpenNDS live clients: %w", err)
 	}
 	return parseNDSDashboardAuthenticatedCount(output)
+}
+
+func getOpenNDSLiveClientCount() (int, error) {
+	return readNDSDashboardAuthenticatedCount()
 }
