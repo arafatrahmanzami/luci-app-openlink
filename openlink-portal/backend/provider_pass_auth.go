@@ -116,6 +116,7 @@ type providerPassHandlerDeps struct {
 	readInteger    func(string, int) (int64, error)
 	readPolicy     func() (string, error)
 	resolveFAS     func(string, string) (fasPortalSession, ndsClientInfo, error)
+	resolveClientState func(string) (ndsClientInfo, error)
 	deleteFAS      func(string)
 	readNDSLimits  func() (ndsAuthLimits, error)
 	runCommand     func(string, ...string) ([]byte, error)
@@ -131,6 +132,7 @@ func productionProviderPassHandlerDeps() providerPassHandlerDeps {
 		readInteger:    readOpenLinkProviderPassInteger,
 		readPolicy:     readOpenLinkProviderPassRenewalPolicy,
 		resolveFAS:     resolveOpenLinkFASSession,
+		resolveClientState: resolveNDSClientAnyState,
 		deleteFAS:      openlinkFASessions.Delete,
 		readNDSLimits:  readNDSAuthLimits,
 		runCommand:     runNDSCommand,
@@ -312,28 +314,29 @@ func providerPassStageHandlerWithDeps(
 			}
 		}
 
-		var output []byte
-		var commandErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return quota, nil
-			}
-
-			log.Printf("openNDS provider-pass auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				deps.sleep(time.Second)
-			}
+		var stateVerified bool
+		var authErr error
+		authorized, stateVerified, authErr = authorizeNDSClientWithRetry(
+			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
+		)
+		if authorized {
+			return quota, nil
+		}
+		if !stateVerified {
+			// Keep the prepared quota when OpenNDS cannot prove the client is
+			// captive or successfully deauthenticated after an ambiguous result.
+			return AccessQuotaClaim{}, fmt.Errorf(
+				"OpenNDS Provider Pass authorization outcome is unknown; quota mapping retained: %w",
+				authErr,
+			)
 		}
 		if quotaRollback != nil {
 			if rollbackErr := quotaRollback(); rollbackErr != nil {
-				log.Printf("Could not roll back failed Provider Pass data quota: %v", rollbackErr)
+				log.Printf("Could not roll back rejected Provider Pass data quota: %v", rollbackErr)
 			}
 			quotaRollback = nil
 		}
-		return AccessQuotaClaim{}, errors.New("openNDS did not confirm provider-pass authorization")
+		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Provider Pass authorization: %w", authErr)
 	}
 
 	if dataLimitMB > 0 {
@@ -356,14 +359,15 @@ func providerPassStageHandlerWithDeps(
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				if deauthErr != nil {
-					log.Printf("Could not revoke duplicate provider-pass authorization: output=%q error=%v",
-						strings.TrimSpace(string(output)), deauthErr)
+				deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+				if !deauthConfirmed {
+					log.Printf("Could not confirm deauthentication after duplicate Provider Pass; retaining quota mapping")
 				}
-				if quotaRollback != nil {
+				if deauthConfirmed && quotaRollback != nil {
 					if rollbackErr := quotaRollback(); rollbackErr != nil {
 						log.Printf("Could not roll back duplicate Provider Pass quota: %v", rollbackErr)
 					}
+					quotaRollback = nil
 				}
 			}
 			message := "This browser has already claimed a provider pass in the current renewal period"
@@ -377,14 +381,15 @@ func providerPassStageHandlerWithDeps(
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			if deauthErr != nil {
-				log.Printf("Could not revoke provider pass after claim persistence failure: output=%q error=%v",
-					strings.TrimSpace(string(output)), deauthErr)
+			deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+			if !deauthConfirmed {
+				log.Printf("Could not confirm Provider Pass deauthentication after claim persistence failure; retaining quota mapping")
 			}
-			if quotaRollback != nil {
+			if deauthConfirmed && quotaRollback != nil {
 				if rollbackErr := quotaRollback(); rollbackErr != nil {
 					log.Printf("Could not roll back unrecorded Provider Pass quota: %v", rollbackErr)
 				}
+				quotaRollback = nil
 			}
 			log.Printf("Provider-pass authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,
