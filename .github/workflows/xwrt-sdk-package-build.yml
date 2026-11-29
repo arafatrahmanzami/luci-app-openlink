@@ -87,16 +87,29 @@ jobs:
           ./scripts/feeds install -p packages golang golang1.27 golang-bootstrap
 
           # The SDK exports a generated Config-build.in at its root. It
-          # preserves the package-manager choice from the firmware build
-          # used to create the SDK. This SDK was exported with OPKG selected,
-          # while OpenLink's target firmware uses APK. Override that captured
-          # default in the SDK's build-only Kconfig so defconfig can retain
-          # the explicitly requested APK package format.
+          # preserves the package-manager choice from the firmware build used
+          # to create the SDK. This SDK was exported with OPKG selected, while
+          # OpenLink's target firmware uses APK. Change only that captured
+          # build default so the SDK's defconfig retains APK mode.
           test -s "$SDK_ROOT/Config-build.in" || {
             echo "SDK is missing its generated Config-build.in."
             exit 1
           }
-          grep -q '^config USE_APK          test -s .config || {
+          grep -q '^config USE_APK$' "$SDK_ROOT/Config-build.in" || {
+            echo "SDK Config-build.in does not expose the USE_APK option."
+            exit 1
+          }
+          sed -i '/^config USE_APK$/,/^$/ s/default n$/default y/' \
+            "$SDK_ROOT/Config-build.in"
+          sed -n '/^config USE_APK$/,/^$/p' "$SDK_ROOT/Config-build.in" \
+            | grep -q 'default y' || {
+              echo "Could not enable APK as the SDK package-manager default."
+              exit 1
+            }
+
+          # Generate the SDK's baseline config from the now-correct Kconfig.
+          make defconfig
+          test -s .config || {
             echo "X-WRT make defconfig did not create the SDK baseline .config."
             exit 1
           }
