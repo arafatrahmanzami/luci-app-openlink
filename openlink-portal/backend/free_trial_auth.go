@@ -184,6 +184,14 @@ func freeTrialStageHandlerWithDeps(
 		return
 	}
 
+	dataLimitMB, err := deps.readSetting("free_trial_data_limit", 32)
+	if err != nil || dataLimitMB < 0 || dataLimitMB > maxAccessDataLimitMB {
+		log.Printf("Invalid OpenLink free-trial data limit: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial data limit configuration"})
+		return
+	}
+
 	deviceID := strings.TrimSpace(r.FormValue("device_id"))
 	if len(deviceID) != 64 {
 		writeTrialJSONResponse(w, http.StatusBadRequest,
@@ -271,15 +279,30 @@ func freeTrialStageHandlerWithDeps(
 	}
 
 	authorized := false
-	err = deps.claim(deviceHash, func() error {
+	var quotaRollback func() error
+	authorize := func() (AccessQuotaClaim, error) {
+		var quota AccessQuotaClaim
+		if dataLimitMB > 0 {
+			quotaName, nameErr := nftTrialQuotaName(deviceHash)
+			if nameErr != nil {
+				return AccessQuotaClaim{}, nameErr
+			}
+			var prepareErr error
+			quota, quotaRollback, prepareErr = prepareAccessQuotaMapping(
+				deviceHash, client, quotaName, dataLimitMB,
+			)
+			if prepareErr != nil {
+				return AccessQuotaClaim{}, fmt.Errorf("prepare Free Trial data quota: %w", prepareErr)
+			}
+		}
+
 		var output []byte
 		var commandErr error
-
 		for attempt := 1; attempt <= 3; attempt++ {
 			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
 			if commandErr == nil && ndsctlAuthSucceeded(output) {
 				authorized = true
-				return nil
+				return quota, nil
 			}
 
 			log.Printf("openNDS free-trial auth attempt %d/3 failed: output=%q error=%v",
@@ -288,8 +311,27 @@ func freeTrialStageHandlerWithDeps(
 				deps.sleep(time.Second)
 			}
 		}
-		return errors.New("openNDS did not confirm trial authorization")
-	})
+		if quotaRollback != nil {
+			if rollbackErr := quotaRollback(); rollbackErr != nil {
+				log.Printf("Could not roll back failed Free Trial data quota: %v", rollbackErr)
+			}
+			quotaRollback = nil
+		}
+		return AccessQuotaClaim{}, errors.New("openNDS did not confirm trial authorization")
+	}
+
+	if dataLimitMB > 0 {
+		if deps.claimWithQuota == nil {
+			err = errors.New("Free Trial data quota claim handler is unavailable")
+		} else {
+			err = deps.claimWithQuota(deviceHash, authorize)
+		}
+	} else {
+		err = deps.claim(deviceHash, func() error {
+			_, authorizeErr := authorize()
+			return authorizeErr
+		})
+	}
 
 	if err != nil {
 		if errors.Is(err, errFreeTrialAlreadyClaimed) {
@@ -312,6 +354,11 @@ func freeTrialStageHandlerWithDeps(
 			if deauthErr != nil {
 				log.Printf("Could not revoke trial after claim persistence failure: output=%q error=%v",
 					strings.TrimSpace(string(output)), deauthErr)
+			}
+			if quotaRollback != nil {
+				if rollbackErr := quotaRollback(); rollbackErr != nil {
+					log.Printf("Could not roll back unrecorded Free Trial quota: %v", rollbackErr)
+				}
 			}
 			log.Printf("Trial authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,
