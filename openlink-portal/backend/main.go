@@ -98,6 +98,9 @@ func main() {
 	if err := initializeVoucherQuotaRuntime(); err != nil {
 		log.Printf("OpenLink nft quota initialization failed: %v", err)
 	}
+	if err := initializeAccessQuotaRuntime(); err != nil {
+		log.Printf("OpenLink Trial/Provider Pass quota initialization failed: %v", err)
+	}
 
 	// Initialize admin password if not set
 	if err := migrateAdminCredentials("openlinkadmin"); err != nil {
