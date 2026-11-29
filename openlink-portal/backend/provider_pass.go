@@ -20,6 +20,7 @@ var errProviderPassAlreadyClaimed = errors.New("provider pass already claimed in
 type ProviderPassClaim struct {
 	DeviceHash string    `json:"device_hash"`
 	ClaimedAt  time.Time `json:"claimed_at"`
+	AccessQuotaClaim
 }
 
 // providerPassRenewalPolicyFromSettings normalizes the persisted UCI options
