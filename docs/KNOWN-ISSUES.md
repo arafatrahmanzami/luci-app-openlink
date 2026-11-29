@@ -4,6 +4,8 @@ This file distinguishes confirmed source behavior from router reports that still
 
 ## 1. Free Internet Trial: slow save, CPU load, and session expiry
 
+Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2).
+
 **Status: open — requires router-side measurements.**
 
 ### What the current source establishes
@@ -23,6 +25,8 @@ The source does not establish why the reported router continues forwarding traff
 For one controlled test, record timestamps immediately before and after saving the Free Trial setting, plus CPU/process snapshots and the OpenNDS/backend logs. Redact passwords, FAS secrets, session tokens, voucher codes, and client identifiers before sharing. Also record the exact trial duration and whether the client is still listed as authenticated by ndsctl status after that duration.
 
 ## 2. Duplicate OpenLink firewall entries
+
+Tracking: [GitHub issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3).
 
 **Status: open — source has canonicalization, but the reported duplicate has not been identified.**
 
