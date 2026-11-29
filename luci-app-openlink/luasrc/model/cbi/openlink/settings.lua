@@ -949,8 +949,24 @@ o:value("once", translate("Once (lifetime)"))
 o:value("daily", translate("Once per local calendar day"))
 o:value("monthly", translate("Once per local calendar month"))
 o:value("yearly", translate("Once per local calendar year"))
+o:value("interval", translate("Custom interval"))
 o.default = "once"; o.rmempty = false; o.retain = true
-o.description = translate("Renewal periods use the router's local date and time.")
+o.description = translate("Custom intervals are measured from the previous successful claim. Existing daily/monthly/yearly policies keep their local calendar behavior.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_renewal_interval", translate("Custom Renewal Interval"))
+o.default = "1"; o.datatype = "range(1, 10000)"; o.rmempty = false; o.retain = true
+o:depends("provider_pass_renewal", "interval")
+o.description = translate("Number of units between claims (1–10000).")
+
+o = s:taboption("provider_pass", ListValue, "provider_pass_renewal_unit", translate("Custom Renewal Unit"))
+o:value("minutes", translate("Minutes"))
+o:value("hours", translate("Hours"))
+o:value("days", translate("Days"))
+o:value("weeks", translate("Weeks"))
+o:value("months", translate("Months"))
+o:value("years", translate("Years"))
+o.default = "days"; o.rmempty = false; o.retain = true
+o:depends("provider_pass_renewal", "interval")
 
 o = s:taboption("provider_pass", Value, "provider_pass_upload_rate", translate("Provider Pass Upload Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
