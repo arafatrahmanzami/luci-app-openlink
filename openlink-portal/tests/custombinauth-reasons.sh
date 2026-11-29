@@ -5,7 +5,7 @@ script="openlink-portal/files/scripts/custombinauth.sh"
 
 # Source with no event so no command is executed; then test the same matcher
 # used by the production callback dispatch.
-. "$script"
+. "$script" test_only
 
 for reason in \
 	client_deauth idle_deauth timeout_deauth \
