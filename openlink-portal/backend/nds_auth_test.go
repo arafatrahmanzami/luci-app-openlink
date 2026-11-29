@@ -171,3 +171,80 @@ func TestBuildNDSAuthArgsRejectsInvalidVoucherSpeedLimits(t *testing.T) {
 		}
 	}
 }
+
+
+func TestParseNDSAuthLimitsFromOneUCIShowSnapshot(t *testing.T) {
+	data := []byte(`opennds.setup='opennds'
+opennds.setup.enabled='1'
+opennds.setup.uploadrate='128'
+opennds.setup.downloadrate='256'
+opennds.setup.uploadquota='1048576'
+opennds.setup.downloadquota='2097152'
+opennds.other='opennds'
+opennds.other.uploadrate='999'
+`)
+
+	got, err := parseNDSAuthLimits(data)
+	if err != nil {
+		t.Fatalf("parseNDSAuthLimits: %v", err)
+	}
+	want := ndsAuthLimits{
+		UploadRate:    128,
+		DownloadRate:  256,
+		UploadQuota:   1048576,
+		DownloadQuota: 2097152,
+	}
+	if got != want {
+		t.Fatalf("limits = %#v, want %#v", got, want)
+	}
+}
+
+func TestParseNDSAuthLimitsUsesZeroForUnsetOptions(t *testing.T) {
+	got, err := parseNDSAuthLimits([]byte(`opennds.@opennds[0]='opennds'
+opennds.@opennds[0].enabled='1'
+opennds.@opennds[0].uploadrate='64'
+`))
+	if err != nil {
+		t.Fatalf("parseNDSAuthLimits: %v", err)
+	}
+	want := ndsAuthLimits{UploadRate: 64}
+	if got != want {
+		t.Fatalf("limits = %#v, want %#v", got, want)
+	}
+}
+
+func TestParseNDSAuthLimitsRejectsMalformedOrDuplicateValues(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+	}{
+		{
+			name: "malformed numeric value",
+			data: "opennds.setup='opennds'\nopennds.setup.uploadrate='fast'\n",
+		},
+		{
+			name: "negative value",
+			data: "opennds.setup='opennds'\nopennds.setup.downloadquota='-1'\n",
+		},
+		{
+			name: "rate exceeds C int",
+			data: "opennds.setup='opennds'\nopennds.setup.uploadrate='2147483648'\n",
+		},
+		{
+			name: "duplicate option",
+			data: "opennds.setup='opennds'\nopennds.setup.uploadrate='10'\nopennds.setup.uploadrate='20'\n",
+		},
+		{
+			name: "unquoted option",
+			data: "opennds.setup='opennds'\nopennds.setup.uploadrate=10\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := parseNDSAuthLimits([]byte(tt.data)); err == nil {
+				t.Fatal("invalid OpenNDS UCI data was accepted")
+			}
+		})
+	}
+}
