@@ -39,12 +39,6 @@ func validateFreeTrialDeviceHash(hash string) error {
 	if _, err := hex.DecodeString(hash); err != nil {
 		return errors.New("invalid device hash")
 	}
-	if authorizationErr != nil {
-		// Reserve the browser identity and persist the session/quota binding.
-		// Startup recovery can then restore an authenticated session or
-		// safely finalize a session that remained captive.
-		return fmt.Errorf("Free Trial claim reserved for OpenNDS reconciliation: %w", authorizationErr)
-	}
 	return nil
 }
 
@@ -166,5 +160,11 @@ func claimFreeTrialWithAccessQuota(
 		return fmt.Errorf("persist free-trial claim: %w", err)
 	}
 
+	if authorizationErr != nil {
+		// Reserve the browser identity and persist the session/quota binding.
+		// Startup recovery can then restore an authenticated session or
+		// safely finalize a session that remained captive.
+		return fmt.Errorf("Free Trial claim reserved for OpenNDS reconciliation: %w", authorizationErr)
+	}
 	return nil
 }
