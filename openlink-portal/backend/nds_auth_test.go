@@ -247,3 +247,186 @@ func TestParseNDSAuthLimitsRejectsMalformedOrDuplicateValues(t *testing.T) {
 		})
 	}
 }
+
+
+func TestParseNDSClientJSONAnyStateValidatesIdentityAndRecognizedStates(t *testing.T) {
+	base := `{"token":"valid-token-123","ip":"192.0.2.10","mac":"02:00:00:00:00:10","state":"Authenticated"}`
+	client, err := parseNDSClientJSONAnyState([]byte(base), "valid-token-123")
+	if err != nil {
+		t.Fatalf("parse authenticated client: %v", err)
+	}
+	if client.State != ndsStateAuthenticated || client.IP != "192.0.2.10" ||
+		client.MAC != "02:00:00:00:00:10" {
+		t.Fatalf("unexpected parsed client: %#v", client)
+	}
+
+	preauth := strings.Replace(base, "Authenticated", "Preauthenticated", 1)
+	client, err = parseNDSClientJSONAnyState([]byte(preauth), "valid-token-123")
+	if err != nil || client.State != ndsStatePreauthenticated {
+		t.Fatalf("parse preauthenticated client = %#v, %v", client, err)
+	}
+
+	unknown := strings.Replace(base, "Authenticated", "Trusted", 1)
+	if _, err := parseNDSClientJSONAnyState([]byte(unknown), "valid-token-123"); err == nil {
+		t.Fatal("unknown OpenNDS state was accepted")
+	}
+	if _, err := parseNDSClientJSONAnyState([]byte(base), "different-token-123"); err == nil {
+		t.Fatal("mismatched OpenNDS token was accepted")
+	}
+}
+
+func TestAuthorizeNDSClientWithRetryAcceptsAuthoritativeAuthenticatedState(t *testing.T) {
+	client := ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.10",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStatePreauthenticated,
+	}
+	calls := 0
+	authorized, verified, err := authorizeNDSClientWithRetry(
+		client,
+		[]string{"auth", "rhid", "5", "128", "256", "0", "0", "olt1:test"},
+		func(_ string, args ...string) ([]byte, error) {
+			calls++
+			return []byte("No"), errors.New("response lost after command timeout")
+		},
+		func(token string) (ndsClientInfo, error) {
+			if token != client.Token {
+				t.Fatalf("state lookup token = %q, want %q", token, client.Token)
+			}
+			actual := client
+			actual.State = ndsStateAuthenticated
+			return actual, nil
+		},
+		func(time.Duration) {},
+	)
+	if !authorized || !verified || err != nil {
+		t.Fatalf("got authorized=%v verified=%v err=%v, want confirmed authenticated", authorized, verified, err)
+	}
+	if calls != ndsAuthAttempts {
+		t.Fatalf("auth attempts = %d, want %d", calls, ndsAuthAttempts)
+	}
+}
+
+func TestAuthorizeNDSClientWithRetryVerifiesPreauthenticatedFailure(t *testing.T) {
+	client := ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.10",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStatePreauthenticated,
+	}
+	deauthCalls := 0
+	authorized, verified, err := authorizeNDSClientWithRetry(
+		client,
+		[]string{"auth", "rhid", "5", "128", "256", "0", "0", "olt1:test"},
+		func(_ string, args ...string) ([]byte, error) {
+			if args[0] == "auth" {
+				return []byte("No"), nil
+			}
+			deauthCalls++
+			return []byte("Yes"), nil
+		},
+		func(string) (ndsClientInfo, error) { return client, nil },
+		func(time.Duration) {},
+	)
+	if authorized || !verified || err == nil {
+		t.Fatalf("got authorized=%v verified=%v err=%v, want verified captive rejection", authorized, verified, err)
+	}
+	if deauthCalls != 0 {
+		t.Fatalf("deauth called %d times despite authoritative Preauthenticated state", deauthCalls)
+	}
+}
+
+func TestAuthorizeNDSClientWithRetryUsesConfirmedDeauthAsFallback(t *testing.T) {
+	client := ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.10",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStatePreauthenticated,
+	}
+	deauthCalls := 0
+	authorized, verified, err := authorizeNDSClientWithRetry(
+		client,
+		[]string{"auth", "rhid", "5", "128", "256", "0", "0", "olt1:test"},
+		func(_ string, args ...string) ([]byte, error) {
+			if args[0] == "auth" {
+				return []byte("No"), errors.New("auth command timeout")
+			}
+			deauthCalls++
+			return []byte("Yes"), nil
+		},
+		func(string) (ndsClientInfo, error) {
+			return ndsClientInfo{}, errors.New("state query timed out")
+		},
+		func(time.Duration) {},
+	)
+	if authorized || !verified || err == nil {
+		t.Fatalf("got authorized=%v verified=%v err=%v, want confirmed deauth", authorized, verified, err)
+	}
+	if deauthCalls != 1 {
+		t.Fatalf("deauth calls = %d, want 1", deauthCalls)
+	}
+}
+
+func TestAuthorizeNDSClientWithRetryRetainsUnknownOutcome(t *testing.T) {
+	client := ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.10",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStatePreauthenticated,
+	}
+	deauthCalls := 0
+	authorized, verified, err := authorizeNDSClientWithRetry(
+		client,
+		[]string{"auth", "rhid", "5", "128", "256", "0", "0", "olt1:test"},
+		func(_ string, args ...string) ([]byte, error) {
+			if args[0] == "auth" {
+				return []byte("No"), errors.New("auth command timeout")
+			}
+			deauthCalls++
+			return []byte("No"), nil
+		},
+		func(string) (ndsClientInfo, error) {
+			return ndsClientInfo{}, errors.New("state query unavailable")
+		},
+		func(time.Duration) {},
+	)
+	if authorized || verified || err == nil {
+		t.Fatalf("got authorized=%v verified=%v err=%v, want unknown outcome", authorized, verified, err)
+	}
+	if deauthCalls != 1 {
+		t.Fatalf("deauth calls = %d, want 1", deauthCalls)
+	}
+}
+
+func TestAuthorizeNDSClientWithRetryRejectsDifferentClientIdentity(t *testing.T) {
+	client := ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.10",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStatePreauthenticated,
+	}
+	actual := client
+	actual.State = ndsStateAuthenticated
+	actual.IP = "192.0.2.11"
+	deauthCalls := 0
+	authorized, verified, err := authorizeNDSClientWithRetry(
+		client,
+		[]string{"auth", "rhid", "5", "128", "256", "0", "0", "olt1:test"},
+		func(_ string, args ...string) ([]byte, error) {
+			if args[0] == "auth" {
+				return []byte("No"), nil
+			}
+			deauthCalls++
+			return []byte("Yes"), nil
+		},
+		func(string) (ndsClientInfo, error) { return actual, nil },
+		func(time.Duration) {},
+	)
+	if authorized || !verified || err == nil {
+		t.Fatalf("got authorized=%v verified=%v err=%v, want confirmed deauth for mismatched identity", authorized, verified, err)
+	}
+	if deauthCalls != 1 {
+		t.Fatalf("deauth calls = %d, want 1", deauthCalls)
+	}
+}
