@@ -132,8 +132,10 @@ func prepareAccessQuotaMapping(
 	return claim, rollback, nil
 }
 
-// finalizeAccessNDSDeauth persists the combined nftables counter before
-// removing the session mapping and quota object. Missing counters fail closed.
+// finalizeAccessNDSDeauth snapshots the combined nftables counter, removes
+// its runtime mapping/quota, then clears the durable session binding. Keeping
+// the binding until cleanup succeeds makes failed cleanup retryable. Missing
+// counters fail closed.
 
 func initializeAccessQuotaRuntime() error {
 	collectActive := func() []struct {
@@ -391,6 +393,24 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		}
 	}
 
+	// Remove runtime state before clearing the durable binding. If either nft
+	// operation fails, the persisted IP/token/quota fields remain available for
+	// the next callback or startup recovery to retry safely.
+	if old.DataLimitMB > 0 && quotaTableExists {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if old.IP != "" {
+			if err := runtime.removeClientMapping(cleanupCtx, old.IP); err != nil {
+				return fmt.Errorf("remove access quota mapping: %w", err)
+			}
+		}
+		if old.QuotaName != "" && quotaExists {
+			if err := runtime.deleteAccessQuota(cleanupCtx, old.QuotaName); err != nil {
+				return fmt.Errorf("delete completed access quota: %w", err)
+			}
+		}
+	}
+
 	updated.IP = ""
 	updated.MAC = ""
 	updated.SessionToken = ""
@@ -401,28 +421,16 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		freeTrialClaimsCache[found.index].AccessQuotaClaim = updated
 		if err := saveFreeTrialClaimsLocked(); err != nil {
 			freeTrialClaimsCache[found.index] = previous
-			return fmt.Errorf("persist Free Trial quota usage: %w", err)
+			return fmt.Errorf("persist Free Trial quota usage after nft cleanup: %w", err)
 		}
 	} else {
 		previous := providerPassClaimsCache[found.index]
 		providerPassClaimsCache[found.index].AccessQuotaClaim = updated
 		if err := saveProviderPassClaimsLocked(); err != nil {
 			providerPassClaimsCache[found.index] = previous
-			return fmt.Errorf("persist Provider Pass quota usage: %w", err)
+			return fmt.Errorf("persist Provider Pass quota usage after nft cleanup: %w", err)
 		}
 	}
 
-	if old.DataLimitMB > 0 && old.IP != "" && quotaTableExists {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := runtime.removeClientMapping(cleanupCtx, old.IP); err != nil {
-			return fmt.Errorf("remove access quota mapping: %w", err)
-		}
-		if old.QuotaName != "" && quotaExists {
-			if err := runtime.deleteAccessQuota(cleanupCtx, old.QuotaName); err != nil {
-				return fmt.Errorf("delete completed access quota: %w", err)
-			}
-		}
-	}
 	return nil
 }
