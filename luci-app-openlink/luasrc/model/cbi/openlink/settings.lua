@@ -933,6 +933,10 @@ o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
 o = s:taboption("trial", Value, "free_trial_download_rate", translate("Trial Download Limit (kbit/s, 0 = unlimited)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
 
+o = s:taboption("trial", Value, "free_trial_data_limit", translate("Trial Total Data Limit (MB, 0 = unlimited)"))
+o.default = "0"; o.datatype = "range(0, 2147483647)"; o.rmempty = false; o.retain = true
+o.description = translate("Combined upload + download allowance for this one-time trial claim. Enforced by a single nftables quota counter; no polling daemon.")
+
 -- ==========================================
 -- TAB 4: Provider Contact Pass
 -- ==========================================
@@ -976,6 +980,10 @@ o.description = translate("A positive limit is required. Zero/unlimited is not a
 o = s:taboption("provider_pass", Value, "provider_pass_download_rate", translate("Provider Pass Download Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
 o.description = translate("A positive limit is required. Configure both upload and download limits before enabling the pass.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_data_limit", translate("Provider Pass Total Data Limit (MB, 0 = unlimited)"))
+o.default = "0"; o.datatype = "range(0, 2147483647)"; o.rmempty = false; o.retain = true
+o.description = translate("Combined upload + download allowance for each successfully renewed pass period. Enforced by a single nftables quota counter; no polling daemon.")
 
 -- ==========================================
 -- TAB 5: Provider Information & Payments
