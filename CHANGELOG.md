@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — release engineering in progress
+
+- Expanded repository documentation and added explicit runtime issue triage and release acceptance gates.
+- Expanded GitHub Actions validation to include shell syntax checks, JSON validation, and a MIPSLE Go backend cross-compile smoke artifact.
+- The CI smoke artifact is not an OpenWrt package. No APK/IPK package release or stable GitHub Release is claimed by this section.
+- No runtime bug fix is claimed for Free Trial expiry/CPU behavior or duplicate firewall entries.
+
+
 ## Verified source baseline — backend 1.0-r19 / LuCI 1.0-r23
 
 This publication captures the current package source revisions previously built and installed on the maintainer's X-WRT Xiaomi Mi Router 3 (`ramips/mt7620`, `mipsel_24kc`) environment.
