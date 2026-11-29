@@ -5,6 +5,39 @@ local util = require "luci.util"
 local dispatcher = require "luci.dispatcher"
 local openlink_transaction = require "luci.openlink.transaction"
 
+-- Cache one voucher database snapshot for this LuCI request. The status panel,
+-- list, and optional edit summary all render during the same CBI page render;
+-- they must not reopen and decode the same JSON file independently.
+local voucher_snapshot_loaded = false
+local voucher_snapshot = {}
+local voucher_snapshot_state = "missing"
+
+local function openlink_voucher_snapshot()
+    if voucher_snapshot_loaded then
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    voucher_snapshot_loaded = true
+    local file = io.open("/data/voucher.json", "r")
+    if not file then
+        voucher_snapshot_state = "missing"
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    local data = file:read("*a") or ""
+    file:close()
+
+    local records = json.parse(data)
+    if type(records) ~= "table" then
+        voucher_snapshot_state = "invalid"
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    voucher_snapshot = records
+    voucher_snapshot_state = "ok"
+    return voucher_snapshot, voucher_snapshot_state
+end
+
 local function openlink_encode_query(value)
     return (tostring(value):gsub("([^%w%-_%.~])", function(c)
         return string.format("%%%02X", string.byte(c))
@@ -458,25 +491,18 @@ local edit_uploadlimit = "0"
 local edit_downloadlimit = "0"
 
 if edit_id ~= "" then
-    local f = io.open("/data/voucher.json", "r")
-    if f then
-        local data = f:read("*a")
-        f:close()
-        local vouchers = json.parse(data)
-        if vouchers then
-            for _, v in ipairs(vouchers) do
-                if tostring(v.id) == edit_id then
-                    edit_code = v.code or ""
-                    edit_name = v.name or ""
-                    edit_duration = tostring(v.duration or 1440)
-                    edit_price = tostring(v.price or 0)
-                    edit_reusable = v.is_reusable and "1" or "0"
-                    edit_datalimit = tostring(v.data_limit or 0)
-                    edit_uploadlimit = tostring(v.upload_limit or 0)
-                    edit_downloadlimit = tostring(v.download_limit or 0)
-                    break
-                end
-            end
+    local vouchers = openlink_voucher_snapshot()
+    for _, v in ipairs(vouchers) do
+        if tostring(v.id) == edit_id then
+            edit_code = v.code or ""
+            edit_name = v.name or ""
+            edit_duration = tostring(v.duration or 1440)
+            edit_price = tostring(v.price or 0)
+            edit_reusable = v.is_reusable and "1" or "0"
+            edit_datalimit = tostring(v.data_limit or 0)
+            edit_uploadlimit = tostring(v.upload_limit or 0)
+            edit_downloadlimit = tostring(v.download_limit or 0)
+            break
         end
     end
 end
@@ -727,20 +753,12 @@ o.cfgvalue = function()
             openlink_html_escape(status_error or "ubus status request failed") .. '</div>'
     end
 
-    local database_state = "missing"
+    local records, database_state = openlink_voucher_snapshot()
     local database_detail = translate("Voucher database is not readable")
-    local database_file = io.open("/data/voucher.json", "r")
-    if database_file then
-        local contents = database_file:read("*a") or ""
-        database_file:close()
-        local records = json.parse(contents)
-        if type(records) == "table" then
-            database_state = "ok"
-            database_detail = string.format(translate("Readable (%d vouchers)"), #records)
-        else
-            database_state = "invalid"
-            database_detail = translate("Voucher database JSON is invalid")
-        end
+    if database_state == "ok" then
+        database_detail = string.format(translate("Readable (%d vouchers)"), #records)
+    elseif database_state == "invalid" then
+        database_detail = translate("Voucher database JSON is invalid")
     end
 
     local settings_state = uci:get("openlink", "settings", "portal_ip") and "ok" or "missing"
@@ -1062,14 +1080,7 @@ end
 o = s:taboption("vouchers_list", DummyValue, "_table", "")
 o.rawhtml = true
 o.cfgvalue = function()
-    local f = io.open("/data/voucher.json", "r")
-    local vouchers = {}
-    if f then
-        local data = f:read("*a")
-        f:close()
-        vouchers = json.parse(data) or {}
-    end
-
+    local vouchers = openlink_voucher_snapshot()
     local vouchers_json = openlink_json_for_script(vouchers)
     local portal_ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local portal_port = uci:get("openlink", "settings", "port") or "7891"
@@ -1491,6 +1502,7 @@ o.cfgvalue = function()
                  '<th class="th" style="padding:10px;">' .. translate("Created") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Actions") .. '</th>' ..
                  '</tr>'
+    local html_parts = { html }
 
     if #vouchers > 0 then
         for _, v in ipairs(vouchers) do
@@ -1546,7 +1558,7 @@ o.cfgvalue = function()
             local code_text = openlink_html_escape(v.code or "?")
             local name_text = openlink_html_escape(v.name or "?")
 
-            html = html .. '<tr class="tr">' ..
+            html_parts[#html_parts + 1] = '<tr class="tr">' ..
                    '<td class="td" style="padding:10px;"><input type="checkbox" class="vchk" value="' .. voucher_id .. '"/></td>' ..
                    '<td class="td" style="padding:10px;">' .. voucher_id .. '</td>' ..
                    '<td class="td" style="padding:10px; font-family:monospace;">' .. code_text .. '</td>' ..
@@ -1564,10 +1576,12 @@ o.cfgvalue = function()
                    '</td></tr>'
         end
     else
-        html = html .. '<tr><td colspan="11" style="text-align:center; padding:20px;">' .. translate("No vouchers found.") .. '</td></tr>'
+        html_parts[#html_parts + 1] =
+            '<tr><td colspan="11" style="text-align:center; padding:20px;">' ..
+            translate("No vouchers found.") .. '</td></tr>'
     end
-    html = html .. '</table></div></div>'
-    return html
+    html_parts[#html_parts + 1] = '</table></div></div>'
+    return table.concat(html_parts)
 end
 
 -- ==========================================
@@ -1579,12 +1593,7 @@ if edit_id ~= "" then
     o = s:taboption("vouchers_mgmt", DummyValue, "_edit_info", "")
     o.rawhtml = true
     o.cfgvalue = function()
-        local f = io.open("/data/voucher.json", "r")
-        if not f then return "" end
-        local data = f:read("*a")
-        f:close()
-        local vouchers = json.parse(data)
-        if not vouchers then return "" end
+        local vouchers = openlink_voucher_snapshot()
         for _, v in ipairs(vouchers) do
             if tostring(v.id) == edit_id then
                 local dur = v.duration or 0
