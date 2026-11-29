@@ -103,7 +103,7 @@ jobs:
           mkdir -p "$output"
           go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$output/voucher_server" .
           file "$output/voucher_server"
-          sha256sum "$output/voucher_server" > "$output/SHA256SUMS"
+          (cd "$output" && sha256sum voucher_server > SHA256SUMS && sha256sum -c SHA256SUMS)
           {
             echo "Artifact: OpenLink backend MIPSLE cross-compile smoke build"
             echo "Commit: $GITHUB_SHA"
