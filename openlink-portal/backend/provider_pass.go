@@ -216,7 +216,12 @@ func claimProviderPassWithSession(
 	authorize func() error,
 ) error {
 	return claimProviderPassWithAccessQuota(
-		deviceHash, policy, now, AccessQuotaClaim{}, authorize,
+		deviceHash, policy, now, func() (AccessQuotaClaim, error) {
+			if err := authorize(); err != nil {
+				return AccessQuotaClaim{}, err
+			}
+			return AccessQuotaClaim{}, nil
+		},
 	)
 }
 
@@ -227,8 +232,7 @@ func claimProviderPassWithAccessQuota(
 	deviceHash string,
 	policy string,
 	now time.Time,
-	quota AccessQuotaClaim,
-	authorize func() error,
+	authorize func() (AccessQuotaClaim, error),
 ) error {
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return err
@@ -270,8 +274,12 @@ func claimProviderPassWithAccessQuota(
 		return errProviderPassAlreadyClaimed
 	}
 
-	if err := authorize(); err != nil {
+	quota, err := authorize()
+	if err != nil {
 		return fmt.Errorf("provider-pass authorization failed: %w", err)
+	}
+	if err := validateAccessQuotaClaim(quota); err != nil {
+		return fmt.Errorf("invalid Provider Pass quota binding: %w", err)
 	}
 
 	dataMutex.Lock()
