@@ -33,6 +33,12 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Customer portal, administrator login, password update/recovery, and all four themes work.
 - [ ] Voucher create, batch create, edit, print/QR, delete, reusable/single-use, expiry, and deauthentication paths pass.
 - [ ] Per-voucher upload/download rates and nftables data quota are verified in both directions, including exhaustion and cleanup.
+- [ ] Free Trial combined upload+download data allowance is checked on the MIR3; usage persists across backend restart and is finalized on OpenNDS deauthentication.
+- [ ] Provider Pass combined upload+download allowance is checked for each renewal cycle; previous kernel counters are never reset by renewal.
+- [ ] Missing/mismatched nft quota counters fail closed; they do not silently restore a full allowance to an active session.
+- [ ] Quota exhaustion blocks subsequent traffic, and the actual OpenNDS portal re-prompt/deauthentication behavior is measured and documented (do not assume immediate deauth).
+- [ ] Custom Provider Pass interval settings work for minutes/hours/days/weeks/months/years, including month-end and leap-year boundaries.
+- [ ] Bangla Business theme is visually checked on mobile and desktop browser clients; provider/business values are escaped and existing voucher/Trial/Pass forms work.
 - [ ] Free Trial setting saves do not trigger unrelated network restarts; trial duration/expiry and re-prompt behavior are verified with timestamps and OpenNDS state.
 - [ ] Provider Contact Pass renewal and rate limits are verified.
 - [ ] Guest network isolation, DHCP, DNS, firewall forwarding, captive interception, and recovery after network/firewall reload are verified.
