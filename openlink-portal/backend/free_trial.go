@@ -128,9 +128,9 @@ func claimFreeTrialWithAccessQuota(
 		return errFreeTrialAlreadyClaimed
 	}
 
-	quota, err := authorize()
-	if err != nil {
-		return fmt.Errorf("free-trial authorization failed: %w", err)
+	quota, authorizationErr := authorize()
+	if authorizationErr != nil && !errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+		return fmt.Errorf("free-trial authorization failed: %w", authorizationErr)
 	}
 	if err := validateAccessQuotaClaim(quota); err != nil {
 		return fmt.Errorf("invalid Free Trial quota binding: %w", err)
