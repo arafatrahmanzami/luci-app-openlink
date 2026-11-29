@@ -325,9 +325,9 @@ func providerPassStageHandlerWithDeps(
 		if !stateVerified {
 			// Keep the prepared quota when OpenNDS cannot prove the client is
 			// captive or successfully deauthenticated after an ambiguous result.
-			return AccessQuotaClaim{}, fmt.Errorf(
-				"OpenNDS Provider Pass authorization outcome is unknown; quota mapping retained: %w",
-				authErr,
+			return quota, fmt.Errorf(
+				"%w: Provider Pass quota binding retained for startup reconciliation: %v",
+				errNDSAuthOutcomeUnknown, authErr,
 			)
 		}
 		if quotaRollback != nil {
