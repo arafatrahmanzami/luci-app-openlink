@@ -112,6 +112,9 @@ jobs:
           print(f"Lua 5.1 syntax checks passed for {len(files)} files.")
           PY
 
+      - name: Run LuCI UCI transaction tests
+        run: lua5.1 luci-app-openlink/tests/transaction.lua
+
       - name: Validate tracked JSON files
         run: |
           python3 - <<'PY'
