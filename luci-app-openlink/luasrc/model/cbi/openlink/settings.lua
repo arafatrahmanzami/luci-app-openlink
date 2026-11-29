@@ -510,6 +510,12 @@ openlink_cursor_proxy.apply = function(_, rollback)
     local result, err = openlink_base_cursor.apply(openlink_base_cursor, rollback)
     if rollback == true then
         m.openlink_r15_apply_token = type(result) == "string" and result or nil
+    else
+        -- Policy/theme-only updates are safe to commit without the global
+        -- checked-rollback snapshot. Capture the direct apply result so the
+        -- completion hook can report failures rather than assuming success.
+        m.openlink_r15_apply_success = result == true
+        m.openlink_r15_apply_error = err
     end
     return result, err
 end
@@ -1982,10 +1988,18 @@ m.on_before_commit = function(self)
         return
     end
 
-    -- Every non-empty OpenLink Apply uses the checked transaction. Policy-only
-    -- changes are confirmed immediately in on_after_apply; structural changes
-    -- remain provisional until the user confirms them on the package-local page.
-    self.apply_on_parse = true
+    -- Only changes that can affect connectivity or service lifecycle need
+    -- checked rollback. Policy/content/theme updates touch OpenLink UCI only;
+    -- commit them immediately without allocating rpcd's global rollback slot.
+    local requires_confirmation = action.structural == true or
+        action.opennds == true or action.lifecycle == true
+
+    if requires_confirmation then
+        self.apply_on_parse = true
+    else
+        self.openlink_r15_fast_apply = true
+        self.apply_on_parse = false
+    end
 end
 
 -- CBI's on_after_apply hook runs even when uci:apply() fails. Never infer
@@ -1999,6 +2013,27 @@ m.on_after_apply = function(self)
     end
 
     local action = self.openlink_r15_action or {}
+
+    if self.openlink_r15_fast_apply then
+        if self.openlink_r15_apply_success ~= true then
+            self.message = translate("OpenLink policy settings could not be applied: ") ..
+                tostring(self.openlink_r15_apply_error or "unknown UCI error")
+            return
+        end
+
+        if action.theme then
+            local theme_ok, theme_error = openlink_sync_theme()
+            if not theme_ok then
+                self.message = theme_error
+                return
+            end
+        end
+
+        self.message = translate(
+            "OpenLink policy and content settings were saved without a checked rollback or network service restart."
+        )
+        return
+    end
 
     if not action.changed then
         self.message = translate("No OpenLink settings were changed.")
