@@ -85,6 +85,33 @@ jobs:
           print(f"Shell syntax checks passed for {len(checked)} scripts.")
           PY
 
+      - name: Check Lua 5.1 syntax
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y lua5.1
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          files = sorted(pathlib.Path(".").rglob("*.lua"))
+          for path in files:
+              if ".git" in path.parts:
+                  continue
+              result = subprocess.run(
+                  ["luac5.1", "-p", str(path)],
+                  text=True,
+                  capture_output=True,
+              )
+              if result.returncode:
+                  print(f"Lua syntax error in {path}:")
+                  print(result.stdout, end="")
+                  print(result.stderr, end="")
+                  sys.exit(result.returncode)
+
+          print(f"Lua 5.1 syntax checks passed for {len(files)} files.")
+          PY
+
       - name: Validate tracked JSON files
         run: |
           python3 - <<'PY'
