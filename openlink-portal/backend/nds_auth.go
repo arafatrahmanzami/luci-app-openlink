@@ -16,23 +16,33 @@ const ndsAuthAttempts = 3
 
 var errNDSAuthOutcomeUnknown = errors.New("OpenNDS authorization outcome could not be verified")
 
-// ndsctlAuthSucceeded recognizes the affirmative response from OpenNDS.
-// A zero process exit status alone does not mean the client was authorized.
-func ndsctlAuthSucceeded(output []byte) bool {
+// ndsctlClientCommandSucceeded parses the formatted affirmative response
+// emitted by ndsctl for a successful client operation. OpenNDS may return the
+// compact socket response ("Yes") or the command-specific success sentence.
+func ndsctlClientCommandSucceeded(output []byte, suffix string) bool {
 	response := strings.TrimSpace(string(output))
 	if response == "Yes" {
 		return true
 	}
 	const prefix = "Client "
-	const suffix = " authenticated."
-	if !strings.HasPrefix(response, prefix) ||
-		!strings.HasSuffix(response, suffix) {
+	if !strings.HasPrefix(response, prefix) || !strings.HasSuffix(response, suffix) {
 		return false
 	}
 	clientInfo := strings.TrimSpace(strings.TrimSuffix(
 		strings.TrimPrefix(response, prefix), suffix,
 	))
 	return clientInfo != "" && !strings.ContainsAny(clientInfo, "\r\n")
+}
+
+// ndsctlAuthSucceeded recognizes the affirmative response from OpenNDS auth.
+func ndsctlAuthSucceeded(output []byte) bool {
+	return ndsctlClientCommandSucceeded(output, " authenticated.")
+}
+
+// ndsctlDeauthSucceeded recognizes the distinct successful deauth sentence.
+// It must not reuse the auth suffix: ndsctl prints "deauthenticated".
+func ndsctlDeauthSucceeded(output []byte) bool {
+	return ndsctlClientCommandSucceeded(output, " deauthenticated.")
 }
 
 func sameNDSClientIdentity(expected, actual ndsClientInfo) bool {
@@ -113,7 +123,7 @@ func authorizeNDSClientWithRetry(
 	// deauth is the only fallback that proves a possibly authorized client was
 	// revoked. Otherwise the mapping is deliberately retained (fail closed).
 	deauthOutput, deauthErr := runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-	if deauthErr == nil && ndsctlAuthSucceeded(deauthOutput) {
+	if deauthErr == nil && ndsctlDeauthSucceeded(deauthOutput) {
 		return false, true, lastError
 	}
 	if stateErr != nil {
