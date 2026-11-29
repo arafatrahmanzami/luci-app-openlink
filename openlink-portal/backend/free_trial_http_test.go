@@ -30,6 +30,7 @@ func newFreeTrialHTTPTestHandler(
 				"free_trial_duration":      7,
 				"free_trial_upload_rate":   128,
 				"free_trial_download_rate": 256,
+				"free_trial_data_limit":      0,
 			}
 			value, ok := values[option]
 			if !ok {
