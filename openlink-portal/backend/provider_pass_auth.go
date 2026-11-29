@@ -47,20 +47,24 @@ func readOpenLinkProviderPassInteger(option string, bitSize int) (int64, error) 
 }
 
 func readOpenLinkProviderPassRenewalPolicy() (string, error) {
-	output, err := exec.Command(
-		"uci", "-q", "get", "openlink.settings.provider_pass_renewal",
-	).Output()
+	// Read the settings section once so custom interval count/unit are captured
+	// consistently with the selected renewal mode.
+	output, err := exec.Command("uci", "-q", "show", "openlink").Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 			return "once", nil
 		}
-		return "", fmt.Errorf("read provider-pass renewal policy: %w", err)
+		return "", fmt.Errorf("read provider-pass renewal settings: %w", err)
 	}
 
-	policy := strings.TrimSpace(string(output))
-	if !validProviderPassRenewalPolicy(policy) {
-		return "", errors.New("invalid provider-pass renewal policy")
+	values, err := parseOpenLinkUCIShow(output)
+	if err != nil {
+		return "", fmt.Errorf("parse provider-pass renewal settings: %w", err)
+	}
+	policy, err := providerPassRenewalPolicyFromSettings(values)
+	if err != nil {
+		return "", fmt.Errorf("invalid provider-pass renewal configuration: %w", err)
 	}
 	return policy, nil
 }
