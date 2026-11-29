@@ -54,7 +54,7 @@ jobs:
           test -f "$SDK_ROOT/.config"
           grep -q '^CONFIG_TARGET_ramips=y' "$SDK_ROOT/.config"
           grep -q '^CONFIG_TARGET_ramips_mt7620=y' "$SDK_ROOT/.config"
-          arch_packages="$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="([^"]*)"/\1/p' "$SDK_ROOT/.config")"
+          arch_packages="$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="\(.*\)"/\1/p' "$SDK_ROOT/.config")"
           if [ "$arch_packages" != "mipsel_24kc" ]; then
             echo "Unexpected SDK target package ABI: $arch_packages"
             exit 1
@@ -73,16 +73,13 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
 
       - name: Build Go backend package with SDK host toolchain
-        working-directory: ${{ env.SDK_ROOT }}
-        run: make package/openlink-portal/compile V=s -j2
+        run: cd "$SDK_ROOT" && make package/openlink-portal/compile V=s -j2
 
       - name: Build LuCI application package
-        working-directory: ${{ env.SDK_ROOT }}
-        run: make package/luci-app-openlink/compile V=s -j2
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
 
       - name: Build convenience meta-package
-        working-directory: ${{ env.SDK_ROOT }}
-        run: make package/luci-app-openlink-captive-portal/compile V=s -j2
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
 
       - name: Collect and inspect installable packages
         shell: bash
