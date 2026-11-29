@@ -1,0 +1,55 @@
+# Known issues and diagnostic status
+
+This file distinguishes confirmed source behavior from router reports that still require runtime evidence. A passing Go test suite does not mark these items resolved.
+
+## 1. Free Internet Trial: slow save, CPU load, and session expiry
+
+**Status: open — requires router-side measurements.**
+
+### What the current source establishes
+
+- The four Free Trial settings (free_trial_enabled, free_trial_duration, free_trial_upload_rate, and free_trial_download_rate) are classified as policy-only changes in the LuCI transaction code.
+- A policy-only Save does not stage network, DHCP, firewall, wireless, or OpenNDS changes. The transaction code returns before applying those secondary changes, and the LuCI hook confirms the UCI transaction without restarting network services.
+- The Free Trial HTTP handler calls ndsctl auth after validating the short-lived FAS session and current OpenNDS client. On an unsuccessful authorization response it tries at most three times, with two one-second retry pauses. Those pauses alone cannot explain a multi-minute Save operation. A slow or blocked ndsctl command, router-side process contention, or an unrelated service loop still needs to be measured.
+- The backend stores a hashed browser-profile identifier in /data/free_trials.json. The current claim is not a hardware identity and the claim record is not a per-session expiry timer. OpenNDS is responsible for ending the authorized session at the configured duration.
+- Trial authorization currently inherits OpenNDS upload/download quota defaults; it does not have a separate cumulative per-browser data allowance.
+
+### What remains unproven
+
+The source does not establish why the reported router continues forwarding traffic after the intended trial duration, or why CPU remains high after a Free Trial setting is saved. Do not change authorization duration, retry behavior, session cleanup, or firewall handling based only on the symptom description.
+
+### Required runtime evidence
+
+For one controlled test, record timestamps immediately before and after saving the Free Trial setting, plus CPU/process snapshots and the OpenNDS/backend logs. Redact passwords, FAS secrets, session tokens, voucher codes, and client identifiers before sharing. Also record the exact trial duration and whether the client is still listed as authenticated by ndsctl status after that duration.
+
+## 2. Duplicate OpenLink firewall entries
+
+**Status: open — source has canonicalization, but the reported duplicate has not been identified.**
+
+The current LuCI transaction and first-install defaults use named UCI sections for:
+
+- firewall.openlink — the guest-network zone;
+- firewall.openlink_wan — guest-to-WAN forwarding when enabled;
+- firewall.nds_portal — the OpenLink portal access rule.
+
+The transaction code removes duplicate zones, forwarding entries, and portal rules matching the OpenLink identifiers before creating the canonical named sections. This does not prove that the router has no duplicate entries originating from a previous package, a separate OpenNDS include, or another firewall configuration.
+
+Before changing cleanup code, compare the sanitized output of uci show firewall with the active fw4 rules. A zone, forwarding section, firewall rule, and OpenNDS-generated chain are different objects and should not be mistaken for duplicate copies of the same object.
+
+## 3. Music theme audio
+
+**Status: open — no valid audio asset is available in the current source baseline.**
+
+The theme markup exists, but the repository's music.mp3 was checked and contains placeholder text, not playable MP3 audio. Do not package or advertise it as music. A valid, licensed audio file must be supplied and verified before audio playback can be called functional.
+
+## 4. Provider Contact Pass renewal
+
+**Status: implemented with a limited policy set.**
+
+The current backend supports once, daily, monthly, and yearly renewal periods using the router's local calendar/time zone. Minute-, hour-, and week-based renewal windows and separate cumulative data allowances are not implemented in this baseline.
+
+## 5. Target architecture coverage
+
+**Status: limited to the documented baseline.**
+
+The current backend Makefile explicitly builds MIPSLE soft-float. Other architectures must not be advertised as supported until their own SDK package build, metadata inspection, installation, upgrade, and router runtime tests pass.
