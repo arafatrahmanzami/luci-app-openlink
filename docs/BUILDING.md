@@ -15,6 +15,12 @@ make package/luci-app-openlink-captive-portal/compile V=s
 
 Inspect generated packages under `bin/packages/` and confirm the package manager format and architecture match the target. Keep package signatures and checksums alongside the build artifacts. Do not publish router-specific configuration or private signing keys.
 
+## Release-candidate package revisions
+
+The release-candidate branch now sets backend `1.0-r20`, LuCI `1.0-r24`, and keeps the unchanged convenience meta-package at `1.0-r1`. These revisions are not yet router-certified. Build all three packages from the exact matching X-WRT tree/SDK before installation and inspect the produced APK/IPK metadata.
+
+The backend includes the optional Trial/Provider Pass combined nftables data quota implementation and a bounded OpenNDS command runner. The LuCI package exposes the matching data-limit controls, configurable Provider Pass renewal interval, and editable Bangla Business profile/theme controls. Do not copy package revision numbers from the verified r19/r23 installation row and assume the candidate has already been installed.
+
 ## Go tests
 
 The backend module is under `openlink-portal/backend/`. Use Go 1.26 or newer as required by its `go.mod` (the verified X-WRT host compiler was Go 1.27.x):
