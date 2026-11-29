@@ -139,85 +139,133 @@ func initializeAccessQuotaRuntime() error {
 	if err != nil {
 		return err
 	}
+	runtime := newNftRuntime()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-	dataMutex.RLock()
-	trialClaims := append([]FreeTrialClaim(nil), freeTrialClaimsCache...)
-	passClaims := append([]ProviderPassClaim(nil), providerPassClaimsCache...)
-	dataMutex.RUnlock()
-
-	type storedAccess struct {
+	collectActive := func() []struct {
 		kind  string
 		index int
 		claim AccessQuotaClaim
+	} {
+		dataMutex.RLock()
+		defer dataMutex.RUnlock()
+		var result []struct {
+			kind  string
+			index int
+			claim AccessQuotaClaim
+		}
+		for i, claim := range freeTrialClaimsCache {
+			if claim.DataLimitMB > 0 && claim.SessionToken != "" {
+				result = append(result, struct {
+					kind  string
+					index int
+					claim AccessQuotaClaim
+				}{kind: "trial", index: i, claim: claim.AccessQuotaClaim})
+			}
+		}
+		for i, claim := range providerPassClaimsCache {
+			if claim.DataLimitMB > 0 && claim.SessionToken != "" {
+				result = append(result, struct {
+					kind  string
+					index int
+					claim AccessQuotaClaim
+				}{kind: "provider-pass", index: i, claim: claim.AccessQuotaClaim})
+			}
+		}
+		return result
 	}
-	var active []storedAccess
-	for i, claim := range trialClaims {
-		if claim.DataLimitMB <= 0 || claim.SessionToken == "" {
-			continue
-		}
-		if err := validateAccessQuotaClaim(claim.AccessQuotaClaim); err != nil {
-			return fmt.Errorf("Free Trial quota record %d: %w", i, err)
-		}
-		active = append(active, storedAccess{kind: "trial", index: i, claim: claim.AccessQuotaClaim})
-	}
-	for i, claim := range passClaims {
-		if claim.DataLimitMB <= 0 || claim.SessionToken == "" {
-			continue
-		}
-		if err := validateAccessQuotaClaim(claim.AccessQuotaClaim); err != nil {
-			return fmt.Errorf("Provider Pass quota record %d: %w", i, err)
-		}
-		active = append(active, storedAccess{kind: "provider-pass", index: i, claim: claim.AccessQuotaClaim})
-	}
+
+	active := collectActive()
 	if len(active) == 0 {
 		return nil
 	}
 
-	runtime := newNftRuntime()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
 	snapshot, err := runtime.inspect(ctx)
 	if err != nil {
 		return fmt.Errorf("inspect OpenLink access quota table at startup: %w", err)
 	}
 
-	// If the nftables table or an active identity counter has disappeared,
-	// its in-kernel traffic total cannot be reconstructed. Persist a full
-	// allowance before restoring the rule so an interrupted session fails closed.
-	changedTrial := false
-	changedPass := false
+	// A mismatched counter cannot safely be edited in place. Deauthenticate
+	// that session, persist its allowance as exhausted, and delete the old
+	// identity quota through the same deauthentication finalizer.
 	for _, item := range active {
 		limit, limitErr := accessQuotaLimitBytes(item.claim.DataLimitMB)
 		if limitErr != nil {
 			return limitErr
 		}
-		quotaMissing := !snapshot.TableExists
-		if snapshot.TableExists {
-			quota, exists := snapshot.Quotas[item.claim.QuotaName]
-			quotaMissing = !exists
-			if exists && quota.LimitBytes != limit {
-				// A mismatched quota cannot be trusted. Force the persisted
-				// claim to its limit and deauthenticate the live session below.
-				quotaMissing = true
-			}
+		if !snapshot.TableExists {
+			continue
 		}
-		if quotaMissing && item.claim.DataUsedBytes < limit {
-			item.claim.DataUsedBytes = limit
-			if item.kind == "trial" {
-				trialClaims[item.index].AccessQuotaClaim = item.claim
-				changedTrial = true
-			} else {
-				passClaims[item.index].AccessQuotaClaim = item.claim
-				changedPass = true
-			}
+		quota, exists := snapshot.Quotas[item.claim.QuotaName]
+		if !exists || quota.LimitBytes == limit {
+			continue
+		}
+		if _, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", item.claim.SessionToken); deauthErr != nil {
+			return fmt.Errorf("deauthenticate session with mismatched quota %s: %w", item.claim.QuotaName, deauthErr)
+		}
+		if finalizeErr := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); finalizeErr != nil {
+			return fmt.Errorf("finalize mismatched access quota %s: %w", item.claim.QuotaName, finalizeErr)
 		}
 	}
 
+	active = collectActive()
+	if len(active) == 0 {
+		return nil
+	}
+
+	snapshot, err = runtime.inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("reinspect OpenLink access quota table: %w", err)
+	}
+
+	// If a counter vanished while its OpenNDS session remained active, the
+	// missing bytes cannot be reconstructed. Exhaust the allowance before
+	// recreating its quota object and restoring the client mapping.
+	changedTrial := false
+	changedPass := false
 	dataMutex.Lock()
 	oldTrial := append([]FreeTrialClaim(nil), freeTrialClaimsCache...)
 	oldPass := append([]ProviderPassClaim(nil), providerPassClaimsCache...)
+	for i := range freeTrialClaimsCache {
+		claim := &freeTrialClaimsCache[i]
+		if claim.DataLimitMB <= 0 || claim.SessionToken == "" {
+			continue
+		}
+		limit, limitErr := accessQuotaLimitBytes(claim.DataLimitMB)
+		if limitErr != nil {
+			dataMutex.Unlock()
+			return limitErr
+		}
+		missing := !snapshot.TableExists
+		if snapshot.TableExists {
+			_, missing = snapshot.Quotas[claim.QuotaName]
+		}
+		if missing && claim.DataUsedBytes < limit {
+			claim.DataUsedBytes = limit
+			changedTrial = true
+		}
+	}
+	for i := range providerPassClaimsCache {
+		claim := &providerPassClaimsCache[i]
+		if claim.DataLimitMB <= 0 || claim.SessionToken == "" {
+			continue
+		}
+		limit, limitErr := accessQuotaLimitBytes(claim.DataLimitMB)
+		if limitErr != nil {
+			dataMutex.Unlock()
+			return limitErr
+		}
+		missing := !snapshot.TableExists
+		if snapshot.TableExists {
+			_, missing = snapshot.Quotas[claim.QuotaName]
+		}
+		if missing && claim.DataUsedBytes < limit {
+			claim.DataUsedBytes = limit
+			changedPass = true
+		}
+	}
 	if changedTrial {
-		freeTrialClaimsCache = trialClaims
 		if err := saveFreeTrialClaimsLocked(); err != nil {
 			freeTrialClaimsCache = oldTrial
 			dataMutex.Unlock()
@@ -225,7 +273,6 @@ func initializeAccessQuotaRuntime() error {
 		}
 	}
 	if changedPass {
-		providerPassClaimsCache = passClaims
 		if err := saveProviderPassClaimsLocked(); err != nil {
 			freeTrialClaimsCache = oldTrial
 			providerPassClaimsCache = oldPass
@@ -238,20 +285,14 @@ func initializeAccessQuotaRuntime() error {
 	}
 	dataMutex.Unlock()
 
+	active = collectActive()
 	for _, item := range active {
-		limit, _ := accessQuotaLimitBytes(item.claim.DataLimitMB)
-		used := item.claim.DataUsedBytes
-		if snapshot.TableExists {
-			if existing, ok := snapshot.Quotas[item.claim.QuotaName]; ok &&
-				existing.LimitBytes == limit {
-				if existing.UsedBytes > used {
-					used = existing.UsedBytes
-				}
-			}
+		limit, limitErr := accessQuotaLimitBytes(item.claim.DataLimitMB)
+		if limitErr != nil {
+			return limitErr
 		}
-
 		if err := runtime.ensureAccessQuota(
-			ctx, bridge, item.claim.QuotaName, limit, used,
+			ctx, bridge, item.claim.QuotaName, limit, item.claim.DataUsedBytes,
 		); err != nil {
 			return fmt.Errorf("restore access quota %s: %w", item.claim.QuotaName, err)
 		}
@@ -259,7 +300,7 @@ func initializeAccessQuotaRuntime() error {
 		client, resolveErr := resolveNDSAuthenticatedClient(item.claim.SessionToken)
 		if resolveErr != nil || client.IP != item.claim.IP || client.MAC != item.claim.MAC {
 			// OpenNDS no longer recognizes this exact client session. Finalize
-			// the counter and clear its stale binding instead of restoring it.
+			// its counter and clear the stale binding instead of restoring it.
 			if err := finalizeAccessNDSDeauth(item.claim.SessionToken, runtime); err != nil {
 				return fmt.Errorf("finalize stale access quota session: %w", err)
 			}
