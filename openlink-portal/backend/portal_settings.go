@@ -179,17 +179,15 @@ func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings 
 	if !durationSet {
 		duration = "5"
 	}
-	renewal, renewalSet := values["provider_pass_renewal"]
-	if !renewalSet {
-		renewal = "once"
-	}
+	renewalPolicy, renewalErr := providerPassRenewalPolicyFromSettings(values)
 
 	settings.ProviderPassEnabled =
 		values["provider_pass_enabled"] == "1" &&
 			validPositivePortalInteger(duration, 35791394) &&
 			validPositivePortalInteger(values["provider_pass_upload_rate"], 2147483647) &&
 			validPositivePortalInteger(values["provider_pass_download_rate"], 2147483647) &&
-			validProviderPassRenewalPolicy(strings.TrimSpace(renewal))
+			renewalErr == nil &&
+			validProviderPassRenewalPolicy(strings.TrimSpace(renewalPolicy))
 
 	settings.ProviderInfoHTML = renderProviderInfoHTML(values)
 	return settings
