@@ -575,8 +575,7 @@ func TestEnsureClientMappingForQuotaUsesAtomicDestroyAndAdd(t *testing.T) {
 		"add element inet openlink_quota clients { 192.0.2.10 }",
 	} {
 		if !strings.Contains(batch, required) {
-			t.Errorf("atomic mapping batch missing %q:
-%s", required, batch)
+			t.Errorf("atomic mapping batch missing %q:\n%s", required, batch)
 		}
 	}
 }
