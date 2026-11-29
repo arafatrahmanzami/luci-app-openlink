@@ -19,6 +19,7 @@ func readOpenLinkProviderPassInteger(option string, bitSize int) (int64, error) 
 		"provider_pass_duration":      "5",
 		"provider_pass_upload_rate":   "0",
 		"provider_pass_download_rate": "0",
+		"provider_pass_data_limit":    "0",
 	}
 	fallback, ok := defaults[option]
 	if !ok {
@@ -121,6 +122,7 @@ type providerPassHandlerDeps struct {
 	sleep         func(time.Duration)
 	now           func() time.Time
 	claim         func(string, string, time.Time, func() error) error
+	claimWithQuota func(string, string, time.Time, func() (AccessQuotaClaim, error)) error
 }
 
 func productionProviderPassHandlerDeps() providerPassHandlerDeps {
@@ -133,7 +135,8 @@ func productionProviderPassHandlerDeps() providerPassHandlerDeps {
 		runCommand: runNDSCommand,
 		sleep: time.Sleep,
 		now:   time.Now,
-		claim: claimProviderPassWithSession,
+		claim:          claimProviderPassWithSession,
+		claimWithQuota: claimProviderPassWithAccessQuota,
 	}
 }
 
