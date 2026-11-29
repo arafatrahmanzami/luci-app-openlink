@@ -613,7 +613,7 @@ func TestEnsureClientMappingForQuotaAddsOnlyMissingMapEntry(t *testing.T) {
 	}
 	batch := string(fake.calls[3].input)
 	for _, required := range []string{
-		"add element inet openlink_quota client_quota { 192.0.2.10 : \\"" + name + "\\" }",
+		"add element inet openlink_quota client_quota { 192.0.2.10 : \"" + name + "\" }",
 		"destroy element inet openlink_quota clients { 192.0.2.10 }",
 		"add element inet openlink_quota clients { 192.0.2.10 }",
 	} {
