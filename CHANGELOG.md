@@ -2,7 +2,7 @@
 
 ## Unreleased — release engineering in progress
 
-- Added configurable Provider Contact Pass renewal intervals (minutes, hours, days, weeks, months, years), while preserving legacy once/daily/monthly/yearly policies. The feature has unit/regression coverage and is pending the current candidate CI run.
+- Added configurable Provider Contact Pass renewal intervals (minutes, hours, days, weeks, months, years), while preserving legacy once/daily/monthly/yearly policies. The feature has unit/regression coverage and passed candidate CI.
 - Added optional combined upload+download data allowances in decimal MB for Free Trial and Provider Contact Pass. Each limited claim uses one identity/renewal-cycle nftables quota counter; no traffic-accounting polling daemon is introduced.
 - Added quota/session lifecycle handling: map the verified OpenNDS client before authorization, persist the kernel counter on deauthentication, preserve counters on renewal/restart, and fail closed when an active quota counter has disappeared.
 - Added bounded 3-second ndsctl command execution for Trial and Provider Pass handlers.
