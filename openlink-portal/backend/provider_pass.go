@@ -243,9 +243,6 @@ func claimProviderPassWithAccessQuota(
 	if now.IsZero() {
 		return errors.New("missing provider-pass claim time")
 	}
-	if err := validateAccessQuotaClaim(quota); err != nil {
-		return err
-	}
 	if authorize == nil {
 		return errors.New("missing provider-pass authorization callback")
 	}
