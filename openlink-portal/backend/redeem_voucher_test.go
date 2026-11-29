@@ -376,7 +376,6 @@ func TestRecordVoucherQuotaUsageRejectsUnknownBinding(t *testing.T) {
 	}
 }
 
-
 func TestRedeemVoucherPersistsBindingWhenAuthorizationOutcomeIsUnknown(t *testing.T) {
 	isolateVoucherDatabase(t)
 	addTestVoucher(t, Voucher{
