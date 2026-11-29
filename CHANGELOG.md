@@ -2,6 +2,8 @@
 
 ## Unreleased — release engineering in progress
 
+- Added configurable Provider Contact Pass renewal intervals (minutes, hours, days, weeks, months, years), while preserving legacy once/daily/monthly/yearly policies. The feature has unit/regression coverage and is pending the current candidate CI run.
+
 - Expanded repository documentation and added explicit runtime issue triage and release acceptance gates.
 - Expanded GitHub Actions validation to include shell syntax checks, JSON validation, and a MIPSLE Go backend cross-compile smoke artifact.
 - The CI smoke artifact is not an OpenWrt package. No APK/IPK package release or stable GitHub Release is claimed by this section.
