@@ -5,6 +5,9 @@
 - Expanded repository documentation and added explicit runtime issue triage and release acceptance gates.
 - Expanded GitHub Actions validation to include shell syntax checks, JSON validation, and a MIPSLE Go backend cross-compile smoke artifact.
 - The CI smoke artifact is not an OpenWrt package. No APK/IPK package release or stable GitHub Release is claimed by this section.
+- Removed superseded, uninstalled NoDogSplash-era assets, temporary LuCI source backups, the unused polling data daemon, and obsolete duplicate helpers from the release-candidate tree; the original backup branch is unchanged.
+- The invalid placeholder MP3 was removed. The package Makefile now installs an audio file only when a real optional asset is supplied.
+- The source manifest is explicitly marked as a historical snapshot; it is not misrepresented as the candidate-tree checksum manifest.
 - No runtime bug fix is claimed for Free Trial expiry/CPU behavior or duplicate firewall entries.
 
 
