@@ -67,7 +67,7 @@ jobs:
 
           value() {
             local key="$1"
-            sed -n -E "s/^\${key}=(.*)$/\1/p" "$CONFIG_FILE" | head -1 | tr -d '"'
+            awk -F= -v key="$key" '$1 == key { gsub(/"/, "", $2); print $2; exit }' "$CONFIG_FILE"
           }
           BOARD="$(value CONFIG_TARGET_BOARD)"
           SUBTARGET="$(value CONFIG_TARGET_SUBTARGET)"
