@@ -36,13 +36,13 @@ func TestParseOpenLinkUCIShowRejectsMalformedValue(t *testing.T) {
 
 func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 	base := map[string]string{
-		"provider_pass_enabled":       "1",
-		"provider_pass_duration":      "5",
-		"provider_pass_renewal":       "once",
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "once",
 		"provider_pass_renewal_interval": "1",
 		"provider_pass_renewal_unit":     "days",
-		"provider_pass_upload_rate":   "128",
-		"provider_pass_download_rate": "256",
+		"provider_pass_upload_rate":      "128",
+		"provider_pass_download_rate":    "256",
 	}
 
 	if got := buildPortalDisplaySettings(base).ProviderPassEnabled; !got {
