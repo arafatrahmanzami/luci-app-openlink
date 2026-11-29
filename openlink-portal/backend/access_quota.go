@@ -374,12 +374,13 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		quotaExists := false
 		if !snapshot.TableExists {
 			updated.DataUsedBytes = limitBytes
-		} else if quota, ok := snapshot.Quotas[old.QuotaName]; !ok ||
-			quota.LimitBytes != limitBytes {
+		} else if quota, ok := snapshot.Quotas[old.QuotaName]; !ok {
 			updated.DataUsedBytes = limitBytes
 		} else {
 			quotaExists = true
-			if quota.UsedBytes > updated.DataUsedBytes {
+			if quota.LimitBytes != limitBytes {
+				updated.DataUsedBytes = limitBytes
+			} else if quota.UsedBytes > updated.DataUsedBytes {
 				updated.DataUsedBytes = quota.UsedBytes
 			}
 		}
