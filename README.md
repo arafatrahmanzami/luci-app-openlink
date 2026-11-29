@@ -9,6 +9,31 @@ It is designed for routers and small network deployments where voucher access, c
 > [!IMPORTANT]
 > This repository contains the current **OpenNDS + LuCI package implementation**. It is not the old standalone NoDogSplash installer described in earlier OpenLink-Captive-Portal documentation. Do not use the old NoDogSplash one-line installer or assume its configuration, package layout, default credentials, or installation steps apply here.
 
+
+## Contents
+
+- [Project status](#project-status)
+- [Features](#features)
+  - [OpenNDS captive portal and authentication](#1-opennds-captive-portal-and-authentication)
+  - [Voucher management](#2-voucher-management)
+  - [Free Internet Trial](#3-optional-free-internet-trial)
+  - [Provider Contact Pass](#4-provider-contact-pass)
+  - [Provider information and manual payments](#5-provider-information-and-manual-payment-instructions)
+  - [Guest network and wireless configuration](#6-guest-network-wireless-dhcp-and-firewall-configuration)
+  - [LuCI management](#7-luci-management-and-service-health)
+  - [Web administrator panel](#8-browser-based-administrator-panel)
+- [Architecture](#architecture)
+- [Using OpenLink](#using-openlink)
+- [Build from source](#build-from-source)
+- [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
+- [Backend HTTP endpoints](#backend-http-endpoints)
+- [Diagnostics](#diagnostics)
+- [Known limitations and active work](#known-limitations-and-active-work)
+- [Project lineage](#project-lineage)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
 ## Project status
 
 This is the current source baseline, not a claim that every feature has completed field testing on every router.
@@ -180,8 +205,8 @@ Start with the **Portal Status** tab. Confirm that the voucher server, OpenNDS, 
 
 The portal is served on TCP port **7891**:
 
-- Customer portal: **http://<portal-gateway-ip>:7891/**
-- Web administrator: **http://<portal-gateway-ip>:7891/admin/**
+- Customer portal: **http://ROUTER_IP:7891/**
+- Web administrator: **http://ROUTER_IP:7891/admin/**
 
 The LuCI Help tab also displays the portal and administrator addresses and generates local QR codes for them. Use the actual portal gateway IP configured on your router; **192.168.254.1** is only the default example.
 
@@ -264,7 +289,7 @@ These endpoints describe the current Go backend routes. Internal integration end
 | **/nds-deauth** | Internal | Router-local deauthentication and cleanup callback |
 | **/admin/** | GET | Serves the web administrator assets |
 | **/admin/login** | POST | Administrator login |
-| **/admin/logout** | Handler | Ends the administrator session |
+| **/admin/logout** | POST | Ends the administrator session |
 | **/admin/vouchers** | GET | Lists voucher records; requires administrator session |
 | **/admin/add** | POST | Creates a voucher; requires administrator session |
 | **/admin/update** | POST | Updates a voucher; requires administrator session |
