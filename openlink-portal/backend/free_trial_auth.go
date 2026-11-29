@@ -117,9 +117,7 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		resolveFASSession:   resolveOpenLinkFASSession,
 		deleteFASSession:    openlinkFASessions.Delete,
 		readNDSLimits:       readNDSAuthLimits,
-		runCommand: func(name string, args ...string) ([]byte, error) {
-			return exec.Command(name, args...).CombinedOutput()
-		},
+		runCommand: runNDSCommand,
 		sleep: time.Sleep,
 		claim: claimFreeTrialWithSession,
 	}
