@@ -545,3 +545,39 @@ func TestNftRuntimeReconcileRejectsInvalidBridge(t *testing.T) {
 		t.Fatal("invalid bridge reached nft command runner")
 	}
 }
+
+
+func TestEnsureClientMappingForQuotaUsesAtomicDestroyAndAdd(t *testing.T) {
+	name := "olt_" + strings.Repeat("a", 64)
+	quotaList := []byte(fmt.Sprintf(
+		`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":25000000,"used":4096,"inv":false}}]}`,
+		name,
+	))
+	tableList := []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		{output: tableList},
+		{output: quotaList},
+		{output: nil},
+	}}
+	runtime := newNftRuntimeWithRunner(fake)
+	if err := runtime.ensureClientMappingForQuota(
+		context.Background(), "192.0.2.10", name,
+	); err != nil {
+		t.Fatalf("ensure client mapping: %v", err)
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("got %d nft calls, want inspect plus one atomic mapping batch", len(fake.calls))
+	}
+	batch := string(fake.calls[2].input)
+	for _, required := range []string{
+		"destroy element inet openlink_quota client_quota { 192.0.2.10 }",
+		"destroy element inet openlink_quota clients { 192.0.2.10 }",
+		"add element inet openlink_quota client_quota { 192.0.2.10 : \"" + name + "\" }",
+		"add element inet openlink_quota clients { 192.0.2.10 }",
+	} {
+		if !strings.Contains(batch, required) {
+			t.Errorf("atomic mapping batch missing %q:
+%s", required, batch)
+		}
+	}
+}
