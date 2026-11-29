@@ -36,25 +36,16 @@ func validateNDSClientToken(token string) (string, error) {
 // parseNDSClientJSON remains strict for voucher redemption:
 // only a preauthenticated client may enter the voucher authorization flow.
 func parseNDSClientJSON(data []byte, expectedToken string) (ndsClientInfo, error) {
-	return parseNDSClientJSONState(
-		data, expectedToken, ndsStatePreauthenticated,
-	)
+	return parseNDSClientJSONState(data, expectedToken, ndsStatePreauthenticated)
 }
 
-// parseNDSClientJSONState validates authoritative identity and one exact
-// expected openNDS state. Only the two known states are accepted.
-func parseNDSClientJSONState(
-	data []byte,
-	expectedToken string,
-	expectedState string,
-) (ndsClientInfo, error) {
+// parseNDSClientJSONAnyState validates the authoritative token and network
+// identity while allowing either recognized OpenNDS client state. It is used
+// only to reconcile an ambiguous ndsctl auth result.
+func parseNDSClientJSONAnyState(data []byte, expectedToken string) (ndsClientInfo, error) {
 	token, err := validateNDSClientToken(expectedToken)
 	if err != nil {
 		return ndsClientInfo{}, err
-	}
-	if expectedState != ndsStatePreauthenticated &&
-		expectedState != ndsStateAuthenticated {
-		return ndsClientInfo{}, errors.New("invalid expected openNDS client state")
 	}
 	if len(data) == 0 || len(data) > 8192 {
 		return ndsClientInfo{}, errors.New("invalid openNDS client response size")
@@ -67,43 +58,69 @@ func parseNDSClientJSONState(
 	if client.Token != token {
 		return ndsClientInfo{}, errors.New("openNDS client token does not match")
 	}
-	if client.State != expectedState {
-		return ndsClientInfo{}, fmt.Errorf(
-			"openNDS client state is %q, want %q",
-			client.State, expectedState,
-		)
+	if client.State != ndsStatePreauthenticated && client.State != ndsStateAuthenticated {
+		return ndsClientInfo{}, fmt.Errorf("openNDS returned an unknown client state %q", client.State)
 	}
 
 	ip := net.ParseIP(strings.TrimSpace(client.IP))
 	if ip == nil || ip.To4() == nil {
 		return ndsClientInfo{}, errors.New("openNDS client has an invalid IPv4 address")
 	}
-
 	mac, err := net.ParseMAC(strings.TrimSpace(client.MAC))
 	if err != nil || len(mac) != 6 {
 		return ndsClientInfo{}, errors.New("openNDS client has an invalid MAC address")
 	}
-
 	client.IP = ip.To4().String()
 	client.MAC = strings.ToLower(mac.String())
 	return client, nil
 }
 
-func resolveNDSClientState(token, expectedState string) (ndsClientInfo, error) {
+// parseNDSClientJSONState validates authoritative identity and one exact
+// expected OpenNDS state. Only the two known states are accepted.
+func parseNDSClientJSONState(data []byte, expectedToken, expectedState string) (ndsClientInfo, error) {
+	if expectedState != ndsStatePreauthenticated && expectedState != ndsStateAuthenticated {
+		return ndsClientInfo{}, errors.New("invalid expected openNDS client state")
+	}
+	client, err := parseNDSClientJSONAnyState(data, expectedToken)
+	if err != nil {
+		return ndsClientInfo{}, err
+	}
+	if client.State != expectedState {
+		return ndsClientInfo{}, fmt.Errorf(
+			"openNDS client state is %q, want %q",
+			client.State, expectedState,
+		)
+	}
+	return client, nil
+}
+
+func resolveNDSClientAnyState(token string) (ndsClientInfo, error) {
 	token, err := validateNDSClientToken(token)
 	if err != nil {
 		return ndsClientInfo{}, fmt.Errorf("missing or invalid openNDS token: %w", err)
 	}
-	if expectedState != ndsStatePreauthenticated &&
-		expectedState != ndsStateAuthenticated {
-		return ndsClientInfo{}, errors.New("invalid expected openNDS client state")
-	}
-
-	output, err := exec.Command("/usr/bin/ndsctl", "json", token).CombinedOutput()
+	output, err := runNDSCommand("/usr/bin/ndsctl", "json", token)
 	if err != nil {
 		return ndsClientInfo{}, fmt.Errorf("ndsctl json failed: %w", err)
 	}
-	return parseNDSClientJSONState(output, token, expectedState)
+	return parseNDSClientJSONAnyState(output, token)
+}
+
+func resolveNDSClientState(token, expectedState string) (ndsClientInfo, error) {
+	if expectedState != ndsStatePreauthenticated && expectedState != ndsStateAuthenticated {
+		return ndsClientInfo{}, errors.New("invalid expected openNDS client state")
+	}
+	client, err := resolveNDSClientAnyState(token)
+	if err != nil {
+		return ndsClientInfo{}, err
+	}
+	if client.State != expectedState {
+		return ndsClientInfo{}, fmt.Errorf(
+			"openNDS client state is %q, want %q",
+			client.State, expectedState,
+		)
+	}
+	return client, nil
 }
 
 // resolveNDSClient is used by the portal redemption flow.
@@ -181,7 +198,7 @@ func resolveNDSClientByRHID(rhid string) (ndsClientInfo, error) {
 		return ndsClientInfo{}, err
 	}
 
-	output, err := exec.Command("/usr/bin/ndsctl", "json", rhid).CombinedOutput()
+	output, err := runNDSCommand("/usr/bin/ndsctl", "json", rhid)
 	if err != nil {
 		return ndsClientInfo{}, fmt.Errorf("ndsctl JSON RHID lookup failed: %w", err)
 	}
