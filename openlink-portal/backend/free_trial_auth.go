@@ -102,6 +102,7 @@ type freeTrialHandlerDeps struct {
 	readSetting         func(string, int) (int64, error)
 	resolveClient       func(string) (ndsClientInfo, error)
 	resolveClientByRHID func(string) (ndsClientInfo, error)
+	resolveClientState  func(string) (ndsClientInfo, error)
 	resolveFASSession   func(string, string) (fasPortalSession, ndsClientInfo, error)
 	deleteFASSession    func(string)
 	readNDSLimits       func() (ndsAuthLimits, error)
@@ -117,6 +118,7 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		readSetting:         readOpenLinkTrialInteger,
 		resolveClient:       resolveNDSClient,
 		resolveClientByRHID: resolveNDSClientByRHID,
+		resolveClientState:  resolveNDSClientAnyState,
 		resolveFASSession:   resolveOpenLinkFASSession,
 		deleteFASSession:    openlinkFASessions.Delete,
 		readNDSLimits:       readNDSAuthLimits,
@@ -301,28 +303,29 @@ func freeTrialStageHandlerWithDeps(
 			}
 		}
 
-		var output []byte
-		var commandErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return quota, nil
-			}
-
-			log.Printf("openNDS free-trial auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				deps.sleep(time.Second)
-			}
+		var stateVerified bool
+		var authErr error
+		authorized, stateVerified, authErr = authorizeNDSClientWithRetry(
+			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
+		)
+		if authorized {
+			return quota, nil
+		}
+		if !stateVerified {
+			// The client may already be authenticated. Retain any prepared quota
+			// so an ambiguous result cannot create an unmetered session.
+			return AccessQuotaClaim{}, fmt.Errorf(
+				"OpenNDS Free Trial authorization outcome is unknown; quota mapping retained: %w",
+				authErr,
+			)
 		}
 		if quotaRollback != nil {
 			if rollbackErr := quotaRollback(); rollbackErr != nil {
-				log.Printf("Could not roll back failed Free Trial data quota: %v", rollbackErr)
+				log.Printf("Could not roll back rejected Free Trial data quota: %v", rollbackErr)
 			}
 			quotaRollback = nil
 		}
-		return AccessQuotaClaim{}, errors.New("openNDS did not confirm trial authorization")
+		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Free Trial authorization: %w", authErr)
 	}
 
 	if dataLimitMB > 0 {
@@ -344,9 +347,15 @@ func freeTrialStageHandlerWithDeps(
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				if deauthErr != nil {
-					log.Printf("Could not revoke duplicate trial authorization: output=%q error=%v",
-						strings.TrimSpace(string(output)), deauthErr)
+				if deauthErr == nil && ndsctlAuthSucceeded(output) {
+					if quotaRollback != nil {
+						if rollbackErr := quotaRollback(); rollbackErr != nil {
+							log.Printf("Could not remove duplicate Free Trial quota: %v", rollbackErr)
+						}
+						quotaRollback = nil
+					}
+				} else {
+					log.Printf("Could not confirm deauthentication after duplicate Free Trial claim; retaining quota mapping")
 				}
 			}
 			writeTrialJSONResponse(w, http.StatusConflict,
@@ -356,14 +365,15 @@ func freeTrialStageHandlerWithDeps(
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			if deauthErr != nil {
-				log.Printf("Could not revoke trial after claim persistence failure: output=%q error=%v",
-					strings.TrimSpace(string(output)), deauthErr)
+			deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+			if !deauthConfirmed {
+				log.Printf("Could not confirm trial deauthentication after claim persistence failure; retaining quota mapping")
 			}
-			if quotaRollback != nil {
+			if deauthConfirmed && quotaRollback != nil {
 				if rollbackErr := quotaRollback(); rollbackErr != nil {
 					log.Printf("Could not roll back unrecorded Free Trial quota: %v", rollbackErr)
 				}
+				quotaRollback = nil
 			}
 			log.Printf("Trial authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,
