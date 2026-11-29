@@ -361,6 +361,8 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 
 	old := found.claim
 	updated := old
+	quotaTableExists := false
+	quotaExists := false
 	if old.DataLimitMB > 0 {
 		limitBytes, err := accessQuotaLimitBytes(old.DataLimitMB)
 		if err != nil {
@@ -370,8 +372,7 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		if inspectErr != nil {
 			return fmt.Errorf("inspect access quota during deauthentication: %w", inspectErr)
 		}
-		quotaTableExists := snapshot.TableExists
-		quotaExists := false
+		quotaTableExists = snapshot.TableExists
 		if !snapshot.TableExists {
 			updated.DataUsedBytes = limitBytes
 		} else if quota, ok := snapshot.Quotas[old.QuotaName]; !ok {
