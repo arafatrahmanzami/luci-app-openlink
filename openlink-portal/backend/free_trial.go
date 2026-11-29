@@ -107,9 +107,6 @@ func claimFreeTrialWithAccessQuota(
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return err
 	}
-	if err := validateAccessQuotaClaim(quota); err != nil {
-		return err
-	}
 	if authorize == nil {
 		return errors.New("missing authorization callback")
 	}
