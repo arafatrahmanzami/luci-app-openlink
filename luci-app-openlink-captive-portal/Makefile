@@ -2,6 +2,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-openlink-captive-portal
 PKG_VERSION:=1.0
 PKG_RELEASE:=2
+PKGARCH:=all
 include $(INCLUDE_DIR)/package.mk
 
 # This convenience package contains no source code; it only pulls in the
