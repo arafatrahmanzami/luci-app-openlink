@@ -262,6 +262,7 @@ func accessQuotaDeauthResponses(name string, used uint64, removeErr, deleteErr e
 	return []nftFakeResponse{
 		{output: tableList},
 		{output: quotaList},
+		{output: testNftClientQuotaMap(name, "192.0.2.10")},
 		{output: nil, err: removeErr},
 		{output: nil, err: deleteErr},
 	}
@@ -336,8 +337,8 @@ func TestFinalizeAccessNDSDeauthKeepsBindingWhenMappingRemovalFails(t *testing.T
 	if err == nil || !strings.Contains(err.Error(), "remove access quota mapping") {
 		t.Fatalf("got %v, want mapping removal error", err)
 	}
-	if len(fake.calls) != 3 {
-		t.Fatalf("got %d nft calls, want inspect + quota list + mapping removal", len(fake.calls))
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft calls, want inspect + quota list + ownership lookup + mapping removal", len(fake.calls))
 	}
 
 	cached := readFreeTrialAccessQuotaClaim(t)
@@ -362,8 +363,8 @@ func TestFinalizeAccessNDSDeauthKeepsBindingWhenQuotaDeletionFailsAndCanRetry(t 
 	if err == nil || !strings.Contains(err.Error(), "delete completed access quota") {
 		t.Fatalf("got %v, want quota deletion error", err)
 	}
-	if len(failed.calls) != 4 {
-		t.Fatalf("got %d nft calls, want inspect + list + remove mapping + delete quota", len(failed.calls))
+	if len(failed.calls) != 5 {
+		t.Fatalf("got %d nft calls, want inspect + list + ownership lookup + remove mapping + delete quota", len(failed.calls))
 	}
 	assertTrialClaimStillActive(t, readFreeTrialAccessQuotaClaim(t))
 	assertTrialClaimStillActive(t, loadPersistedFreeTrialAccessQuotaClaim(t))
@@ -376,8 +377,8 @@ func TestFinalizeAccessNDSDeauthKeepsBindingWhenQuotaDeletionFailsAndCanRetry(t 
 	if err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(retry)); err != nil {
 		t.Fatalf("retry access quota cleanup: %v", err)
 	}
-	if len(retry.calls) != 4 {
-		t.Fatalf("retry made %d nft calls, want 4", len(retry.calls))
+	if len(retry.calls) != 5 {
+		t.Fatalf("retry made %d nft calls, want 5", len(retry.calls))
 	}
 
 	cached := readFreeTrialAccessQuotaClaim(t)
@@ -403,8 +404,8 @@ func TestFinalizeAccessNDSDeauthPersistsUsageAndClearsBindingAfterNftCleanup(t *
 	if err := finalizeAccessNDSDeauth(claim.SessionToken, newNftRuntimeWithRunner(fake)); err != nil {
 		t.Fatalf("finalize access quota: %v", err)
 	}
-	if len(fake.calls) != 4 {
-		t.Fatalf("got %d nft calls, want inspect + quota list + mapping removal + quota deletion", len(fake.calls))
+	if len(fake.calls) != 5 {
+		t.Fatalf("got %d nft calls, want inspect + quota list + ownership lookup + mapping removal + quota deletion", len(fake.calls))
 	}
 	for label, got := range map[string]FreeTrialClaim{
 		"cache": readFreeTrialAccessQuotaClaim(t),
