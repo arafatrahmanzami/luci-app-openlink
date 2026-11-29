@@ -105,6 +105,9 @@ func loadProviderPassClaims(path string) ([]ProviderPassClaim, error) {
 		if claim.ClaimedAt.IsZero() {
 			return nil, fmt.Errorf("provider-pass claim %d has no claim timestamp", i)
 		}
+		if err := validateAccessQuotaClaim(claim.AccessQuotaClaim); err != nil {
+			return nil, fmt.Errorf("claim %d access quota: %w", i, err)
+		}
 		if _, exists := seen[claim.DeviceHash]; exists {
 			return nil, fmt.Errorf("duplicate browser hash in provider-pass claim %d", i)
 		}
