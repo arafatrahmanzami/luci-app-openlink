@@ -67,3 +67,35 @@ func TestRenderPortalThemeFreeTrialVisibility(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderPortalThemeEscapesBusinessProfile(t *testing.T) {
+	template := []byte("{{BUSINESS_NAME}}|{{BUSINESS_TAGLINE}}|{{BUSINESS_ADDRESS}}|{{BUSINESS_HOURS}}|{{BUSINESS_SERVICES}}")
+	settings := portalDisplaySettings{
+		BusinessName:         "<Shop>",
+		BusinessTagline:      "Best <service>",
+		BusinessAddress:      "Street & Road",
+		BusinessHours:        "9-5",
+		BusinessServicesHTML: renderBusinessServicesHTML("Photocopy <script>"),
+	}
+	got := renderPortalThemeWithSettings(template, "Fallback", settings)
+	for _, want := range []string{
+		"&lt;Shop&gt;",
+		"Best &lt;service&gt;",
+		"Street &amp; Road",
+		"9-5",
+		"Photocopy &lt;script&gt;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered business page missing escaped value %q: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "<script>") {
+		t.Fatalf("untrusted service markup was emitted: %s", got)
+	}
+}
+
+func TestBanglaBusinessThemeIsAllowed(t *testing.T) {
+	if !isSupportedPortalTheme("bangla-business") {
+		t.Fatal("Bangla Business theme should be selectable")
+	}
+}
