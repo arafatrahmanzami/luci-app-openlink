@@ -547,30 +547,6 @@ func adminStatsHandlerWithLiveUsers(
 	json.NewEncoder(w).Encode(stats)
 }
 
-// ndsctlAuthSucceeded recognizes the affirmative response from openNDS.
-// A zero process exit status alone does not mean the client was authorized.
-func ndsctlAuthSucceeded(output []byte) bool {
-	response := strings.TrimSpace(string(output))
-
-	// Support the raw affirmative response as well as the formatted
-	// success sentence emitted by the OpenNDS ndsctl command-line client.
-	if response == "Yes" {
-		return true
-	}
-
-	const prefix = "Client "
-	const suffix = " authenticated."
-	if !strings.HasPrefix(response, prefix) ||
-		!strings.HasSuffix(response, suffix) {
-		return false
-	}
-
-	clientInfo := strings.TrimSpace(strings.TrimSuffix(
-		strings.TrimPrefix(response, prefix), suffix,
-	))
-	return clientInfo != "" && !strings.ContainsAny(clientInfo, "\r\n")
-}
-
 func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
@@ -707,28 +683,28 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			rollbackQuotaMapping = rollback
 		}
 
-		var output []byte
-		var commandErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = exec.Command("/usr/bin/ndsctl", args...).CombinedOutput()
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return nil
-			}
-			log.Printf("openNDS auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				time.Sleep(time.Second)
-			}
+		var stateVerified bool
+		authorized, stateVerified, err = authorizeNDSClientWithRetry(
+			ndsClient, args, runNDSCommand, resolveNDSClientAnyState, time.Sleep,
+		)
+		if authorized {
+			return nil
+		}
+
+		if !stateVerified {
+			// The client may already be authenticated. Keep its nft quota mapping
+			// in place rather than risk leaving an online client unmetered.
+			log.Printf("OpenNDS voucher authorization outcome is unknown; retaining quota mapping")
+			return errors.New("openNDS authorization could not be verified; any prepared quota remains enforced")
 		}
 
 		if rollbackQuotaMapping != nil {
 			if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
-				log.Printf("Could not roll back failed voucher quota mapping: %v", cleanupErr)
+				log.Printf("Could not roll back rejected voucher quota mapping: %v", cleanupErr)
 			}
 			rollbackQuotaMapping = nil
 		}
-		return errors.New("openNDS did not confirm client authorization")
+		return errors.New("openNDS rejected client authorization")
 	}
 
 	// Current policy remains one browser device per voucher. The database
@@ -749,7 +725,7 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 				log.Printf("Could not revoke client after redemption persistence failure: output=%q error=%v",
 					strings.TrimSpace(string(revokeOut)), revokeErr)
 			}
-			if revokeErr == nil && rollbackQuotaMapping != nil {
+			if revokeErr == nil && ndsctlAuthSucceeded(revokeOut) && rollbackQuotaMapping != nil {
 				if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
 					log.Printf("Could not roll back voucher quota mapping: %v", cleanupErr)
 				}
