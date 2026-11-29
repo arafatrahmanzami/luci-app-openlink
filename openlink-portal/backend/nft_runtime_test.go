@@ -546,7 +546,6 @@ func TestNftRuntimeReconcileRejectsInvalidBridge(t *testing.T) {
 	}
 }
 
-
 func TestEnsureClientMappingForQuotaUsesAtomicDestroyAndAdd(t *testing.T) {
 	name := "olt_" + strings.Repeat("a", 64)
 	quotaList := []byte(fmt.Sprintf(
