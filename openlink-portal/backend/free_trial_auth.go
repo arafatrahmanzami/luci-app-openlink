@@ -22,6 +22,7 @@ func readOpenLinkTrialInteger(option string, bitSize int) (int64, error) {
 		"free_trial_duration":      "5",
 		"free_trial_upload_rate":   "0",
 		"free_trial_download_rate": "0",
+		"free_trial_data_limit":      "0",
 	}
 	fallback, ok := defaults[option]
 	if !ok {
@@ -107,6 +108,7 @@ type freeTrialHandlerDeps struct {
 	runCommand          func(string, ...string) ([]byte, error)
 	sleep               func(time.Duration)
 	claim               func(string, func() error) error
+	claimWithQuota      func(string, func() (AccessQuotaClaim, error)) error
 }
 
 func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
@@ -119,7 +121,8 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		readNDSLimits:       readNDSAuthLimits,
 		runCommand: runNDSCommand,
 		sleep: time.Sleep,
-		claim: claimFreeTrialWithSession,
+		claim:          claimFreeTrialWithSession,
+		claimWithQuota: claimFreeTrialWithAccessQuota,
 	}
 }
 
