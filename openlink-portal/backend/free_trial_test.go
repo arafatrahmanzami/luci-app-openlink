@@ -224,3 +224,62 @@ func TestBuildNDSTrialAuthArgsRejectsInvalidQuotas(t *testing.T) {
 		})
 	}
 }
+
+
+func TestFreeTrialPersistsClaimAndQuotaOnUnknownAuthorization(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+
+	hash := trialTestHash('f')
+	quotaName, err := nftTrialQuotaName(hash)
+	if err != nil {
+		t.Fatalf("build trial quota name: %v", err)
+	}
+	quota := AccessQuotaClaim{
+		DataLimitMB:  32,
+		IP:           "192.0.2.44",
+		MAC:          "02:00:00:00:00:44",
+		SessionToken: "valid-token-123",
+		QuotaName:    quotaName,
+	}
+
+	err = claimFreeTrialWithAccessQuota(hash, func() (AccessQuotaClaim, error) {
+		return quota, errNDSAuthOutcomeUnknown
+	})
+	if !errors.Is(err, errNDSAuthOutcomeUnknown) {
+		t.Fatalf("got %v, want unresolved OpenNDS authorization error", err)
+	}
+	if len(freeTrialClaimsCache) != 1 {
+		t.Fatalf("pending claim was not reserved: %#v", freeTrialClaimsCache)
+	}
+	stored := freeTrialClaimsCache[0]
+	if stored.DeviceHash != hash || stored.SessionToken != quota.SessionToken ||
+		stored.IP != quota.IP || stored.MAC != quota.MAC ||
+		stored.QuotaName != quota.QuotaName || stored.DataLimitMB != quota.DataLimitMB {
+		t.Fatalf("pending trial quota binding was not persisted: %#v", stored)
+	}
+	loaded, err := loadFreeTrialClaims(freeTrialClaimsPath)
+	if err != nil {
+		t.Fatalf("reload pending trial claim: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].QuotaName != quotaName {
+		t.Fatalf("pending trial claim did not survive reload: %#v", loaded)
+	}
+}
+
+func TestFreeTrialReservesIdentityWhenUnknownAuthorizationHasNoDataQuota(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+
+	hash := trialTestHash('g')
+	err := claimFreeTrialWithSession(hash, func() error {
+		return errNDSAuthOutcomeUnknown
+	})
+	if !errors.Is(err, errNDSAuthOutcomeUnknown) {
+		t.Fatalf("got %v, want unresolved OpenNDS authorization error", err)
+	}
+	if len(freeTrialClaimsCache) != 1 || freeTrialClaimsCache[0].DeviceHash != hash {
+		t.Fatalf("unknown no-quota trial was not reserved: %#v", freeTrialClaimsCache)
+	}
+	if freeTrialClaimsCache[0].SessionToken != "" || freeTrialClaimsCache[0].DataLimitMB != 0 {
+		t.Fatalf("no-quota claim unexpectedly contains nft state: %#v", freeTrialClaimsCache[0])
+	}
+}
