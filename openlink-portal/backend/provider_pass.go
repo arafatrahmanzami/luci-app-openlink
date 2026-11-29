@@ -271,9 +271,9 @@ func claimProviderPassWithAccessQuota(
 		return errProviderPassAlreadyClaimed
 	}
 
-	quota, err := authorize()
-	if err != nil {
-		return fmt.Errorf("provider-pass authorization failed: %w", err)
+	quota, authorizationErr := authorize()
+	if authorizationErr != nil && !errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+		return fmt.Errorf("provider-pass authorization failed: %w", authorizationErr)
 	}
 	if err := validateAccessQuotaClaim(quota); err != nil {
 		return fmt.Errorf("invalid Provider Pass quota binding: %w", err)
@@ -317,5 +317,11 @@ func claimProviderPassWithAccessQuota(
 		return fmt.Errorf("persist provider-pass claim: %w", err)
 	}
 
+	if authorizationErr != nil {
+		// Reserve this renewal period and persist the session/quota binding.
+		// Startup recovery can restore an authenticated session or finalize
+		// a session that remained captive.
+		return fmt.Errorf("Provider Pass claim reserved for OpenNDS reconciliation: %w", authorizationErr)
+	}
 	return nil
 }
