@@ -43,7 +43,7 @@ This is a single-target verification statement. Other OpenWrt/X-WRT targets and 
 ### Optional access methods and provider display
 
 - Optional Free Internet Trial with configurable duration and separate upload/download rate settings.
-- Optional Provider Contact Pass with once, daily, monthly, or yearly renewal policy and separate upload/download rates.
+- Optional Provider Contact Pass with legacy once/daily/monthly/yearly policies and candidate custom rolling renewal intervals (minutes, hours, days, weeks, months, years), plus separate upload/download rates.
 - Optional provider contact details and manual bKash, Nagad, and Rocket payment instructions.
 
 Provider payment information is display-only. There is no automatic MFS transaction creation, callback handling, or payment verification in this baseline.
@@ -63,7 +63,7 @@ Provider payment information is display-only. There is no automatic MFS transact
 - Free Trial latency/CPU reports and unexpected session-expiry/re-prompt behavior remain under investigation.
 - Duplicate OpenLink firewall entries have been reported and remain under investigation.
 - Free Trial and Provider Contact Pass do not yet have separate cumulative per-browser data allowance controls.
-- Provider Pass renewal does not yet support minute-, hour-, or week-based intervals.
+- Custom Provider Pass renewal interval support is added on the release-candidate branch and requires final CI plus router validation before release.
 - The Music theme markup exists, but no valid licensed MP3 asset is included in the verified source baseline.
 - Browser identity is a browser-profile identifier, not a hardware ID or tamper-proof device identity.
 
