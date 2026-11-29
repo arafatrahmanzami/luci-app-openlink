@@ -205,7 +205,7 @@ jobs:
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
             echo "Backend package revision: 1.0-r20"
             echo "LuCI package revision: 1.0-r24"
-            echo "Meta-package revision: 1.0-r1"
+            echo "Meta-package revision: 1.0-r2"
             echo "IMPORTANT: This SDK build is not certified against the maintainer's older r33269 firmware build."
             echo "Do not install on a different firmware/package ABI without matching validation."
             echo "This is an experimental package-build artifact, not a stable release."
