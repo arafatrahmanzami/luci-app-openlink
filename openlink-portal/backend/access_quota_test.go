@@ -50,7 +50,7 @@ func TestValidateAccessQuotaClaim(t *testing.T) {
 
 	hash := strings.Repeat("b", 64)
 	valid := AccessQuotaClaim{
-		DataLimitMB: 25,
+		DataLimitMB:  25,
 		IP:           "192.0.2.10",
 		MAC:          "02:00:00:00:00:10",
 		SessionToken: "valid-token-123",
