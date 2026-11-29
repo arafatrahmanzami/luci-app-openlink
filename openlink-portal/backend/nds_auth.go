@@ -66,34 +66,80 @@ func readNDSUCIInteger(section, option string, bitSize int) (int64, error) {
 	return number, nil
 }
 
-// readNDSAuthLimits reads the values that ndsctl auth would otherwise inherit
-// from OpenNDS configuration. Rates are C int values; quotas are signed
-// 64-bit values parsed by OpenNDS before being stored.
+// parseNDSAuthLimits reads only the first configured OpenNDS instance from
+// one "uci show opennds" snapshot. Unset options retain OpenNDS' documented
+// zero defaults; malformed configured values fail closed.
+func parseNDSAuthLimits(data []byte) (ndsAuthLimits, error) {
+	section, err := findNDSUCISection(data)
+	if err != nil {
+		return ndsAuthLimits{}, err
+	}
+
+	prefix := "opennds." + section + "."
+	limits := ndsAuthLimits{}
+	seen := make(map[string]bool, 4)
+
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		key, raw, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+
+		option := strings.TrimPrefix(key, prefix)
+		bitSize := 0
+		switch option {
+		case "uploadrate", "downloadrate":
+			bitSize = 32
+		case "uploadquota", "downloadquota":
+			bitSize = 64
+		default:
+			continue
+		}
+		if seen[option] {
+			return ndsAuthLimits{}, fmt.Errorf("duplicate OpenNDS option %s", option)
+		}
+		seen[option] = true
+
+		value, decodeErr := decodeUCIShowValue(raw)
+		if decodeErr != nil {
+			return ndsAuthLimits{}, fmt.Errorf("decode OpenNDS option %s: %w", option, decodeErr)
+		}
+		number, parseErr := strconv.ParseInt(strings.TrimSpace(value), 10, bitSize)
+		if parseErr != nil || number < 0 {
+			return ndsAuthLimits{}, fmt.Errorf("OpenNDS option %s must be a non-negative integer", option)
+		}
+
+		switch option {
+		case "uploadrate":
+			limits.UploadRate = number
+		case "downloadrate":
+			limits.DownloadRate = number
+		case "uploadquota":
+			limits.UploadQuota = number
+		case "downloadquota":
+			limits.DownloadQuota = number
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return ndsAuthLimits{}, err
+	}
+	return limits, nil
+}
+
+// readNDSAuthLimits reads values that ndsctl auth would otherwise inherit.
+// One UCI snapshot replaces the previous five subprocesses per authorization.
 func readNDSAuthLimits() (ndsAuthLimits, error) {
 	output, err := exec.Command("uci", "-q", "show", "opennds").Output()
 	if err != nil {
 		return ndsAuthLimits{}, fmt.Errorf("read OpenNDS UCI configuration: %w", err)
 	}
-
-	section, err := findNDSUCISection(output)
-	if err != nil {
-		return ndsAuthLimits{}, err
-	}
-
-	var limits ndsAuthLimits
-	if limits.UploadRate, err = readNDSUCIInteger(section, "uploadrate", 32); err != nil {
-		return ndsAuthLimits{}, err
-	}
-	if limits.DownloadRate, err = readNDSUCIInteger(section, "downloadrate", 32); err != nil {
-		return ndsAuthLimits{}, err
-	}
-	if limits.UploadQuota, err = readNDSUCIInteger(section, "uploadquota", 64); err != nil {
-		return ndsAuthLimits{}, err
-	}
-	if limits.DownloadQuota, err = readNDSUCIInteger(section, "downloadquota", 64); err != nil {
-		return ndsAuthLimits{}, err
-	}
-	return limits, nil
+	return parseNDSAuthLimits(output)
 }
 
 // selectNDSAuthLimits preserves the existing OpenLink override semantics.
