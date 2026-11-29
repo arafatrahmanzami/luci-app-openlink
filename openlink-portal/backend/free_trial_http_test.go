@@ -229,6 +229,7 @@ func TestFreeTrialHTTPSettingReadFailures(t *testing.T) {
 		"free_trial_duration",
 		"free_trial_upload_rate",
 		"free_trial_download_rate",
+		"free_trial_data_limit",
 	}
 
 	for _, option := range options {
