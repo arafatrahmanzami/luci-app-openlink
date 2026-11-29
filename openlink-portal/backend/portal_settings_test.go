@@ -176,3 +176,47 @@ func TestRenderProviderInfoHonorsVisibilitySwitches(t *testing.T) {
 		t.Fatal("disabled payment details were rendered")
 	}
 }
+
+func TestRenderBusinessServicesEscapesAndBoundsInput(t *testing.T) {
+	raw := "Computer typing\n\nPhotocopy <script>alert(1)</script>\nLamination"
+	got := renderBusinessServicesHTML(raw)
+	if !strings.Contains(got, "Computer typing") ||
+		!strings.Contains(got, "Photocopy &lt;script&gt;alert(1)&lt;/script&gt;") ||
+		!strings.Contains(got, "Lamination") {
+		t.Fatalf("business services were not rendered safely: %s", got)
+	}
+	if strings.Contains(got, "<script>") {
+		t.Fatalf("unescaped HTML found in service list: %s", got)
+	}
+
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = "Service"
+	}
+	bounded := renderBusinessServicesHTML(strings.Join(lines, "\n"))
+	if got := strings.Count(bounded, "<li>"); got != 24 {
+		t.Fatalf("rendered %d service items, want maximum of 24", got)
+	}
+}
+
+func TestBuildPortalDisplaySettingsLoadsBusinessProfile(t *testing.T) {
+	values := map[string]string{
+		"provider_business_name":    "সেবা কেন্দ্র",
+		"provider_tagline":          "সব সেবা এক ঠিকানায়",
+		"provider_address":          "Bogura",
+		"provider_opening_hours":    "সকাল ৯টা – রাত ৮টা",
+		"provider_services":         "কম্পিউটার কম্পোজ\nফটোকপি\nলেমিনেশন",
+	}
+	settings := buildPortalDisplaySettings(values)
+	if settings.BusinessName != values["provider_business_name"] ||
+		settings.BusinessTagline != values["provider_tagline"] ||
+		settings.BusinessAddress != values["provider_address"] ||
+		settings.BusinessHours != values["provider_opening_hours"] {
+		t.Fatalf("business profile fields were not loaded: %#v", settings)
+	}
+	for _, service := range []string{"কম্পিউটার কম্পোজ", "ফটোকপি", "লেমিনেশন"} {
+		if !strings.Contains(settings.BusinessServicesHTML, service) {
+			t.Errorf("service %q missing from rendered HTML: %s", service, settings.BusinessServicesHTML)
+		}
+	}
+}
