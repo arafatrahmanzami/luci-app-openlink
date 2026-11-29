@@ -172,7 +172,6 @@ func TestBuildNDSAuthArgsRejectsInvalidVoucherSpeedLimits(t *testing.T) {
 	}
 }
 
-
 func TestParseNDSAuthLimitsFromOneUCIShowSnapshot(t *testing.T) {
 	data := []byte(`opennds.setup='opennds'
 opennds.setup.enabled='1'
