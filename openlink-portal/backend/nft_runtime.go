@@ -339,6 +339,10 @@ func (r *nftRuntime) ensureAccessQuota(
 			if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
 				return fmt.Errorf("create OpenLink access quota table: %w", err)
 			}
+			if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+				return fmt.Errorf("verify OpenLink access quota after bootstrap: %w", err)
+			}
+			return nil
 		}
 	}
 	if existing, ok := snapshot.Quotas[name]; ok {
