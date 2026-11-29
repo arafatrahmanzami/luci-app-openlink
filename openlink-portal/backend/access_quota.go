@@ -31,6 +31,12 @@ func validateAccessQuotaClaim(claim AccessQuotaClaim) error {
 	if claim.DataUsedBytes > limitBytes {
 		return errors.New("access quota usage exceeds its configured limit")
 	}
+	if claim.SessionToken == "" {
+		if claim.IP != "" || claim.MAC != "" || claim.QuotaName != "" {
+			return errors.New("inactive access quota claim contains session binding data")
+		}
+		return nil
+	}
 	if err := validateOpenLinkQuotaName(claim.QuotaName); err != nil {
 		return err
 	}
