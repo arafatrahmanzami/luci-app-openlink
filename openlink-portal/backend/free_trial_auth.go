@@ -314,9 +314,9 @@ func freeTrialStageHandlerWithDeps(
 		if !stateVerified {
 			// The client may already be authenticated. Retain any prepared quota
 			// so an ambiguous result cannot create an unmetered session.
-			return AccessQuotaClaim{}, fmt.Errorf(
-				"OpenNDS Free Trial authorization outcome is unknown; quota mapping retained: %w",
-				authErr,
+			return quota, fmt.Errorf(
+				"%w: Free Trial quota binding retained for startup reconciliation: %v",
+				errNDSAuthOutcomeUnknown, authErr,
 			)
 		}
 		if quotaRollback != nil {
