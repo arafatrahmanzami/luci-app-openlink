@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=19
+PKG_RELEASE:=20
 
 # Use the X-WRT staged Go host compiler (default host toolchain: Go 1.27).
 PKG_BUILD_DEPENDS:=golang/host
