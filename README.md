@@ -111,11 +111,11 @@ Provider Contact Pass is a separate optional way to grant general internet acces
 
 - Independent of voucher redemption and Free Internet Trial.
 - Configurable duration in minutes.
-- Renewal choices currently supported: **Once (lifetime)**, **once per local calendar day**, **once per local calendar month**, or **once per local calendar year**.
+- Renewal choices include **Once (lifetime)**, **daily**, **monthly**, and **yearly** calendar policies, plus a configurable rolling interval of **1–10,000 minutes, hours, days, weeks, months, or years**.
 - Separate upload and download speed limits; both must be positive before the pass can be enabled.
 - Claim tracking uses the same browser-profile identity model described above.
 
-The renewal calendar uses the router's local date and time. Minute-, hour-, and week-based renewal schedules are not currently available.
+Legacy daily/monthly/yearly choices use router-local calendar boundaries. Custom intervals run from the previous successful claim; months and years use calendar arithmetic with month-end dates clamped to the final day of the target month.
 
 ### 5. Provider information and manual payment instructions
 
@@ -339,7 +339,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Free Trial service behavior:** slow enable/disable operations, prolonged CPU usage, expiry, and unexpected re-prompt behavior have been reported and remain under investigation. Do not treat these reports as fixed.
 - **Duplicate firewall-rule display:** duplicate OpenLink voucher-related firewall rules have been reported and remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
 - **Trial/pass data allowances:** there are currently no separate cumulative per-browser data-limit controls for Free Trial or Provider Contact Pass. Their authorization currently inherits OpenNDS quota defaults; per-voucher nftables data limits are a separate feature.
-- **Provider Pass renewal:** only once, daily, monthly, and yearly renewal policies are implemented in this baseline.
+- **Provider Pass renewal:** the existing baseline policies are once, daily, monthly, and yearly. The release-candidate branch adds configurable custom renewal intervals; these require final CI and router validation before a package release.
 - **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
 - **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
