@@ -119,13 +119,13 @@ func prepareAccessQuotaMapping(
 	rollback := func() error {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		removeErr := runtime.removeClientMapping(cleanupCtx, ip)
-		deleteErr := runtime.deleteAccessQuota(cleanupCtx, quotaName)
-		if removeErr != nil {
-			return fmt.Errorf("remove access quota mapping: %w", removeErr)
+		if err := runtime.removeClientMappingForQuota(cleanupCtx, ip, quotaName); err != nil {
+			// Do not delete a quota or mapping if this IP has already been
+			// reassigned to a different OpenLink session.
+			return fmt.Errorf("remove owned access quota mapping: %w", err)
 		}
-		if deleteErr != nil {
-			return fmt.Errorf("delete access quota: %w", deleteErr)
+		if err := runtime.deleteAccessQuota(cleanupCtx, quotaName); err != nil {
+			return fmt.Errorf("delete access quota: %w", err)
 		}
 		return nil
 	}
@@ -413,7 +413,7 @@ func initializeAccessQuotaRuntime() error {
 				return fmt.Errorf("persist current access quota session address: %w", bindingErr)
 			}
 			if oldIP != "" && oldIP != client.IP {
-				if err := runtime.removeClientMapping(ctx, oldIP); err != nil {
+				if err := runtime.removeClientMappingForQuota(ctx, oldIP, item.claim.QuotaName); err != nil {
 					// The new mapping and durable binding are already active. Keep
 					// the stale old-IP element rather than risking quota loss.
 					log.Printf("Could not remove stale access quota mapping for old IP %s: %v", oldIP, err)
@@ -529,8 +529,8 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if old.IP != "" {
-			if err := runtime.removeClientMapping(cleanupCtx, old.IP); err != nil {
-				return fmt.Errorf("remove access quota mapping: %w", err)
+			if err := runtime.removeClientMappingForQuota(cleanupCtx, old.IP, old.QuotaName); err != nil {
+				return fmt.Errorf("remove owned access quota mapping: %w", err)
 			}
 		}
 		if old.QuotaName != "" && quotaExists {
