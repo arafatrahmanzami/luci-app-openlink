@@ -53,7 +53,7 @@ Provider payment information is display-only. There is no automatic MFS transact
 - Native LuCI settings, service health/status, explicit start/stop actions, and checked apply/confirm/rollback for structural settings.
 - ACL-protected rpcd/Ucode integration.
 - Administrator password hashing, session protection, login-failure protection, and credential migration/recovery.
-- Four portal theme selections: Default, Modern, Corporate, and Music.
+- Five candidate theme selections: Default, Modern, Corporate, Music (visual theme; no bundled audio), and Bangla Business (editable business identity and services). The Bangla Business theme is new in this candidate and has not yet passed router/browser visual verification.
 - Local QR-code generation for portal/admin addresses and vouchers.
 
 ## Important limitations
