@@ -355,7 +355,7 @@ func freeTrialStageHandlerWithDeps(
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				if deauthErr == nil && ndsctlAuthSucceeded(output) {
+				if deauthErr == nil && ndsctlDeauthSucceeded(output) {
 					if quotaRollback != nil {
 						if rollbackErr := quotaRollback(); rollbackErr != nil {
 							log.Printf("Could not remove duplicate Free Trial quota: %v", rollbackErr)
@@ -373,7 +373,7 @@ func freeTrialStageHandlerWithDeps(
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			deauthConfirmed := deauthErr == nil && ndsctlAuthSucceeded(output)
+			deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
 			if !deauthConfirmed {
 				log.Printf("Could not confirm trial deauthentication after claim persistence failure; retaining quota mapping")
 			}
