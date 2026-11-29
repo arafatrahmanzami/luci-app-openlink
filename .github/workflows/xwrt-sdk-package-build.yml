@@ -1,4 +1,4 @@
-name: Experimental X-WRT 26.10 MIPSLE package build
+name: Experimental X-WRT 26.10 MIPSLE APK package build
 
 on:
   push:
@@ -16,11 +16,11 @@ permissions:
 
 concurrency:
   group: openlink-xwrt-sdk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-packages:
-    name: Build all three packages with official X-WRT 26.10 ramips/mt7620 SDK
+    name: Build all three APK packages with X-WRT 26.10 ramips/mt7620 SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -105,16 +105,282 @@ jobs:
           ./scripts/feeds update packages
           ./scripts/feeds install -p packages golang golang1.27 golang-bootstrap
 
-          # The X-WRT Go feed defaults this option to y; set it explicitly because
-          # SDK exports intentionally omit the firmware build's .config.
-          printf '%s\n' 'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' >> .config
+          # Reproduce the maintainer's recorded PVE package-manager choice:
+          # APK with the OpenSSL crypto backend. The published X-WRT 26.10
+          # target profile defaults to IPK, so do not inherit that unrelated
+          # package-format default from the exported SDK.
+          cat >> .config <<'EOF'
+CONFIG_GOLANG_BUILD_BOOTSTRAP=y
+CONFIG_USE_APK=y
+CONFIG_PACKAGE_apk-openssl=y
+# CONFIG_PACKAGE_apk-mbedtls is not set
+# CONFIG_SIGN_EACH_PACKAGE is not set
+EOF
           make defconfig
-          grep -qx 'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' .config || {
-            echo "Go bootstrap build option did not survive make defconfig."
+
+          for setting in \
+            'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' \
+            'CONFIG_USE_APK=y' \
+            'CONFIG_PACKAGE_apk-openssl=y' \
+            '# CONFIG_PACKAGE_apk-mbedtls is not set' \
+            '# CONFIG_SIGN_EACH_PACKAGE is not set'; do
+            grep -Fqx "$setting" .config || {
+              echo "Required APK/OpenSSL build setting did not survive defconfig: $setting"
+              exit 1
+            }
+          done
+
+          if grep -q '^CONFIG_USE_APK is not set          test -x "$go_bin" || {
+            echo "Pinned X-WRT Go 1.27 host compiler was not staged."
             exit 1
           }
+          "$go_bin" version
+
+      - name: Install the OpenLink package directories into the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SDK_ROOT/package/openlink-portal"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink-captive-portal"
+          cp -a "$GITHUB_WORKSPACE/openlink-portal/." "$SDK_ROOT/package/openlink-portal/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink/." "$SDK_ROOT/package/luci-app-openlink/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
+
+      - name: Verify APK package mode and prepare Go module cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -qx 'CONFIG_USE_APK=y' "$SDK_ROOT/.config" || {
+            echo "Package build is not in APK mode."
+            exit 1
+          }
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin" || {
+            echo "Go 1.27 host compiler was not built in the pinned-feed preparation step."
+            exit 1
+          }
+          "$go_bin" version | grep -E '^go version go1\.27([.]| )' || {
+            echo "The staged compiler is not Go 1.27.x."
+            exit 1
+          }
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org,direct \
+            "$go_bin" mod download)
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" mod verify)
+
+      - name: Build Go backend package with SDK host toolchain
+        run: cd "$SDK_ROOT" && make package/openlink-portal/compile V=s -j2
+
+      - name: Build LuCI application package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
+
+      - name: Build convenience meta-package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
+
+      - name: Collect and inspect installable packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/openlink-xwrt-26.10-mt7620"
+          mkdir -p "$output/packages"
+          grep -qx 'CONFIG_USE_APK=y' "$SDK_ROOT/.config"
+          mapfile -t packages < <(find "$SDK_ROOT/bin/packages" -type f -name '*.apk' | grep -E '/(openlink-portal|luci-app-openlink|luci-app-openlink-captive-portal)-.*\.apk          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          {
+            echo "Build: Experimental X-WRT 26.10 MIPSLE APK package build"
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            echo "Target: ramips/mt7620"
+            echo "Architecture: mipsel_24kc"
+            echo "Compiler: GCC 15.3.0 / musl"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
+            echo "Backend package revision: 1.0-r20"
+            echo "LuCI package revision: 1.0-r24"
+            echo "Meta-package revision: 1.0-r1"
+            echo "Package manager: APK (OpenSSL backend)"
+            echo "Package signing: disabled for this CI artifact; verify SHA256 and use --allow-untrusted only after compatibility checks"
+            echo "IMPORTANT: These packages are built against X-WRT 26.10, not certified against the maintainer's older r33269 snapshot."
+            echo "Do not install on a different firmware release/package ABI without matching validation."
+            echo "This is a package-build artifact, not a stable release."
+          } > "$output/BUILD-INFO.txt"
+          (cd "$output" && sha256sum packages/* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$output" .
+
+      - name: Upload experimental APK/IPK package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+ .config; then
+            echo "SDK remained in IPK/OPKG mode; refusing to build."
+            exit 1
+          fi
 
           test "$(git -C feeds/packages rev-parse HEAD)" = "$feed_commit"
+
+          # Build the host APK utility used by package-pack.mk to assemble
+          # installable .apk archives in APK mode.
+          make package/system/apk/host/compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin" || {
+            echo "Host APK utility was not staged: $apk_bin"
+            exit 1
+          }
+          "$apk_bin" --version
+
+          make package/feeds/packages/golang/host/compile V=s -j2
+
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin" || {
+            echo "Pinned X-WRT Go 1.27 host compiler was not staged."
+            exit 1
+          }
+          "$go_bin" version
+
+      - name: Install the OpenLink package directories into the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SDK_ROOT/package/openlink-portal"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink-captive-portal"
+          cp -a "$GITHUB_WORKSPACE/openlink-portal/." "$SDK_ROOT/package/openlink-portal/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink/." "$SDK_ROOT/package/luci-app-openlink/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
+
+      - name: Prepare SDK Go host compiler and module cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin" || {
+            echo "Go 1.27 host compiler was not built in the pinned-feed preparation step."
+            exit 1
+          }
+          "$go_bin" version | grep -E '^go version go1\.27([.]| )' || {
+            echo "The staged compiler is not Go 1.27.x."
+            exit 1
+          }
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org,direct \
+            "$go_bin" mod download)
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" mod verify)
+
+      - name: Build Go backend package with SDK host toolchain
+        run: cd "$SDK_ROOT" && make package/openlink-portal/compile V=s -j2
+
+      - name: Build LuCI application package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
+
+      - name: Build convenience meta-package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
+
+      - name: Collect and inspect installable packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/openlink-xwrt-26.10-mt7620"
+          mkdir -p "$output/packages"
+          mapfile -t packages < <(find "$SDK_ROOT/bin/packages" -type f \( -name '*.apk' -o -name '*.ipk' \) | grep -E '/(openlink-portal|luci-app-openlink|luci-app-openlink-captive-portal)[_-].*\.(apk|ipk)$' | sort)
+          printf '%s\n' "${packages[@]}"
+          test "${#packages[@]}" -eq 3 || {
+            echo "Expected exactly three OpenLink package archives, found ${#packages[@]}."
+            exit 1
+          }
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *.apk) tar -tf "$package" >/dev/null ;;
+              *.ipk) ar t "$package" >/dev/null ;;
+              *) exit 1 ;;
+            esac
+            cp "$package" "$output/packages/"
+          done
+          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          {
+            echo "Build: Experimental X-WRT 26.10 package build"
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            echo "Target: ramips/mt7620"
+            echo "Architecture: mipsel_24kc"
+            echo "Compiler: GCC 15.3.0 / musl"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
+            echo "Backend package revision: 1.0-r20"
+            echo "LuCI package revision: 1.0-r24"
+            echo "Meta-package revision: 1.0-r1"
+            echo "Package manager: determined by the SDK .config and archive extensions"
+            echo "IMPORTANT: These packages are built against X-WRT 26.10, not certified against the maintainer's older r33269 snapshot."
+            echo "Do not install on a different firmware release/package ABI without matching validation."
+            echo "This is a package-build artifact, not a stable release."
+          } > "$output/BUILD-INFO.txt"
+          (cd "$output" && sha256sum packages/* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-26.10-mt7620-packages.tar.gz" -C "$output" .
+
+      - name: Upload experimental APK/IPK package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-ramips-mt7620-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-26.10-mt7620-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+ | sort)
+          printf '%s\n' "${packages[@]}"
+          test "${#packages[@]}" -eq 3 || {
+            echo "Expected exactly three OpenLink APK archives, found ${#packages[@]}."
+            find "$SDK_ROOT/bin/packages" -type f \( -name '*.apk' -o -name '*.ipk' \) -print
+            exit 1
+          }
+          for package in "${packages[@]}"; do
+            tar -tf "$package" >/dev/null
+            cp "$package" "$output/packages/"
+          done
+          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          {
+            echo "Build: Experimental X-WRT 26.10 package build"
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            echo "Target: ramips/mt7620"
+            echo "Architecture: mipsel_24kc"
+            echo "Compiler: GCC 15.3.0 / musl"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
+            echo "Backend package revision: 1.0-r20"
+            echo "LuCI package revision: 1.0-r24"
+            echo "Meta-package revision: 1.0-r1"
+            echo "Package manager: determined by the SDK .config and archive extensions"
+            echo "IMPORTANT: These packages are built against X-WRT 26.10, not certified against the maintainer's older r33269 snapshot."
+            echo "Do not install on a different firmware release/package ABI without matching validation."
+            echo "This is a package-build artifact, not a stable release."
+          } > "$output/BUILD-INFO.txt"
+          (cd "$output" && sha256sum packages/* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-26.10-mt7620-packages.tar.gz" -C "$output" .
+
+      - name: Upload experimental APK/IPK package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-ramips-mt7620-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-26.10-mt7620-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+ .config; then
+            echo "SDK remained in IPK/OPKG mode; refusing to build."
+            exit 1
+          fi
+
+          test "$(git -C feeds/packages rev-parse HEAD)" = "$feed_commit"
+
+          # Build the host APK utility used by package-pack.mk to assemble
+          # installable .apk archives in APK mode.
+          make package/system/apk/host/compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin" || {
+            echo "Host APK utility was not staged: $apk_bin"
+            exit 1
+          }
+          "$apk_bin" --version
+
           make package/feeds/packages/golang/host/compile V=s -j2
 
           go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"

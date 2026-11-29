@@ -4,6 +4,11 @@ PKG_VERSION:=1.0
 PKG_RELEASE:=1
 include $(INCLUDE_DIR)/package.mk
 
+# A meta-package has no build system or runtime files of its own.
+define Build/Compile
+	true
+endef
+
 define Package/luci-app-openlink-captive-portal
   SECTION:=net
   CATEGORY:=Network
