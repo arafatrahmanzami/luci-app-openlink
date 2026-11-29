@@ -507,15 +507,44 @@ openlink_cursor_proxy.apply = function(_, rollback)
         return false, "OpenLink Apply was blocked because unrelated UCI changes are pending"
     end
 
+    if m.openlink_r15_fast_apply then
+        -- CBI's apply_on_parse=false path commits every config in parsechain
+        -- and emits config.change for each one, even when it was untouched.
+        -- Commit only OpenLink's own policy/content package instead.
+        local changes, changes_error = openlink_base_cursor.changes(openlink_base_cursor)
+        if type(changes) ~= "table" then
+            m.openlink_r15_apply_success = false
+            m.openlink_r15_apply_error = changes_error or "Could not inspect pending UCI changes"
+            return false, m.openlink_r15_apply_error
+        end
+
+        for config, records in pairs(changes) do
+            if config ~= "openlink" and type(records) == "table" and #records > 0 then
+                m.openlink_r15_apply_success = false
+                m.openlink_r15_apply_error =
+                    "Refusing policy-only save because unrelated UCI changes are pending in " ..
+                    tostring(config)
+                return false, m.openlink_r15_apply_error
+            end
+        end
+
+        local pending = changes.openlink
+        if type(pending) == "table" and #pending > 0 then
+            local committed, commit_error =
+                openlink_base_cursor.commit(openlink_base_cursor, "openlink")
+            m.openlink_r15_apply_success = committed == true
+            m.openlink_r15_apply_error = commit_error
+            return committed, commit_error
+        end
+
+        m.openlink_r15_apply_success = true
+        m.openlink_r15_apply_error = nil
+        return true
+    end
+
     local result, err = openlink_base_cursor.apply(openlink_base_cursor, rollback)
     if rollback == true then
         m.openlink_r15_apply_token = type(result) == "string" and result or nil
-    else
-        -- Policy/theme-only updates are safe to commit without the global
-        -- checked-rollback snapshot. Capture the direct apply result so the
-        -- completion hook can report failures rather than assuming success.
-        m.openlink_r15_apply_success = result == true
-        m.openlink_r15_apply_error = err
     end
     return result, err
 end
@@ -1994,12 +2023,11 @@ m.on_before_commit = function(self)
     local requires_confirmation = action.structural == true or
         action.opennds == true or action.lifecycle == true
 
-    if requires_confirmation then
-        self.apply_on_parse = true
-    else
-        self.openlink_r15_fast_apply = true
-        self.apply_on_parse = false
-    end
+    -- Keep CBI's normal apply hook so it does not commit every package in
+    -- parsechain. The cursor proxy handles policy-only saves by committing
+    -- just the OpenLink package and skipping rpcd's global rollback snapshot.
+    self.apply_on_parse = true
+    self.openlink_r15_fast_apply = not requires_confirmation
 end
 
 -- CBI's on_after_apply hook runs even when uci:apply() fails. Never infer
