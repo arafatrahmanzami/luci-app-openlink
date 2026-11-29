@@ -411,7 +411,11 @@ func isLoopbackRequest(r *http.Request) bool {
 
 func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 	ndsDeauthHandlerWithFinalize(w, r, func(token string) error {
-		return finalizeVoucherNDSDeauth(token, newNftRuntime())
+		runtime := newNftRuntime()
+		if err := finalizeVoucherNDSDeauth(token, runtime); err != nil {
+			return err
+		}
+		return finalizeAccessNDSDeauth(token, runtime)
 	})
 }
 
