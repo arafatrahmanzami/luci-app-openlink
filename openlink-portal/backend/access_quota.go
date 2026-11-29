@@ -122,7 +122,7 @@ func prepareAccessQuotaMapping(
 		if err := runtime.removeClientMappingForQuota(cleanupCtx, ip, quotaName); err != nil {
 			// Do not delete a quota or mapping if this IP has already been
 			// reassigned to a different OpenLink session.
-			return fmt.Errorf("remove owned access quota mapping: %w", err)
+			return fmt.Errorf("remove access quota mapping (ownership check): %w", err)
 		}
 		if err := runtime.deleteAccessQuota(cleanupCtx, quotaName); err != nil {
 			return fmt.Errorf("delete access quota: %w", err)
@@ -530,7 +530,7 @@ func finalizeAccessNDSDeauth(sessionToken string, runtime *nftRuntime) error {
 		defer cancel()
 		if old.IP != "" {
 			if err := runtime.removeClientMappingForQuota(cleanupCtx, old.IP, old.QuotaName); err != nil {
-				return fmt.Errorf("remove owned access quota mapping: %w", err)
+				return fmt.Errorf("remove access quota mapping (ownership check): %w", err)
 			}
 		}
 		if old.QuotaName != "" && quotaExists {
