@@ -325,7 +325,7 @@ func TestAuthorizeNDSClientWithRetryVerifiesPreauthenticatedFailure(t *testing.T
 				return []byte("No"), nil
 			}
 			deauthCalls++
-			return []byte("Yes"), nil
+			return []byte("Client 192.0.2.10 deauthenticated.\n"), nil
 		},
 		func(string) (ndsClientInfo, error) { return client, nil },
 		func(time.Duration) {},
@@ -429,5 +429,34 @@ func TestAuthorizeNDSClientWithRetryRejectsDifferentClientIdentity(t *testing.T)
 	}
 	if deauthCalls != 1 {
 		t.Fatalf("deauth calls = %d, want 1", deauthCalls)
+	}
+}
+
+
+func TestNDSCTLDeauthSucceededUsesDeauthenticatedResponse(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   bool
+	}{
+		{name: "compact affirmative", output: "Yes", want: true},
+		{name: "formatted deauth affirmative", output: "Client 192.0.2.10 deauthenticated.\n", want: true},
+		{name: "not found", output: "Client 192.0.2.10 not found.\n", want: false},
+		{name: "auth sentence is not deauth", output: "Client 192.0.2.10 authenticated.\n", want: false},
+		{name: "negative response", output: "No", want: false},
+		{name: "empty response", output: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ndsctlDeauthSucceeded([]byte(tt.output)); got != tt.want {
+				t.Fatalf("ndsctlDeauthSucceeded(%q) = %v, want %v", tt.output, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNDSCTLAuthSucceededRejectsDeauthSentence(t *testing.T) {
+	if ndsctlAuthSucceeded([]byte("Client 192.0.2.10 deauthenticated.\n")) {
+		t.Fatal("deauth response was incorrectly accepted as an auth response")
 	}
 }
