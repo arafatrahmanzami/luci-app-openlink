@@ -51,15 +51,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f "$SDK_ROOT/.config"
-          grep -q '^CONFIG_TARGET_ramips=y' "$SDK_ROOT/.config"
-          grep -q '^CONFIG_TARGET_ramips_mt7620=y' "$SDK_ROOT/.config"
-          arch_packages="$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="\(.*\)"/\1/p' "$SDK_ROOT/.config")"
-          if [ "$arch_packages" != "mipsel_24kc" ]; then
-            echo "Unexpected SDK target package ABI: $arch_packages"
+          CONFIG_FILE="$SDK_ROOT/.config"
+          if [ ! -s "$CONFIG_FILE" ]; then
+            CONFIG_FILE="$(find "$SDK_ROOT" -maxdepth 3 -type f -name .config -print -quit || true)"
+          fi
+          if [ -z "$CONFIG_FILE" ] || [ ! -s "$CONFIG_FILE" ]; then
+            echo "No non-empty SDK .config file found below: $SDK_ROOT"
+            find "$SDK_ROOT" -maxdepth 3 -type f \( -name .config -o -name Config.buildinfo \) -print | head -40 || true
             exit 1
           fi
-          echo "Verified SDK target: ramips/mt7620, ABI mipsel_24kc."
+
+          echo "SDK root: $SDK_ROOT"
+          echo "SDK config: $CONFIG_FILE"
+          grep -E '^(CONFIG_TARGET_BOARD|CONFIG_TARGET_SUBTARGET|CONFIG_TARGET_ARCH_PACKAGES|CONFIG_TARGET_ramips=|CONFIG_TARGET_ramips_mt7620=|CONFIG_TARGET_ARCH_PACKAGES=)' "$CONFIG_FILE" || true
+
+          value() {
+            local key="$1"
+            sed -n -E "s/^\${key}=(.*)$/\1/p" "$CONFIG_FILE" | head -1 | tr -d '"'
+          }
+          BOARD="$(value CONFIG_TARGET_BOARD)"
+          SUBTARGET="$(value CONFIG_TARGET_SUBTARGET)"
+          ARCH="$(value CONFIG_TARGET_ARCH_PACKAGES)"
+
+          # Some X-WRT SDK exports retain the canonical target symbols but
+          # omit the human-readable BOARD/SUBTARGET assignments.
+          [ -n "$BOARD" ] || grep -q '^CONFIG_TARGET_ramips=y$' "$CONFIG_FILE" && BOARD="${BOARD:-ramips}"
+          [ -n "$SUBTARGET" ] || grep -q '^CONFIG_TARGET_ramips_mt7620=y$' "$CONFIG_FILE" && SUBTARGET="${SUBTARGET:-mt7620}"
+
+          echo "Resolved SDK target: board=$BOARD subtarget=$SUBTARGET arch=$ARCH"
+          [ "$BOARD" = "ramips" ] || { echo "Wrong SDK board: $BOARD"; exit 1; }
+          [ "$SUBTARGET" = "mt7620" ] || { echo "Wrong SDK subtarget: $SUBTARGET"; exit 1; }
+          [ "$ARCH" = "mipsel_24kc" ] || { echo "Wrong SDK package ABI: $ARCH (expected mipsel_24kc)"; exit 1; }
 
       - name: Install the OpenLink package directories into the SDK
         shell: bash
