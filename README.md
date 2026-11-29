@@ -155,6 +155,7 @@ The native LuCI application includes:
 - Authenticated administrator password update.
 - ACL-protected rpcd/Ucode integration.
 - Validated configuration changes with a checked apply/confirm/rollback workflow.
+- Five portal themes are selectable on the candidate branch: Default, Modern, Corporate, Music (visual theme; no audio asset), and Bangla Business. The Bangla Business theme supports editable business name, tagline, address, opening hours, and one-service-per-line lists.
 - Locally generated QR codes for the customer portal URL and administrator URL.
 
 The status view reads the current state when the tab is rendered; it does not run a continuous status-polling daemon.
@@ -341,6 +342,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Trial/pass data allowances:** there are currently no separate cumulative per-browser data-limit controls for Free Trial or Provider Contact Pass. Their authorization currently inherits OpenNDS quota defaults; per-voucher nftables data limits are a separate feature.
 - **Provider Pass renewal:** the existing baseline policies are once, daily, monthly, and yearly. The release-candidate branch adds configurable custom renewal intervals; these require final CI and router validation before a package release.
 - **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
+- **Bangla Business theme:** implemented on the release-candidate branch with escaped business/service fields. It is not part of the previously installed r19/r23 baseline and still requires browser/layout testing on the reference router before release.
 - **Feature verification:** a successful Go test run or package compilation does not replace router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
 These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
