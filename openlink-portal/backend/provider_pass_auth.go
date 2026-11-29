@@ -206,6 +206,14 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
+	dataLimitMB, err := deps.readInteger("provider_pass_data_limit", 32)
+	if err != nil || dataLimitMB < 0 || dataLimitMB > maxAccessDataLimitMB {
+		log.Printf("Invalid provider-pass data limit: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid provider-pass data limit configuration"})
+		return
+	}
+
 	policy, err := deps.readPolicy()
 	if err != nil || !validProviderPassRenewalPolicy(policy) {
 		log.Printf("Invalid provider-pass renewal policy: %v", err)
@@ -274,15 +282,38 @@ func providerPassStageHandlerWithDeps(
 	if deps.now != nil {
 		now = deps.now()
 	}
+	quotaTimestamp := now.UnixNano()
+	quotaName := ""
+	if dataLimitMB > 0 {
+		quotaName, err = nftProviderPassQuotaName(deviceHash, quotaTimestamp)
+		if err != nil {
+			writeTrialJSONResponse(w, http.StatusInternalServerError,
+				map[string]interface{}{"error": "Could not create provider-pass quota identity"})
+			return
+		}
+	}
+
 	authorized := false
-	err = deps.claim(deviceHash, policy, now, func() error {
+	var quotaRollback func() error
+	authorize := func() (AccessQuotaClaim, error) {
+		var quota AccessQuotaClaim
+		if dataLimitMB > 0 {
+			var prepareErr error
+			quota, quotaRollback, prepareErr = prepareAccessQuotaMapping(
+				deviceHash, client, quotaName, dataLimitMB,
+			)
+			if prepareErr != nil {
+				return AccessQuotaClaim{}, fmt.Errorf("prepare Provider Pass data quota: %w", prepareErr)
+			}
+		}
+
 		var output []byte
 		var commandErr error
 		for attempt := 1; attempt <= 3; attempt++ {
 			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
 			if commandErr == nil && ndsctlAuthSucceeded(output) {
 				authorized = true
-				return nil
+				return quota, nil
 			}
 
 			log.Printf("openNDS provider-pass auth attempt %d/3 failed: output=%q error=%v",
@@ -291,11 +322,31 @@ func providerPassStageHandlerWithDeps(
 				deps.sleep(time.Second)
 			}
 		}
-		return errors.New("openNDS did not confirm provider-pass authorization")
-	})
+		if quotaRollback != nil {
+			if rollbackErr := quotaRollback(); rollbackErr != nil {
+				log.Printf("Could not roll back failed Provider Pass data quota: %v", rollbackErr)
+			}
+			quotaRollback = nil
+		}
+		return AccessQuotaClaim{}, errors.New("openNDS did not confirm provider-pass authorization")
+	}
+
+	if dataLimitMB > 0 {
+		if deps.claimWithQuota == nil {
+			err = errors.New("Provider Pass data quota claim handler is unavailable")
+		} else {
+			err = deps.claimWithQuota(deviceHash, policy, now, authorize)
+		}
+	} else {
+		err = deps.claim(deviceHash, policy, now, func() error {
+			_, authorizeErr := authorize()
+			return authorizeErr
+		})
+	}
 
 	if err != nil {
-		if errors.Is(err, errProviderPassAlreadyClaimed) {
+		if errors.Is(err, errProviderPassAlreadyClaimed) ||
+			errors.Is(err, errProviderPassSessionCleanupPending) {
 			if authorized {
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
@@ -304,9 +355,18 @@ func providerPassStageHandlerWithDeps(
 					log.Printf("Could not revoke duplicate provider-pass authorization: output=%q error=%v",
 						strings.TrimSpace(string(output)), deauthErr)
 				}
+				if quotaRollback != nil {
+					if rollbackErr := quotaRollback(); rollbackErr != nil {
+						log.Printf("Could not roll back duplicate Provider Pass quota: %v", rollbackErr)
+					}
+				}
+			}
+			message := "This browser has already claimed a provider pass in the current renewal period"
+			if errors.Is(err, errProviderPassSessionCleanupPending) {
+				message = "The previous provider-pass session is still active or awaiting cleanup"
 			}
 			writeTrialJSONResponse(w, http.StatusConflict,
-				map[string]interface{}{"error": "This browser has already claimed a provider pass in the current renewal period"})
+				map[string]interface{}{"error": message})
 			return
 		}
 
@@ -315,6 +375,11 @@ func providerPassStageHandlerWithDeps(
 			if deauthErr != nil {
 				log.Printf("Could not revoke provider pass after claim persistence failure: output=%q error=%v",
 					strings.TrimSpace(string(output)), deauthErr)
+			}
+			if quotaRollback != nil {
+				if rollbackErr := quotaRollback(); rollbackErr != nil {
+					log.Printf("Could not roll back unrecorded Provider Pass quota: %v", rollbackErr)
+				}
 			}
 			log.Printf("Provider-pass authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,
