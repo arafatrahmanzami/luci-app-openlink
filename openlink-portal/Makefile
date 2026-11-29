@@ -67,12 +67,16 @@ define Package/openlink-portal/install
 	# Create persistent data directory for Go backend
 	$(INSTALL_DIR) $(1)/data
 
-	# Install web frontend
-	$(INSTALL_DIR) $(1)/www/voucher
-	$(CP) ./files/*.html $(1)/www/voucher/
-	$(CP) ./files/*.mp3 $(1)/www/voucher/
+	# Install the active OpenNDS FAS portal themes.
+	# The old standalone NoDogSplash root page/splash files are not part of this package.
 	$(INSTALL_DIR) $(1)/www/voucher/themes
 	$(CP) ./files/themes/*.html $(1)/www/voucher/themes/
+
+	# Background audio is optional. Do not fail package builds when no licensed
+	# audio asset is supplied; the current source intentionally ships no MP3.
+	if [ -s ./files/music.mp3 ]; then \
+		$(INSTALL_DATA) ./files/music.mp3 $(1)/www/voucher/music.mp3; \
+	fi
 
 	# Install the compiled React admin panel
 	$(INSTALL_DIR) $(1)/www/voucher/admin
