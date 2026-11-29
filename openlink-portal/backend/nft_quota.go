@@ -250,7 +250,7 @@ func buildNftQuotaBootstrapWithAccess(
 
 	for _, access := range accessQuotas {
 		fmt.Fprintf(&commands,
-			"add quota %s %s %s { until %d bytes used %d bytes; }\\n",
+			"add quota %s %s %s { until %d bytes used %d bytes; }\n",
 			openLinkQuotaFamily, openLinkQuotaTable, access.Name,
 			access.LimitBytes, access.UsedBytes,
 		)
