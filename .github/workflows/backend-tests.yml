@@ -1,35 +1,127 @@
-name: OpenLink backend tests
+name: OpenLink validation and MIPSLE smoke build
 
 on:
   push:
-    paths:
-      - 'openlink-portal/backend/**'
-      - '.github/workflows/backend-tests.yml'
   pull_request:
-    paths:
-      - 'openlink-portal/backend/**'
-      - '.github/workflows/backend-tests.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  go-tests:
-    runs-on: ubuntu-latest
+  validate:
+    name: Source checks and MIPSLE backend smoke build
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up the verified Go toolchain
+        uses: actions/setup-go@v7
         with:
           go-version: '1.27.3'
           cache: true
           cache-dependency-path: openlink-portal/backend/go.sum
-      - name: Check formatting
+
+      - name: Check Go formatting
         working-directory: openlink-portal/backend
-        run: test -z "$(gofmt -l .)"
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files"
+            exit 1
+          fi
+
       - name: Run unit and regression tests
         working-directory: openlink-portal/backend
         run: go test ./...
-      - name: Run vet
+
+      - name: Run Go vet
         working-directory: openlink-portal/backend
         run: go vet ./...
+
+      - name: Check shell script syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          checked = []
+          for path in sorted(p for p in pathlib.Path(".").rglob("*") if p.is_file()):
+              if ".git" in path.parts:
+                  continue
+              try:
+                  first = path.open("r", encoding="utf-8", errors="replace").readline().strip()
+              except OSError:
+                  continue
+              if not first.startswith("#!"):
+                  continue
+              if not any(token in first for token in ("/bin/sh", "env sh", "/bin/bash", "env bash")):
+                  continue
+              result = subprocess.run(["sh", "-n", str(path)], text=True, capture_output=True)
+              if result.returncode:
+                  print(f"Shell syntax error in {path}:")
+                  print(result.stdout, end="")
+                  print(result.stderr, end="")
+                  sys.exit(result.returncode)
+              checked.append(str(path))
+
+          print(f"Shell syntax checks passed for {len(checked)} scripts.")
+          PY
+
+      - name: Validate tracked JSON files
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          files = sorted(pathlib.Path(".").rglob("*.json"))
+          for path in files:
+              try:
+                  with path.open("r", encoding="utf-8") as source:
+                      json.load(source)
+              except Exception as exc:
+                  print(f"Invalid JSON: {path}: {exc}")
+                  sys.exit(1)
+
+          print(f"JSON validation passed for {len(files)} files.")
+          PY
+
+      - name: Cross-compile the MIPSLE backend smoke binary
+        working-directory: openlink-portal/backend
+        env:
+          GOOS: linux
+          GOARCH: mipsle
+          GOMIPS: softfloat
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          set -eu
+          output="$RUNNER_TEMP/openlink-mipsle"
+          mkdir -p "$output"
+          go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$output/voucher_server" .
+          file "$output/voucher_server"
+          sha256sum "$output/voucher_server" > "$output/SHA256SUMS"
+          {
+            echo "Artifact: OpenLink backend MIPSLE cross-compile smoke build"
+            echo "Commit: $GITHUB_SHA"
+            echo "Go: $(go version)"
+            echo "Target: linux/mipsle"
+            echo "ABI: GOMIPS=softfloat (mipsel_24kc)"
+            echo "CGO_ENABLED=0"
+            echo "Package status: NOT an APK/IPK; not a complete router installation package."
+            echo "Use the matching X-WRT SDK to build and validate installable packages."
+          } > "$output/BUILD-INFO.txt"
+
+      - name: Upload MIPSLE smoke-test artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-backend-mipsel_24kc-ci-smoke
+          path: |
+            ${{ runner.temp }}/openlink-mipsle/voucher_server
+            ${{ runner.temp }}/openlink-mipsle/SHA256SUMS
+            ${{ runner.temp }}/openlink-mipsle/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 14
