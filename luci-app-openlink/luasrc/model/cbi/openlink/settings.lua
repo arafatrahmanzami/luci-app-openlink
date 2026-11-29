@@ -508,38 +508,11 @@ openlink_cursor_proxy.apply = function(_, rollback)
     end
 
     if m.openlink_r15_fast_apply then
-        -- CBI's apply_on_parse=false path commits every config in parsechain
-        -- and emits config.change for each one, even when it was untouched.
-        -- Commit only OpenLink's own policy/content package instead.
-        local changes, changes_error = openlink_base_cursor.changes(openlink_base_cursor)
-        if type(changes) ~= "table" then
-            m.openlink_r15_apply_success = false
-            m.openlink_r15_apply_error = changes_error or "Could not inspect pending UCI changes"
-            return false, m.openlink_r15_apply_error
-        end
-
-        for config, records in pairs(changes) do
-            if config ~= "openlink" and type(records) == "table" and #records > 0 then
-                m.openlink_r15_apply_success = false
-                m.openlink_r15_apply_error =
-                    "Refusing policy-only save because unrelated UCI changes are pending in " ..
-                    tostring(config)
-                return false, m.openlink_r15_apply_error
-            end
-        end
-
-        local pending = changes.openlink
-        if type(pending) == "table" and #pending > 0 then
-            local committed, commit_error =
-                openlink_base_cursor.commit(openlink_base_cursor, "openlink")
-            m.openlink_r15_apply_success = committed == true
-            m.openlink_r15_apply_error = commit_error
-            return committed, commit_error
-        end
-
-        m.openlink_r15_apply_success = true
-        m.openlink_r15_apply_error = nil
-        return true
+        local committed, commit_error =
+            openlink_transaction.commit_policy_only(openlink_base_cursor)
+        m.openlink_r15_apply_success = committed == true
+        m.openlink_r15_apply_error = commit_error
+        return committed, commit_error
     end
 
     local result, err = openlink_base_cursor.apply(openlink_base_cursor, rollback)
@@ -2068,7 +2041,6 @@ m.on_after_apply = function(self)
         return
     end
 
-    local requires_confirmation = action.structural or action.opennds or action.lifecycle
     local is_pending, seconds, rollback_sid, rollback_token = self.uci:rollback_pending()
     local current_sid = dispatcher.context.authsession
 
@@ -2105,31 +2077,6 @@ m.on_after_apply = function(self)
         self.uci:rollback()
         self.message = translate(
             "OpenLink could not safely record rollback ownership; the router configuration was rolled back."
-        )
-        return
-    end
-
-    if not requires_confirmation then
-        -- Runtime policy/content and theme changes cannot disconnect the router.
-        -- Confirm them immediately to release rpcd's single global rollback slot.
-        local confirmed, confirm_error = self.uci:confirm(rollback_token)
-        if not confirmed then
-            self.uci:rollback()
-            self.message = translate("OpenLink settings could not be confirmed: ") ..
-                tostring(confirm_error or "unknown UCI error")
-            return
-        end
-
-        if record.action.theme then
-            local theme_ok, theme_error = openlink_sync_theme()
-            if not theme_ok then
-                self.message = theme_error
-                return
-            end
-        end
-
-        self.message = translate(
-            "OpenLink policy and content settings were saved without restarting network services."
         )
         return
     end
