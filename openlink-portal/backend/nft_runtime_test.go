@@ -547,36 +547,131 @@ func TestNftRuntimeReconcileRejectsInvalidBridge(t *testing.T) {
 	}
 }
 
-func TestEnsureClientMappingForQuotaUsesAtomicDestroyAndAdd(t *testing.T) {
-	name := "olt_" + strings.Repeat("a", 64)
+func testNftClientQuotaMap(name, ip string) []byte {
+	elements := "[]"
+	if ip != "" {
+		elements = fmt.Sprintf("[[%q,%q]]", ip, name)
+	}
+	return []byte(fmt.Sprintf(
+		`{"nftables":[{"map":{"family":"inet","table":"openlink_quota","name":"client_quota","elem":%s}}]}`,
+		elements,
+	))
+}
+
+func testNftAccessQuotaResponses(name, mappedIP, mappedName string) []nftFakeResponse {
 	quotaList := []byte(fmt.Sprintf(
 		`{"nftables":[{"quota":{"family":"inet","table":"openlink_quota","name":%q,"bytes":25000000,"used":4096,"inv":false}}]}`,
 		name,
 	))
 	tableList := []byte(`{"nftables":[{"table":{"family":"inet","name":"openlink_quota"}}]}`)
-	fake := &nftFakeRunner{responses: []nftFakeResponse{
+	mapList := testNftClientQuotaMap(mappedName, mappedIP)
+	return []nftFakeResponse{
 		{output: tableList},
 		{output: quotaList},
+		{output: mapList},
 		{output: nil},
-	}}
+	}
+}
+
+func TestEnsureClientMappingForQuotaAddsOnlyMissingMapEntry(t *testing.T) {
+	name := "olt_" + strings.Repeat("a", 64)
+	fake := &nftFakeRunner{responses: testNftAccessQuotaResponses(name, "", "")}
 	runtime := newNftRuntimeWithRunner(fake)
 	if err := runtime.ensureClientMappingForQuota(
 		context.Background(), "192.0.2.10", name,
 	); err != nil {
 		t.Fatalf("ensure client mapping: %v", err)
 	}
-	if len(fake.calls) != 3 {
-		t.Fatalf("got %d nft calls, want inspect plus one atomic mapping batch", len(fake.calls))
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft calls, want table/quota/map inspection plus one atomic update", len(fake.calls))
 	}
-	batch := string(fake.calls[2].input)
+	batch := string(fake.calls[3].input)
 	for _, required := range []string{
-		"destroy element inet openlink_quota client_quota { 192.0.2.10 }",
+		"add element inet openlink_quota client_quota { 192.0.2.10 : \\"" + name + "\\" }",
 		"destroy element inet openlink_quota clients { 192.0.2.10 }",
-		"add element inet openlink_quota client_quota { 192.0.2.10 : \"" + name + "\" }",
 		"add element inet openlink_quota clients { 192.0.2.10 }",
 	} {
 		if !strings.Contains(batch, required) {
-			t.Errorf("atomic mapping batch missing %q:\n%s", required, batch)
+			t.Errorf("mapping batch missing %q:\\n%s", required, batch)
 		}
+	}
+	if strings.Contains(batch, "destroy element inet openlink_quota client_quota") {
+		t.Fatalf("mapping update unnecessarily destroyed the ownership map entry:\\n%s", batch)
+	}
+}
+
+func TestEnsureClientMappingForQuotaLeavesSameOwnerMapEntryUntouched(t *testing.T) {
+	name := "olt_" + strings.Repeat("b", 64)
+	fake := &nftFakeRunner{responses: testNftAccessQuotaResponses(name, "192.0.2.10", name)}
+	runtime := newNftRuntimeWithRunner(fake)
+	if err := runtime.ensureClientMappingForQuota(
+		context.Background(), "192.0.2.10", name,
+	); err != nil {
+		t.Fatalf("ensure existing same-owner mapping: %v", err)
+	}
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft calls, want 4", len(fake.calls))
+	}
+	batch := string(fake.calls[3].input)
+	if strings.Contains(batch, "client_quota") {
+		t.Fatalf("same-owner map entry should not be changed:\\n%s", batch)
+	}
+	if !strings.Contains(batch, "destroy element inet openlink_quota clients { 192.0.2.10 }") ||
+		!strings.Contains(batch, "add element inet openlink_quota clients { 192.0.2.10 }") {
+		t.Fatalf("clients set was not reconciled idempotently:\\n%s", batch)
+	}
+}
+
+func TestEnsureClientMappingForQuotaRefusesDifferentOwner(t *testing.T) {
+	name := "olt_" + strings.Repeat("c", 64)
+	other := "olq_7"
+	fake := &nftFakeRunner{responses: testNftAccessQuotaResponses(name, "192.0.2.10", other)}
+	runtime := newNftRuntimeWithRunner(fake)
+	err := runtime.ensureClientMappingForQuota(
+		context.Background(), "192.0.2.10", name,
+	)
+	if err == nil || !strings.Contains(err.Error(), "refusing to replace") {
+		t.Fatalf("got %v, want different-owner refusal", err)
+	}
+	if len(fake.calls) != 3 {
+		t.Fatalf("different-owner refusal should not run an nft mutation, calls=%d", len(fake.calls))
+	}
+}
+
+func TestRemoveClientMappingForQuotaRefusesDifferentOwner(t *testing.T) {
+	name := "olt_" + strings.Repeat("d", 64)
+	other := "olq_9"
+	mapList := testNftClientQuotaMap(other, "192.0.2.10")
+	fake := &nftFakeRunner{responses: []nftFakeResponse{{output: mapList}}}
+	runtime := newNftRuntimeWithRunner(fake)
+	err := runtime.removeClientMappingForQuota(
+		context.Background(), "192.0.2.10", name,
+	)
+	if err == nil || !strings.Contains(err.Error(), "refusing to remove another session") {
+		t.Fatalf("got %v, want different-owner removal refusal", err)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("different-owner removal must not run mutation, calls=%d", len(fake.calls))
+	}
+}
+
+func TestRemoveClientMappingForQuotaRemovesSameOwner(t *testing.T) {
+	name := "olt_" + strings.Repeat("e", 64)
+	mapList := testNftClientQuotaMap(name, "192.0.2.10")
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		{output: mapList},
+		{output: nil},
+	}}
+	runtime := newNftRuntimeWithRunner(fake)
+	if err := runtime.removeClientMappingForQuota(
+		context.Background(), "192.0.2.10", name,
+	); err != nil {
+		t.Fatalf("remove same-owner mapping: %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("got %d calls, want map inspection and cleanup", len(fake.calls))
+	}
+	if !strings.Contains(string(fake.calls[1].input), "destroy element inet openlink_quota client_quota { 192.0.2.10 }") {
+		t.Fatalf("same-owner mapping was not removed: %s", fake.calls[1].input)
 	}
 }
