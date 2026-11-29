@@ -46,9 +46,9 @@ Before changing cleanup code, compare the sanitized output of uci show firewall 
 
 The theme markup exists, but the repository's music.mp3 was checked and contains placeholder text, not playable MP3 audio. Do not package or advertise it as music. A valid, licensed audio file must be supplied and verified before audio playback can be called functional.
 
-## 4. Provider Contact Pass renewal
+## 4. Provider Contact Pass renewal and data allowance
 
-**Status: candidate implementation added and CI-validated; router validation pending.**
+**Status: candidate implementation added; CI and router validation pending.**
 
 The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Candidate r20 implements a separate combined upload+download data allowance for each successful Provider Pass renewal cycle. Both access-method quota counters are enforced in nftables without polling; exhaustion blocks further packets but is not itself an OpenNDS deauthentication signal.
 
