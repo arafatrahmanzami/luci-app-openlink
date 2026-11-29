@@ -418,3 +418,114 @@ func TestFinalizeAccessNDSDeauthPersistsUsageAndClearsBindingAfterNftCleanup(t *
 		}
 	}
 }
+
+
+func TestUpdateAccessQuotaSessionBindingPersistsNewTrialAddress(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+	hash := strings.Repeat("a", 64)
+	quotaName, err := nftTrialQuotaName(hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeTrialClaimsCache = []FreeTrialClaim{{
+		DeviceHash: hash,
+		ClaimedAt:  time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB:  25,
+			IP:           "192.0.2.10",
+			MAC:          "02:00:00:00:00:10",
+			SessionToken: "valid-token-123",
+			QuotaName:    quotaName,
+		},
+	}}
+	if err := saveFreeTrialClaimsLocked(); err != nil {
+		t.Fatalf("save initial trial claim: %v", err)
+	}
+
+	oldIP, err := updateAccessQuotaSessionBinding("trial", 0, "valid-token-123", ndsClientInfo{
+		Token: "valid-token-123",
+		IP:    "192.0.2.20",
+		MAC:   "02:00:00:00:00:10",
+		State: ndsStateAuthenticated,
+	})
+	if err != nil {
+		t.Fatalf("update trial session address: %v", err)
+	}
+	if oldIP != "192.0.2.10" {
+		t.Fatalf("old IP = %q, want 192.0.2.10", oldIP)
+	}
+	if freeTrialClaimsCache[0].IP != "192.0.2.20" ||
+		freeTrialClaimsCache[0].MAC != "02:00:00:00:00:10" ||
+		freeTrialClaimsCache[0].QuotaName != quotaName ||
+		freeTrialClaimsCache[0].DataLimitMB != 25 {
+		t.Fatalf("trial quota binding changed unexpectedly: %#v", freeTrialClaimsCache[0].AccessQuotaClaim)
+	}
+	loaded, err := loadFreeTrialClaims(freeTrialClaimsPath)
+	if err != nil || len(loaded) != 1 || loaded[0].IP != "192.0.2.20" {
+		t.Fatalf("reloaded trial claim = %#v, err=%v", loaded, err)
+	}
+}
+
+func TestUpdateAccessQuotaSessionBindingPersistsNewProviderPassAddress(t *testing.T) {
+	isolateProviderPassDatabase(t)
+	hash := strings.Repeat("b", 64)
+	quotaName, err := nftProviderPassQuotaName(hash, 123456789)
+	if err != nil {
+		t.Fatal(err)
+	}
+	providerPassClaimsCache = []ProviderPassClaim{{
+		DeviceHash: hash,
+		ClaimedAt:  time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB:  50,
+			IP:           "192.0.2.11",
+			MAC:          "02:00:00:00:00:11",
+			SessionToken: "valid-token-456",
+			QuotaName:    quotaName,
+		},
+	}}
+	if err := saveProviderPassClaimsLocked(); err != nil {
+		t.Fatalf("save initial provider-pass claim: %v", err)
+	}
+
+	oldIP, err := updateAccessQuotaSessionBinding("provider-pass", 0, "valid-token-456", ndsClientInfo{
+		Token: "valid-token-456",
+		IP:    "192.0.2.21",
+		MAC:   "02:00:00:00:00:11",
+		State: ndsStateAuthenticated,
+	})
+	if err != nil {
+		t.Fatalf("update Provider Pass session address: %v", err)
+	}
+	if oldIP != "192.0.2.11" {
+		t.Fatalf("old IP = %q, want 192.0.2.11", oldIP)
+	}
+	loaded, err := loadProviderPassClaims(providerPassClaimsPath)
+	if err != nil || len(loaded) != 1 || loaded[0].IP != "192.0.2.21" {
+		t.Fatalf("reloaded Provider Pass claim = %#v, err=%v", loaded, err)
+	}
+}
+
+func TestUpdateAccessQuotaSessionBindingRejectsUnverifiedClient(t *testing.T) {
+	isolateFreeTrialDatabase(t)
+	hash := strings.Repeat("c", 64)
+	quotaName, _ := nftTrialQuotaName(hash)
+	freeTrialClaimsCache = []FreeTrialClaim{{
+		DeviceHash: hash,
+		ClaimedAt:  time.Now().UTC(),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB: 1, IP: "192.0.2.12", MAC: "02:00:00:00:00:12",
+			SessionToken: "valid-token-789", QuotaName: quotaName,
+		},
+	}}
+	_, err := updateAccessQuotaSessionBinding("trial", 0, "valid-token-789", ndsClientInfo{
+		Token: "valid-token-789", IP: "192.0.2.22",
+		MAC: "02:00:00:00:00:12", State: ndsStatePreauthenticated,
+	})
+	if err == nil {
+		t.Fatal("preauthenticated OpenNDS client was allowed to update an active quota binding")
+	}
+	if freeTrialClaimsCache[0].IP != "192.0.2.12" {
+		t.Fatalf("unverified client changed persisted IP: %s", freeTrialClaimsCache[0].IP)
+	}
+}
