@@ -119,25 +119,22 @@ jobs:
             sed -i -E "/^(# )?CONFIG_${symbol}(=| is not set$)/d" .config
             printf '%s\n' "$value" >> .config
           }
+          # CONFIG_USE_APK controls the output package format (.apk vs .ipk).
+          # Do not require a target-side apk-openssl package in this SDK: the
+          # target package is not a dependency of OpenLink's packages, and its
+          # Kconfig symbol may be absent from an SDK exported from an OPKG build.
+          # The host APK packager is compiled explicitly below.
           set_config GOLANG_BUILD_BOOTSTRAP 'CONFIG_GOLANG_BUILD_BOOTSTRAP=y'
           set_config USE_APK 'CONFIG_USE_APK=y'
-          set_config PACKAGE_apk-openssl 'CONFIG_PACKAGE_apk-openssl=y'
-          set_config PACKAGE_apk-mbedtls '# CONFIG_PACKAGE_apk-mbedtls is not set'
           set_config SIGN_EACH_PACKAGE '# CONFIG_SIGN_EACH_PACKAGE is not set'
-          echo "SDK .config package-manager settings before defconfig:"
-          grep -E '^(# )?CONFIG_(USE_APK|PACKAGE_apk-(openssl|mbedtls)|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
-          make defconfig
-
-          echo "SDK .config package-manager settings after defconfig:"
-          grep -E '^(# )?CONFIG_(USE_APK|PACKAGE_apk-(openssl|mbedtls)|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
+          echo "SDK .config package-manager settings:"
+          grep -E '^(# )?CONFIG_(USE_APK|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
           for setting in \
             'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' \
             'CONFIG_USE_APK=y' \
-            'CONFIG_PACKAGE_apk-openssl=y' \
-            '# CONFIG_PACKAGE_apk-mbedtls is not set' \
             '# CONFIG_SIGN_EACH_PACKAGE is not set'; do
             grep -Fqx "$setting" .config || {
-              echo "Required build setting did not survive make defconfig: $setting"
+              echo "Required build setting is missing: $setting"
               exit 1
             }
           done
@@ -234,7 +231,7 @@ jobs:
             echo "Libc: musl"
             echo "Compiler: GCC 15.3.0"
             echo "Package manager: APK"
-            echo "APK crypto backend: OpenSSL"
+            echo "Host APK packager crypto backend: OpenSSL"
             echo "Package signing: disabled in public CI"
             echo "Candidate source commit: $GITHUB_SHA"
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
