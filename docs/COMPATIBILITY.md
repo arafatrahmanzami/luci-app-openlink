@@ -202,3 +202,27 @@ Signed APK SHA-256 values:
 - `luci-app-openlink-captive-portal-1.0-r3.apk`: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
 
 This establishes that the three signed candidate files are cryptographically verifiable using the exact public key installed on the MIR3. It does not yet establish dependency solver success, correct package replacement/removal behavior, free-space safety under a real transaction, or application runtime correctness. No signed package has been installed or copied to the router. No router feed was refreshed; no service was restarted.
+
+
+## Signed package copies: exact hashes and signature verification (2026-11-30 21:21 +06)
+
+The three candidate APK copies were signed locally by the user on the Linux desktop using X-WRT host apk-tools 3.0.5 and the private key whose public half matches the MIR3's installed `/etc/apk/keys/public-key.pem`.
+
+The signing script:
+- Revalidated the complete internal unsigned-bundle manifest.
+- Revalidated all three unsigned APK input SHA-256 digests against the independently audited artifact values.
+- Rechecked local public/private key correspondence against router fingerprint `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`.
+- Confirmed all original candidate APKs had zero signature blocks before signing.
+- Copied originals into a separate `signed/` directory and signed those copies; the unsigned originals and outer ZIP were preserved.
+- Verified each signed APK using strict `apk verify`, with `--keys-dir` pointing to an isolated directory containing only the router-matching public key. No `--allow-untrusted` was used for verification.
+- Confirmed exactly one signature block in each signed APK.
+
+All three signature verifications returned `OK`.
+
+| Signed candidate | SHA-256 |
+|---|---|
+| `openlink-portal-1.0-r21.apk` | `bcf98f54adc168af7066c79cf38b043495121430ab7badcc30a833ca1eb7c5c4` |
+| `luci-app-openlink-1.0-r25.apk` | `db5acb46bd9aa682b19463967a1e9ada44a7a65fd6e7b041816c9927a61a9a31` |
+| `luci-app-openlink-captive-portal-1.0-r3.apk` | `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0` |
+
+Signed copies are stored locally under `~/Downloads/openlink-candidate-unsigned-audit-20261130/signed/`. The signed copies have not been transferred to the router. This is offline cryptographic verification, not an APK dependency transaction test or runtime installation test.
