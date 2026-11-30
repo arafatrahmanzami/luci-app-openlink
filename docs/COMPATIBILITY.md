@@ -11,9 +11,11 @@
 | Target | `ramips/mt7620` |
 | Target package ABI in release and installed package records | `mipsel_24kc` |
 | `apk --version` | `apk-tools 3.0.5` |
-| `apk --print-arch` | `mipsel` (the installed package records and `/etc/apk/arch` show `mipsel_24kc`; retain the output discrepancy for follow-up) |
+| `apk --print-arch` | `mipsel` (differs from `/etc/apk/arch` and installed package architecture metadata) |
 | APK architecture priority | `/etc/apk/arch`: `mipsel_24kc` |
-| Installed APK package variant | `apk-openssl 3.0.5-r4` (only this variant appeared in the installed-package listing) |
+| Installed APK package variant | `apk-openssl 3.0.5-r4` |
+| Installed keyring package | `openwrt-keyring 2025.12.10~f0670054-r1` |
+| Configured repositories | OpenWrt snapshot feeds at `downloads.openwrt.org`, target `ramips/mt7620`, package architecture `mipsel_24kc` |
 | Currently installed OpenLink packages | backend `1.0-r19`, LuCI `1.0-r23` |
 | Installed OpenNDS | `11.2.0-r1` |
 | Installed nftables JSON package | `nftables-json 1.1.7-r1` |
@@ -51,7 +53,7 @@ The current inventory shows the candidate's required dependency providers alread
 
 The candidate LuCI APK requires backend `openlink-portal >= 1.0-r21`; the router currently has backend r19 and LuCI r23. These two OpenLink packages must be upgraded together so the new LuCI dependency is satisfied. The convenience meta-package is architecture-independent (`noarch`); the backend and LuCI app are `mipsel_24kc`.
 
-The candidate packages' reported installed sizes total about 8.58 MiB. The router showed 27.1 MiB free in overlay at inventory time. Because the router already has older OpenLink versions installed, the net storage increase should be smaller than the full candidate installed-size total, but package-manager transaction headroom and actual file replacement have not yet been tested.
+The candidate packages' reported installed sizes total about 8.58 MiB. The router showed 27.1 MiB free in overlay at inventory time. Because the router already has older OpenLink versions installed, the net storage increase should be smaller than the full candidate installed-size total, but package-manager transaction headroom and actual file replacement have not yet been tested. `/etc/apk/arch` matches `mipsel_24kc`; `apk --print-arch` nevertheless outputs `mipsel`, a discrepancy retained for follow-up.
 
 ## Verified historical baseline
 
@@ -69,19 +71,21 @@ The current candidate source head is `b67cf0b95d6a3f594850655d4ecab0be0f0212bf`.
 
 ## APK trust and backup coverage (read-only follow-up)
 
-- `/etc/apk/arch` contains `mipsel_24kc`; `apk --print-arch` still prints `mipsel`. Installed package records use `mipsel_24kc`, so the configured architecture-priority entry matches the candidate ABI. Keep the differing `--print-arch` output documented rather than assuming it is interchangeable with the priority file.
-- `apk list -I` shows `apk-openssl 3.0.5-r4` installed. It does not show `apk-mbedtls` as installed. `apk info -a apk-mbedtls` returning package metadata is not evidence that the mbedTLS variant is installed.
-- The read-only `find /etc/apk/keys ... -type f` command returned no filenames. Because errors were redirected and directory metadata was not checked, this does **not** yet prove whether the directory is absent, empty, or whether another key path is configured. Repository source files were not included in this inventory.
-- `/data` reports 52.0 KiB total, but the depth-1 regular-file listing returned no files. Its nested contents, mount status and symlink status remain unknown; do not infer that there is no persistent OpenLink data.
-- `sysupgrade -l` includes `/etc/config/openlink` and `/etc/config/opennds` plus many other configuration and credential-bearing paths, but no `/data` path appears in the supplied list. If voucher, trial, provider-pass or other OpenLink state is stored under `/data`, it needs a separate backup or an explicitly verified inclusion rule.
-- `sysupgrade -l` is an inclusion listing, not a completed backup. No backup archive has been created, copied off-device or checksum-verified. Treat any eventual archive as sensitive because the include list contains credentials and SSH host keys; do not upload it to public issues or chats.
+- `/etc/apk/arch` contains `mipsel_24kc`; `apk --print-arch` still prints `mipsel`. Installed package records and the candidate package metadata use `mipsel_24kc`, which matches the configured architecture-priority entry.
+- Installed variants include `apk-openssl 3.0.5-r4` and `openwrt-keyring 2025.12.10~f0670054-r1`. `apk-mbedtls` does not appear in the installed-package listing; an `apk info -a` metadata lookup is not evidence it is installed.
+- `/etc/apk/keys` exists. The earlier `find ... -printf` output was empty, but that is not a reliable directory inventory on this BusyBox shell because `-printf` is not supported by all BusyBox `find` builds and errors were suppressed. Key filenames and keyring package file ownership still need a portable `ls` / `apk info -L` inspection.
+- `/etc/apk/repositories.d/distfeeds.list` points to OpenWrt snapshot feeds at `downloads.openwrt.org`: the `ramips/mt7620` target feed and `mipsel_24kc` base, LuCI, packages, routing, telephony and video feeds. `customfeeds.list` contains only its example comment. No feed refresh or package transaction was performed.
+- `/data` contains live OpenLink state files (voucher database, trial claims, provider-pass claims, settings and historical backup/pre-test files); `du` reports 52.0 KiB. `/data` is on the root overlay and is not a separate mount.
+- The prior `find ... -printf` output must not be interpreted as an empty `/data` directory. `ls -la /data` and `du -ah /data` confirm files are present. The supplied `sysupgrade -l` output includes `/etc/config/openlink` and `/etc/config/opennds`, but does not list `/data`; archive `/data` separately from the sysupgrade configuration backup.
+- Existing `voucher.json` and some `.bak` files are mode `0644`; the other live JSON files shown are mode `0600`. Candidate code forces private mode on JSON writes, but no router file has been changed as part of this audit.
+- No backup has yet been created, transferred off-device or checksum-verified. Treat the sysupgrade archive as sensitive because its include list contains credentials and SSH host keys; keep both archives private.
 
 ## Not yet approved for installation
 
 - The public CI artifact is **unsigned**. The local extraction test used `--allow-untrusted` only for inspection. No trusted signature was created or verified against this router's APK key store.
-- The architecture-priority entry and installed APK variant have now been inventoried. Repository source configuration and actual trust-key directory state remain unconfirmed; no trusted candidate signature has been verified.
+- The architecture-priority entry, installed APK variant, installed keyring package and repository sources have been inventoried. Actual key filenames and keyring file ownership still need a portable listing; no trusted candidate signature has been verified.
 - No dependency solver transaction/dry-run has been executed against the router.
-- No complete backup of configuration and persistent OpenLink/OpenNDS data has yet been created, copied off-device and verified. `/data` is not present in the reported `sysupgrade -l` list and its nested contents still need a name/size-only inventory.
+- No complete backup of configuration and persistent OpenLink/OpenNDS data has yet been created, copied off-device and verified. `/data` contains the live state files and is absent from the reported `sysupgrade -l` list, so it needs a separate archive.
 - The router has not been modified by this audit. No candidate package has been installed.
 
 Before any installation, record the exact firmware, target/profile, ABI, libc, APK package variant/revision, repository configuration, trusted keys, OpenNDS version and available overlay. Back up configuration and persistent data, transfer the backups off-device, and verify their checksums. Then validate package trust and the actual dependency resolution. Only after those gates should fresh-install/upgrade/rollback/recovery and runtime testing be considered.
