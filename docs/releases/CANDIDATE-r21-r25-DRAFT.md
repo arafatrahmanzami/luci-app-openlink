@@ -23,7 +23,7 @@ The candidate has passed:
 - Linux MIPSLE soft-float Go backend cross-compilation.
 - CI artifact upload.
 
-The candidate has an experimental X-WRT 26.10 SDK APK build for all three packages. The APK artifact is unsigned and was built with APK tools 3.0.5; it is not certified against the reported X-WRT r33269 firmware and must not be installed on that router. The separate MIPSLE smoke artifact remains non-installable.
+An earlier experimental X-WRT 26.10 artifact exists for superseded backend r20 / LuCI r24 revisions; it does not contain the current r21 / r25 / r3 package set. GitHub Actions is rebuilding the exact current revisions with APK tools 3.0.5-r4 and will then attempt metadata inspection and extraction with a separately rebuilt APK 3.0.2-r5 reader from the reported X-WRT source commit `89f57d48f945579fd45566240113be04f9431467` and its eight target-specific patches. The current candidate artifact is not yet available. Even a passing parser test will not replace a signed package, exact repository/dependency verification, or router runtime testing.
 
 ## Highlights
 
