@@ -250,3 +250,17 @@ On-router SHA-256 values match the desktop signed-file digests exactly:
 - meta r3: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
 
 After staging, `/tmp` reported 32.6 MiB free (59.0 MiB total). The candidate packages have not been installed. No feed refresh, upgrade, or service restart has run. The next step is to run `apk verify` on each staged local file against the router's default trusted key directory, then a simulation-only `apk add --simulate --upgrade` for all three local APKs with `--network=false` and no untrusted override. The simulation must be treated as dependency/transaction-plan evidence only, not runtime or actual extraction-space proof.
+
+
+## Router-side signature verification passed; simulation flag syntax corrected (2026-12-01)
+
+The MIR3 verified all three staged signed APKs using its normal `/etc/apk/keys` trust directory. Each returned `OK`:
+- `luci-app-openlink-1.0-r25.apk`
+- `luci-app-openlink-captive-portal-1.0-r3.apk`
+- `openlink-portal-1.0-r21.apk`
+
+The first attempted offline simulation used `--network=false` and `--cache=false`; APK 3.0.5 rejected `false` as an invalid BOOL argument during command-line parsing. No simulation or package transaction began. This did not modify the router.
+
+APK boolean arguments require `yes` or `no`; `--no-network` is the documented alias for `--network=no`. The corrected simulation-only command omits the unnecessary cache toggle and uses:
+`apk --no-network --keys-dir /etc/apk/keys add --simulate --upgrade <three local APK files>`.
+It retains strict signature checking, does not permit untrusted packages, and does not access the network. No package installation has been performed.
