@@ -226,3 +226,15 @@ All three signature verifications returned `OK`.
 | `luci-app-openlink-captive-portal-1.0-r3.apk` | `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0` |
 
 Signed copies are stored locally under `~/Downloads/openlink-candidate-unsigned-audit-20261130/signed/`. The signed copies have not been transferred to the router. This is offline cryptographic verification, not an APK dependency transaction test or runtime installation test.
+
+
+## Router APK simulation capability confirmed (2026-12-01)
+
+Read-only command output from the MIR3 confirms:
+- Installed APK tools: `apk-tools 3.0.5`, compiled for MIPS little-endian.
+- `apk add --help` exposes `--simulate[=BOOL]` / `-s`; it was not listed by the global-help grep because this is an add/commit option.
+- The installed packages remain backend `openlink-portal 1.0-r19` and LuCI `luci-app-openlink 1.0-r23`; the convenience meta-package does not appear in the installed package listing.
+- `/tmp` has 35.6 MiB free; overlay has 27.1 MiB free at this check.
+- This output was help, `df`, and installed-package inventory only. No feed refresh, add/upgrade, installation simulation, package transfer, or service restart occurred.
+
+The next proposed step is to stage only the three desktop-signed APK copies under a root-only temporary directory in router `/tmp`, verify their SHA-256 on-device, then run `apk add --simulate` with network disabled and normal trusted-key verification. This would not install packages or change the persistent overlay. The simulation will show dependency/upgrade planning but is not a substitute for real extraction-space measurement or runtime/rollback testing.
