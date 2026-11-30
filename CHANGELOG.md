@@ -7,8 +7,10 @@
 - Added quota/session lifecycle handling: map the verified OpenNDS client before authorization, persist the kernel counter on deauthentication, preserve counters on renewal/restart, and fail closed when an active quota counter has disappeared.
 - Added bounded 3-second ndsctl command execution for Trial and Provider Pass handlers.
 - Corrected the admin dashboard live-client statistic to query OpenNDS once per authenticated dashboard request, count actual `Authenticated` clients (including Trial and Provider Pass sessions), and display unavailable rather than a fabricated count on query failure; regression tests cover parsing and API behavior.
-- Candidate package revisions are now backend 1.0-r20, LuCI 1.0-r24, and convenience meta-package 1.0-r1. The candidate has passed backend CI and MIPSLE smoke cross-compilation; matching X-WRT APK/IPK builds and router validation remain pending.
+- Candidate package revisions are now backend 1.0-r21, LuCI 1.0-r25, and convenience meta-package 1.0-r3. Source CI and an experimental X-WRT 26.10 APK build pass; the packages remain unsigned and are not certified against the previously reported r33269 firmware.
 - Data quota exhaustion drops further client traffic at nftables. It does not guarantee immediate OpenNDS deauthentication or an instant portal re-prompt.
+- Voucher database writes now force private `0600` permissions, including when an existing file was more permissive; a regression test covers that path.
+- Package metadata now declares project URLs, license identifiers and maintainer fields; the convenience meta-package sets `PKGARCH:=all` after the package framework include so the setting is retained.
 - Added a Bangla Business customer portal theme with editable business name, tagline, address, opening hours, and HTML-escaped service list; the existing voucher, trial, and provider-pass FAS flows are retained.
 
 - Expanded repository documentation and added explicit runtime issue triage and release acceptance gates.
