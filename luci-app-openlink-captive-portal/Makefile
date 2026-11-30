@@ -1,9 +1,14 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-openlink-captive-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=2
-PKGARCH:=all
+PKG_RELEASE:=3
+PKG_LICENSE:=GPL-3.0-only
+PKG_URL:=https://github.com/arafatrahmanzami/luci-app-openlink
+PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
+
+# Set after package.mk: package-defaults.mk otherwise replaces PKGARCH.
+PKGARCH:=all
 
 # This convenience package contains no source code; it only pulls in the
 # backend, LuCI app, and OpenNDS dependencies.
