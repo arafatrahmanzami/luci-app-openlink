@@ -413,7 +413,9 @@ func writeJSONAtomic(path string, value interface{}, forcedMode ...os.FileMode) 
 
 // The following persistence helpers require the caller to hold dataMutex.
 func saveVouchersLocked() error {
-	return writeJSONAtomic(voucherDBPath, vouchersCache)
+	// Voucher records contain redeemable codes and device/session metadata.
+	// Keep them private from unprivileged local users on every write or migration.
+	return writeJSONAtomic(voucherDBPath, vouchersCache, 0600)
 }
 
 func saveSettingsLocked() error {
