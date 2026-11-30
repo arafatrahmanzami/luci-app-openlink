@@ -10,7 +10,7 @@
 
 | Firmware/build | Target | Architecture/ABI | Package revisions | Runtime verification |
 |---|---|---|---|---|
-| Experimental X-WRT 26.10 SDK APK build; not a firmware match for the reported r33269 baseline | Intended X-WRT `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r21, LuCI r25, meta r3 (`all` intended; verify generated APK metadata) | All three APKs built and extracted by the pinned 26.10 APK 3.0.5 host tool; unsigned and **not certified for r33269**; no router installation test |
+| Current candidate source; X-WRT 26.10 `ramips/mt7620` SDK and `mipsel_24kc` ABI verified; package rebuild and reader test in CI | Intended X-WRT `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r21, LuCI r25, meta r3 (`all` intended; verify generated APK metadata) | Current exact-revision APK artifact not yet available. CI is building with APK 3.0.5-r4 and will test reading/extracting with APK 3.0.2-r5 rebuilt from reported X-WRT source `89f57d48f94…`; no router installation test |
 
 The r21/r25 candidate contains Trial/Provider Pass combined nftables data quotas, configurable Provider Pass renewal intervals, the Bangla Business theme, dashboard live-client count, and private voucher-database file permissions. These features are CI-validated at source level only; do not treat them as router-certified until the release checklist is complete.
 
