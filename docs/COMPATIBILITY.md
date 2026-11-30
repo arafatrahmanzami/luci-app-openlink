@@ -286,3 +286,26 @@ The command completed successfully with normal trust verification, network disab
 No additional dependency package changes, removals, or conflicts appeared in the reported plan. The earlier parse-error invocation using `--network=false` did not start a simulation; the corrected invocation uses `--no-network`.
 
 This is transaction-plan/dependency-resolution evidence only. The 68.9 MiB is the package manager's reported resulting installed-package total, not free overlay space or the amount of temporary transaction storage. Actual extraction-space behavior, protected configuration handling, pre/post install scripts, rollback/recovery, and runtime behavior remain unverified. No package has been installed or upgraded; no feed refresh or service restart occurred. The next gate is read-only storage and installed-size comparison, followed by review of package file ownership/config migration and rollback risk before any installation discussion.
+
+
+## MIR3 storage and package lifecycle review (2026-12-01)
+
+Latest router report:
+- Overlay: 84,064 KiB total, 52,012 KiB used, 27,720 KiB free.
+- /tmp: 60,436 KiB total, 27,096 KiB used, 33,340 KiB free.
+- Existing backend r19 installed size: 8,398 KiB.
+- Existing LuCI r23 installed size: 252 KiB.
+- Candidate backend r21 installed size from previously inspected APK metadata: 8,733,613 bytes (about 8,528.9 KiB).
+- Candidate LuCI r25 installed size: 263,990 bytes (about 257.8 KiB).
+- Candidate meta r3 installed size: 1 byte / effectively empty.
+- Candidate total about 8,786.7 KiB versus current backend+LuCI total 8,650 KiB; estimated installed-size delta about +136.7 KiB. This is metadata arithmetic, not a measured peak overlay transaction requirement. With 27,720 KiB currently free, coarse storage headroom looks favorable, but real extraction/commit space has not been tested.
+
+Current r19 backend owns www/voucher/music.mp3; candidate source Makefile intentionally ships no MP3 unless a licensed files/music.mp3 is supplied. The candidate removes the invalid placeholder asset; exact old-file cleanup behavior during APK upgrade must be checked. Candidate LuCI r25 declares /etc/config/openlink as a conffile.
+
+Candidate upgrade-time actions inspected from source Makefiles:
+- Backend r21 post-install: if pidof voucher_server succeeds, it runs /etc/init.d/voucher restart; if backend is not running, this action leaves it stopped. It does not alter firewall or OpenNDS in this post-install snippet.
+- LuCI r25 post-install: removes /usr/libexec/rpcd/openlink, runs /etc/init.d/rpcd reload, and removes /tmp/luci-indexcache. It does not migrate UCI state or explicitly start/stop/restart portal services in this snippet.
+- Both candidate first-boot UCI-defaults scripts contain PKG_UPGRADE=1 guards, to avoid replaying initial network/portal defaults during the upgrade context.
+- The backend migration helper is installed but not called directly by these package post-install snippets; source comments say it is invoked during explicit state reconciliation/start paths.
+
+Therefore package/dependency compatibility and metadata storage comparison are encouraging, but there is a known conditional voucher-server restart and an rpcd reload/cache invalidation if the candidate is installed. Before any installation, inspect current voucher_server/rpcd process state, existing OpenLink conffile/.apk-new paths without reading their contents, and ownership of the legacy RPCD helper that the LuCI post-install removes. Actual package installation remains unapproved; rollback/runtime testing has not been done.
