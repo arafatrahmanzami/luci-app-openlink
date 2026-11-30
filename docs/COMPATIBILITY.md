@@ -264,3 +264,25 @@ The first attempted offline simulation used `--network=false` and `--cache=false
 APK boolean arguments require `yes` or `no`; `--no-network` is the documented alias for `--network=no`. The corrected simulation-only command omits the unnecessary cache toggle and uses:
 `apk --no-network --keys-dir /etc/apk/keys add --simulate --upgrade <three local APK files>`.
 It retains strict signature checking, does not permit untrusted packages, and does not access the network. No package installation has been performed.
+
+
+## MIR3 offline APK transaction simulation passed (2026-12-01)
+
+The user ran the following transaction simulation on the MIR3:
+
+```sh
+apk --no-network --keys-dir /etc/apk/keys add --simulate --upgrade \
+  /tmp/openlink-candidate-signed-20261201/openlink-portal-1.0-r21.apk \
+  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-1.0-r25.apk \
+  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-captive-portal-1.0-r3.apk
+```
+
+The command completed successfully with normal trust verification, network disabled, and simulation enabled. Resolver plan:
+- Upgrade `openlink-portal 1.0-r19 -> 1.0-r21`
+- Upgrade `luci-app-openlink 1.0-r23 -> 1.0-r25`
+- Install `luci-app-openlink-captive-portal 1.0-r3`
+- Summary: `OK: 68.9 MiB in 395 packages`
+
+No additional dependency package changes, removals, or conflicts appeared in the reported plan. The earlier parse-error invocation using `--network=false` did not start a simulation; the corrected invocation uses `--no-network`.
+
+This is transaction-plan/dependency-resolution evidence only. The 68.9 MiB is the package manager's reported resulting installed-package total, not free overlay space or the amount of temporary transaction storage. Actual extraction-space behavior, protected configuration handling, pre/post install scripts, rollback/recovery, and runtime behavior remain unverified. No package has been installed or upgraded; no feed refresh or service restart occurred. The next gate is read-only storage and installed-size comparison, followed by review of package file ownership/config migration and rollback risk before any installation discussion.
