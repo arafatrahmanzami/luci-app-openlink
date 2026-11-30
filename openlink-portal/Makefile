@@ -2,7 +2,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=20
+PKG_RELEASE:=21
+PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
+PKG_URL:=https://github.com/arafatrahmanzami/luci-app-openlink
+PKG_MAINTAINER:=OpenLink Project Maintainers
 
 # Use the X-WRT staged Go host compiler (default host toolchain: Go 1.27).
 PKG_BUILD_DEPENDS:=golang/host
