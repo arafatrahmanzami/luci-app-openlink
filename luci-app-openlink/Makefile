@@ -4,7 +4,6 @@ PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
 PKG_RELEASE:=25
 PKG_LICENSE:=GPL-3.0-only AND MIT
-PKG_URL:=https://github.com/arafatrahmanzami/luci-app-openlink
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
 
@@ -13,6 +12,7 @@ define Package/luci-app-openlink
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=OpenLink Captive Portal UI
+  URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   DEPENDS:=+luci-base +luci-compat +openlink-portal +jshn +jsonfilter +uci +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci
   EXTRA_DEPENDS:=openlink-portal (>=1.0-r21)
 endef
