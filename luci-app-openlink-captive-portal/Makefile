@@ -3,7 +3,6 @@ PKG_NAME:=luci-app-openlink-captive-portal
 PKG_VERSION:=1.0
 PKG_RELEASE:=3
 PKG_LICENSE:=GPL-3.0-only
-PKG_URL:=https://github.com/arafatrahmanzami/luci-app-openlink
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
 
@@ -16,6 +15,7 @@ define Package/luci-app-openlink-captive-portal
   SECTION:=net
   CATEGORY:=Network
   TITLE:=OpenLink Captive Portal (All-In-One)
+  URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   DEPENDS:=+luci-app-openlink +openlink-portal +opennds +curl
 endef
 
