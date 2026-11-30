@@ -255,6 +255,9 @@ jobs:
       - name: Build LuCI application package
         run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
 
+      - name: Build convenience meta-package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
+
       - name: Build APK 3.0.2-r5 compatibility reader from reported firmware source
         shell: bash
         run: |
@@ -369,6 +372,7 @@ jobs:
           done
 
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
           {
             echo "Build: Experimental X-WRT 26.10 APK package build"
             echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
