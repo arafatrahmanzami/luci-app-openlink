@@ -158,3 +158,22 @@ This confirms the local `x-wrt/private-key.pem` is the private half correspondin
 No private-key bytes were shared or committed. The `x-wrt-master` directory has neither local key file. The CI-built candidate APK artifacts remain unsigned: the package workflow explicitly disables per-package signing and uses `--allow-untrusted` solely for payload inspection. Matching key material therefore establishes a viable local signing identity, **not** that the existing candidate artifacts are already signed or verified.
 
 Next release preparation should use the pinned APK 3.0.5-r4 host tool to sign the three exact candidate APKs offline with the local private key, then strictly verify each package against the matching public key. Signing must occur only after extraction/checksum validation and before any installation proposal. Do not transfer the private key to GitHub Actions, upload it, or bypass signature verification. No package has been signed or installed yet.
+
+
+## Candidate APK bundle independently verified on desktop (2026-11-30)
+
+The user verified the original artifact on the Linux desktop without modifying it:
+
+- Outer ZIP path: `~/Downloads/openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip`.
+- Outer SHA-256 matched the recorded GitHub artifact digest: `ce8fb76f0ef4d913605ebb5346b72c6886960a3086e3cf320fc74c6ae7beaf51`.
+- `unzip -t` passed. The ZIP contains the expected inner archive `openlink-xwrt-26.10-mt7620-apk-packages.tar.gz`.
+- Inner archive passed `gzip -t`; extraction completed.
+- Every entry in the inner `SHA256SUMS` manifest passed on the desktop.
+- All three extracted package hashes independently matched the build-audit values:
+  - backend r21: `84d7f2006feb2690148b458f699d6dfbc1112dec5ed15f942f336991e26c9186`
+  - LuCI r25: `f6fdf7b956b4acbe6fc49a3bb6191b567ff69a68ec9fd655bb3863883618cf92`
+  - meta r3: `a1d8a0c0595df5b281333aae9d8c0e4ef2f28552257e2e56005e327f15ae2ed2`
+- The extracted unsigned working copy is under `~/Downloads/openlink-candidate-unsigned-audit-20261130/unpacked/packages/`. The original ZIP and extracted unsigned APKs are preserved.
+- No APK was signed or installed in this step. The router remains untouched.
+
+The next local-only operation is to create separate signed copies using the matched X-WRT firmware key, then verify each signature with an isolated key directory containing only the matching public key. Because `apk adbsign` may report an error without a meaningful nonzero exit status when input is untrusted, success must be determined from strict `apk verify` results and signature metadata, not solely from the signing command's exit status. The global `--allow-untrusted` option is limited to processing the known unsigned input copies during signing; it must not be used for final verification or installation.
