@@ -309,3 +309,22 @@ Candidate upgrade-time actions inspected from source Makefiles:
 - The backend migration helper is installed but not called directly by these package post-install snippets; source comments say it is invoked during explicit state reconciliation/start paths.
 
 Therefore package/dependency compatibility and metadata storage comparison are encouraging, but there is a known conditional voucher-server restart and an rpcd reload/cache invalidation if the candidate is installed. Before any installation, inspect current voucher_server/rpcd process state, existing OpenLink conffile/.apk-new paths without reading their contents, and ownership of the legacy RPCD helper that the LuCI post-install removes. Actual package installation remains unapproved; rollback/runtime testing has not been done.
+
+
+## MIR3 customized conffile and service-state inspection (2026-12-01)
+
+Read-only router output:
+- \`voucher_server\` is running (PID 22441); \`/etc/init.d/voucher enabled\` returned enabled.
+- \`rpcd\` is running (PID 2973).
+- \`/etc/config/openlink\` exists, 2,001 bytes, mode 0600, SHA-256 \`5577fd1b7a3ca7ca0acba4d1dda7fad427837a038c154797130769a2ff471f58\`; owned by installed \`luci-app-openlink 1.0-r23\`.
+- Existing installed conffile declaration is \`/etc/config/openlink\`; static recorded default hash from \`/lib/apk/packages/luci-app-openlink.conffiles_static\` is \`e3f8c6eaf771359889b1aa09a6883d7cd060264765b19afb057892e61e112060\`. This differs from the live file hash, proving the live configuration is locally modified relative to the installed package's recorded default.
+- Existing \`/etc/config/openlink.apk-new\` exists, 1,541 bytes, mode 0644; \`/etc/config/openlink.bak\` exists, 908 bytes, mode 0600. Their contents were not displayed. The configuration sysupgrade backup was already copied off-device and verified; the include list contains these paths.
+- \`/usr/libexec/rpcd/openlink\` is already absent and has no installed package owner; LuCI r25's post-install removal will therefore be a no-op in this inventory state.
+- \`/www/voucher/music.mp3\` exists, 31 bytes, and is owned by \`openlink-portal 1.0-r19\`. Candidate r21 omits this placeholder audio asset; the file is not declared as a conffile.
+- The router lacks the \`stat\` utility; attempted stat commands failed harmlessly. Other metadata came from \`ls -l\`, \`sha256sum\`, \`apk info\` and \`pidof\`.
+
+Upgrade implications:
+- The live \`/etc/config/openlink\` must be preserved; do not overwrite, delete or manually replace it with the package default.
+- The existing \`openlink.apk-new\` is also a separate pre-existing file and must not be assumed disposable. Its SHA-256 should be compared to the r25 candidate package's shipped config payload hash before any installation.
+- Backend r21 will restart the running voucher server after package file replacement. LuCI r25 will reload rpcd and clear the LuCI route cache. This is a known service interruption, not a no-op.
+- No installation or modification has occurred. The next read-only step is to compare the existing \`.apk-new\` hash with the candidate r25 shipped \`/etc/config/openlink\` hash, and inspect the candidate's conffile metadata and package file list. Do not run a real APK transaction until the existing config preservation and rollback plan are settled.
