@@ -359,3 +359,25 @@ The current `/etc/config/openlink.bak` is also retained; its contents have not b
 - Candidate backend r21 still has a conditional post-upgrade restart of the currently running `voucher_server`; LuCI r25 reloads rpcd and clears the LuCI route cache. The potential interruption must be planned before any install.
 - The previous 31-byte `/www/voucher/music.mp3` is owned by backend r19 and absent from candidate r21. It must not be removed manually. Whether any router-specific APK protected-path rule affects cleanup under `/www` has not yet been checked.
 - No real APK transaction, package installation, feed refresh, service restart, config migration, or router modification has occurred. The candidate remains unapproved for installation; the remaining checks and an explicit user approval are required before any package operation.
+
+
+### MIR3 APK protected-path check and final source/CI audit update (2026-12-01)
+
+The user checked `/etc/apk/protected_paths.d` on the MIR3. The directory either is absent or contains no additional regular rule files; no local entries were emitted. The firmware-matched APK 3.0.5 database source sets the default protected path to `+etc`, with explicit handling for `@etc/init.d` and `!etc/apk`. There is no observed local custom rule extending protected-path behavior to `/www`.
+
+Candidate backend r21 does not ship `/www/voucher/music.mp3`, while installed backend r19 owns the existing 31-byte placeholder at that path. Based on the default protection policy and APK's old-package file cleanup path, the obsolete file is expected to be removed during a successful r19-to-r21 upgrade. It is not a conffile. No manual deletion is appropriate or needed. This is source-level expectation; actual upgrade cleanup has not been observed on the router.
+
+**CI result:** PR validation run [#518 / run 46489655479](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46489655479) completed successfully for commit `101ecabcf6c43dc28bc8e01e59fd66103a8c5b74` (event `pull_request`). This confirms the repository's configured source-validation and MIPSLE backend smoke checks for the documentation-updated head; it does not constitute a fresh SDK package build or router runtime validation.
+
+At this point, evidence gates completed without modifying the router:
+- verified target/ABI and matching APK 3.0.5 source recipe/patch set;
+- candidate APK signatures strictly verified on the router against its installed trust keys;
+- offline dependency transaction simulation passed with no extra package changes;
+- off-device configuration and persistent-data backups verified against router hashes;
+- storage and installed-size metadata reviewed, with favorable estimated net installed-size delta but no measured peak extraction requirement;
+- candidate post-upgrade service effects reviewed;
+- customized conffile preservation behavior inspected in the firmware-matched APK source;
+- local protected-path rules checked;
+- PR source-validation run passed.
+
+Still **not verified**: an actual package transaction, exact peak overlay usage, package script execution on the live router, runtime behavior, rollback/recovery after a partial or failed transaction, and the outstanding live Trial/Pass quota, firewall, dashboard and MFS investigations. Installing remains a separate, service-affecting action and is not authorized by these audit results. No package operation, feed refresh, service restart, configuration edit, or router modification has occurred. PR #1 remains draft/open/unmerged; `main` is unchanged.
