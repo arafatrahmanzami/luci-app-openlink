@@ -1,40 +1,89 @@
 # Compatibility and verification matrix
 
-## Verified baseline
+## Latest live MIR3 inventory (read-only, supplied 2026-11-30)
+
+| Item | Observed value |
+|---|---|
+| Model / board | Xiaomi Mi Router R3 / `xiaomi,miwifi-r3` |
+| Reported distribution / release | OpenWrt SNAPSHOT `r0-d4ebb18` |
+| Source revision resolved from release suffix | [X-WRT source commit `d4ebb18563a339494615984509e9a149fb320090`](https://github.com/x-wrt/x-wrt/commit/d4ebb18563a339494615984509e9a149fb320090) |
+| Kernel | `6.18.55` |
+| Target | `ramips/mt7620` |
+| Target package ABI in release and installed package records | `mipsel_24kc` |
+| `apk --version` | `apk-tools 3.0.5` |
+| `apk --print-arch` | `mipsel` (the installed package records show `mipsel_24kc`; APK architecture priority file still needs read-only inspection) |
+| Currently installed OpenLink packages | backend `1.0-r19`, LuCI `1.0-r23` |
+| Installed OpenNDS | `11.2.0-r1` |
+| Installed nftables JSON package | `nftables-json 1.1.7-r1` |
+| Overlay | 82.1 MiB total, 50.8 MiB used, 27.1 MiB available at inventory time |
+
+The live inventory supersedes the earlier assumed r33269 / source `89f57d48f94…` baseline for this router. Preserve that older compatibility work as historical evidence only; do not use it as the current device fingerprint.
+
+### APK toolchain source comparison
+
+The live firmware source revision `d4ebb18563a339494615984509e9a149fb320090` and the X-WRT 26.10 SDK source revision `8b34d6283fc51dc3d5235d4ea3c97c72cd8ed506` have identical Git blob/tree identifiers for `package/system/apk`'s Makefile and patches directory:
+
+- APK package Makefile blob: `14f3a41a7f5c3e3cd9070a68baccfbd812af4175`
+- APK patches directory tree: `72b110cbd88698c7668a05a904bc88c3c33112eb`
+- Both recipes specify APK `3.0.5-r4` and upstream source revision `b5a31c0d865342ad80be10d68f1bb3d3ad9b0866`.
+- The identical patch directory contains six patches; its tree identifier is the same at both commits.
+
+Therefore the candidate SDK's APK 3.0.5-r4 packager uses the same pinned APK source and X-WRT patch set as the reported live firmware source. The candidate package artifacts were also successfully parsed and extracted using the separately reconstructed older APK 3.0.2-r5 reader. This is strong archive-format evidence, but it is not a live-router install or signature-trust test.
+
+## Dependency compatibility from the live package database
+
+The current inventory shows the candidate's required dependency providers already installed:
+
+| Candidate requirement | Observed installed package |
+|---|---|
+| `opennds >= 11.2.0-r1` | `opennds 11.2.0-r1` |
+| `nftables-json` | `nftables-json 1.1.7-r1` |
+| `curl` | installed |
+| `ca-bundle` | installed |
+| `libc` | `libc 1.2.6-r5` |
+| `luci-base` | installed |
+| `luci-compat` | installed |
+| `jshn`, `jsonfilter`, `uci` | installed |
+| `rpcd-mod-file`, `rpcd-mod-ucode` | installed |
+| `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci` | installed |
+
+The candidate LuCI APK requires backend `openlink-portal >= 1.0-r21`; the router currently has backend r19 and LuCI r23. These two OpenLink packages must be upgraded together so the new LuCI dependency is satisfied. The convenience meta-package is architecture-independent (`noarch`); the backend and LuCI app are `mipsel_24kc`.
+
+The candidate packages' reported installed sizes total about 8.58 MiB. The router showed 27.1 MiB free in overlay at inventory time. Because the router already has older OpenLink versions installed, the net storage increase should be smaller than the full candidate installed-size total, but package-manager transaction headroom and actual file replacement have not yet been tested.
+
+## Verified historical baseline
 
 | Firmware/build | Target | Architecture/ABI | Package revisions | Runtime verification |
 |---|---|---|---|---|
-| Maintainer's X-WRT build tree (reported snapshot r33269+216-89f57d48f94) | `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r19, LuCI r23 | Installed and running; OpenNDS 11.2.0; portal theme reload and browser/captive-assistant checks reported passed |
+| Earlier maintainer-reported X-WRT snapshot `r33269+216-89f57d48f94` | `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r19, LuCI r23 | Historical report only; superseded by the live inventory above |
 
-## Release-candidate status
+## Release-candidate build
 
 | Firmware/build | Target | Architecture/ABI | Package revisions | Runtime verification |
 |---|---|---|---|---|
-| Current candidate source; X-WRT 26.10 `ramips/mt7620` SDK and `mipsel_24kc` ABI verified; package rebuild and reader test in CI | Intended X-WRT `ramips/mt7620`, Xiaomi Mi Router 3 | `mipsel_24kc` | backend r21, LuCI r25, meta r3 (`all` intended; verify generated APK metadata) | Current exact-revision APK artifact not yet available. CI is building with APK 3.0.5-r4 and will test reading/extracting with APK 3.0.2-r5 rebuilt from reported X-WRT source `89f57d48f94…`; no router installation test |
+| X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234`; package build run #119 | `ramips/mt7620` | `mipsel_24kc`, musl, MIPSLE soft-float | backend r21, LuCI r25, meta r3 (`noarch`) | All packages built; APK metadata inspected; all payloads extracted by APK 3.0.2-r5 reader; checksums verified. No router installation test. |
 
-The r21/r25 candidate contains Trial/Provider Pass combined nftables data quotas, configurable Provider Pass renewal intervals, the Bangla Business theme, dashboard live-client count, and private voucher-database file permissions. These features are CI-validated at source level only; do not treat them as router-certified until the release checklist is complete.
+The current candidate source head is `b67cf0b95d6a3f594850655d4ecab0be0f0212bf`. Source validation runs #484 and #485 and package build run #119 passed. The backend Makefile builds `GOARCH=mipsle` with soft-float.
 
-## Not yet certified
+## Not yet approved for installation
+
+- The public CI artifact is **unsigned**. The local extraction test used `--allow-untrusted` only for inspection. No trusted signature was created or verified against this router's APK key store.
+- The router's APK architecture-priority file, installed APK package variant/revision, configured repository sources and trusted-key filenames have not yet been inventoried.
+- No dependency solver transaction/dry-run has been executed against the router.
+- No full backup of configuration and persistent OpenLink/OpenNDS data has yet been copied off-device and verified.
+- The router has not been modified by this audit. No candidate package has been installed.
+
+Before any installation, record the exact firmware, target/profile, ABI, libc, APK package variant/revision, repository configuration, trusted keys, OpenNDS version and available overlay. Back up configuration and persistent data, transfer the backups off-device, and verify their checksums. Then validate package trust and the actual dependency resolution. Only after those gates should fresh-install/upgrade/rollback/recovery and runtime testing be considered.
+
+## Other targets
 
 | Target family | Architecture | Status |
 |---|---|---|
-| OpenWrt `ramips/mt7620` | MIPSLE | Needs separate matching OpenWrt SDK build and installation test |
+| OpenWrt `ramips/mt7620` | MIPSLE | Candidate build exists; only the current MIR3 source/ABI/package metadata are assessed. Installation and runtime tests remain. |
 | OpenWrt `ath79/generic` | MIPSBE | Not certified |
 | OpenWrt/ImmortalWrt `mediatek/filogic` | ARM64 | Not certified |
 | OpenWrt/ImmortalWrt `x86/64` | AMD64 | Not certified |
-| ARMv6 / ARMv7 | ARM with the correct GOARM and ABI | Matching stable-release SDK/build and install tests not completed |
+| ARMv6 / ARMv7 | ARM with correct GOARM and ABI | Not certified |
 | Other targets | Target-dependent | Not certified |
 
-The backend Makefile in this baseline explicitly builds `GOARCH=mipsle` with soft-float. It must not be reused unchanged for another architecture. A future multi-architecture release must derive Go target settings from each matching OpenWrt SDK, build APK/IPK for that firmware family, inspect package dependencies and contents, and install/test on representative hardware.
-
-## What counts as verified
-
-For every target, record the exact firmware release/commit, target/subtarget/profile, architecture/ABI, libc, package manager, OpenNDS version, Go toolchain, package revisions and checksums. Require:
-
-1. Go tests and vet pass with the SDK's supported Go host toolchain.
-2. All three packages compile and package metadata/dependencies are correct.
-3. Package archives pass integrity checks and contain all required runtime assets.
-4. Installation and upgrade preserve existing UCI and persistent data.
-5. Service startup, FAS login, voucher lifecycle, quota enforcement, trial/pass behavior, portal rendering and service stop/start are tested.
-
-A cross-compiled Go binary alone does not make a working OpenWrt package.
+A cross-compiled Go binary alone does not make a working OpenWrt package. Each target needs a matching SDK build, archive/dependency inspection, trusted signing and representative installation/runtime tests.
