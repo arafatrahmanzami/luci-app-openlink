@@ -278,8 +278,27 @@ jobs:
             exit 1
           }
 
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin" || {
+            echo "Matching X-WRT host apk tool is missing: $apk_bin"
+            exit 1
+          }
+
+          # X-WRT's apk-tools 3.0.5 emits APKv3 (ADB) containers, not
+          # traditional tar archives. Validate each file with the matching
+          # host tool, then extract its payload to exercise the full reader.
           for package in "${packages[@]}"; do
-            tar -tf "$package" >/dev/null
+            package_name="$(basename "$package")"
+            extract_dir="$RUNNER_TEMP/openlink-apk-check/${package_name%.apk}"
+            dump_file="$RUNNER_TEMP/${package_name}.adbdump.txt"
+            mkdir -p "$extract_dir"
+
+            "$apk_bin" adbdump "$package" > "$dump_file"
+            test -s "$dump_file"
+
+            "$apk_bin" extract --no-chown --destination "$extract_dir" "$package"
+            test -n "$(find "$extract_dir" -mindepth 1 -print -quit)"
+
             cp "$package" "$output/packages/"
           done
 
