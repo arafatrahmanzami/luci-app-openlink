@@ -6,9 +6,6 @@ PKG_LICENSE:=GPL-3.0-only
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
 
-# Set after package.mk: package-defaults.mk otherwise replaces PKGARCH.
-PKGARCH:=all
-
 # This convenience package contains no source code; it only pulls in the
 # backend, LuCI app, and OpenNDS dependencies.
 define Package/luci-app-openlink-captive-portal
@@ -16,6 +13,7 @@ define Package/luci-app-openlink-captive-portal
   CATEGORY:=Network
   TITLE:=OpenLink Captive Portal (All-In-One)
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
+  PKGARCH:=all
   DEPENDS:=+luci-app-openlink +openlink-portal +opennds +curl
 endef
 
