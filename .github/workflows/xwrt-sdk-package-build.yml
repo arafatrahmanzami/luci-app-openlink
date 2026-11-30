@@ -199,7 +199,11 @@ jobs:
 
           # Build the matching X-WRT-patched APK 3.0.5 host packager.
           # This SDK omits the host target because it was exported from OPKG mode.
-          make package/system/apk/host/compile V=s -j2
+          # Invoke HostBuild in the package directory directly. The
+          # SDK's pre-generated top-level package dependency index was made
+          # for the newer APK recipe and does not expose this replaced
+          # historical recipe as a top-level package target.
+          make -C "$package_dir" TOPDIR="$SDK_ROOT" host-compile V=s -j2
           apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
           test -x "$apk_bin" || {
             echo "X-WRT APK host utility was not staged: $apk_bin"
