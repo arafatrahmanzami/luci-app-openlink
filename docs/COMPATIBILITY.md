@@ -328,3 +328,13 @@ Upgrade implications:
 - The existing \`openlink.apk-new\` is also a separate pre-existing file and must not be assumed disposable. Its SHA-256 should be compared to the r25 candidate package's shipped config payload hash before any installation.
 - Backend r21 will restart the running voucher server after package file replacement. LuCI r25 will reload rpcd and clear the LuCI route cache. This is a known service interruption, not a no-op.
 - No installation or modification has occurred. The next read-only step is to compare the existing \`.apk-new\` hash with the candidate r25 shipped \`/etc/config/openlink\` hash, and inspect the candidate's conffile metadata and package file list. Do not run a real APK transaction until the existing config preservation and rollback plan are settled.
+
+
+### Conffile follow-up: compare existing .apk-new with r25 payload before install
+
+The router's existing /etc/config/openlink.apk-new is 1,541 bytes and mode 0644. The live /etc/config/openlink is 2,001 bytes and its SHA-256 differs from the installed r23 conffiles_static default. The next non-mutating check compares:
+1. SHA-256 of the existing router .apk-new,
+2. SHA-256 of the current router config (for preservation reference),
+3. SHA-256 of the r25 package payload's ./etc/config/openlink entry, read from the already verified desktop payload manifest.
+
+If .apk-new matches the candidate package's shipped config hash, it is already the same default candidate payload; if not, retain it regardless and investigate the difference before any package transaction. Never display or paste the contents of either config file. Existing off-device sysupgrade backup covers openlink, openlink.apk-new and openlink.bak.
