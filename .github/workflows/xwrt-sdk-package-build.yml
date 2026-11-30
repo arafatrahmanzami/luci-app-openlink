@@ -296,7 +296,10 @@ jobs:
             "$apk_bin" adbdump "$package" > "$dump_file"
             test -s "$dump_file"
 
-            "$apk_bin" extract --no-chown --destination "$extract_dir" "$package"
+            # Public CI intentionally has no trusted release-signing key.
+            # Permit the SDK's untrusted signature only for local payload
+            # extraction; this is NOT signature verification or install approval.
+            "$apk_bin" --allow-untrusted extract --no-chown --destination "$extract_dir" "$package"
             test -n "$(find "$extract_dir" -mindepth 1 -print -quit)"
 
             cp "$package" "$output/packages/"
