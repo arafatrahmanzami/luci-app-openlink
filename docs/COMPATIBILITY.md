@@ -103,3 +103,36 @@ Before any installation, record the exact firmware, target/profile, ABI, libc, A
 | Other targets | Target-dependent | Not certified |
 
 A cross-compiled Go binary alone does not make a working OpenWrt package. Each target needs a matching SDK build, archive/dependency inspection, trusted signing and representative installation/runtime tests.
+
+
+## Latest verified MIR3 trust and backup checkpoint (2026-11-30 18:42 +06)
+
+The following read-only inventory and backup results supersede the earlier pending/unknown notes above.
+
+### APK trusted-key files
+
+| Path | Owning package | SHA-256 of PEM file bytes |
+|---|---|---|
+| `/etc/apk/keys/openwrt-snapshots.pem` | `openwrt-keyring 2025.12.10~f0670054-r1` | `ec0b8a34856a67c124dcc3bfc6717b4c0b7e60c237028f26b5daf0eb489f4bae` |
+| `/etc/apk/keys/public-key.pem` | `base-files 1~d4ebb18` | `a60b95e073a145d1dd67ddc2f9cd3948d5a527bc45d25a6c9bce9dea44af6abf` |
+
+Both files exist and have been verified with `apk info -W`; `apk info -L openwrt-keyring` lists `openwrt-snapshots.pem`. The router does not have the OpenSSL command-line utility, so DER-encoded public-key fingerprints have not yet been computed. The hashes above are only SHA-256 digests of the PEM file bytes and must not be represented as public-key fingerprints. The available output does not establish possession of either matching private key.
+
+The candidate CI package artifacts remain unsigned. No signature has been produced or verified against either trusted public key. Do not bypass APK signature verification for installation.
+
+### Off-device backup — verified complete
+
+- Configuration archive: `/tmp/openwrt-config-backup-20261130.tar.gz`, 30.5 KiB, mode `0600`; created with `sysupgrade -b`; passed `gzip -t` and `tar -tzf`.
+- Separate persistent-data archive: `/tmp/openlink-data-backup-20261130.tar.gz`, 3.0 KiB, mode `0600`; created from `/data` with `tar -czpf`; passed `gzip -t` and `tar -tzf`.
+- Both archives were copied to the user's Linux desktop under `~/Downloads/` using legacy SCP mode because the router has no SFTP server.
+- Desktop checksums exactly match the router-generated SHA-256 values:
+  - Configuration: `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`
+  - OpenLink data: `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`
+- The backup gate is complete. Both desktop archives are sensitive and must remain private. Router-side temporary copies remain in place.
+
+### Candidate and router state
+
+- The source-validation push run #494 and pull-request run #495 both completed successfully for head `8188fb3a3c2cdf216e8d4a05eef3b6ee4f974946`.
+- The draft PR remains open and unmerged; `main` remains unchanged.
+- The MIR3 was not modified by this audit. No candidate package was installed, no feed was refreshed, and no service was restarted.
+- Remaining pre-install blockers include a verified signing-key procedure, trusted signature verification, target-router dependency/space transaction validation, and a documented rollback/recovery procedure. Runtime feature validation remains separate and outstanding.
