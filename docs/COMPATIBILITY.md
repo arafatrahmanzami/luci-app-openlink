@@ -11,7 +11,9 @@
 | Target | `ramips/mt7620` |
 | Target package ABI in release and installed package records | `mipsel_24kc` |
 | `apk --version` | `apk-tools 3.0.5` |
-| `apk --print-arch` | `mipsel` (the installed package records show `mipsel_24kc`; APK architecture priority file still needs read-only inspection) |
+| `apk --print-arch` | `mipsel` (the installed package records and `/etc/apk/arch` show `mipsel_24kc`; retain the output discrepancy for follow-up) |
+| APK architecture priority | `/etc/apk/arch`: `mipsel_24kc` |
+| Installed APK package variant | `apk-openssl 3.0.5-r4` (only this variant appeared in the installed-package listing) |
 | Currently installed OpenLink packages | backend `1.0-r19`, LuCI `1.0-r23` |
 | Installed OpenNDS | `11.2.0-r1` |
 | Installed nftables JSON package | `nftables-json 1.1.7-r1` |
@@ -65,12 +67,21 @@ The candidate packages' reported installed sizes total about 8.58 MiB. The route
 
 The current candidate source head is `b67cf0b95d6a3f594850655d4ecab0be0f0212bf`. Source validation runs #484 and #485 and package build run #119 passed. The backend Makefile builds `GOARCH=mipsle` with soft-float.
 
+## APK trust and backup coverage (read-only follow-up)
+
+- `/etc/apk/arch` contains `mipsel_24kc`; `apk --print-arch` still prints `mipsel`. Installed package records use `mipsel_24kc`, so the configured architecture-priority entry matches the candidate ABI. Keep the differing `--print-arch` output documented rather than assuming it is interchangeable with the priority file.
+- `apk list -I` shows `apk-openssl 3.0.5-r4` installed. It does not show `apk-mbedtls` as installed. `apk info -a apk-mbedtls` returning package metadata is not evidence that the mbedTLS variant is installed.
+- The read-only `find /etc/apk/keys ... -type f` command returned no filenames. Because errors were redirected and directory metadata was not checked, this does **not** yet prove whether the directory is absent, empty, or whether another key path is configured. Repository source files were not included in this inventory.
+- `/data` reports 52.0 KiB total, but the depth-1 regular-file listing returned no files. Its nested contents, mount status and symlink status remain unknown; do not infer that there is no persistent OpenLink data.
+- `sysupgrade -l` includes `/etc/config/openlink` and `/etc/config/opennds` plus many other configuration and credential-bearing paths, but no `/data` path appears in the supplied list. If voucher, trial, provider-pass or other OpenLink state is stored under `/data`, it needs a separate backup or an explicitly verified inclusion rule.
+- `sysupgrade -l` is an inclusion listing, not a completed backup. No backup archive has been created, copied off-device or checksum-verified. Treat any eventual archive as sensitive because the include list contains credentials and SSH host keys; do not upload it to public issues or chats.
+
 ## Not yet approved for installation
 
 - The public CI artifact is **unsigned**. The local extraction test used `--allow-untrusted` only for inspection. No trusted signature was created or verified against this router's APK key store.
-- The router's APK architecture-priority file, installed APK package variant/revision, configured repository sources and trusted-key filenames have not yet been inventoried.
+- The architecture-priority entry and installed APK variant have now been inventoried. Repository source configuration and actual trust-key directory state remain unconfirmed; no trusted candidate signature has been verified.
 - No dependency solver transaction/dry-run has been executed against the router.
-- No full backup of configuration and persistent OpenLink/OpenNDS data has yet been copied off-device and verified.
+- No complete backup of configuration and persistent OpenLink/OpenNDS data has yet been created, copied off-device and verified. `/data` is not present in the reported `sysupgrade -l` list and its nested contents still need a name/size-only inventory.
 - The router has not been modified by this audit. No candidate package has been installed.
 
 Before any installation, record the exact firmware, target/profile, ABI, libc, APK package variant/revision, repository configuration, trusted keys, OpenNDS version and available overlay. Back up configuration and persistent data, transfer the backups off-device, and verify their checksums. Then validate package trust and the actual dependency resolution. Only after those gates should fresh-install/upgrade/rollback/recovery and runtime testing be considered.
