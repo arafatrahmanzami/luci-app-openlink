@@ -255,8 +255,60 @@ jobs:
       - name: Build LuCI application package
         run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
 
-      - name: Build convenience meta-package
-        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
+      - name: Build APK 3.0.2-r5 compatibility reader from reported firmware source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="89f57d48f945579fd45566240113be04f9431467"
+          package_dir="$SDK_ROOT/package/system/apk"
+          mkdir -p "$package_dir"
+
+          # Replace the 26.10 APK 3.0.5 recipe with the exact APK 3.0.2-r5
+          # recipe and patches from the reported r33269 X-WRT source commit.
+          rm -rf "$package_dir/patches"
+          mkdir -p "$package_dir/patches"
+          restore_firmware_apk_file() {
+            local path="$1"
+            local expected_blob="$2"
+            local destination="$SDK_ROOT/$path"
+            mkdir -p "$(dirname "$destination")"
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://raw.githubusercontent.com/x-wrt/x-wrt/$source_commit/$path" \
+              --output "$destination"
+            local actual_blob
+            actual_blob="$(git hash-object "$destination")"
+            if [ "$actual_blob" != "$expected_blob" ]; then
+              echo "Reported-firmware APK source mismatch: $path"
+              echo "Expected Git blob: $expected_blob"
+              echo "Actual Git blob:   $actual_blob"
+              exit 1
+            fi
+          }
+
+          while IFS='|' read -r path blob; do
+            [ -n "$path" ] || continue
+            restore_firmware_apk_file "$path" "$blob"
+          done <<'FIRMWARE_APK_FILES'
+          package/system/apk/Makefile|98902565e2338cd3bf5946b210ffba12b66c3e25
+          package/system/apk/patches/0001-openwrt-move-layer-db-to-temp-folder.patch|79e94f78b0ab040b57a6adb7d4b3c42f02df36a9
+          package/system/apk/patches/0010-app_list-add-full-print.patch|f060931ef7957939014661da73d988d646691759
+          package/system/apk/patches/0020-io-fix-invalid-fetch-timestamps-with-wget-backend.patch|f10f135d20c04a819428977cf5a3cff2bf99ac57
+          package/system/apk/patches/0030-defines-align-apk_array.patch|f024f02af44a236660932a392c4e17b391dbe07b
+          package/system/apk/patches/0031-defines-rework-apk_unaligned_-helpers.patch|e2396f2c0e04bd9e3c5571061a96e2b62fba42c3
+          package/system/apk/patches/0032-extract_v3-fix-unaligned-access-of-file-mode.patch|3f72de2a09fd06f80a8c6a3756e1e4d7160af37d
+          package/system/apk/patches/0033-io-synchronize-istream-buffer-alignment-with-file-of.patch|bac6324d21bb2b4a14e8a0bb95ac980e98c1c5ca
+          package/system/apk/patches/0034-io-handle-edge-case-when-refilling-read-buffer.patch|9bc143e0e6880cd413c4a636d8ee15c4ca9985cb
+          FIRMWARE_APK_FILES
+
+          grep -Fqx 'PKG_VERSION=3.0.2' "$package_dir/Makefile"
+          grep -Fqx 'PKG_RELEASE:=5' "$package_dir/Makefile"
+          make package/system/apk/host/compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin"
+          "$apk_bin" --version | tee "$RUNNER_TEMP/apk-firmware-reader-version.txt"
+          grep -q '3\.0\.2' "$RUNNER_TEMP/apk-firmware-reader-version.txt"
+          cp "$apk_bin" "$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
+          echo "Built APK 3.0.2-r5 host reader from $source_commit and verified all eight firmware patch blobs."
 
       - name: Collect and inspect the three APK packages
         shell: bash
@@ -278,19 +330,19 @@ jobs:
             exit 1
           }
 
-          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          # The 3.0.5 X-WRT packager created these archives. Read and extract
+          # them with a separately built 3.0.2-r5 reader reconstructed from the
+          # exact APK package recipe and patch set in the reported firmware tree.
+          apk_bin="$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
           test -x "$apk_bin" || {
-            echo "Matching X-WRT host apk tool is missing: $apk_bin"
+            echo "Firmware-matched APK 3.0.2-r5 compatibility reader is missing."
             exit 1
           }
-
-          # X-WRT's apk-tools 3.0.5 emits APKv3 (ADB) containers, not
-          # traditional tar archives. Validate each file with the matching
-          # host tool, then extract its payload to exercise the full reader.
+          "$apk_bin" --version | grep -q '3\.0\.2'
           for package in "${packages[@]}"; do
             package_name="$(basename "$package")"
             extract_dir="$RUNNER_TEMP/openlink-apk-check/${package_name%.apk}"
-            dump_file="$RUNNER_TEMP/${package_name}.adbdump.txt"
+            dump_file="$RUNNER_TEMP/${package_name}.adbdump-apk-3.0.2-r5.txt"
             mkdir -p "$extract_dir"
 
             "$apk_bin" adbdump "$package" > "$dump_file"
@@ -325,8 +377,10 @@ jobs:
             echo "Libc: musl"
             echo "Compiler: GCC 15.3.0"
             echo "Package manager: APK"
-            echo "Host APK packager crypto backend: OpenSSL"
+            echo "Host APK packager: X-WRT APK 3.0.5-r4 (OpenSSL)"
+            echo "Compatibility reader: APK 3.0.2-r5 rebuilt from X-WRT source 89f57d48f945579fd45566240113be04f9431467"
             echo "Package signing: disabled in public CI"
+            echo "Compatibility check: 3.0.2-r5 adbdump/extract; allow-untrusted used only for local inspection"
             echo "Candidate source commit: $GITHUB_SHA"
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
             echo "Backend package revision: 1.0-r21"
