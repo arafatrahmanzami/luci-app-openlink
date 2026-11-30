@@ -177,3 +177,28 @@ The user verified the original artifact on the Linux desktop without modifying i
 - No APK was signed or installed in this step. The router remains untouched.
 
 The next local-only operation is to create separate signed copies using the matched X-WRT firmware key, then verify each signature with an isolated key directory containing only the matching public key. Because `apk adbsign` may report an error without a meaningful nonzero exit status when input is untrusted, success must be determined from strict `apk verify` results and signature metadata, not solely from the signing command's exit status. The global `--allow-untrusted` option is limited to processing the known unsigned input copies during signing; it must not be used for final verification or installation.
+
+
+## Offline candidate package signing and strict verification passed (2026-11-30)
+
+The user locally signed separate copies of the three independently checksum-verified candidate APKs with the X-WRT firmware private key. The originals remain unchanged in the unsigned audit directory; the original downloaded ZIP is preserved.
+
+Pre-sign checks repeated successfully:
+- Inner bundle `SHA256SUMS`: every entry passed.
+- Local X-WRT public key and public key derived from local private key both matched the router's DER public-key fingerprint `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`.
+- All three original package hashes matched their audited values.
+- All three original APKs had zero signature blocks before signing.
+- Private key remained mode `0600`, not tracked by Git, and ignored by Git.
+
+Signing and verification:
+- Signed separate copies in `~/Downloads/openlink-candidate-unsigned-audit-20261130/signed/`.
+- Used X-WRT host `apk-tools 3.0.5`; `apk adbsign --sign-key ...` processed each copy. `--allow-untrusted` was used only to process the known unsigned input APKs during signing.
+- Strict `apk verify` was then run without `--allow-untrusted`, using a dedicated `--keys-dir` containing only the matching router `public-key.pem`.
+- All three strict verifications returned `OK`, and `adbdump` reported exactly one signature block in each package.
+
+Signed APK SHA-256 values:
+- `openlink-portal-1.0-r21.apk`: `bcf98f54adc168af7066c79cf38b043495121430ab7badcc30a833ca1eb7c5c4`
+- `luci-app-openlink-1.0-r25.apk`: `db5acb46bd9aa682b19463967a1e9ada44a7a65fd6e7b041816c9927a61a9a31`
+- `luci-app-openlink-captive-portal-1.0-r3.apk`: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
+
+This establishes that the three signed candidate files are cryptographically verifiable using the exact public key installed on the MIR3. It does not yet establish dependency solver success, correct package replacement/removal behavior, free-space safety under a real transaction, or application runtime correctness. No signed package has been installed or copied to the router. No router feed was refreshed; no service was restarted.
