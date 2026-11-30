@@ -330,11 +330,32 @@ Upgrade implications:
 - No installation or modification has occurred. The next read-only step is to compare the existing \`.apk-new\` hash with the candidate r25 shipped \`/etc/config/openlink\` hash, and inspect the candidate's conffile metadata and package file list. Do not run a real APK transaction until the existing config preservation and rollback plan are settled.
 
 
-### Conffile follow-up: compare existing .apk-new with r25 payload before install
+### MIR3 conffile comparison and APK 3.0.5 upgrade-path review (2026-12-01)
 
-The router's existing /etc/config/openlink.apk-new is 1,541 bytes and mode 0644. The live /etc/config/openlink is 2,001 bytes and its SHA-256 differs from the installed r23 conffiles_static default. The next non-mutating check compares:
-1. SHA-256 of the existing router .apk-new,
-2. SHA-256 of the current router config (for preservation reference),
-3. SHA-256 of the r25 package payload's ./etc/config/openlink entry, read from the already verified desktop payload manifest.
+The user completed the read-only hash comparison. The three configuration versions are distinct:
+- Live `/etc/config/openlink`: 2,001 bytes, mode 0600, SHA-256 `5577fd1b7a3ca7ca0acba4d1dda7fad427837a038c154797130769a2ff471f58`.
+- Installed r23 static conffile default, as recorded in `/lib/apk/packages/luci-app-openlink.conffiles_static`: SHA-256 `e3f8c6eaf771359889b1aa09a6883d7cd060264765b19afb057892e61e112060`.
+- Existing `/etc/config/openlink.apk-new`: 1,541 bytes, mode 0644, SHA-256 `e3f8c6eaf771359889b1aa09a6883d7cd060264765b19afb057892e61e112060`; this is the same old r23 default, not the r25 default.
+- Candidate r25 package's shipped `./etc/config/openlink`: SHA-256 `f828df61f06ede5c1ed7a9a2c7480e3e8f52c33360194b4d03406a7648c8f6ea`.
+- Existing `/etc/config/openlink.bak`: 908 bytes, mode 0600. Its contents were not read.
 
-If .apk-new matches the candidate package's shipped config hash, it is already the same default candidate payload; if not, retain it regardless and investigate the difference before any package transaction. Never display or paste the contents of either config file. Existing off-device sysupgrade backup covers openlink, openlink.apk-new and openlink.bak.
+The live config differs from both the installed default and candidate r25 default. It is customized and must remain untouched. The off-device configuration backup already contains `openlink`, `openlink.apk-new`, and `openlink.bak`; the backup was transferred and SHA-256-verified earlier.
+
+#### APK 3.0.5 conffile behavior verified from the firmware-matched source
+
+The current firmware and candidate SDK were previously confirmed to use the same X-WRT APK 3.0.5-r4 source recipe and APK patches directory, with upstream source revision `b5a31c0d865342ad80be10d68f1bb3d3ad9b0866`. A direct source comparison confirms that the revision's `src/database.c` and `src/fs_fsys.c` are text-identical to the corresponding upstream apk-tools `v3.0.5` tag files.
+
+The relevant source flow shows:
+- The default protected path includes `/etc`. When the existing protected config differs from the previous package's recorded file, APK keeps the live file rather than replacing it.
+- The new package's config payload is staged as `/etc/config/openlink.apk-new`. The filesystem implementation uses `renameat` to place the candidate sidecar; with the current regular-file sidecar, normal rename replacement semantics replace the old r23 `.apk-new` with the r25 candidate default.
+- During package upgrade, the old-package cleanup skips a file already migrated to the new package. Thus it does not subsequently remove the newly placed conffile sidecar.
+
+**Expected result if the upgrade completes normally:** the live `/etc/config/openlink` remains byte-for-byte unchanged (current SHA-256 `5577fd1b...`), and `/etc/config/openlink.apk-new` becomes the candidate r25 default (SHA-256 `f828df61...`). This is a source-based prediction, not a result from an actual package transaction. Do not manually delete, rename, or edit either file. After any future explicitly approved upgrade, verify both hashes again before deciding whether to reconcile the new defaults.
+
+The current `/etc/config/openlink.bak` is also retained; its contents have not been inspected or changed. No conffile has been overwritten or reconciled.
+
+#### Remaining package-lifecycle checks and status
+
+- Candidate backend r21 still has a conditional post-upgrade restart of the currently running `voucher_server`; LuCI r25 reloads rpcd and clears the LuCI route cache. The potential interruption must be planned before any install.
+- The previous 31-byte `/www/voucher/music.mp3` is owned by backend r19 and absent from candidate r21. It must not be removed manually. Whether any router-specific APK protected-path rule affects cleanup under `/www` has not yet been checked.
+- No real APK transaction, package installation, feed refresh, service restart, config migration, or router modification has occurred. The candidate remains unapproved for installation; the remaining checks and an explicit user approval are required before any package operation.
