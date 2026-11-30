@@ -136,3 +136,10 @@ The candidate CI package artifacts remain unsigned. No signature has been produc
 - The draft PR remains open and unmerged; `main` remains unchanged.
 - The MIR3 was not modified by this audit. No candidate package was installed, no feed was refreshed, and no service was restarted.
 - Remaining pre-install blockers include a verified signing-key procedure, trusted signature verification, target-router dependency/space transaction validation, and a documented rollback/recovery procedure. Runtime feature validation remains separate and outstanding.
+
+
+### Interpretation of the two APK trust keys
+
+OpenWrt's APK build configuration distinguishes the firmware build's own key pair from the official snapshot-feed key: `BUILD_KEY_APK_SEC` is `$(TOPDIR)/private-key.pem`, `BUILD_KEY_APK_PUB` is `$(TOPDIR)/public-key.pem`, and the latter is copied into `/etc/apk/keys/` by `base-files`. Separately, `openwrt-keyring` installs `openwrt-snapshots.pem`. See the upstream OpenWrt explanation and source references in [issue #17001](https://github.com/openwrt/openwrt/issues/17001#issuecomment-2483374933).
+
+This explains why the two router files have different owners and purposes. It does **not** yet prove that either local X-WRT source tree on the desktop retains the matching private key, or that the candidate packages are signed by it. The safe next check is to compute the DER public-key fingerprint from the router's `public-key.pem` and compare it with the public key derived locally from the candidate build tree's `private-key.pem`; only hashes should be reported. Never disclose or upload the private key. If no matching key is available, stop and plan a controlled new-key trust bootstrap rather than bypassing APK verification.
