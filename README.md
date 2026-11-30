@@ -26,7 +26,7 @@ It is designed for routers and small network deployments where voucher access, c
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Candidate r20/r24 release notes](docs/releases/CANDIDATE-r20-r24-DRAFT.md)
+- [Candidate r21/r25 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md)
 - [Historical r19/r23 baseline notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
 - [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
 - [Backend HTTP endpoints](#backend-http-endpoints)
@@ -44,9 +44,9 @@ This is the current source baseline, not a claim that every feature has complete
 
 | Component | Package revision |
 |---|---:|
-| Go backend and portal assets — **openlink-portal** | **1.0-r20 (candidate)** |
-| LuCI application — **luci-app-openlink** | **1.0-r24 (candidate)** |
-| Convenience meta-package — **luci-app-openlink-captive-portal** | **1.0-r1** |
+| Go backend and portal assets — **openlink-portal** | **1.0-r21 (candidate)** |
+| LuCI application — **luci-app-openlink** | **1.0-r25 (candidate)** |
+| Convenience meta-package — **luci-app-openlink-captive-portal** | **1.0-r3** |
 
 ### Verified hardware/build baseline
 
@@ -60,7 +60,7 @@ This is the current source baseline, not a claim that every feature has complete
 | Backend | Go, CGO disabled |
 | Verified package revisions | Backend r19, LuCI r23 |
 
-The previously installed and router-checked package set was backend r19 / LuCI r23. Candidate revisions r20 / r24 include new Trial/Provider Pass total data quotas, custom Provider Pass renewal intervals, and the Bangla Business theme; they have passed source CI but have **not** yet been built as APK/IPK packages or installed on the router. The four original themes and theme reload path were checked on the earlier r19/r23 setup.
+The previously installed and router-checked package set was backend r19 / LuCI r23. Candidate package revisions are now backend r21, LuCI r25, and meta-package r3. They carry the Trial/Provider Pass quota, configurable Provider Pass renewal, Bangla Business theme, and live-client dashboard work introduced in r20/r24, plus private voucher-database file permissions and corrected package metadata. Experimental APKs were built with X-WRT 26.10, but they are unsigned and are not certified against the previously reported r33269 firmware; they have not been installed. The four original themes and theme reload path were checked on the earlier r19/r23 setup.
 
 **Architecture warning:** the backend Makefile in this baseline explicitly builds **GOARCH=mipsle** with **GOMIPS=softfloat**. Do not install that backend on ARM, MIPSBE, x86-64, or another ABI. Each additional target requires its own matching OpenWrt/X-WRT SDK build and router installation test. See [Compatibility](docs/COMPATIBILITY.md).
 
@@ -268,7 +268,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r20/r24 release notes](docs/releases/CANDIDATE-r20-r24-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r20/r24 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
 
 ## Package dependencies and runtime locations
 
@@ -347,11 +347,11 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Limited target certification:** the published package baseline is verified on the X-WRT Xiaomi Mi Router 3 MIPSLE environment listed above. Other targets require independent SDK builds and installation tests.
 - **Free Trial service behavior:** slow enable/disable operations, prolonged CPU usage, expiry, and unexpected re-prompt behavior have been reported and remain under investigation. Do not treat these reports as fixed.
 - **Duplicate firewall-rule display:** duplicate OpenLink voucher-related firewall rules have been reported and remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
-- **Trial/pass data allowances:** candidate r20 adds separate cumulative combined upload/download data caps for Free Trial and Provider Contact Pass using nftables counters without polling. CI coverage passes; exhaustion drops traffic, but immediate OpenNDS deauthentication/portal re-prompt and router-side upgrade/runtime behavior still require MIR3 testing.
-- **Provider Pass renewal:** candidate r20 adds configurable rolling intervals in minutes, hours, days, weeks, months, and years (1–10,000), while retaining legacy once/daily/monthly/yearly policies. CI coverage passes; router-side validation remains pending.
+- **Trial/pass data allowances:** candidate r21 adds separate cumulative combined upload/download data caps for Free Trial and Provider Contact Pass using nftables counters without polling. CI coverage passes; exhaustion drops traffic, but immediate OpenNDS deauthentication/portal re-prompt and router-side upgrade/runtime behavior still require MIR3 testing.
+- **Provider Pass renewal:** candidate r21 adds configurable rolling intervals in minutes, hours, days, weeks, months, and years (1–10,000), while retaining legacy once/daily/monthly/yearly policies. CI coverage passes; router-side validation remains pending.
 - **Music theme audio:** the Music theme HTML/visual design is present, but the candidate source tree deliberately ships no MP3 audio asset. Background music remains unavailable until a valid, licensed audio file is supplied.
 - **Bangla Business theme:** implemented on the release-candidate branch with escaped business/service fields. It is not part of the previously installed r19/r23 baseline and still requires browser/layout testing on the reference router before release.
-- **Admin live-client count:** candidate r24 now queries OpenNDS `ndsctl json` once per authenticated dashboard request and counts `Authenticated` clients only, so voucher, Trial and Provider Pass sessions are represented. It does not run a polling daemon. Candidate Go/format/vet/shell/JSON/MIPSLE smoke CI now passes ([run](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46254200602)); MIR3 dashboard verification remains pending ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
+- **Admin live-client count:** candidate r25 now queries OpenNDS `ndsctl json` once per authenticated dashboard request and counts `Authenticated` clients only, so voucher, Trial and Provider Pass sessions are represented. It does not run a polling daemon. Candidate Go/format/vet/shell/JSON/MIPSLE smoke CI now passes ([run](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46254200602)); MIR3 dashboard verification remains pending ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
 - **Feature verification:** successful Go tests and a MIPSLE backend smoke build do not replace X-WRT SDK package builds or router-side testing of voucher redemption, quota exhaustion, trial/pass expiry, service lifecycle, network isolation, and upgrade/recovery behavior.
 
 These limitations are documented so that the README does not promise fixes or functionality that the current source does not yet provide. See [Known-issue diagnosis](docs/KNOWN-ISSUES.md) for source-level findings and the runtime evidence still needed.
