@@ -1,16 +1,16 @@
-# OpenLink Captive Portal — candidate backend r20 / LuCI r24
+# OpenLink Captive Portal — candidate backend r21 / LuCI r25
 
-<sup>Release-candidate notes only. This is not a published GitHub Release. No installable APK/IPK assets are attached.</sup>
+<sup>Release-candidate notes only. The experimental APKs are available as a GitHub Actions artifact, but are unsigned and not approved for installation on the previously reported r33269 firmware. This is not a published GitHub Release.</sup>
 
 ## Package revisions
 
 | Package | Candidate version |
 |---|---|
-| Go backend and portal assets | `openlink-portal 1.0-r20` |
-| LuCI management application | `luci-app-openlink 1.0-r24` |
-| Convenience meta-package | `luci-app-openlink-captive-portal 1.0-r1` |
+| Go backend and portal assets | `openlink-portal 1.0-r21` |
+| LuCI management application | `luci-app-openlink 1.0-r25` |
+| Convenience meta-package | `luci-app-openlink-captive-portal 1.0-r3` |
 
-The convenience meta-package remains r1 because its dependency-only package contents did not change. The LuCI package now requires backend r20.
+The convenience meta-package is r3 and now preserves its intended architecture-independent `all` setting after the package framework is loaded. The LuCI package now requires backend r21.
 
 ## Source/CI verification
 
@@ -23,7 +23,7 @@ The candidate has passed:
 - Linux MIPSLE soft-float Go backend cross-compilation.
 - CI artifact upload.
 
-The generated CI artifact contains only the `voucher_server` smoke-test executable, `BUILD-INFO.txt`, and `SHA256SUMS`. It is **not an installable OpenWrt/X-WRT APK/IPK package** and must not be installed as a package replacement.
+The candidate has an experimental X-WRT 26.10 SDK APK build for all three packages. The APK artifact is unsigned and was built with APK tools 3.0.5; it is not certified against the reported X-WRT r33269 firmware and must not be installed on that router. The separate MIPSLE smoke artifact remains non-installable.
 
 ## Highlights
 
@@ -56,6 +56,13 @@ The generated CI artifact contains only the `voucher_server` smoke-test executab
 - Reuses existing OpenNDS FAS voucher, Free Trial and Provider Pass flows.
 - Browser/mobile visual validation on the reference router remains pending.
 
+### Voucher database file permissions and package metadata
+
+- Voucher database writes now force mode `0600`, even when an existing file was previously more permissive.
+- A regression test exercises `saveVouchersLocked` against an existing `0644` file and asserts the resulting mode is `0600`.
+- The package Makefiles now populate license, URL and maintainer metadata; the convenience meta-package applies `PKGARCH:=all` after `package.mk` so the framework does not overwrite it.
+- The generated APK metadata and architecture still require direct inspection in the rebuilt artifact.
+
 ### OpenNDS command timeout
 
 Trial and Provider Pass `ndsctl` subprocess calls now use a three-second execution deadline, preventing a single stuck command from hanging a portal request indefinitely. This does not by itself resolve the reported LuCI Free Trial settings-save delay or sustained CPU usage.
@@ -64,7 +71,7 @@ Trial and Provider Pass `ndsctl` subprocess calls now use a three-second executi
 
 - The reported Free Trial LuCI save delay, prolonged CPU use, unexpected session-expiry and re-prompt behavior remain under investigation ([issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2)).
 - Duplicate OpenLink firewall entries remain under investigation ([issue #3](https://github.com/arafatrahmanzami/luci-app-openlink/issues/3)).
-- Candidate r24 changes the admin `live_users` statistic to query OpenNDS `ndsctl json` per authenticated dashboard request and count `Authenticated` clients only. It includes voucher, Trial and Provider Pass sessions; errors render as unavailable, with no polling daemon. CI/MIR3 verification is pending; see [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
+- Candidate r25 changes the admin `live_users` statistic to query OpenNDS `ndsctl json` per authenticated dashboard request and count `Authenticated` clients only. It includes voucher, Trial and Provider Pass sessions; errors render as unavailable, with no polling daemon. CI/MIR3 verification is pending; see [issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5).
 - Automatic MFS payment creation, trusted server-side payment verification and voucher issuance after a verified callback are not implemented. Current provider payment details remain manual display only. Official merchant/aggregator API access and sandbox credentials are prerequisites; see [issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
 - Music theme has no bundled licensed audio asset.
 - Browser identity is a browser-profile identifier, not a hardware ID or tamper-proof device identity.
