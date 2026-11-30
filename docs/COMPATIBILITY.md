@@ -143,3 +143,18 @@ The candidate CI package artifacts remain unsigned. No signature has been produc
 OpenWrt's APK build configuration distinguishes the firmware build's own key pair from the official snapshot-feed key: `BUILD_KEY_APK_SEC` is `$(TOPDIR)/private-key.pem`, `BUILD_KEY_APK_PUB` is `$(TOPDIR)/public-key.pem`, and the latter is copied into `/etc/apk/keys/` by `base-files`. Separately, `openwrt-keyring` installs `openwrt-snapshots.pem`. See the upstream OpenWrt explanation and source references in [issue #17001](https://github.com/openwrt/openwrt/issues/17001#issuecomment-2483374933).
 
 This explains why the two router files have different owners and purposes. It does **not** yet prove that either local X-WRT source tree on the desktop retains the matching private key, or that the candidate packages are signed by it. The safe next check is to compute the DER public-key fingerprint from the router's `public-key.pem` and compare it with the public key derived locally from the candidate build tree's `private-key.pem`; only hashes should be reported. Never disclose or upload the private key. If no matching key is available, stop and plan a controlled new-key trust bootstrap rather than bypassing APK verification.
+
+
+## Local firmware signing-key match verified (2026-11-30)
+
+A read-only check on the user's Linux desktop compared DER-encoded public-key SHA-256 fingerprints:
+
+- Router `/etc/apk/keys/public-key.pem`: `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`.
+- Local X-WRT source-tree `public-key.pem`: same fingerprint.
+- Public key derived from local X-WRT `private-key.pem`: same fingerprint.
+
+This confirms the local `x-wrt/private-key.pem` is the private half corresponding to the firmware public key installed on the MIR3, to the extent established by the supplied OpenSSL outputs. The separate `openwrt-snapshots.pem` fingerprint is `2f413374b99d15fe953313802bd410cadeb34288a0470f2ffc217727bb45434f` and is the official snapshot-feed key, not the local firmware build key.
+
+No private-key bytes were shared or committed. The `x-wrt-master` directory has neither local key file. The CI-built candidate APK artifacts remain unsigned: the package workflow explicitly disables per-package signing and uses `--allow-untrusted` solely for payload inspection. Matching key material therefore establishes a viable local signing identity, **not** that the existing candidate artifacts are already signed or verified.
+
+Next release preparation should use the pinned APK 3.0.5-r4 host tool to sign the three exact candidate APKs offline with the local private key, then strictly verify each package against the matching public key. Signing must occur only after extraction/checksum validation and before any installation proposal. Do not transfer the private key to GitHub Actions, upload it, or bypass signature verification. No package has been signed or installed yet.
