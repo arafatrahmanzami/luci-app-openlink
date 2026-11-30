@@ -381,3 +381,14 @@ At this point, evidence gates completed without modifying the router:
 - PR source-validation run passed.
 
 Still **not verified**: an actual package transaction, exact peak overlay usage, package script execution on the live router, runtime behavior, rollback/recovery after a partial or failed transaction, and the outstanding live Trial/Pass quota, firewall, dashboard and MFS investigations. Installing remains a separate, service-affecting action and is not authorized by these audit results. No package operation, feed refresh, service restart, configuration edit, or router modification has occurred. PR #1 remains draft/open/unmerged; `main` is unchanged.
+
+
+### CI passed and last-known-good rollback package prerequisite (2026-12-01)
+
+PR validation run [46490016251](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46490016251) completed successfully for head `2eb8f33e50b2b1800950c4fefc96b1851ca92b16`. All job steps passed: Go formatting, unit/regression tests, Go vet, shell syntax, OpenNDS BinAuth reason matching, Lua 5.1 syntax, LuCI UCI transaction tests, tracked JSON validation, and MIPSLE backend smoke cross-compilation. This is source validation and backend cross-build evidence; it is not a new X-WRT APK package build or router runtime test.
+
+The unchanged `main` branch at base commit `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` contains the package Makefiles at backend `1.0-r19` and LuCI `1.0-r23`. These are the version numbers currently installed on the MIR3. This shows that a rollback package pair can potentially be rebuilt from the baseline source using the matching X-WRT SDK and then signed with the already verified local firmware key. However, no matching old r19/r23 APK files have yet been found, rebuilt, signed, staged, or verified. Source version numbers alone do not prove byte-for-byte equivalence to the installed packages.
+
+**Rollback gate remains open:** before a real candidate installation, locate or produce the matching r19/r23 APKs, verify their package metadata, ABI, dependencies and signature with the router's trusted key, and stage/checksum them on the router. Also retain the verified off-device configuration and `/data` archives. If old packages cannot be prepared, do not treat the existing data backups alone as a complete rollback plan.
+
+No real package transaction has occurred. The router remains untouched. The candidate upgrade would restart the running `voucher_server` and reload `rpcd`; installation is a separate service-affecting step requiring an explicit go-ahead after rollback readiness is demonstrated. PR #1 remains draft/open/unmerged; `main` is unchanged.
