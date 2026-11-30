@@ -238,3 +238,15 @@ Read-only command output from the MIR3 confirms:
 - This output was help, `df`, and installed-package inventory only. No feed refresh, add/upgrade, installation simulation, package transfer, or service restart occurred.
 
 The next proposed step is to stage only the three desktop-signed APK copies under a root-only temporary directory in router `/tmp`, verify their SHA-256 on-device, then run `apk add --simulate` with network disabled and normal trusted-key verification. This would not install packages or change the persistent overlay. The simulation will show dependency/upgrade planning but is not a substitute for real extraction-space measurement or runtime/rollback testing.
+
+
+## Signed APKs staged and hash-verified on MIR3 (2026-12-01)
+
+The user transferred the three signed APK copies from the Linux desktop to `/tmp/openlink-candidate-signed-20261201/` on the router using legacy SCP. The destination directory is under tmpfs, mode `0700`; all three staged APKs are mode `0600`.
+
+On-router SHA-256 values match the desktop signed-file digests exactly:
+- backend r21: `bcf98f54adc168af7066c79cf38b043495121430ab7badcc30a833ca1eb7c5c4`
+- LuCI r25: `db5acb46bd9aa682b19463967a1e9ada44a7a65fd6e7b041816c9927a61a9a31`
+- meta r3: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
+
+After staging, `/tmp` reported 32.6 MiB free (59.0 MiB total). The candidate packages have not been installed. No feed refresh, upgrade, or service restart has run. The next step is to run `apk verify` on each staged local file against the router's default trusted key directory, then a simulation-only `apk add --simulate --upgrade` for all three local APKs with `--network=false` and no untrusted override. The simulation must be treated as dependency/transaction-plan evidence only, not runtime or actual extraction-space proof.
