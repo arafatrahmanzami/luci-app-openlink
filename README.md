@@ -268,7 +268,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r20/r24 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r21/r25 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
 
 ## Package dependencies and runtime locations
 
