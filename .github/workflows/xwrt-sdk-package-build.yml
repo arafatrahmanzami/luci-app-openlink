@@ -308,7 +308,7 @@ jobs:
             cp "$dump_file" "$output/${package_name}.adbdump.txt"
             (
               cd "$extract_dir"
-              find . -mindepth 1 -printf '%m %y %p -> %l\\n' | LC_ALL=C sort
+              find . -mindepth 1 -printf '%m %y %p -> %l\n' | LC_ALL=C sort
             ) > "$output/${package_name}.files-modes.txt"
             (
               cd "$extract_dir"
