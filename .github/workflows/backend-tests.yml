@@ -28,7 +28,7 @@ jobs:
       - name: Set up the verified Go toolchain
         uses: actions/setup-go@v7
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: true
           cache-dependency-path: openlink-portal/backend/go.sum
 
@@ -54,6 +54,12 @@ jobs:
       - name: Run Go vet
         working-directory: openlink-portal/backend
         run: go vet ./...
+      
+      - name: Run Go vulnerability scan
+        working-directory: openlink-portal/backend
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: Check shell script syntax
         run: |
