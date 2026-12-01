@@ -62,4 +62,4 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 
 The current CI workflow's MIPSLE Go binary, when produced, is a **cross-compile smoke-test artifact only**. It is not an APK/IPK package and must not be installed as a replacement for the package built by the matching X-WRT SDK.
 
-The MIR3 MIPSLE package set remains the only router-runtime-certified target. An experimental 18-target X-WRT APK build matrix is now running on the release-candidate branch; each target must pass its own SDK/package inspection, and device runtime certification remains a separate gate.
+The experimental X-WRT 26.10 18-target APK build matrix has passed all 18 SDK jobs and uploaded per-target experimental artifacts. The MIR3 ramips/mt7620 focused package build also passed. These are package-build/inspection results only; all 18 targets remain without device runtime certification, and unsigned CI artifacts require target-firmware signing.
