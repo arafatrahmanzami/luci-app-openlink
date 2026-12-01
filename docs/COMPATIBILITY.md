@@ -406,14 +406,32 @@ These filenames and hashes were supplied from the user's desktop search. This co
 
 Candidate commit `84bb6fc80f23dd0feabd7a0252e3636cf4e5625f` changes `openlink-portal/Makefile` to import X-WRT's pinned packages-feed Go target values file `lang/golang/golang-values.mk`. It derives target `GOOS/GOARCH` and CPU/float ABI knobs (`GO386`, `GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, `GOPPC64`) from each SDK's `ARCH` and Kconfig values. The package remains `CGO_ENABLED=0`. It also restricts the package to the feed's supported Go architecture set. This removes the previous MIPSLE-only hardcoding from the package Makefile; the first target-specific build is the validation gate for this change.
 
-#### Multi-architecture matrix submitted
+#### Multi-architecture matrix completed successfully
 
-Candidate commit `6db9720088c641c2e9db89b3287c8ee21cde0dd0` adds `.github/workflows/xwrt-multiarch-package-build.yml`. The workflow uses separate X-WRT 26.10 SDK archives for the 18 targets currently listed in the official SDK index: `armsr-armv8`, `ath79-generic`, `bcm27xx-bcm2709`, `bcm27xx-bcm2710`, `bcm27xx-bcm2711`, `bcm27xx-bcm2712`, `bcm53xx-generic`, `ipq40xx-generic`, `ipq806x-generic`, `mediatek-filogic`, `mediatek-mt7622`, `qualcommax-ipq50xx`, `qualcommax-ipq60xx`, `qualcommax-ipq807x`, `ramips-mt7620`, `ramips-mt7621`, `ramips-mt76x8`, and `rockchip-armv8`. Each job builds all three APK packages using that target SDK, inspects the APKs and backend ELF, and uploads its own experimental artifact. Maximum parallelism is three.
+The 18-target X-WRT 26.10 APK matrix [run #1 / 46568614812](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46568614812) completed successfully. All 18 target jobs succeeded and each uploaded its own experimental bundle:
+- `armsr-armv8` — artifact 15450206847
+- `ath79-generic` — artifact 15449951743
+- `bcm27xx-bcm2709` — artifact 15449542776
+- `bcm27xx-bcm2710` — artifact 15449768921
+- `bcm27xx-bcm2711` — artifact 15450319795
+- `bcm27xx-bcm2712` — artifact 15451173229
+- `bcm53xx-generic` — artifact 15450824412
+- `ipq40xx-generic` — artifact 15450834535
+- `ipq806x-generic` — artifact 15451453374
+- `mediatek-filogic` — artifact 15453095860
+- `mediatek-mt7622` — artifact 15452404567
+- `qualcommax-ipq50xx` — artifact 15453371813
+- `qualcommax-ipq60xx` — artifact 15454056170
+- `qualcommax-ipq807x` — artifact 15453742621
+- `ramips-mt7620` — artifact 15453554312
+- `ramips-mt7621` — artifact 15455125725
+- `ramips-mt76x8` — artifact 15455100705
+- `rockchip-armv8` — artifact 15454632374
 
-- Matrix run [46568614812](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46568614812) was created by GitHub for candidate commit `6db9720088c641c2e9db89b3287c8ee21cde0dd0`; it was queued at the last status check. No target result should be described as passed until its job completes.
-- The focused MIR3 `ramips/mt7620` package workflow and the normal source-validation workflow also ran from the same package Makefile/workflow update. Their results must be checked independently.
-- The X-WRT SDK index currently lists these 18 archive targets. This matrix is broader than MIR3 but is not a promise that every X-WRT target or every OpenWrt distribution target is covered.
+Each job downloaded its matching SDK, prepared the pinned package feed and APK host toolchain, downloaded/verified Go modules, built the backend and both LuCI/meta APKs, inspected package metadata, extracted payloads, inventoried file modes and calculated checksums. The backend ELF was classified with `file` and the exact build log was retained in the artifact. The focused MIR3-specific package workflow [run #120 / 46568510816](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46568510816) also completed successfully for `ramips/mt7620` after the Go target-derivation change.
 
-The multi-architecture artifacts are unsigned by design. A target-specific device key/trust path is required before installation; the MIR3 private signing key must not be reused or published as a universal key. Multi-target package builds do not certify live router runtime behavior.
+These are **successful experimental per-SDK package builds**, not runtime certification. Public CI leaves package signing disabled; each package set still requires a key trusted by its target firmware. Do not install an artifact merely because its build job passed. Review target ABI/control metadata and ELF classification for the intended device, sign it in that device's trust domain, then complete dependency, storage, upgrade/rollback and runtime checks. The MIR3's own r21/r25 APKs were separately signed with its matched local key and passed strict on-router verification; this does not authorize other target artifacts.
+
+The matrix includes the 18 SDK targets currently listed in the selected X-WRT 26.10 SDK index. It does not cover every X-WRT/OpenWrt architecture, vendor firmware, device profile or ABI. No universal cross-architecture compatibility claim is made.
 
 This work remains on the release-candidate branch. PR #1 is draft/open/unmerged, `main` is unchanged, and the MIR3 router remains untouched.
