@@ -496,3 +496,18 @@ The user set the rollback APK files to mode `0600`. The exact SHA-256 values mat
 - Firmware-level recovery if APK/database state becomes unusable.
 
 No package operation, feed refresh, service restart, UCI edit, firewall change, or configuration change has occurred. Installation remains unauthorized and must not be inferred from the successful preflight checks.
+
+## Current candidate source changes — r22/r26/r3 (2026-12-01)
+
+The current candidate source revision advances package releases to backend r22 and LuCI r26. The convenience meta-package remains r3. The earlier r21/r25 package set is superseded.
+
+- Backend r22 includes private log-file mode enforcement and a package-installed sysupgrade keep.d file listing /data and /etc/openlink/credential.key.
+- LuCI r26 includes the Bangla Business theme allowlist correction; the backend-start helper was corrected in the candidate source as well.
+- A Go logging-permission test and theme allowlist regression checks are in the candidate CI workflow. A sysupgrade keep-path regression check is also added.
+- The candidate validation run for head 5f91f221 completed with source checks, go test, go vet, the Go vulnerability scanner and MIPSLE smoke compilation. The vulnerability scan output explicitly said: No vulnerabilities found.
+- The fresh focused r22/r26/r3 MIR3 APK build is run 131: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214858
+- The updated 18-target r22/r26/r3 matrix is run 12: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214623. At this checkpoint both are still in progress/queued. Do not use the earlier r21/r25 candidate APK hashes for r22/r26.
+- The source parity review found all nine existing CBI tabs, all existing option identifiers, all route paths and all four previous visual themes retained; it adds eight configuration options and Bangla Business. The two old MAC-based authentication endpoints return 410 intentionally.
+- /tmp/voucher.log is now opened and chmodded 0600, including pre-existing log files.
+- The new sysupgrade keep rule will include /data and /etc/openlink/credential.key in future sysupgrade backups. The verified November 30 configuration archive was created before this rule was packaged; its archive membership for the credential key must still be checked. Keep the separate /data backup too.
+- The administrator UI still uses plain HTTP on port 7891 unless the deployment supplies a trusted HTTPS termination layer. This remains an explicit transport-security limitation.
