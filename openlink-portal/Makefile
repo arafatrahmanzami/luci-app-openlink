@@ -6,7 +6,9 @@ PKG_RELEASE:=21
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
-# Use the X-WRT staged Go host compiler (default host toolchain: Go 1.27).
+# Use the X-WRT staged Go host compiler. The packages feed's Go values
+# framework derives the target GOOS/GOARCH and CPU/float ABI from this SDK's
+# ARCH and Kconfig values (GO_ARM, GO_ARM64, GO_MIPS, etc.).
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 GO_HOST_VERSION:=1.27
@@ -15,6 +17,7 @@ GO_BIN:=$(STAGING_DIR_HOSTPKG)/lib/go-$(GO_HOST_VERSION)/bin/go
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
 include $(INCLUDE_DIR)/package.mk
+include $(TOPDIR)/feeds/packages/lang/golang/golang-values.mk
 
 define Package/openlink-portal
   SECTION:=net
@@ -22,7 +25,7 @@ define Package/openlink-portal
   SUBMENU:=Captive Portals
   TITLE:=OpenLink Captive Portal
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
-  DEPENDS:=+opennds +curl +ca-bundle +nftables-json
+  DEPENDS:=$(GO_ARCH_DEPENDS) +opennds +curl +ca-bundle +nftables-json
   EXTRA_DEPENDS:=opennds (>=11.2.0-r1)
 endef
 
@@ -39,10 +42,14 @@ endef
 
 define Build/Compile
 	test -x $(GO_BIN) || { echo "X-WRT Go host compiler not found: $(GO_BIN)"; exit 1; }
+	test -n "$(GO_OS)" -a -n "$(GO_ARCH)" || { echo "OpenWrt Go target mapping is empty (GO_OS=$(GO_OS), GO_ARCH=$(GO_ARCH))"; exit 1; }
 	$(GO_BIN) version
 	cd $(PKG_BUILD_DIR) && \
-	GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0 \
-	GOPROXY=off GOTOOLCHAIN=local \
+	GOOS=$(GO_OS) GOARCH=$(GO_ARCH) \
+	GO386=$(GO_386) GOAMD64=$(GO_AMD64) \
+	GOARM=$(GO_ARM) GOARM64=$(GO_ARM64) \
+	GOMIPS=$(GO_MIPS) GOMIPS64=$(GO_MIPS64) GOPPC64=$(GO_PPC64) \
+	CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOENV=off \
 	$(GO_BIN) build -buildvcs=false -trimpath -ldflags="-s -w" -o voucher_server .
 endef
 
@@ -84,8 +91,6 @@ define Package/openlink-portal/install
 	# Install the compiled React admin panel
 	$(INSTALL_DIR) $(1)/www/voucher/admin
 	$(CP) ./files/admin/* $(1)/www/voucher/admin/
-
-	
 
 	# Install init script
 	$(INSTALL_DIR) $(1)/etc/init.d
