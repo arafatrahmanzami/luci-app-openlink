@@ -93,3 +93,21 @@ The following preparation checks are complete for the Xiaomi Mi Router 3. They d
 - [ ] Do not tag, publish stable assets or merge PR #1 until the release and runtime gates are approved and complete.
 
 The latest router check made no package, service, UCI, network or firewall changes. The staged APKs and both verified off-device archives must remain intact. PR #1 must remain draft/open/unmerged and `main` unchanged until explicitly authorized.
+
+## Current candidate r22/r26/r3 and security gate (2026-12-01)
+
+- [x] Source-parity comparison: all nine prior LuCI tabs, all previous option identifiers, all registered backend route paths and the four prior visual themes retained; Bangla Business added. The two retired MAC-authentication endpoints return 410 by design.
+- [x] Bangla Business theme allowlist regression fixed in LuCI sync and backend start checks; CI regression coverage added.
+- [x] Backend log files are created/hardened to mode 0600; regression test covers an existing 0644 log.
+- [x] Go 1.27.4 toolchain and govulncheck added; the scan on source head 5f91f221 completed with explicit output No vulnerabilities found.
+- [x] Backend r22 now packages a sysupgrade keep.d rule for /data and /etc/openlink/credential.key; CI checks both paths.
+- [x] Feature parity and security review documented in docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md.
+- [ ] Check whether the November 30 sysupgrade configuration archive contains etc/openlink/credential.key. If absent, preserve a separate private copy of that key off-device before any future firmware reflash. Never paste or upload the key.
+- [ ] Focused X-WRT 26.10 MIR3 r22/r26/r3 package build: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214858
+- [ ] Refreshed 18-target X-WRT 26.10 r22/r26/r3 package matrix: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214623
+- [ ] Locally sign the exact r22/r26/r3 outputs with the MIR3 firmware key; verify signatures and checksums on desktop and router; do not reuse r21/r25 signatures.
+- [ ] Re-run the router's offline solver simulation using the exact r22/r26/r3 APK files.
+- [ ] Resolve the administrator HTTP transport limitation or explicitly restrict admin use to a trusted network with a documented HTTPS termination layer. Cookie flags alone do not encrypt HTTP.
+- [ ] Complete the live runtime, upgrade, downgrade and recovery tests already listed above. No router package transaction has been performed.
+
+The old signed r21/r25 candidate files are superseded. The router remains on r19/r23 and untouched.
