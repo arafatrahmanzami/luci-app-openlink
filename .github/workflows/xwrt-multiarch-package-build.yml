@@ -281,6 +281,35 @@ jobs:
             ) > "$output/${name}.payload-SHA256SUMS"
           done
 
+          package_revision() {
+            local makefile="$1"
+            awk -F':=' '
+              $1 == "PKG_VERSION" { gsub(/[[:space:]]/, "", $2); version=$2 }
+              $1 == "PKG_RELEASE" { gsub(/[[:space:]]/, "", $2); release=$2 }
+              END {
+                if (version == "" || release == "") exit 1
+                printf "%s-r%s\\n", version, release
+              }
+            ' "$makefile"
+          }
+
+          backend_revision="$(package_revision "$GITHUB_WORKSPACE/openlink-portal/Makefile")"
+          luci_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink/Makefile")"
+          meta_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/Makefile")"
+
+          assert_package_revision() {
+            local package="$1" revision="$2"
+            local metadata="$output/${package}-${revision}.apk.adbdump.txt"
+            test -s "$output/packages/${package}-${revision}.apk"
+            grep -Fqx "  version: $revision" "$metadata"
+          }
+
+          # Keep the matrix provenance tied to the package Makefiles and verify
+          # every APK's control metadata before the artifact is uploaded.
+          assert_package_revision openlink-portal "$backend_revision"
+          assert_package_revision luci-app-openlink "$luci_revision"
+          assert_package_revision luci-app-openlink-captive-portal "$meta_revision"
+
           backend_payload="$(find "$output/payloads" -path '*/opt/voucher/voucher_server' -type f -print -quit)"
           test -n "$backend_payload"
           file "$backend_payload" | tee "$output/backend-ELF.txt"
@@ -297,7 +326,7 @@ jobs:
             echo "Backend target ABI: derived by feeds/packages/lang/golang/golang-values.mk from this SDK's ARCH/Kconfig values"
             echo "Backend CGO: disabled"
             echo "ELF: $(cat "$output/backend-ELF.txt")"
-            echo "Versions: backend r21; LuCI r25; meta r3"
+            echo "Versions: backend $backend_revision; LuCI $luci_revision; meta $meta_revision"
             echo "Status: experimental per-target package output; no router runtime certification"
           } > "$output/BUILD-INFO.txt"
 
