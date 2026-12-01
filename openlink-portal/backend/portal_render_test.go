@@ -94,8 +94,22 @@ func TestRenderPortalThemeEscapesBusinessProfile(t *testing.T) {
 	}
 }
 
-func TestBanglaBusinessThemeIsAllowed(t *testing.T) {
-	if !isSupportedPortalTheme("bangla-business") {
-		t.Fatal("Bangla Business theme should be selectable")
+func TestSupportedPortalThemeAllowlist(t *testing.T) {
+	for _, theme := range []string{
+		"default",
+		"modern",
+		"corporate",
+		"music",
+		"bangla-business",
+	} {
+		if !isSupportedPortalTheme(theme) {
+			t.Errorf("theme %q should be supported", theme)
+		}
+	}
+
+	for _, theme := range []string{"", "../default", "unknown"} {
+		if isSupportedPortalTheme(theme) {
+			t.Errorf("theme %q should be rejected", theme)
+		}
 	}
 }
