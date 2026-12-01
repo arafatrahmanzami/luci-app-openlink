@@ -383,7 +383,7 @@ jobs:
               $1 == "PKG_RELEASE" { gsub(/[[:space:]]/, "", $2); release=$2 }
               END {
                 if (version == "" || release == "") exit 1
-                printf "%s-r%s\\n", version, release
+                printf "%s-r%s\n", version, release
               }
             ' "$makefile"
           }
