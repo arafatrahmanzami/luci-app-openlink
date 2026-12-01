@@ -435,3 +435,64 @@ These are **successful experimental per-SDK package builds**, not runtime certif
 The matrix includes the 18 SDK targets currently listed in the selected X-WRT 26.10 SDK index. It does not cover every X-WRT/OpenWrt architecture, vendor firmware, device profile or ABI. No universal cross-architecture compatibility claim is made.
 
 This work remains on the release-candidate branch. PR #1 is draft/open/unmerged, `main` is unchanged, and the MIR3 router remains untouched.
+
+## Latest MIR3 candidate and rollback media staging check (2026-12-01 17:00 +06)
+
+The user completed a read-only check on the actual Xiaomi Mi Router 3 after staging the three signed candidate APKs and the two rollback APKs.
+
+### Device storage at this checkpoint
+
+Output from `df -k /overlay /tmp`:
+
+| Filesystem | Total KiB | Used KiB | Available KiB | Use |
+|---|---:|---:|---:|---:|
+| `/overlay` | 84,064 | 52,012 | 27,720 | 65% |
+| `/tmp` | 60,436 | 30,132 | 30,304 | 50% |
+
+All five APKs are under `/tmp`; the staged package files therefore do not consume persistent overlay capacity. Available tmpfs capacity after staging was 30,304 KiB. These figures are a point-in-time capacity reading, not a measurement of peak APK transaction scratch space or extraction needs.
+
+### Exact candidate package files on the router
+
+Directory: `/tmp/openlink-candidate-signed-20261201/`
+
+| Package | Version | SHA-256 | Router `apk verify` |
+|---|---:|---|---|
+| `openlink-portal` | r21 | `bcf98f54adc168af7066c79cf38b043495121430ab7badcc30a833ca1eb7c5c4` | OK |
+| `luci-app-openlink` | r25 | `db5acb46bd9aa682b19463967a1e9ada44a7a65fd6e7b041816c9927a61a9a31` | OK |
+| `luci-app-openlink-captive-portal` | r3 | `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0` | OK |
+
+Candidate package files were previously staged mode `0600` in a private mode-`0700` directory.
+
+### Exact rollback package files on the router
+
+Directory: `/tmp/openlink-rollback-20261201/`
+
+| Package | Version | SHA-256 | Router `apk verify` |
+|---|---:|---|---|
+| `openlink-portal` | r19 | `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095` | OK |
+| `luci-app-openlink` | r23 | `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3` | OK |
+
+The user set the rollback APK files to mode `0600`. The exact SHA-256 values match the already verified local copies. Both rollback signatures were independently accepted by the live router's `/etc/apk/keys` trust store. The matching firmware public-key DER SHA-256 fingerprint is `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`.
+
+### Combined pre-install evidence
+
+- The live firmware identity and package ABI match the MIR3 build target: `ramips/mt7620`, `mipsel_24kc`, musl, APK 3.0.5-r4.
+- Required backend and LuCI dependency providers were observed installed, including OpenNDS 11.2.0-r1 and nftables-json 1.1.7-r1.
+- The router's offline candidate transaction simulation previously completed successfully with network disabled and strict trusted signatures. It planned exactly backend r19→r21, LuCI r23→r25, and meta r3 installation; no unrelated package changes, removals or conflicts were reported.
+- The customized live `/etc/config/openlink` is expected to remain protected; the r25 default is expected to become `/etc/config/openlink.apk-new`. This is a source-based APK 3.0.5 behavior prediction, not an observed install result.
+- Backend r21's postinst will restart `voucher_server` only if it is running. LuCI r25 reloads rpcd and removes `/tmp/luci-indexcache`. These service effects are expected on a real successful upgrade.
+- The previous 31-byte placeholder `/www/voucher/music.mp3` is owned by r19 and omitted from r21; APK old-package cleanup is expected to remove it. It has not been manually deleted.
+- The off-device sysupgrade configuration archive and separate `/data` archive remain verified and must be retained privately.
+
+**Status:** candidate and rollback APK media are staged, hash-verified, and signature-verified by the actual router. This is stronger than local-only package verification. It does not prove that installation, extraction, package scripts, runtime behavior, or a downgrade will complete successfully.
+
+### What is still not tested
+
+- Peak overlay and tmpfs use during a real transaction.
+- A real r21/r25/r3 upgrade.
+- The actual post-upgrade voucher/rpcd service state and conffile behavior.
+- A real r21→r19 / r25→r23 downgrade transaction. The current successful simulation tested the forward upgrade while the device still has r19/r23 installed; it is not a rollback simulation.
+- Any of the outstanding live runtime tests recorded below.
+- Firmware-level recovery if APK/database state becomes unusable.
+
+No package operation, feed refresh, service restart, UCI edit, firewall change, or configuration change has occurred. Installation remains unauthorized and must not be inferred from the successful preflight checks.
