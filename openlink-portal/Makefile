@@ -70,6 +70,10 @@ endef
 define Package/openlink-portal/install
 	$(INSTALL_DIR) $(1)/opt/voucher
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	# Preserve OpenLink's runtime data and encrypted administrator key in
+	# firmware configuration backups. These paths contain sensitive records.
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/sysupgrade/keep.d/openlink $(1)/lib/upgrade/keep.d/openlink
 	$(INSTALL_BIN) ./files/scripts/custombinauth.sh $(1)/opt/voucher/custombinauth.sh
 	$(INSTALL_BIN) ./files/opennds-custombinauth.uci $(1)/etc/uci-defaults/99-openlink-custombinauth
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/voucher_server $(1)/opt/voucher/
