@@ -1,3 +1,5 @@
+> **Superseded:** This document describes the previous r21/r25/r3 candidate. It is retained as historical context only. Do not install or re-sign the r21/r25 candidate from this note. The active candidate is backend r22 / LuCI r26 / meta r3; see the current r22/r26 notes at CANDIDATE-r22-r26-DRAFT.md.
+
 # OpenLink Captive Portal — candidate backend r21 / LuCI r25
 
 <sup>Release-candidate notes only. The experimental APKs are available as a GitHub Actions artifact, but are unsigned and not approved for installation on the previously reported r33269 firmware. This is not a published GitHub Release.</sup>
