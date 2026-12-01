@@ -376,6 +376,37 @@ jobs:
             ) > "$output/${package_name}.payload-SHA256SUMS"
           done
 
+          package_revision() {
+            local makefile="$1"
+            awk -F':=' '
+              $1 == "PKG_VERSION" { gsub(/[[:space:]]/, "", $2); version=$2 }
+              $1 == "PKG_RELEASE" { gsub(/[[:space:]]/, "", $2); release=$2 }
+              END {
+                if (version == "" || release == "") exit 1
+                printf "%s-r%s\\n", version, release
+              }
+            ' "$makefile"
+          }
+
+          backend_revision="$(package_revision "$GITHUB_WORKSPACE/openlink-portal/Makefile")"
+          luci_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink/Makefile")"
+          meta_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/Makefile")"
+
+          assert_package_revision() {
+            local package="$1" revision="$2" arch="$3"
+            local metadata="$output/${package}-${revision}.apk.adbdump.txt"
+            test -s "$output/packages/${package}-${revision}.apk"
+            grep -Fqx "  version: $revision" "$metadata"
+            grep -Fqx "  arch: $arch" "$metadata"
+          }
+
+          # Ensure artifact provenance and names come from the actual package
+          # Makefiles, and cross-check the versions reported by the firmware-era
+          # APK 3.0.2-r5 reader before publishing the bundle.
+          assert_package_revision openlink-portal "$backend_revision" mipsel_24kc
+          assert_package_revision luci-app-openlink "$luci_revision" mipsel_24kc
+          assert_package_revision luci-app-openlink-captive-portal "$meta_revision" noarch
+
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
           cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
           {
@@ -392,9 +423,9 @@ jobs:
             echo "Compatibility check: 3.0.2-r5 adbdump/extract; allow-untrusted used only for local inspection"
             echo "Candidate source commit: $GITHUB_SHA"
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
-            echo "Backend package revision: 1.0-r21"
-            echo "LuCI package revision: 1.0-r25"
-            echo "Meta-package revision: 1.0-r3"
+            echo "Backend package revision: $backend_revision"
+            echo "LuCI package revision: $luci_revision"
+            echo "Meta-package revision: $meta_revision"
             echo "IMPORTANT: This SDK build is not certified against the maintainer's older r33269 firmware build."
             echo "Do not install on a different firmware/package ABI without matching validation."
             echo "This is an experimental package-build artifact, not a stable release."
