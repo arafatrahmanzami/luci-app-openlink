@@ -88,6 +88,9 @@ jobs:
       - name: Test OpenNDS BinAuth reason matching
         run: sh openlink-portal/tests/custombinauth-reasons.sh
 
+      - name: Test portal theme selection allowlists
+        run: sh luci-app-openlink/tests/theme-allowlists.sh
+
       - name: Check Lua 5.1 syntax
         run: |
           sudo apt-get update
