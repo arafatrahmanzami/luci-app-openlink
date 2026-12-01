@@ -2,6 +2,14 @@
 
 ## Unreleased — release engineering in progress
 
+- Current release candidate package revisions are backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r26`, and meta-package `luci-app-openlink-captive-portal 1.0-r3`. The prior r21/r25 candidate package files are superseded and must not be installed.
+- Fixed a Bangla Business theme allowlist regression in both LuCI theme synchronization and backend service-start validation; regression tests cover all five themes and invalid names.
+- Restricted `/tmp/voucher.log` to mode `0600`, including when an existing log has broader permissions; a regression test verifies hardening.
+- Added an OpenWrt/X-WRT sysupgrade keep rule for `/data` and `/etc/openlink/credential.key`, preserving runtime records and the key needed to decrypt the administrator credential in future sysupgrade backups. The existing November 30 backup still requires a direct archive-member check for the key.
+- Updated CI to Go 1.27.4, added `govulncheck` (the reviewed source head reported “No vulnerabilities found”), and enabled weekly Dependabot checks for Go modules and GitHub Actions.
+- Added a source-based feature-parity review: all nine LuCI tabs, all pre-existing setting identifiers, all registered route paths, and the four original themes remain; Bangla Business is added. Two legacy MAC authentication endpoints intentionally return HTTP 410/no-store.
+- Admin UI transport remains HTTP on port 7891 unless an external trusted HTTPS layer is configured. Do not claim end-to-end transport encryption; see the feature-parity/security review.
+
 - Added configurable Provider Contact Pass renewal intervals (minutes, hours, days, weeks, months, years), while preserving legacy once/daily/monthly/yearly policies. The feature has unit/regression coverage and passed candidate CI.
 - Added optional combined upload+download data allowances in decimal MB for Free Trial and Provider Contact Pass. Each limited claim uses one identity/renewal-cycle nftables quota counter; no traffic-accounting polling daemon is introduced.
 - Added quota/session lifecycle handling: map the verified OpenNDS client before authorization, persist the kernel counter on deauthentication, preserve counters on renewal/restart, and fail closed when an active quota counter has disappeared.
