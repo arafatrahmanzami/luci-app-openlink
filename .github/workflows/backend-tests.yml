@@ -97,6 +97,9 @@ jobs:
       - name: Test portal theme selection allowlists
         run: sh luci-app-openlink/tests/theme-allowlists.sh
 
+      - name: Test OpenLink sysupgrade backup keep rules
+        run: sh tests/sysupgrade-keepfiles.sh
+
       - name: Check Lua 5.1 syntax
         run: |
           sudo apt-get update
