@@ -392,3 +392,28 @@ The unchanged `main` branch at base commit `55e34ff0f2193a8b8fb3c88b6217ae50243c
 **Rollback gate remains open:** before a real candidate installation, locate or produce the matching r19/r23 APKs, verify their package metadata, ABI, dependencies and signature with the router's trusted key, and stage/checksum them on the router. Also retain the verified off-device configuration and `/data` archives. If old packages cannot be prepared, do not treat the existing data backups alone as a complete rollback plan.
 
 No real package transaction has occurred. The router remains untouched. The candidate upgrade would restart the running `voucher_server` and reload `rpcd`; installation is a separate service-affecting step requiring an explicit go-ahead after rollback readiness is demonstrated. PR #1 remains draft/open/unmerged; `main` is unchanged.
+
+
+### Multi-architecture X-WRT package matrix started (2026-12-01)
+
+The user identified local last-known-good package files in the X-WRT build tree:
+- backend r19: `/home/zamimondol/openwrt-build/x-wrt/bin/packages/mipsel_24kc/base/openlink-portal-1.0-r19.apk`, SHA-256 `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`.
+- LuCI r23: `/home/zamimondol/openwrt-build/x-wrt/bin/packages/mipsel_24kc/base/luci-app-openlink-1.0-r23.apk`, SHA-256 `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
+
+These filenames and hashes were supplied from the user's desktop search. This corrects the previous note that the r19/r23 archives had not been located. They are now **located but not yet validated as rollback packages**: package metadata, signature verification against the MIR3 trusted key, and router-side hash verification/staging have not yet been reported. Do not assume version labels alone prove that they exactly reproduce the installed builds.
+
+#### SDK-derived target compilation
+
+Candidate commit `84bb6fc80f23dd0feabd7a0252e3636cf4e5625f` changes `openlink-portal/Makefile` to import X-WRT's pinned packages-feed Go target values file `lang/golang/golang-values.mk`. It derives target `GOOS/GOARCH` and CPU/float ABI knobs (`GO386`, `GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, `GOPPC64`) from each SDK's `ARCH` and Kconfig values. The package remains `CGO_ENABLED=0`. It also restricts the package to the feed's supported Go architecture set. This removes the previous MIPSLE-only hardcoding from the package Makefile; the first target-specific build is the validation gate for this change.
+
+#### Multi-architecture matrix submitted
+
+Candidate commit `6db9720088c641c2e9db89b3287c8ee21cde0dd0` adds `.github/workflows/xwrt-multiarch-package-build.yml`. The workflow uses separate X-WRT 26.10 SDK archives for the 18 targets currently listed in the official SDK index: `armsr-armv8`, `ath79-generic`, `bcm27xx-bcm2709`, `bcm27xx-bcm2710`, `bcm27xx-bcm2711`, `bcm27xx-bcm2712`, `bcm53xx-generic`, `ipq40xx-generic`, `ipq806x-generic`, `mediatek-filogic`, `mediatek-mt7622`, `qualcommax-ipq50xx`, `qualcommax-ipq60xx`, `qualcommax-ipq807x`, `ramips-mt7620`, `ramips-mt7621`, `ramips-mt76x8`, and `rockchip-armv8`. Each job builds all three APK packages using that target SDK, inspects the APKs and backend ELF, and uploads its own experimental artifact. Maximum parallelism is three.
+
+- Matrix run [46568614812](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46568614812) was created by GitHub for candidate commit `6db9720088c641c2e9db89b3287c8ee21cde0dd0`; it was queued at the last status check. No target result should be described as passed until its job completes.
+- The focused MIR3 `ramips/mt7620` package workflow and the normal source-validation workflow also ran from the same package Makefile/workflow update. Their results must be checked independently.
+- The X-WRT SDK index currently lists these 18 archive targets. This matrix is broader than MIR3 but is not a promise that every X-WRT target or every OpenWrt distribution target is covered.
+
+The multi-architecture artifacts are unsigned by design. A target-specific device key/trust path is required before installation; the MIR3 private signing key must not be reused or published as a universal key. Multi-target package builds do not certify live router runtime behavior.
+
+This work remains on the release-candidate branch. PR #1 is draft/open/unmerged, `main` is unchanged, and the MIR3 router remains untouched.
