@@ -1,12 +1,14 @@
 # Building OpenLink
 
-## Verified X-WRT baseline
+## Verified router baseline and current candidate
 
-The current verified source baseline uses backend `1.0-r19`, LuCI `1.0-r23`, and meta-package `1.0-r1`. The backend Makefile uses the X-WRT-staged Go 1.27 toolchain and explicitly targets `mipsle` with soft-float. This build recipe is for the maintainer's tested X-WRT `ramips/mt7620` / `mipsel_24kc` environment only.
+The live Xiaomi Mi Router R3 / X-WRT MIR3 baseline is backend `1.0-r19`, LuCI `1.0-r23`, on `ramips/mt7620` / `mipsel_24kc`. The release-candidate branch contains backend `1.0-r21`, LuCI `1.0-r25`, and convenience meta-package `1.0-r3`. Candidate package builds are experimental and must not be confused with installed packages or a stable release.
 
-Copy the three package directories into the `package/` directory of the matching X-WRT build tree.
+Copy the three package directories into the `package/` directory of the matching X-WRT build tree. Use that target's own SDK, Go host compiler and package feeds; do not copy an APK/IPK between architectures or ABI variants.
 
-The backend Makefile uses the SDK-staged Go 1.27 host compiler and sets `GOPROXY=off` during the final compile. Populate the same Go module cache first (the initial download requires network access unless the modules are already cached):
+## SDK-local single-target build
+
+The backend uses the SDK-staged Go 1.27 host compiler. Populate and verify the Go module cache before the final offline package build:
 
 ```sh
 GO_BIN="$STAGING_DIR_HOSTPKG/lib/go-1.27/bin/go"
@@ -18,7 +20,7 @@ test -x "$GO_BIN"
 )
 ```
 
-Then run:
+Then build all three packages:
 
 ```sh
 make package/openlink-portal/clean
@@ -27,35 +29,49 @@ make package/luci-app-openlink/compile V=s
 make package/luci-app-openlink-captive-portal/compile V=s
 ```
 
-For a disconnected build machine, pre-populate and preserve the Go module cache for the same SDK host compiler before building. Do not switch to an unrelated system Go version or allow automatic toolchain downloads.
+Inspect generated packages under `bin/packages/`. Confirm package format, architecture/ABI, dependencies, scripts, conffiles, file modes, payload manifests and checksums. Keep generated packages and build logs outside the source tree. Do not publish router-specific configuration or private signing keys.
 
-Inspect generated packages under `bin/packages/` and confirm the package manager format and architecture match the target. Keep package signatures and checksums alongside the build artifacts. Do not publish router-specific configuration or private signing keys.
+## SDK-derived Go architecture and ABI
 
-## Release-candidate package revisions
+The backend Makefile imports the X-WRT packages feed's `lang/golang/golang-values.mk`. It derives the Go target variables from the active SDK's `ARCH` and Kconfig settings instead of hard-coding `GOARCH=mipsle`. The mapping includes `GOOS`, `GOARCH`, `GO386`, `GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, and `GOPPC64`; in particular, the MIPS float ABI follows the target's `CONFIG_HAS_FPU` setting. The backend remains `CGO_ENABLED=0` to preserve the pure-Go build.
 
-The release-candidate branch now sets backend `1.0-r20`, LuCI `1.0-r24`, and keeps the unchanged convenience meta-package at `1.0-r1`. These revisions are not yet router-certified. Build all three packages from the exact matching X-WRT tree/SDK before installation and inspect the produced APK/IPK metadata.
+The package dependency uses the feed's `GO_ARCH_DEPENDS` architecture guard. A target outside the Go architectures supported by that feed must fail or be excluded, not silently receive a package built for another ABI.
 
-The backend includes the optional Trial/Provider Pass combined nftables data quota implementation and a bounded OpenNDS command runner. The LuCI package exposes the matching data-limit controls, configurable Provider Pass renewal interval, and editable Bangla Business profile/theme controls. Do not copy package revision numbers from the verified r19/r23 installation row and assume the candidate has already been installed.
+## Multi-architecture X-WRT package workflow
+
+The candidate branch now includes `.github/workflows/xwrt-multiarch-package-build.yml`. It builds the backend, LuCI application, and convenience meta-package separately with the corresponding X-WRT 26.10 SDK. The matrix currently covers the 18 SDK archives published for build `b202611201234`:
+
+- `armsr-armv8`
+- `ath79-generic`
+- `bcm27xx-bcm2709`, `bcm27xx-bcm2710`, `bcm27xx-bcm2711`, `bcm27xx-bcm2712`
+- `bcm53xx-generic`
+- `ipq40xx-generic`, `ipq806x-generic`
+- `mediatek-filogic`, `mediatek-mt7622`
+- `qualcommax-ipq50xx`, `qualcommax-ipq60xx`, `qualcommax-ipq807x`
+- `ramips-mt7620`, `ramips-mt7621`, `ramips-mt76x8`
+- `rockchip-armv8`
+
+The matrix uses no more than three concurrent SDK jobs. Each target produces a separate 14-day experimental artifact containing the three packages, APK metadata dumps, extracted payload inventories, file modes, payload SHA-256 manifests, SDK checksum, Go compiler version and build logs. The official [X-WRT SDK download index](https://downloads.x-wrt.com/rom/sdk/) is the source of the pinned target SDK archive names.
+
+The workflow pins the X-WRT host-build source revision and packages feed commit. The SDK's APK 3.0.5-r4 host packager is restored from the pinned source recipe and used to inspect the generated APKs. Public CI package signing is intentionally disabled: the artifacts are **not installable until signed by a key trusted by the intended firmware**. Each target/firmware may have a different trust domain. A signature made with the MIR3 key is not a universal multi-architecture signing solution.
+
+A successful package job proves that the packages were produced and inspected for that SDK. It does not certify runtime behavior on every device, firmware revision, OpenNDS build, wireless driver, or firewall implementation. The multi-architecture matrix is an experimental build baseline, not a blanket compatibility promise.
 
 ## Go tests
 
-The backend module is under `openlink-portal/backend/`. Use Go 1.26 or newer as required by its `go.mod` (the verified X-WRT host compiler was Go 1.27.x):
+The backend module is under `openlink-portal/backend/`. Use Go 1.26 or newer as required by `go.mod`; the pinned X-WRT SDK host compiler is Go 1.27.x:
 
 ```sh
 cd openlink-portal/backend
-gofmt -l *.go
+gofmt -l .
 go test ./...
 go vet ./...
 ```
 
-Use the SDK's staged compiler and module cache where appropriate. Do not allow automatic toolchain download in reproducible/offline builds; use a matching local Go host toolchain.
+Do not allow automatic toolchain downloads in reproducible/offline builds; use the SDK's staged host Go compiler and a verified module cache.
 
-## Multi-architecture build work
+## Experimental MIR3-specific package build
 
-Do not just change `GOARCH` manually in the current r19 Makefile. A proper multi-architecture Makefile must obtain GOOS/GOARCH/GOARM/GOARM64/GOMIPS/GOAMD64 and CPU/float ABI values from the target SDK's OpenWrt Go build framework. Each target needs a separate build using that target's SDK, toolchain and package feeds. The new package build revisions must be tested before they replace this verified baseline in a release.
+The separate `.github/workflows/xwrt-sdk-package-build.yml` continues to build the MIR3-specific `ramips/mt7620` APK set. It is retained as a focused regression build for the current router ABI. The multi-architecture workflow builds a broader matrix but does not replace target-specific validation for the MIR3.
 
-## Automated experimental SDK build
-
-The candidate branch includes `.github/workflows/xwrt-sdk-package-build.yml`. It downloads the official X-WRT 26.10 `ramips/mt7620` SDK, builds all three packages, inspects the APK/IPK archives, calculates checksums, and uploads a 14-day CI artifact.
-
-That workflow is deliberately labelled **experimental**. It targets X-WRT 26.10 build `b202611201234`; it is not proof of compatibility with the previously installed X-WRT r33269 snapshot. The generated packages must not be installed on the older firmware until the exact firmware/package ABI compatibility is established. Use a matching r33269 SDK/build tree for that installation target.
+Before installation on the MIR3, use its matching firmware baseline, strict APK trust verification, offline resolver simulation, checked backup, and an explicit service-interruption/recovery plan. Never use `--allow-untrusted` for installation.
