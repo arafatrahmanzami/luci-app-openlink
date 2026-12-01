@@ -1945,7 +1945,8 @@ local function openlink_sync_theme()
         default = true,
         modern = true,
         corporate = true,
-        music = true
+        music = true,
+        ["bangla-business"] = true
     }
     if not allowed[theme] then
         return false, translate("The selected portal theme is invalid.")
