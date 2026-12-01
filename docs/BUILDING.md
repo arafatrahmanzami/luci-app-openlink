@@ -2,7 +2,7 @@
 
 ## Verified router baseline and current candidate
 
-The live Xiaomi Mi Router R3 / X-WRT MIR3 baseline is backend `1.0-r19`, LuCI `1.0-r23`, on `ramips/mt7620` / `mipsel_24kc`. The release-candidate branch contains backend `1.0-r21`, LuCI `1.0-r25`, and convenience meta-package `1.0-r3`. Candidate package builds are experimental and must not be confused with installed packages or a stable release.
+The live Xiaomi Mi Router R3 / X-WRT MIR3 baseline is backend `1.0-r19`, LuCI `1.0-r23`, on `ramips/mt7620` / `mipsel_24kc`. The current release-candidate source contains backend `1.0-r22`, LuCI `1.0-r26`, and convenience meta-package `1.0-r3`. The earlier r21/r25 signed candidates are superseded. The r22/r26 focused MIR3 package build and refreshed 18-target matrix are in progress; only completed package artifacts may be signed and considered for installation.
 
 Copy the three package directories into the `package/` directory of the matching X-WRT build tree. Use that target's own SDK, Go host compiler and package feeds; do not copy an APK/IPK between architectures or ABI variants.
 
