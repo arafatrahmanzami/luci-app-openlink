@@ -71,9 +71,24 @@ func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func openPrivateLog(path string) (*os.File, error) {
+	logFile, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	// OpenFile's mode does not tighten permissions on an existing file.
+	// Force private permissions so logs from older builds cannot remain
+	// readable by unprivileged local processes after an upgrade.
+	if err := logFile.Chmod(0600); err != nil {
+		_ = logFile.Close()
+		return nil, err
+	}
+	return logFile, nil
+}
+
 func setupLogging() {
-	// On OpenWRT, /tmp/ is a ramdisk, so this is fine for logging.
-	logFile, err := os.OpenFile("/tmp/voucher.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0666)
+	// On OpenWrt, /tmp is a ramdisk. Keep voucher and client metadata private.
+	logFile, err := openPrivateLog("/tmp/voucher.log")
 	if err == nil {
 		log.SetOutput(logFile)
 	}
