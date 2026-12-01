@@ -63,3 +63,33 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 The current CI workflow's MIPSLE Go binary, when produced, is a **cross-compile smoke-test artifact only**. It is not an APK/IPK package and must not be installed as a replacement for the package built by the matching X-WRT SDK.
 
 The experimental X-WRT 26.10 18-target APK build matrix has passed all 18 SDK jobs and uploaded per-target experimental artifacts. The MIR3 ramips/mt7620 focused package build also passed. These are package-build/inspection results only; all 18 targets remain without device runtime certification, and unsigned CI artifacts require target-firmware signing.
+
+## Latest MIR3 pre-install evidence checkpoint (2026-12-01)
+
+The following preparation checks are complete for the Xiaomi Mi Router 3. They do not constitute installation or runtime certification.
+
+### Completed
+
+- [x] Source validation push and pull-request checks passed on the recorded candidate head `9759f75a8769e1bc2b7e22bf0127afc97a4873c7`.
+- [x] X-WRT 26.10 experimental multi-architecture package matrix: 18/18 SDK jobs passed; all artifact archives, manifests and extracted payload hashes were independently checked and preserved.
+- [x] Focused X-WRT `ramips/mt7620` package build passed.
+- [x] MIR3 candidate backend r21, LuCI r25 and meta r3 APKs signed with the firmware-matching local key; strict router-side signature verification and exact SHA-256 checks passed.
+- [x] Last-known-good rollback backend r19 and LuCI r23 APKs located; package names, versions, architecture and dependencies inspected; strict signature verification and exact SHA-256 checks passed on the actual router.
+- [x] Both off-device backup archives (`sysupgrade` configuration and separate `/data`) previously passed archive tests and desktop/router checksum comparison.
+- [x] Router offline simulation of the forward candidate upgrade completed without network or trust bypass; only backend r19→r21, LuCI r23→r25 and meta r3 were planned.
+- [x] Candidate and rollback APK files are staged in private router `/tmp` directories, all five files returned `OK` from `apk verify --keys-dir /etc/apk/keys`.
+- [x] Latest point-in-time space reading after staging: overlay 27,720 KiB available; tmpfs 30,304 KiB available.
+- [x] Firmware-matched APK 3.0.5 conffile handling and both candidate package postinst hooks reviewed from source.
+
+### Still incomplete / must remain blocked
+
+- [ ] Measure transaction peak storage safely; free-space readings and installed-size metadata are not a substitute.
+- [ ] Execute a real upgrade only after the user explicitly authorizes it.
+- [ ] Verify the live config hash, candidate `.apk-new` hash, package database, service state, logs and OpenNDS state after any authorized upgrade.
+- [ ] Test the exact downgrade solver plan from r21/r25 to the staged r19/r23 files. The current simulation covered the forward upgrade only.
+- [ ] Exercise rollback only with separate explicit authorization and after a no-change simulation proves the exact intended downgrade plan.
+- [ ] Complete all voucher, trial, Provider Pass quota, expiry/re-prompt, firewall idempotency, dashboard count, portal/theme, MFS payment-verification, guest isolation, CPU/RAM and reboot-persistence tests on a representative live router.
+- [ ] Complete firmware-level recovery planning independently of APK package rollback.
+- [ ] Do not tag, publish stable assets or merge PR #1 until the release and runtime gates are approved and complete.
+
+The latest router check made no package, service, UCI, network or firewall changes. The staged APKs and both verified off-device archives must remain intact. PR #1 must remain draft/open/unmerged and `main` unchanged until explicitly authorized.
