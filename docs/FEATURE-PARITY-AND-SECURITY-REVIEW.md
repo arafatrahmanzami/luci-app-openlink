@@ -63,7 +63,7 @@ The baseline r19 backend Makefile installed the backend executable, voucher init
 The following removed source files were not part of the baseline package install recipes or were obsolete NoDogSplash-era artifacts, so their deletion does not remove an installed OpenLink feature:
 
 - Legacy NoDogSplash configuration, splash redirect and old standalone BinAuth script.
-- Manual/legacy setup, reconcile-state and polling-datadameon scripts not installed by the r19/r23 package Makefiles.
+- Manual/legacy setup, reconcile-state and polling data daemon scripts not installed by the r19/r23 package Makefiles.
 - Old pre-r15 LuCI backup copies and the unshipped Lua rpcd helper source.
 - Obsolete NoDogSplash root/splash pages; active OpenNDS FAS and themed root-page rendering remain.
 
