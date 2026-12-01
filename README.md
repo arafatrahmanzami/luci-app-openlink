@@ -26,7 +26,8 @@ It is designed for routers and small network deployments where voucher access, c
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Candidate r21/r25 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md)
+- [Current candidate r22/r26 release notes](docs/releases/CANDIDATE-r22-r26-DRAFT.md)
+- [Feature parity and security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md)
 - [Historical r19/r23 baseline notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
 - [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
 - [Backend HTTP endpoints](#backend-http-endpoints)
@@ -44,15 +45,15 @@ This is the current source baseline, not a claim that every feature has complete
 
 | Component | Package revision |
 |---|---:|
-| Go backend and portal assets — **openlink-portal** | **1.0-r21 (candidate)** |
-| LuCI application — **luci-app-openlink** | **1.0-r25 (candidate)** |
+| Go backend and portal assets — **openlink-portal** | **1.0-r22 (candidate)** |
+| LuCI application — **luci-app-openlink** | **1.0-r26 (candidate)** |
 | Convenience meta-package — **luci-app-openlink-captive-portal** | **1.0-r3** |
 
 ### Verified hardware/build baseline
 
 | Item | Maintainer-verified baseline |
 |---|---|
-| Firmware/build tree | X-WRT snapshot **r33269+216-89f57d48f94** |
+| Firmware/build tree | X-WRT snapshot **r0-d4ebb18** (`d4ebb18563a339494615984509e9a149fb320090`) |
 | Router | Xiaomi Mi Router 3 (**xiaomi,miwifi-r3**) |
 | OpenWrt target | **ramips/mt7620** |
 | Go target ABI | **mipsel_24kc / MIPSLE soft-float** |
@@ -60,9 +61,9 @@ This is the current source baseline, not a claim that every feature has complete
 | Backend | Go, CGO disabled |
 | Verified package revisions | Backend r19, LuCI r23 |
 
-The previously installed and router-checked package set was backend r19 / LuCI r23. Candidate package revisions are now backend r21, LuCI r25, and meta-package r3. They carry the Trial/Provider Pass quota, configurable Provider Pass renewal, Bangla Business theme, and live-client dashboard work introduced in r20/r24, plus private voucher-database file permissions and corrected package metadata. The current r21/r25/r3 package rebuild and APK 3.0.2-r5 compatibility-reader test are pending in GitHub Actions. The earlier experimental artifact contains the superseded r20/r24 package revisions; it is unsigned, not certified for r33269, and must not be installed. The four original themes and theme reload path were checked on the earlier r19/r23 setup.
+The previously installed and router-checked package set was backend r19 / LuCI r23. The current candidate has advanced to backend r22, LuCI r26 and meta-package r3. r22 adds private backend log permissions and sysupgrade retention for `/data` plus `/etc/openlink/credential.key`; r26 fixes the Bangla Business theme selection/synchronization allowlists. The older r21/r25 candidate APKs are superseded and must not be installed. The refreshed focused MIR3 and 18-target SDK builds for r22/r26 are in progress; the previously successful 18-target matrix applies to r21/r25, not these newer package revisions. The router has not been upgraded.
 
-**Architecture warning:** the backend Makefile in this baseline explicitly builds **GOARCH=mipsle** with **GOMIPS=softfloat**. Do not install that backend on ARM, MIPSBE, x86-64, or another ABI. Each additional target requires its own matching OpenWrt/X-WRT SDK build and router installation test. See [Compatibility](docs/COMPATIBILITY.md).
+**Architecture support:** the backend now derives Go target and CPU/float ABI settings from each X-WRT SDK using the packages feed's Go target framework. The previous r21/r25 candidate completed an 18-target X-WRT 26.10 SDK matrix; that is package-build evidence, not device runtime certification. The current r22/r26 refresh is still building. Never install a package built for another target/ABI; see [Compatibility](docs/COMPATIBILITY.md).
 
 **Release status:** no prebuilt GitHub release packages are currently published. Build the packages from this repository using a matching firmware build tree or SDK.
 
