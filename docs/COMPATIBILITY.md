@@ -1,3 +1,20 @@
+# Current authoritative status — 2026-12-02
+
+> **This section supersedes older candidate-version, CI-status and installation-readiness statements further down this chronological audit log.** Historical entries are retained for traceability; do not copy old package paths, hashes or commands as current instructions.
+
+- Current source candidate: backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r27`, meta-package `luci-app-openlink-captive-portal 1.0-r3`.
+- The successful run-15 build produced r22/r26/r3. That artifact is historical and **r26 is superseded** because the post-confirmation LuCI controller omitted `bangla-business` from its allowlist. The controller and theme regression test have now been corrected, and the LuCI package release was incremented to r27. A fresh r27 package build and post-fix source validation are still required.
+- Run 15 matrix: 18/18 X-WRT 26.10 target jobs succeeded, including `ramips-mt7620`. MIR3 artifact ID `15548571115`, outer SHA-256 `c2732a3841006776bfe622f9398b84c61eedf3b7bbd0b4acb68bad869333b4e0`, source commit `f076c7f2234776aa465051b25cff41e8eda90619`. This verifies the earlier r22/r26/r3 package set, not the corrected r27 APK.
+- Candidate commits on the branch include controller fix `bd9fdd8b0143d4ef98bfb3c20a719407cdb08505`, expanded test `ab89c7a9bf5ce5f2e6786665eae3802438311c57`, and LuCI package release bump `0092d012105647c3d09f0994111dce18da5c34cf`. Subsequent commits update this documentation.
+- The local path `~/openwrt-build/x-wrt` is a separate X-WRT firmware source tree on `master`, not the OpenLink application repository. Its missing `access_quota.go` and older r19/r23 Makefiles do not describe the GitHub OpenLink candidate source. The candidate repository at its package build commit contains `openlink-portal/backend/access_quota.go`.
+- The MIR3's last reported compatibility facts (must be refreshed before any future operation): Xiaomi Mi Router 3 `xiaomi,miwifi-r3`, X-WRT snapshot `r0-d4ebb18`, kernel `6.18.55`, `ramips/mt7620`, `mipsel_24kc`, musl, APK 3.0.5-r4 OpenSSL, OpenNDS 11.2.0-r1; last installed OpenLink packages backend r19 and LuCI r23.
+- The run-15 signed-test APK hashes and the older r21/r25 candidate hashes are historical only. Do not reuse them for r27. The current r22/r27/r3 set must be freshly built, inspected, signed, strictly verified by the router, and simulated against a fresh read-only router package state.
+- The November 30 configuration and `/data` backup archives were copied off-device and checksum-verified: config `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`; data `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`. Keep both. The presence of `/etc/openlink/credential.key` inside the old config archive remains unverified; check archive membership without exposing key contents.
+- The earlier router-side r19/r23 rollback APKs were reported hash-verified and accepted by the router trust store: backend r19 `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`; LuCI r23 `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`. Recheck before any future transaction.
+- **Installation status:** no package from the r22/r27/r3 candidate has been installed. No feed refresh, service restart, UCI/network/firewall edit or firmware upgrade is authorized. A current signed package transaction, credential-key backup check, exact router dependency simulation, rollback readiness and runtime acceptance remain open. PR #1 must stay draft/open/unmerged; `main` remains untouched.
+
+---
+
 # Compatibility and verification matrix
 
 ## Latest live MIR3 inventory (read-only, supplied 2026-11-30)
