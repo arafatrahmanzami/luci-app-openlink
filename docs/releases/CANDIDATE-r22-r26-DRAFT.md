@@ -1,58 +1,35 @@
-# OpenLink Captive Portal — candidate backend r22 / LuCI r26
+# Superseded candidate record — backend r22 / LuCI r26 / meta r3
 
-> Release-candidate notes only. These packages have not been published as a stable release. The r22/r26/r3 package builds are still in progress and must be signed by the target firmware's trusted key before installation.
+> **SUPERSEDED. DO NOT INSTALL THE r26 PACKAGE.** This historical candidate was replaced after a source audit found that the checked-Apply confirmation controller did not accept the Bangla Business theme. The controller allowlist and regression test have now been corrected, and the LuCI package revision was incremented to r27 so the fix is included in a newly built APK.
 
-## Package revisions
+The authoritative current draft is [CANDIDATE-r22-r27-DRAFT.md](CANDIDATE-r22-r27-DRAFT.md). The MIR3 remains untouched; no package operation is authorized.
 
-| Package | Current candidate version |
-|---|---|
-| Go backend and portal assets | openlink-portal 1.0-r22 |
-| LuCI management application | luci-app-openlink 1.0-r26 |
-| Convenience meta-package | luci-app-openlink-captive-portal 1.0-r3 |
+## Preserved historical evidence
 
-The live MIR3 remains on backend r19 and LuCI r23. The previous r21/r25 signed candidates are superseded and must not be used for the next upgrade because they do not include the newer security, theme and backup fixes.
+The r22/r26/r3 source build was produced by the successful X-WRT 26.10 run-15 matrix. All 18 target jobs succeeded, including `ramips-mt7620`. The original MIR3 artifact was `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`, artifact ID `15548571115`, outer SHA-256 `c2732a3841006776bfe622f9398b84c61eedf3b7bbd0b4acb68bad869333b4e0`. The artifact records source commit `f076c7f2234776aa465051b25cff41e8eda90619`.
 
-## Changes since r21/r25
+Its APK package metadata reported backend `openlink-portal 1.0-r22` (`mipsel_24kc`), LuCI `luci-app-openlink 1.0-r26` (`mipsel_24kc`) and convenience meta-package `1.0-r3` (`noarch`). The backend was compiled for Linux MIPS little-endian with soft-float and CGO disabled. These are historical build/package inspection results, not current r27 build evidence or runtime certification.
 
-- Backend logging now creates and hardens /tmp/voucher.log to mode 0600, including an existing file with a broader mode.
-- Backend package installs a sysupgrade keep.d rule for /data and /etc/openlink/credential.key, so future firmware configuration backups include OpenLink runtime data and the key required to decrypt administrator credentials.
-- LuCI and backend-start validation now both accept the Bangla Business theme. Regression coverage checks all five supported themes and rejects invalid theme names.
-- CI uses Go 1.27.4, runs go test, go vet, and govulncheck, and enables weekly Dependabot checks for Go modules and GitHub Actions.
+The old local signed-test copies had these SHA-256 values:
 
-## Retained user-facing features
+- backend r22: `03c0f128e1b5a96c50f2d288f4b23f58e224b1a09f9a07f21ef256bce58e8e06`
+- LuCI r26: `30cdacc915839a48de6308ba4a298c2619347a4657577acaa4dbb45b` (see the run-15 audit manifest for the full value)
+- meta r3: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
 
-Source parity review against main 55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec found:
-- All nine existing LuCI tabs remain.
-- No existing settings option identifier was removed; eight Trial, Provider Pass and provider-information options were added.
-- No registered backend route path was removed.
-- Existing visual themes Default, Modern, Corporate and Music remain; Bangla Business is added.
-- Voucher, Free Trial, Provider Pass, guest network/wireless/DHCP/firewall configuration, admin panel, local QR generation, help, dashboard and checked apply/confirm/rollback source paths remain.
+Those files belong to the superseded r22/r26/r3 set and must not be used for the current candidate. Retain the original run-15 artifact and audit directory unchanged as historical evidence.
 
-Two retired MAC-based authentication endpoints, /auth and /binauth-check, deliberately return HTTP 410 Gone with Cache-Control: no-store; the supported OpenNDS FAS and /binauth-stage voucher flow remains. The old 31-byte music asset was a text placeholder, not a working MP3; the Music visual theme remains without invalid audio.
+## Why r26 was superseded
 
-See the feature parity and security review at ../FEATURE-PARITY-AND-SECURITY-REVIEW.md for the detailed source comparison and explicit limitations.
+The backend theme renderer and LuCI settings model accepted `bangla-business`, and the backend migration/start helper also accepted it. However, the post-confirmation theme allowlist in `luci-app-openlink/luasrc/controller/openlink.lua` omitted that theme. A theme change combined with a structural checked-Apply transaction could therefore be rejected during confirmation even though the theme was selectable.
 
-## CI and package build status
+The existing `tests/theme-allowlists.sh` checked the settings page and backend helper but not the confirmation controller, so CI did not detect the mismatch. The controller now includes `["bangla-business"] = true`; the regression test checks all three boundaries. LuCI package release is now r27 so a fresh package build will contain the fix.
 
-- The prior r21/r25 candidate passed Go formatting, unit/regression tests, vet and source checks. The Go vulnerability scan explicitly reported No vulnerabilities found for that code head.
-- The fresh focused X-WRT 26.10 ramips/mt7620 package build for r22/r26/r3 is in progress: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214858
-- The refreshed X-WRT 26.10 18-target package matrix for r22/r26/r3 is queued: https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46678214623
-- The source workflow also includes the sysupgrade keep-path regression check. Latest source validation for the current docs head is pending.
+## Explicit limitations retained
 
-The earlier 18-target r21/r25/r3 matrix completed 18/18; this historical result does not establish that the new r22/r26 packages have already completed their matrix. All public CI APKs are unsigned. Per-firmware signing and strict trust verification remain separate.
+- Backend quota exhaustion does not guarantee immediate OpenNDS deauthentication or an instant captive-portal re-prompt.
+- The administrator panel uses HTTP on port 7891 unless a trusted HTTPS termination layer is configured.
+- Payment fields are informational/manual; no live merchant API or signed payment callback integration is claimed.
+- Free Trial identity is browser-profile based, not hardware-secure.
+- Router Trial/Provider Pass save latency, prolonged CPU use, expiry, re-prompt, duplicate firewall rules, voucher lifecycle, quota accounting and resource use remain runtime acceptance tests.
 
-## Security limitations
-
-- The administrator panel is still served over HTTP on port 7891 unless a trusted HTTPS termination layer is configured. Cookie flags do not encrypt the transport. Do not treat the admin session as transport-protected on an untrusted network.
-- The Go vulnerability scan covers known Go vulnerabilities in reachable code, not unknown vulnerabilities or a full penetration test.
-- Administrator password at-rest encryption uses AES-256-GCM with the key at /etc/openlink/credential.key; the credential key must be included in private recovery backups. The November 30 configuration backup predates the new package keep rule and requires an explicit archive-member check.
-- MFS payment data remains informational/manual; there is no merchant API or signed callback verification.
-- Trial device identity is browser-profile based, not hardware-secure.
-
-## Router and release status
-
-No package has been installed or downgraded on the MIR3. Candidate r22/r26 packages must be built, inspected, locally signed with the MIR3 firmware key, transferred, checksum-verified and strictly verified by the router. Then repeat the no-network APK solver simulation with the exact new files. Do not infer successful installation from build or simulation results.
-
-Runtime validation remains open for Trial settings-save latency/CPU/expiry, duplicate firewall entries, voucher lifecycle, Trial/Provider Pass quota persistence and exhaustion, deauthentication/re-prompt behavior, dashboard count, portal mobile themes, guest isolation, reboot persistence and CPU/RAM. See issues #2–#5 and the MIR3 upgrade/recovery runbook at ../MIR3-UPGRADE-RECOVERY.md.
-
-This document is a release-candidate record, not installation instructions or a stable release announcement.
+Do not install r26. The r27 build, signing, router trust verification, fresh package simulation, backup/credential-key check and all runtime tests remain separate gates.
