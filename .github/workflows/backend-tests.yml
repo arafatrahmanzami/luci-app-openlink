@@ -1,10 +1,11 @@
 name: OpenLink validation and MIPSLE smoke build
 
 on:
-  # Candidate commits are validated by the PR event; avoid a duplicate push run.
+  # Validate candidate commits on push; PR validation remains for other branches.
   push:
     branches:
       - main
+      - release-candidate/mipsle-20261129
   pull_request:
     branches:
       - main
@@ -19,6 +20,8 @@ permissions:
 
 jobs:
   validate:
+    # The candidate branch is validated by its push run, avoiding duplicate PR work.
+    if: github.event_name != 'pull_request' || github.head_ref != 'release-candidate/mipsle-20261129'
     name: Source checks and MIPSLE backend smoke build
     runs-on: ubuntu-24.04
     steps:
