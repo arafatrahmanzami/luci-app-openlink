@@ -1,315 +1,144 @@
-# MIR3 candidate upgrade and recovery runbook
+# MIR3 candidate package audit and recovery runbook
 
-> **SUPERSEDED CANDIDATE PACKAGE SET:** The r21/r25/r3 hashes and commands below are historical. The active source candidate is now backend r22 / LuCI r26 / meta r3. The refreshed package builds and new signing are not complete yet. **Do not run any install command in this document until its package table and commands are replaced with the exact r22/r26 hashes and router-side verification has passed.** The earlier authorization referred to r21/r25; confirm the final r22/r26 set before its live transaction.
+> **STATUS: PREPARED FOR FURTHER VERIFICATION — NOT AUTHORIZED FOR INSTALLATION.**
+>
+> This is the authoritative runbook for the current candidate. Do not execute an install, upgrade, downgrade, feed refresh, service restart, UCI edit, firewall reload, network change, or firmware operation from this document. The MIR3 must remain unchanged until all gates below are closed and the user separately authorizes a specific transaction.
 
-**Status: PREPARED — NOT AUTHORIZED FOR EXECUTION**  
-**Device:** Xiaomi Mi Router 3, `xiaomi,miwifi-r3`  
-**Firmware snapshot:** X-WRT/OpenWrt `r0-d4ebb18`, source `d4ebb18563a339494615984509e9a149fb320090`  
-**Target / ABI:** `ramips/mt7620`, `mipsel_24kc`, musl  
-**Package manager:** APK 3.0.5-r4 (OpenSSL variant)
+## 1. Current candidate identity
 
-This document is a guarded operational plan. The previous user go-ahead covered the then-current r21/r25 candidate; the active package set has since changed to r22/r26. The new exact packages must be built, signed, staged, hash-verified and solver-simulated before the updated package set is ready for a live transaction. No install or downgrade has been performed.
+- Repository: `arafatrahmanzami/luci-app-openlink`
+- Candidate branch: `release-candidate/mipsle-20261129`
+- Pull request: [#1 — draft/open; base `main`](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
+- `main` remains the base and must not be changed.
+- Current source package set: backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r27`, convenience meta-package `luci-app-openlink-captive-portal 1.0-r3`.
+- Source-only correction: the checked-Apply confirmation controller now accepts `bangla-business`; the theme regression script now checks that controller boundary; LuCI package release was incremented from r26 to r27 because the controller is packaged.
+- Current source commit chain includes:
+  - `bd9fdd8b0143d4ef98bfb3c20a719407cdb08505` — controller allowlist fix.
+  - `ab89c7a9bf5ce5f2e6786665eae3802438311c57` — regression test covering confirmation allowlist.
+  - `0092d012105647c3d09f0994111dce18da5c34cf` — LuCI package release bump to r27.
+- Re-read the branch head before any future package build or router operation.
 
-## 1. Staged package set
+## 2. Build evidence and superseded artifacts
 
-### Candidate set
+The successful run-15 X-WRT 26.10 matrix built 18/18 target jobs, including `ramips-mt7620`, from source commit `f076c7f2234776aa465051b25cff41e8eda90619`. Its MIR3 artifact was:
 
-Directory: `/tmp/openlink-candidate-signed-20261201/`
+- Artifact: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`
+- Artifact ID: `15548571115`
+- Outer ZIP SHA-256: `c2732a3841006776bfe622f9398b84c61eedf3b7bbd0b4acb68bad869333b4e0`
+- Build toolchain: X-WRT 26.10, `ramips-mt7620`, APK 3.0.5-r4 host packager, Go 1.27.4, CGO disabled.
+- The run-15 backend was built with SDK-derived target settings; build records and workflow inspection report Linux/MIPS little-endian, `GOARCH=mipsle`, `GOMIPS=softfloat`, static MIPS32, matching the reported MIR3 `mipsel_24kc` target.
 
-| File | SHA-256 |
+**Important:** run 15 produced backend r22 / LuCI r26 / meta r3. The r26 LuCI package is now **superseded** because the post-build source audit found and fixed the missing Bangla Business entry in the checked-Apply controller. The corrected LuCI source is r27. Run 15 remains valid historical evidence for the backend r22 and meta-package build process, but its three-package set is not the current installation candidate.
+
+The r27 source change has not yet been rebuilt into an APK. Its PR validation has not yet been observed after the fix. Do not use the r22/r26/r3 files in `openlink-sign-audit-run15/signed-test` as an installation set.
+
+Public CI artifacts are unsigned. Any future signed candidate must be produced using the MIR3's firmware trust domain, checked locally, and verified by the actual router's normal `/etc/apk/keys` trust store without an untrusted override. Do not share the private signing key or its contents.
+
+## 3. Last reported MIR3 baseline — must be rechecked
+
+The last reported live inventory (2026-11-30 / 2026-12-01) was:
+
+| Property | Last reported value |
 |---|---|
-| `openlink-portal-1.0-r21.apk` | `bcf98f54adc168af7066c79cf38b043495121430ab7badcc30a833ca1eb7c5c4` |
-| `luci-app-openlink-1.0-r25.apk` | `db5acb46bd9aa682b19463967a1e9ada44a7a65fd6e7b041816c9927a61a9a31` |
-| `luci-app-openlink-captive-portal-1.0-r3.apk` | `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0` |
+| Device | Xiaomi Mi Router 3, `xiaomi,miwifi-r3` |
+| Firmware | X-WRT/OpenWrt snapshot `r0-d4ebb18` |
+| Firmware source | `d4ebb18563a339494615984509e9a149fb320090` |
+| Kernel | `6.18.55` |
+| Target / package ABI | `ramips/mt7620`, `mipsel_24kc`, musl |
+| Package manager | APK 3.0.5-r4, OpenSSL variant |
+| OpenNDS | `11.2.0-r1` |
+| Existing OpenLink packages | backend r19, LuCI r23 |
+| Overlay free | 27,720 KiB at the recorded checkpoint |
+| `/tmp` free | 30,304 KiB after the old r21/r25/r3 package set was staged |
 
-### Rollback pair
+These values are a historical snapshot, not proof of the router's current state on the day of any later operation. Repeat a read-only device, package, ABI, trusted-key, service, conffile and storage inventory immediately before making a decision. Do not assume that the currently installed package versions or free space are unchanged.
 
-Directory: `/tmp/openlink-rollback-20261201/`
+### Required dependency relationships
 
-| File | SHA-256 |
+The run-15 package metadata recorded:
+
+- Backend: architecture `mipsel_24kc`; dependencies include `ca-bundle`, `curl`, `libc`, `nftables-json`, and `opennds >= 11.2.0-r1`.
+- LuCI: architecture `mipsel_24kc`; dependencies include LuCI base/compatibility, JSON/UCI helpers, rpcd file/Ucode modules and `openlink-portal >= 1.0-r22`.
+- Meta-package: architecture `noarch`; depends on the backend, LuCI package, OpenNDS and curl.
+
+The old router inventory showed these dependency providers installed, including OpenNDS 11.2.0-r1 and nftables-json 1.1.7-r1. That needs a fresh check against the actual device state and the newly built r27 metadata.
+
+## 4. Package lifecycle effects to plan for
+
+Source review of the current candidate package Makefiles shows:
+
+- Backend r22's post-install hook restarts the voucher service only if the backend process is already running. It does not intentionally restart OpenNDS or reload the firewall in that hook.
+- LuCI r27 will retain the r26 post-install behavior: remove the superseded `/usr/libexec/rpcd/openlink` helper, reload rpcd, and remove `/tmp/luci-indexcache`. It intentionally does not migrate UCI state or start/stop/restart the portal services.
+- The convenience meta-package contains no application-specific service logic.
+- The customized `/etc/config/openlink` is declared as a conffile. APK 3.0.5 source review previously indicated that a locally modified live conffile is preserved and the new packaged default is staged as `/etc/config/openlink.apk-new`. This is a source-based expectation; it must be verified after any separately authorized transaction.
+- Backend r22 installs `/lib/upgrade/keep.d/openlink`, listing `/data` and `/etc/openlink/credential.key` for future sysupgrade backups. This package file does not retroactively add those paths to older backup archives.
+
+No package hook has run on the live router as part of this audit.
+
+## 5. Recovery material — preserve it
+
+The following backup archives were created, copied off-device, and checksum-verified in the earlier audit. Keep them private and do not delete, overwrite, repackage, or upload them:
+
+| Backup | Recorded SHA-256 |
 |---|---|
-| `openlink-portal-1.0-r19.apk` | `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095` |
-| `luci-app-openlink-1.0-r23.apk` | `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3` |
+| `openwrt-config-backup-20261130.tar.gz` | `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384` |
+| `openlink-data-backup-20261130.tar.gz` | `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746` |
 
-All five files have already matched these hashes on the router and passed strict `apk verify --keys-dir /etc/apk/keys`. Re-run both checks immediately before any authorized transaction; never use `--allow-untrusted`.
+The private desktop copies were reported under `~/Downloads/`; router-side temporary copies remain under `/tmp`. The archives contain sensitive configuration and live OpenLink records.
 
-## 2. Credential-key backup verification
+### Credential-key archive membership is still unresolved
 
-The credential encryption key is stored at /etc/openlink/credential.key. The verified November 30 configuration archive predates the new backend r22 sysupgrade keep.d rule, so its contents must be checked explicitly; do not assume that the archive contains this key.
+The November 30 configuration backup predates the r22 sysupgrade keep rule. Do **not** assume it contains `/etc/openlink/credential.key`. Before any future package or sysupgrade operation, perform a read-only archive-member check that prints only whether the path is present; never print or paste the key bytes.
 
-Read-only check on the MIR3:
+If the key is absent from the old archive, create a separate root-only backup, copy it to the private desktop backup location, and verify its checksum there. Do not attach it to chat or upload it to GitHub. Keep the separate `/data` archive as well.
 
-```sh
-BACKUP=/tmp/openwrt-config-backup-20261130.tar.gz
-KEY=/etc/openlink/credential.key
+### Last-known-good package pair
 
-echo "===== CREDENTIAL KEY PRESENCE (NO CONTENT) ====="
-if [ -s "$KEY" ]; then
-    ls -l "$KEY"
-    sha256sum "$KEY"
-else
-    echo "MISSING: $KEY"
-fi
+The earlier r19/r23 rollback archives were reported as staged on the router and accepted by its normal trust store:
 
-echo "===== CHECK OLD CONFIG BACKUP MEMBER ====="
-if tar -tzf "$BACKUP" | grep -Eq '(^|/?)etc/openlink/credential\.key
-Do not remove or overwrite:
+- backend r19 SHA-256: `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`
+- LuCI r23 SHA-256: `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`
 
-- Desktop copy of `openwrt-config-backup-20261130.tar.gz`, SHA-256 `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`.
-- Desktop copy of `openlink-data-backup-20261130.tar.gz`, SHA-256 `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`.
-- Router-side backup copies under `/tmp`.
-- Both staged candidate and rollback package directories.
-- Original unsigned CI artifacts and all 18 matrix artifacts on the desktop.
+Preserve those packages and independently recheck their hashes/signatures during any future maintenance session. The previous r21/r25 forward candidate packages and their old commands are historical only and must not be reused.
 
-The backups contain sensitive configuration and live OpenLink records. Keep them private; do not upload them to GitHub or paste their contents into chat.
+## 6. Outstanding verification gates
 
-## 3. Preflight immediately before any authorized upgrade
+No current r22/r27/r3 package set is approved for installation. The following gates remain:
 
-These are read-only checks. They should be repeated in the same maintenance session as an approved operation so that the package state and storage numbers are current.
+1. **Build:** obtain the new focused MIR3 APK build for backend r22 / LuCI r27 / meta r3, built from the corrected release-candidate source; confirm successful source CI including the updated theme-allowlist script.
+2. **Artifact integrity:** verify the exact downloaded bundle digest, ZIP/gzip integrity, inner package checksums and all extracted payload checksums. Keep the original artifact and previous run-15 files unchanged.
+3. **Package metadata and ABI:** inspect all three new APK control records, versions, architecture, dependencies, installed-size data, conffile metadata and package scripts. Inspect the backend ELF header/attributes and exact Go build variables; do not infer the complete ABI from the `file` description alone.
+4. **Signing and trust:** sign the exact r22/r27/r3 files with the matching MIR3 key, verify them with the host tool, transfer only after that check, and verify each exact file on the router using its normal trusted key directory. Never bypass signature verification.
+5. **Fresh router inventory:** recheck board/release, target, architecture priority, APK variant/version, installed OpenLink/OpenNDS/dependency packages, trusted key fingerprints, current service state, conffile hashes and free overlay/tmpfs.
+6. **Backups:** reconfirm off-device configuration and `/data` archives by hash; resolve and separately protect the credential key if it is absent from the November 30 archive.
+7. **Forward simulation:** run a network-disabled, simulation-only transaction on the router with the exact three signed r22/r27/r3 files. The plan must show only the intended backend/LuCI upgrades and meta-package installation, with no unexpected removals, changes or conflicts.
+8. **Rollback plan:** validate that the r19/r23 package files match the installed package family and trust domain. The reverse downgrade path and recovery from a failed/partial transaction are not yet proven by the previous forward simulation.
+9. **Storage:** the earlier reported free-space numbers are not peak transaction-space measurements. Assess the new package installed-size delta and conservative working-space requirement before any transaction.
+10. **Explicit authorization:** only after the preceding evidence is reviewed may a separate, explicit approval for one exact router transaction be considered.
 
-```sh
-echo "===== DEVICE / RELEASE ====="
-ubus call system board
-cat /etc/openwrt_release
-cat /etc/apk/arch
-apk --version
+## 7. Runtime acceptance remains separate
 
-echo "===== CURRENT OPENLINK PACKAGES ====="
-apk info -v openlink-portal luci-app-openlink luci-app-openlink-captive-portal
+Even a successful package build, signature check, dependency plan or package installation does not certify the portal. The following previously reported runtime issues remain open until measured on the MIR3:
 
-echo "===== SERVICES ====="
-pidof voucher_server || true
-pidof rpcd || true
-/etc/init.d/voucher status
-/etc/init.d/rpcd status
+- Free Trial and Provider Pass save latency, prolonged CPU use and feature enable/disable correctness.
+- Trial expiry, repeat access and correct captive-portal re-prompt.
+- Duplicate firewall rule creation and idempotency.
+- Voucher create/edit/delete, one-device binding, reconnect and expiry behavior.
+- Trial/Provider Pass quota persistence, exhaustion, accounting and deauthentication behavior.
+- Dashboard live-client count compared with OpenNDS authenticated clients.
+- Guest 2.4/5 GHz Wi-Fi, DHCP/DNS, LAN isolation, WAN and IPv6 policy.
+- Reboot recovery, service-state preservation, theme/mobile portal behavior, CPU/RAM/flash and concurrent-client testing.
 
-echo "===== STORAGE ====="
-df -k /overlay /tmp
+The portal administrator UI uses HTTP on port 7891 unless a trusted HTTPS termination layer is configured. Payment information is currently manual/informational; there is no live bKash/Rocket/Nagad merchant API or signed payment callback. Trial identity is browser-profile based, not hardware-secure. Keep these limitations visible.
 
-echo "===== LIVE CONFIG / CONFFILE STATE ====="
-ls -l /etc/config/openlink /etc/config/openlink.apk-new /etc/config/openlink.bak
-sha256sum /etc/config/openlink /etc/config/openlink.apk-new
+## 8. Operational rule
 
-echo "===== CANDIDATE AND ROLLBACK PACKAGE HASHES ====="
-sha256sum /tmp/openlink-candidate-signed-20261201/*.apk
-sha256sum /tmp/openlink-rollback-20261201/*.apk
+Until all gates are closed and a specific action is separately authorized:
 
-echo "===== SIGNATURE VERIFICATION ====="
-for f in /tmp/openlink-candidate-signed-20261201/*.apk /tmp/openlink-rollback-20261201/*.apk; do
-    apk verify --keys-dir /etc/apk/keys "$f" || exit 1
-done
-```
+- Keep the MIR3 untouched.
+- Keep `main` untouched and PR #1 draft/open/unmerged.
+- Do not install or downgrade any package.
+- Do not refresh feeds, restart services, edit UCI, reload firewall, change wireless/network state or upgrade firmware.
+- Preserve every backup, rollback package, diagnostic archive, original artifact and private signing key.
 
-Expected current package baseline before upgrade: backend r19 and LuCI r23. The convenience meta-package is not installed. Expected live `/etc/config/openlink` SHA-256 before upgrade is `5577fd1b7a3ca7ca0acba4d1dda7fad427837a038c154797130769a2ff471f58`; record the newly observed value rather than blindly assuming it is unchanged.
-
-Stop if any package is missing, hashes differ, signature verification fails, available space is materially lower, or the router identity/ABI/package-manager version differs from this record.
-
-## 4. Forward transaction plan
-
-The router previously completed this **simulation-only** command successfully, with network disabled and no trust override:
-
-```sh
-apk --no-network --keys-dir /etc/apk/keys add --simulate --upgrade \
-  /tmp/openlink-candidate-signed-20261201/openlink-portal-1.0-r21.apk \
-  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-1.0-r25.apk \
-  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-captive-portal-1.0-r3.apk
-```
-
-The observed plan was backend r19→r21, LuCI r23→r25, and installation of meta r3, with no other package changes, removals, or conflicts. Re-run this simulation as part of preflight and inspect the full output. It must produce the same limited plan.
-
-Only after a separate explicit user authorization may the same command be run with `--simulate` removed. Do not add `--allow-untrusted`, do not refresh repositories, and do not substitute package files from another artifact or SDK.
-
-### Expected service and configuration effects
-
-Source review of the package Makefiles shows:
-
-- Backend r21 restarts `voucher_server` only if it was running before the transaction. Since it was observed running, expect a brief backend interruption/restart.
-- LuCI r25 removes the legacy `/usr/libexec/rpcd/openlink` helper (already absent at audit time), reloads rpcd, and removes `/tmp/luci-indexcache`.
-- The hooks do not explicitly restart OpenNDS or reload/rebuild the firewall.
-- The customized live `/etc/config/openlink` should remain protected by APK's `/etc` conffile handling. The r25 packaged default is expected at `/etc/config/openlink.apk-new`; this is a source-based prediction, not an observed transaction result.
-- The old placeholder `/www/voucher/music.mp3` belongs to r19 and is omitted from r21; APK old-package cleanup is expected to remove it. Do not delete it manually.
-
-Do not run unrelated firewall reloads or network restarts as part of the package upgrade.
-
-## 5. Post-upgrade verification
-
-Only after an authorized successful transaction, capture and compare:
-
-1. `apk info -v openlink-portal luci-app-openlink luci-app-openlink-captive-portal` should show r21/r25/r3.
-2. `apk info -W /opt/voucher/voucher_server` and package file ownership should reflect the new backend.
-3. The live `/etc/config/openlink` must retain its pre-upgrade SHA-256 unless the user explicitly chooses a later config reconciliation.
-4. `/etc/config/openlink.apk-new` is expected to match candidate r25 default SHA-256 `f828df61f06ede5c1ed7a9a2c7480e3e8f52c33360194b4d03406a7648c8f6ea`. Do not overwrite the live config with it automatically.
-5. Confirm voucher and rpcd process state, inspect relevant logs, and compare `ndsctl json` with the LuCI dashboard count.
-6. Check storage again and preserve all logs/output.
-7. Do not declare runtime certification from package version checks alone. Continue the separately documented voucher, trial, Provider Pass, quota, expiry, firewall idempotency, themes, payment and load tests.
-
-If the voucher process or rpcd is unhealthy, collect status and logs first. Do not issue blanket restarts, reconfigure OpenNDS, or reload firewall rules without isolating the failure.
-
-## 6. Rollback decision and limitations
-
-Rollback files are staged and verified by the router, but **a rollback has not been executed and a downgrade transaction has not yet been simulated from an r21/r25-installed state**. The previous successful APK simulation was the forward upgrade from r19/r23; it cannot certify the reverse path.
-
-If a future authorized upgrade fails:
-
-1. Preserve the exact package-manager output, logs, current package database state, process status, config hashes and storage readings.
-2. Do not delete `/data`, modify the live UCI file, refresh feeds, or reinstall from network repositories.
-3. Re-verify the staged r19/r23 hashes and signatures.
-4. Inspect the MIR3's own `apk add --help` and run a no-network, no-write simulation for the exact two rollback APK files while r21/r25 are installed. The output must explicitly show backend r21→r19 and LuCI r25→r23, with no unrelated package removals or changes.
-5. If APK refuses the downgrade, proposes unrelated changes, or the output is ambiguous, stop. Do not add undocumented force flags or bypass signature verification. Reassess the exact APK 3.0.5 behavior before attempting anything.
-6. A real downgrade is a state-changing operation and requires separate explicit authorization. After any approved downgrade, re-check package versions, conffile hashes, service state, OpenNDS, firewall state and the persistent `/data` records.
-
-The configuration and `/data` archives are additional recovery material, not a substitute for proving the package downgrade path. Firmware-level recovery is a separate procedure and is not certified by this runbook.
-
-## 7. Release gates that remain open
-
-- A real package upgrade and real rollback are not tested.
-- Peak transaction-space use has not been measured.
-- Live runtime bugs #2–#5 and the remaining quota, portal, voucher and network cases remain open.
-- The 18 SDK matrix targets have package-build evidence only; the non-MIR3 targets are not device-certified.
-- PR #1 remains draft/open/unmerged; `main` must remain unchanged.
-- No stable tag or release is authorized.
-
-**Final rule:** keep the MIR3 unchanged until explicit upgrade authorization. Keep rollback APKs and both off-device backups intact through runtime acceptance.
-; then
-    echo "Credential key is present in the November 30 config archive."
-else
-    echo "Credential key is NOT present in the November 30 config archive."
-fi
-
-echo "===== CHECK CURRENT FIRMWARE KEEP RULES ====="
-grep -F -l '/etc/openlink/credential.key' /etc/sysupgrade.conf /lib/upgrade/keep.d/* 2>/dev/null || true
-```
-
-If the key exists but is absent from the old archive, make a separate root-only archive and copy it to the private desktop backup location using legacy SCP mode. Do not display or paste the key bytes:
-
-```sh
-umask 077
-tar -czpf /tmp/openlink-credential-key-backup.tar.gz -C / etc/openlink/credential.key
-chmod 600 /tmp/openlink-credential-key-backup.tar.gz
-gzip -t /tmp/openlink-credential-key-backup.tar.gz
-sha256sum /tmp/openlink-credential-key-backup.tar.gz
-```
-
-Then transfer that archive to the desktop with scp -O and compare its checksum there. Store it with the other private recovery archives. Do not upload it to GitHub or attach it to chat.
-
-The backend r22 package adds /lib/upgrade/keep.d/openlink, which lists /data and /etc/openlink/credential.key for future sysupgrade configuration backups. This rule does not retroactively modify the November 30 archive.
-
-## 2. Recovery material that must be retained
-
-Do not remove or overwrite:
-
-- Desktop copy of `openwrt-config-backup-20261130.tar.gz`, SHA-256 `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`.
-- Desktop copy of `openlink-data-backup-20261130.tar.gz`, SHA-256 `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`.
-- Router-side backup copies under `/tmp`.
-- Both staged candidate and rollback package directories.
-- Original unsigned CI artifacts and all 18 matrix artifacts on the desktop.
-
-The backups contain sensitive configuration and live OpenLink records. Keep them private; do not upload them to GitHub or paste their contents into chat.
-
-## 3. Preflight immediately before any authorized upgrade
-
-These are read-only checks. They should be repeated in the same maintenance session as an approved operation so that the package state and storage numbers are current.
-
-```sh
-echo "===== DEVICE / RELEASE ====="
-ubus call system board
-cat /etc/openwrt_release
-cat /etc/apk/arch
-apk --version
-
-echo "===== CURRENT OPENLINK PACKAGES ====="
-apk info -v openlink-portal luci-app-openlink luci-app-openlink-captive-portal
-
-echo "===== SERVICES ====="
-pidof voucher_server || true
-pidof rpcd || true
-/etc/init.d/voucher status
-/etc/init.d/rpcd status
-
-echo "===== STORAGE ====="
-df -k /overlay /tmp
-
-echo "===== LIVE CONFIG / CONFFILE STATE ====="
-ls -l /etc/config/openlink /etc/config/openlink.apk-new /etc/config/openlink.bak
-sha256sum /etc/config/openlink /etc/config/openlink.apk-new
-
-echo "===== CANDIDATE AND ROLLBACK PACKAGE HASHES ====="
-sha256sum /tmp/openlink-candidate-signed-20261201/*.apk
-sha256sum /tmp/openlink-rollback-20261201/*.apk
-
-echo "===== SIGNATURE VERIFICATION ====="
-for f in /tmp/openlink-candidate-signed-20261201/*.apk /tmp/openlink-rollback-20261201/*.apk; do
-    apk verify --keys-dir /etc/apk/keys "$f" || exit 1
-done
-```
-
-Expected current package baseline before upgrade: backend r19 and LuCI r23. The convenience meta-package is not installed. Expected live `/etc/config/openlink` SHA-256 before upgrade is `5577fd1b7a3ca7ca0acba4d1dda7fad427837a038c154797130769a2ff471f58`; record the newly observed value rather than blindly assuming it is unchanged.
-
-Stop if any package is missing, hashes differ, signature verification fails, available space is materially lower, or the router identity/ABI/package-manager version differs from this record.
-
-## 4. Forward transaction plan
-
-The router previously completed this **simulation-only** command successfully, with network disabled and no trust override:
-
-```sh
-apk --no-network --keys-dir /etc/apk/keys add --simulate --upgrade \
-  /tmp/openlink-candidate-signed-20261201/openlink-portal-1.0-r21.apk \
-  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-1.0-r25.apk \
-  /tmp/openlink-candidate-signed-20261201/luci-app-openlink-captive-portal-1.0-r3.apk
-```
-
-The observed plan was backend r19→r21, LuCI r23→r25, and installation of meta r3, with no other package changes, removals, or conflicts. Re-run this simulation as part of preflight and inspect the full output. It must produce the same limited plan.
-
-Only after a separate explicit user authorization may the same command be run with `--simulate` removed. Do not add `--allow-untrusted`, do not refresh repositories, and do not substitute package files from another artifact or SDK.
-
-### Expected service and configuration effects
-
-Source review of the package Makefiles shows:
-
-- Backend r21 restarts `voucher_server` only if it was running before the transaction. Since it was observed running, expect a brief backend interruption/restart.
-- LuCI r25 removes the legacy `/usr/libexec/rpcd/openlink` helper (already absent at audit time), reloads rpcd, and removes `/tmp/luci-indexcache`.
-- The hooks do not explicitly restart OpenNDS or reload/rebuild the firewall.
-- The customized live `/etc/config/openlink` should remain protected by APK's `/etc` conffile handling. The r25 packaged default is expected at `/etc/config/openlink.apk-new`; this is a source-based prediction, not an observed transaction result.
-- The old placeholder `/www/voucher/music.mp3` belongs to r19 and is omitted from r21; APK old-package cleanup is expected to remove it. Do not delete it manually.
-
-Do not run unrelated firewall reloads or network restarts as part of the package upgrade.
-
-## 5. Post-upgrade verification
-
-Only after an authorized successful transaction, capture and compare:
-
-1. `apk info -v openlink-portal luci-app-openlink luci-app-openlink-captive-portal` should show r21/r25/r3.
-2. `apk info -W /opt/voucher/voucher_server` and package file ownership should reflect the new backend.
-3. The live `/etc/config/openlink` must retain its pre-upgrade SHA-256 unless the user explicitly chooses a later config reconciliation.
-4. `/etc/config/openlink.apk-new` is expected to match candidate r25 default SHA-256 `f828df61f06ede5c1ed7a9a2c7480e3e8f52c33360194b4d03406a7648c8f6ea`. Do not overwrite the live config with it automatically.
-5. Confirm voucher and rpcd process state, inspect relevant logs, and compare `ndsctl json` with the LuCI dashboard count.
-6. Check storage again and preserve all logs/output.
-7. Do not declare runtime certification from package version checks alone. Continue the separately documented voucher, trial, Provider Pass, quota, expiry, firewall idempotency, themes, payment and load tests.
-
-If the voucher process or rpcd is unhealthy, collect status and logs first. Do not issue blanket restarts, reconfigure OpenNDS, or reload firewall rules without isolating the failure.
-
-## 6. Rollback decision and limitations
-
-Rollback files are staged and verified by the router, but **a rollback has not been executed and a downgrade transaction has not yet been simulated from an r21/r25-installed state**. The previous successful APK simulation was the forward upgrade from r19/r23; it cannot certify the reverse path.
-
-If a future authorized upgrade fails:
-
-1. Preserve the exact package-manager output, logs, current package database state, process status, config hashes and storage readings.
-2. Do not delete `/data`, modify the live UCI file, refresh feeds, or reinstall from network repositories.
-3. Re-verify the staged r19/r23 hashes and signatures.
-4. Inspect the MIR3's own `apk add --help` and run a no-network, no-write simulation for the exact two rollback APK files while r21/r25 are installed. The output must explicitly show backend r21→r19 and LuCI r25→r23, with no unrelated package removals or changes.
-5. If APK refuses the downgrade, proposes unrelated changes, or the output is ambiguous, stop. Do not add undocumented force flags or bypass signature verification. Reassess the exact APK 3.0.5 behavior before attempting anything.
-6. A real downgrade is a state-changing operation and requires separate explicit authorization. After any approved downgrade, re-check package versions, conffile hashes, service state, OpenNDS, firewall state and the persistent `/data` records.
-
-The configuration and `/data` archives are additional recovery material, not a substitute for proving the package downgrade path. Firmware-level recovery is a separate procedure and is not certified by this runbook.
-
-## 7. Release gates that remain open
-
-- A real package upgrade and real rollback are not tested.
-- Peak transaction-space use has not been measured.
-- Live runtime bugs #2–#5 and the remaining quota, portal, voucher and network cases remain open.
-- The 18 SDK matrix targets have package-build evidence only; the non-MIR3 targets are not device-certified.
-- PR #1 remains draft/open/unmerged; `main` must remain unchanged.
-- No stable tag or release is authorized.
-
-**Final rule:** keep the MIR3 unchanged until explicit upgrade authorization. Keep rollback APKs and both off-device backups intact through runtime acceptance.
+**Build evidence is not runtime certification; solver simulation is not installation; installation is not acceptance.**
