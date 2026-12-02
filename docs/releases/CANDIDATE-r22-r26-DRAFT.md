@@ -13,7 +13,7 @@ Its APK package metadata reported backend `openlink-portal 1.0-r22` (`mipsel_24k
 The old local signed-test copies had these SHA-256 values:
 
 - backend r22: `03c0f128e1b5a96c50f2d288f4b23f58e224b1a09f9a07f21ef256bce58e8e06`
-- LuCI r26: `30cdacc915839a48de6308ba4a298c2619347a4657577acaa4dbb45b` (see the run-15 audit manifest for the full value)
+- LuCI r26: `30cdacc915839a48de6308ba4a298c2619347a4657577acaa94c850f092dc082` (see the run-15 audit manifest for the full value)
 - meta r3: `cf38e695a714eba7e3fb19e86aa7d9cc7b3aca542ebab0ceca4db3751aa36fc0`
 
 Those files belong to the superseded r22/r26/r3 set and must not be used for the current candidate. Retain the original run-15 artifact and audit directory unchanged as historical evidence.
