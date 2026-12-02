@@ -1,14 +1,7 @@
 name: Experimental X-WRT 26.10 multi-architecture APK package matrix
 
 on:
-  push:
-    branches:
-      - 'release-candidate/mipsle-20261129'
-    paths:
-      - 'openlink-portal/**'
-      - 'luci-app-openlink/**'
-      - 'luci-app-openlink-captive-portal/**'
-      - '.github/workflows/xwrt-multiarch-package-build.yml'
+  # Full multi-architecture sweeps are manual; MIR3 builds remain automatic.
   workflow_dispatch:
 
 permissions:
