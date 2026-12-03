@@ -61,7 +61,7 @@ This validates the key-pair identity only. The final r23/r28/r4 candidate files 
 
 1. **Completed on PVE:** the three exact packages were signed into a separate output directory; unsigned originals were preserved; signed SHA-256 values were recorded; normal signature verification and signature-block inspection passed.
 2. Obtain a fresh read-only MIR3 inventory: board/release/source, kernel, target/profile, ABI/architecture priority, libc, APK tool version/variant, installed packages, OpenNDS and dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs capacity.
-3. Reconfirm the off-device configuration and `/data` archive hashes. Check whether the configuration archive contains `/etc/openlink/credential.key` by printing only PRESENT/MISSING. If missing, create a separate root-only copy and verify its hash off-device without exposing its bytes.
+3. **Backup hashes rechecked on PVE:** configuration archive `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384` and OpenLink `/data` archive `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746` both match. The configuration archive membership check returned **MISSING** for `/etc/openlink/credential.key`. Copy that existing file separately from the router to a private PVE directory using a read-only transfer; enforce local directory/file permissions `0700`/`0600`; compare its checksum locally against the router without printing or sharing key bytes; preserve both original archives unchanged.
 4. Recheck the exact r19/r23 rollback APK files, hashes and normal signature trust. Preserve every existing backup, rollback package, diagnostic archive and old CI artifact.
 5. After the fresh inventory and backup checks, stage only the exact PVE-verified signed r23/r28/r4 files and verify each with the router's normal trusted-key store. Then use the router's native APK 3.0.5-r4 in offline/simulation-only mode to prove the forward upgrade plan and reverse rollback plan. Confirm there are no unexpected package removals, unrelated changes or dependency conflicts. Confirm the exact simulation syntax from the device's `apk --help`; do not guess it.
 6. Compare candidate installed-size delta and scratch-space requirements with a fresh read-only storage report. Old overlay/tmpfs readings are historical, not current.
@@ -74,7 +74,7 @@ This validates the key-pair identity only. The final r23/r28/r4 candidate files 
 - Historical rollback backend r19 SHA-256: `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`.
 - Historical rollback LuCI r23 SHA-256: `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
 
-The old configuration archive's membership for `/etc/openlink/credential.key` is still unresolved. The backups are sensitive; keep all copies private and retain them until the release candidate's portal and voucher acceptance tests pass.
+The PVE check confirmed `/etc/openlink/credential.key` is **absent** from the November 30 configuration archive. That gap is not yet closed: a separate read-only copy from the router to private PVE storage is required, followed by a local checksum comparison. Do not print, paste, attach or upload the key. The backups are sensitive; keep all copies private and retain them until the release candidate's portal and voucher acceptance tests pass.
 
 ## Historical audit trail
 
@@ -135,9 +135,7 @@ The private desktop copies were reported under `~/Downloads/`; router-side tempo
 
 ### Credential-key archive membership is still unresolved
 
-The November 30 configuration backup predates the r22 sysupgrade keep rule. Do **not** assume it contains `/etc/openlink/credential.key`. Before any future package or sysupgrade operation, perform a read-only archive-member check that prints only whether the path is present; never print or paste the key bytes.
-
-If the key is absent from the old archive, create a separate root-only backup, copy it to the private desktop backup location, and verify its checksum there. Do not attach it to chat or upload it to GitHub. Keep the separate `/data` archive as well.
+The November 30 configuration backup predates the r22 sysupgrade keep rule. The PVE archive-member check has now confirmed `/etc/openlink/credential.key` is **MISSING**. Before any future package or sysupgrade operation, copy the existing file from the router into a separate private PVE directory using a read-only transfer. Keep the local directory mode `0700` and file mode `0600`; compare local and router checksums without echoing the hash into chat. Never print, paste, attach or upload the key bytes. Keep both original archives and the separate `/data` archive unchanged.
 
 ### Last-known-good package pair
 
