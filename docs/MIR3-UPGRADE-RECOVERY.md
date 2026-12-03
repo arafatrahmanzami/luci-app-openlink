@@ -1,6 +1,6 @@
 # MIR3 candidate package audit and recovery runbook
 
-> **STATUS: FINAL BUILD VERIFIED; SIGNING, FRESH ROUTER INVENTORY AND TRANSACTION PREFLIGHT STILL PENDING — NOT AUTHORIZED FOR INSTALLATION.**
+> **STATUS: FINAL BUILD AND PVE SIGNATURE VERIFICATION PASSED; ROUTER TRUST, FRESH INVENTORY AND TRANSACTION PREFLIGHT PENDING — NOT AUTHORIZED FOR INSTALLATION.**
 >
 > Keep the MIR3 unchanged. No installation, upgrade, downgrade, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized by this runbook. A separate explicit approval is required for any router package transaction.
 
@@ -13,7 +13,7 @@
 - Source validation run #47009802424 passed.
 - Final MIR3 package run [#47009802425](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47009802425) completed successfully; all build and collection steps passed.
 
-## 2. Final package artifact — verified, still unsigned
+## 2. Final CI artifact and PVE-signed copies — verified
 
 - GitHub artifact ID: `15674197372`; artifact name: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`.
 - Outer ZIP SHA-256: `e1bfb1213f5f927a115c151d085135c835b333f9b9e204f47a0cea9e87c13580`; it matches GitHub's artifact digest and passed ZIP integrity testing.
@@ -33,6 +33,21 @@ The backend ELF is 8,231,156 bytes, SHA-256 `759bbbee09975c6db031aca4f247897add7
 
 The backend r22 artifact from run #137 is rejected for an out-of-bounds section-name table. The r23/r27/r3 run-138 artifact is superseded because the dependency metadata was too permissive. Do not sign or install those earlier sets.
 
+### PVE signature verification — passed
+
+The user signed separate copies of the three exact run-139 APKs on PVE using the private key whose DER public fingerprint matches the previously recorded MIR3 trust anchor. All three normal `apk verify` checks returned `OK` with an isolated key directory containing the matching public key. No `--allow-untrusted` override was used during verification. `adbdump` confirmed a signature block for each package. The unsigned originals remain unchanged.
+
+PVE output directory:
+`~/openlink-release-candidate/run139-20261203/signed-retry-20261203/`
+
+| Signed package | SHA-256 |
+|---|---|
+| `openlink-portal 1.0-r23` | `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5` |
+| `luci-app-openlink 1.0-r28` | `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a` |
+| `luci-app-openlink-captive-portal 1.0-r4` | `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8` |
+
+The earlier failed signing attempt under `signed/` is retained for audit only; do not use those files. The public-key file used for PVE verification was copied to a dedicated directory as `public-key.pem`. Private-key bytes were not shared.
+
 ## 3. Signing identity and signature status
 
 The user supplied read-only PVE output on 2026-12-03:
@@ -44,11 +59,11 @@ This validates the key-pair identity only. The final r23/r28/r4 candidate files 
 
 ## 4. Required gates before any router transaction
 
-1. Sign only the three exact packages above into a separate output directory, preserving the unsigned originals. Record signed APK SHA-256 values and verify the signature on PVE using the normal trusted key.
+1. **Completed on PVE:** the three exact packages were signed into a separate output directory; unsigned originals were preserved; signed SHA-256 values were recorded; normal signature verification and signature-block inspection passed.
 2. Obtain a fresh read-only MIR3 inventory: board/release/source, kernel, target/profile, ABI/architecture priority, libc, APK tool version/variant, installed packages, OpenNDS and dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs capacity.
 3. Reconfirm the off-device configuration and `/data` archive hashes. Check whether the configuration archive contains `/etc/openlink/credential.key` by printing only PRESENT/MISSING. If missing, create a separate root-only copy and verify its hash off-device without exposing its bytes.
 4. Recheck the exact r19/r23 rollback APK files, hashes and normal signature trust. Preserve every existing backup, rollback package, diagnostic archive and old CI artifact.
-5. Stage only the exact signed r23/r28/r4 files, then use the router's native APK 3.0.5-r4 in offline/simulation-only mode to prove the forward upgrade plan and reverse rollback plan. Confirm there are no unexpected package removals, unrelated changes or dependency conflicts. Confirm the exact simulation syntax from the device's `apk --help`; do not guess it.
+5. After the fresh inventory and backup checks, stage only the exact PVE-verified signed r23/r28/r4 files and verify each with the router's normal trusted-key store. Then use the router's native APK 3.0.5-r4 in offline/simulation-only mode to prove the forward upgrade plan and reverse rollback plan. Confirm there are no unexpected package removals, unrelated changes or dependency conflicts. Confirm the exact simulation syntax from the device's `apk --help`; do not guess it.
 6. Compare candidate installed-size delta and scratch-space requirements with a fresh read-only storage report. Old overlay/tmpfs readings are historical, not current.
 7. Review all evidence and obtain separate explicit approval for one exact transaction. Signing and successful simulation are not installation authorization.
 
