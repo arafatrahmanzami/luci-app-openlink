@@ -1707,6 +1707,7 @@ o.cfgvalue = function()
         redeemed = translate("Redeemed"),
         redemption_pending = translate("Redemption reserved; OpenNDS result pending"),
         device_added = translate("Device added"),
+        quota_exhausted = translate("Data quota exhausted"),
         deleted = translate("Deleted")
     }
     local html = {
