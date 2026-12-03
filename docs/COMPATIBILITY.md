@@ -32,7 +32,18 @@ The read-only PVE output supplied on 2026-12-03 shows:
 - DER SHA-256 derived from the private key and from the public-key file both equal `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`, the previously recorded MIR3 firmware-key fingerprint.
 - PVE host signer: `apk-tools 3.0.5`.
 
-This confirms the local key pair matches the previously recorded trust anchor. **The new r23/r28/r4 APKs are still unsigned.** No private-key contents were shared. Signing the exact final artifacts and independently verifying their signatures remain pending.
+This confirms the local key pair matches the previously recorded trust anchor. The three final r23/r28/r4 packages were signed as separate copies on PVE. All three passed normal `apk verify` using an isolated key directory containing the matching public key; no untrusted-verification override was used. `adbdump` also confirmed a valid signature block for each package. The unsigned originals remain unchanged, and private-key bytes were not shared.
+
+The PVE-verified signed copies are stored at:
+`~/openlink-release-candidate/run139-20261203/signed-retry-20261203/`
+
+| Signed package | SHA-256 |
+|---|---|
+| `openlink-portal 1.0-r23` | `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5` |
+| `luci-app-openlink 1.0-r28` | `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a` |
+| `luci-app-openlink-captive-portal 1.0-r4` | `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8` |
+
+The initial failed signing attempt under `signed/` is preserved as failed audit evidence and must not be used. Router-side trusted-key verification has not yet been performed.
 
 ## Router and recovery gates
 
@@ -41,7 +52,7 @@ This confirms the local key pair matches the previously recorded trust anchor. *
 - The presence of `/etc/openlink/credential.key` in the older configuration archive remains unverified. Check archive membership without showing key bytes; if absent, create a separate root-only backup and verify it off-device.
 - Previously reported rollback APK hashes, to be rechecked before any transaction: backend r19 `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`; LuCI r23 `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
 
-**Status: audit only; not authorized for installation.** The router has not been changed as part of this current build/signing checkpoint. Before any transaction, sign only these exact three final APKs with the matched local key; verify signatures with normal trust (no untrusted verification/install override); obtain a fresh read-only router inventory; verify the credential-key backup; validate the exact forward and reverse offline solver plans and storage headroom; and obtain separate explicit authorization for the specific router transaction. Keep PR #1 draft/open/unmerged and leave `main` unchanged.
+**Status: PVE signing and signature verification complete; router preflight only; not authorized for installation.** The router has not been changed. The next gates are a fresh read-only MIR3 inventory, verification of the signed copies with the router's own normal trusted-key store, confirmation of credential-key backup coverage, rollback package rechecks, and exact forward/reverse offline solver simulations with storage headroom. Obtain separate explicit authorization for any specific router transaction. Keep PR #1 draft/open/unmerged and leave `main` unchanged.
 
 ---
 
