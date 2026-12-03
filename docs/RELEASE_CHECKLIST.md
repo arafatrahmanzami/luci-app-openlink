@@ -1,5 +1,36 @@
 # OpenLink package and release checklist
 
+## Current candidate checkpoint — 2026-12-03
+
+This checkpoint supersedes older candidate status statements below. Current candidate is backend r25 / LuCI r29 / meta r6 from source commit b91226e8348dbd08045cdadce7db15311ca2a2f9.
+
+### Completed
+
+- [x] Source validation run #656 passed.
+- [x] X-WRT 26.10 ramips/mt7620 SDK package build run #159 produced all three APKs.
+- [x] Artifact ZIP digest, ZIP integrity, inner tar hash, every inner manifest entry, package hashes, metadata, file lists, modes and backend MIPS soft-float ELF bounds were independently checked.
+- [x] Package versions and dependency floors are recorded in docs/STATUS-2026-12-03.md.
+
+### Still blocking signing, device install and stable publication
+
+- [ ] Preserve the downloaded unsigned r25/r29/r6 files and audit reports. The older signed r23/r28/r4 files are superseded.
+- [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
+- [ ] Capture a fresh read-only MIR3 inventory and confirm exact firmware/source, kernel, target/ABI/libc, APK variant/version, dependencies, trusted keys, services, conffiles and storage.
+- [ ] Sign separate copies of this exact package set on PVE and verify with normal host key verification.
+- [ ] Verify the exact signed files on the router using its normal trusted-key store.
+- [ ] Recheck r19/r23 rollback packages and hashes.
+- [ ] Complete exact offline forward and reverse APK solver simulations with no unexpected removals.
+- [ ] Confirm conservative transaction peak-space headroom.
+- [ ] Resolve the broad guest-zone firewall policy and prove management-service isolation with OpenNDS/fw4/nftables active.
+- [ ] Design a separate management-only HTTPS path; application-level guest-subnet filtering is not encryption.
+- [ ] Obtain separate explicit authorization for a single exact router package transaction.
+- [ ] Complete the full MIR3 runtime acceptance matrix: voucher lifecycle/device binding, Trial/Provider Pass save CPU and expiry, quotas/deauthentication, dashboard, all themes, DHCP/DNS/guest isolation/WAN/IPv6, reboot, rollback and 128 MB resource/concurrency tests.
+- [ ] Update final release notes and publish stable assets only after all release/security/runtime gates pass.
+
+No package is approved for router installation. Keep PR #1 draft/open/unmerged and main untouched. Preserve all existing backups, diagnostics, rollback packages and signing keys.
+
+See docs/STATUS-2026-12-03.md and docs/MIR3-UPGRADE-RECOVERY.md for the controlling current record.
+
 Do not create a public stable release simply because the Go tests pass. The release must include the matching OpenWrt/X-WRT package build and router verification.
 
 ## A. Source and CI gate

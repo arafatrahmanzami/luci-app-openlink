@@ -1,5 +1,20 @@
 # Known issues and diagnostic status
 
+## Current candidate checkpoint — 2026-12-03
+
+Current package candidate: backend r25, LuCI r29, meta r6. Source validation run #656 and the X-WRT 26.10 ramips/mt7620 package build run #159 passed. The APKs are unsigned and no router installation or runtime certification has been performed.
+
+- Free Trial Save latency/prolonged CPU and duration/re-prompt behavior remain open pending timestamped MIR3 measurements.
+- Duplicate firewall/UCI/nftables entries remain open pending comparison of UCI sections with active fw4/nftables state.
+- Current source stages broad OpenLink zone ACCEPT policies and a router-access rule; guest reachability to LuCI/SSH/HTTP/HTTPS must be measured with OpenNDS v11.2 rules active before least-privilege redesign.
+- The admin application filters its own routes by guest subnet, but still serves HTTP on shared port 7891. Credentials and session cookies are not encrypted by HTTP; separate management-only HTTPS remains open.
+- Portal hostname and provider Copy controls are implemented in source, but require DNS/mobile-captive-assistant and real-browser validation.
+- Data quota exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or a portal re-prompt.
+- Payment display remains manual; no trusted merchant callback, reconciliation or automatic voucher issuance exists.
+- The exact r25/r29/r6 packages have not been signed or verified by the router. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
+
+See docs/STATUS-2026-12-03.md for the current package hashes, exact gates and acceptance matrix. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
+
 This file distinguishes confirmed source behavior from router reports that still require runtime evidence. A passing Go test suite does not mark these items resolved.
 
 ## 1. Free Internet Trial: slow save, CPU load, and session expiry

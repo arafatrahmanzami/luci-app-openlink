@@ -1,5 +1,28 @@
 # OpenLink feature-parity and security review
 
+## Current candidate addendum — 2026-12-03
+
+The comparison sections below document the earlier r19/r23-to-r22/r26/r3 review and are historical. The current candidate is backend r25, LuCI r29 and meta r6, built from source commit b91226e8348dbd08045cdadce7db15311ca2a2f9.
+
+### New source changes beyond the earlier review
+
+- Optional portal hostname configuration is available in LuCI and UCI. It is disabled by default; hostname validation rejects .local; DNS record ownership metadata prevents OpenLink from deleting unrelated records. The numeric gateway IP remains the fallback. Enabling a hostname does not change OpenNDS secure level 1 from HTTP to HTTPS.
+- Provider Information and Payments now renders an individual Copy control for public values, including provider name/tagline/contact/address/hours/services and manual MFS/payment instructions. Values are HTML escaped. Clipboard API is preferred; an HTTP-compatible textarea fallback is provided. These are display/copy controls only, not payment processing.
+- OpenLink administrator routes now use a request-scoped UCI read of portal_ip/netmask and reject direct peers in the guest IPv4 subnet. The handler ignores forwarded headers and fails closed on missing/malformed network information. This is a useful application-layer restriction, not network isolation.
+- The admin server still calls http.ListenAndServe on :7891. Login/password-change and authenticated admin requests are still HTTP unless a separate trusted HTTPS layer is configured. Cookie attributes do not encrypt HTTP traffic.
+- The current LuCI firewall staging still creates the OpenLink zone with input/output/forward ACCEPT policies and an explicit router rule for TCP/UDP 53, 67, 80, 443, 2050 and 7891. OpenNDS also manages users-to-router access. The current source does not establish that every listed service is reachable by unauthenticated guests; OpenNDS applies its own rules. Actual reachability and the minimum necessary rule set must be established from live fw4/nftables and OpenNDS state before changing policy.
+- The source validation run #656 and focused X-WRT package build run #159 passed. The resulting r25/r29/r6 APKs are unsigned and have not been verified on or installed to the router.
+
+### Current security release gates
+
+1. Verify OpenNDS v11.2 users_to_router and users_to_router_passthrough on the live device, inspect active fw4/nftables chains, then packet-test guest access to DNS/DHCP/FAS and management services. Do not enable users_to_router_passthrough as a quick fix.
+2. Design and validate a management-only HTTPS endpoint/interface with a certificate lifecycle trusted by administrator devices. Keep FAS on its required local endpoint while separating admin credentials and cookies from guest HTTP.
+3. Verify guest clients cannot access LuCI, SSH, other router services, or the LAN after OpenNDS authentication and deauthentication.
+4. Complete the credential.key off-device backup and router trust/solver/storage gates before package deployment.
+5. Measure CPU/RAM/flash and all voucher, Trial/Provider Pass, quota, expiry, re-prompt, reboot and rollback behavior on the MIR3.
+
+The current candidate and outstanding real-device acceptance matrix are tracked in docs/STATUS-2026-12-03.md. The detailed comparison below is retained as historical evidence.
+
 **Comparison baseline:** `main` at `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (backend r19 / LuCI r23)  
 **Candidate under review:** `release-candidate/mipsle-20261129` (backend r22 / LuCI r26 / meta r3)  
 **Review date:** 2026-12-01  

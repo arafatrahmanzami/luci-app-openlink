@@ -1,82 +1,69 @@
-# MIR3 candidate package audit and recovery runbook
+# MIR3 candidate package audit and recovery runbook — current checkpoint 2026-12-03
 
-> **STATUS: FINAL BUILD AND PVE SIGNATURE VERIFICATION PASSED; ROUTER TRUST, FRESH INVENTORY AND TRANSACTION PREFLIGHT PENDING — NOT AUTHORIZED FOR INSTALLATION.**
+> **STATUS: r25/r29/r6 package build and independent archive audit passed; packages are unsigned. The live router remains untouched and installation is not authorized.**
 >
-> Keep the MIR3 unchanged. No installation, upgrade, downgrade, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized by this runbook. A separate explicit approval is required for any router package transaction.
+> The historical r23/r28/r4 signing results recorded below are superseded. Do not transfer or install those older package files as a substitute for the current r25/r29/r6 candidate.
+>
+> No installation, upgrade, downgrade, feed refresh, package transfer, service restart, UCI edit, firewall reload, network change or firmware operation is authorized by this runbook. A separate explicit approval is required for any exact router transaction.
 
-## 1. Active candidate and branch controls
+## 1. Current candidate identity
 
-- Repository: `arafatrahmanzami/luci-app-openlink`
-- Candidate branch: `release-candidate/mipsle-20261129`
-- Candidate source commit: `08529588eae6dd4b6a9484e1dfcd1e6a20a243d8`
-- PR #1: [draft/open, base `main`, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1). Keep it draft/open/unmerged; do not modify `main`.
-- Source validation run #47009802424 passed.
-- Final MIR3 package run [#47009802425](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47009802425) completed successfully; all build and collection steps passed.
-
-## 2. Final CI artifact and PVE-signed copies — verified
-
-- GitHub artifact ID: `15674197372`; artifact name: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`.
-- Outer ZIP SHA-256: `e1bfb1213f5f927a115c151d085135c835b333f9b9e204f47a0cea9e87c13580`; it matches GitHub's artifact digest and passed ZIP integrity testing.
-- Inner tar SHA-256: `6ed5818b22b89f45126e3743bcf73220ae9cc07b8aed3bc40663729dd7f2f039`; all entries in its `SHA256SUMS` file passed.
-- Toolchain: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK 3.0.5-r4 OpenSSL packager, Go 1.27.4. SDK archive SHA-256: `dd9bbe793e011ca17d5e534757cf5815cd0df53bd842d6c48fc0cac670584806`.
-- APK 3.0.2-r5 was used only as a compatibility reader for metadata/extraction inspection. It did not sign or install packages.
+- Repository: arafatrahmanzami/luci-app-openlink
+- Branch: release-candidate/mipsle-20261129
+- Package source commit: b91226e8348dbd08045cdadce7db15311ca2a2f9
+- PR #1: draft/open, base main, unmerged. Keep main unchanged.
+- Source validation run #656 (47152976453): success.
+- X-WRT package build run #159 (47152976465): success.
+- Artifact ID: 15751965533.
+- Outer ZIP SHA-256: 33031ea329b463caee4e14dd265eebf7618949d35affd23eb0547bbbe34ed239.
+- Inner tar SHA-256: 097bfb84389962da33690e4ece207742a76a49b70b8da217d3810238bef21a50.
+- Every entry in the inner SHA256SUMS manifest passed; the three package APK hashes are independently listed below.
 
 | Package | Version | Architecture | SHA-256 |
-|---|---:|---|---|
-| `openlink-portal` | `1.0-r23` | `mipsel_24kc` | `5f5125ff06cad4b798be3e474013e15abee153adbb133cc6313915aff7f90f4c` |
-| `luci-app-openlink` | `1.0-r28` | `mipsel_24kc` | `e0eb15a65cb9903b2e67b71732b4cdf387228976264b66c81ae04625fa43f663` |
-| `luci-app-openlink-captive-portal` | `1.0-r4` | `noarch` | `171a494a22ae9c467afba4cd2077a374e7f19ed14799a97601da30f7cc225b14` |
+|---|---|---|---|
+| openlink-portal | 1.0-r25 | mipsel_24kc | a943599168eedd324df21847102fbe45dcfae3825d02a97b9fe878be8629e60f |
+| luci-app-openlink | 1.0-r29 | mipsel_24kc | 511a0d70b89bb35e8c024b178b4498783ee888d2ddd7d9b422bca37cf39072fc |
+| luci-app-openlink-captive-portal | 1.0-r6 | noarch | 4fee381a83a6666cb70936a9ad4e600424f0ea1f628ef60d2bbc69df8f3bcfea |
 
-Required version floors are present in APK metadata: LuCI r28 requires backend `>=1.0-r23`; meta r4 requires LuCI `>=1.0-r28` and backend `>=1.0-r23`. The backend requires OpenNDS `>=11.2.0-r1`.
+The package build uses X-WRT 26.10 SDK ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl, GCC 15.3.0 and APK 3.0.5-r4 OpenSSL. The CI packages are unsigned. The older signed r23/r28/r4 copies are not valid substitutes.
 
-The backend ELF is 8,231,156 bytes, SHA-256 `759bbbee09975c6db031aca4f247897add743a077b86f8cb288363bf1b4038d8`; readelf confirms ELF32 LSB MIPS32 and soft-float. The strict build gate confirms executable type/machine, PT_LOAD bounds, section-table bounds and string-table bounds; the report has no readelf warnings/errors. The build log confirms `STRIP="mipsel-openwrt-linux-musl-strip --strip-all"` was active for `voucher_server`, avoiding the defective `sstrip -z` path.
+## 2. Mandatory gates before any router transaction
 
-The backend r22 artifact from run #137 is rejected for an out-of-bounds section-name table. The r23/r27/r3 run-138 artifact is superseded because the dependency metadata was too permissive. Do not sign or install those earlier sets.
+1. **Private credential backup:** from the PVE host, make a separate read-only copy of /etc/openlink/credential.key into a private directory; directory 0700, file 0600. Compare the router and local file hashes privately. The November 30 configuration archive does not contain this file. Do not print/paste/upload the key bytes or checksum. Preserve the config and /data archives unchanged.
+2. **Fresh read-only inventory:** collect current board/release/source, kernel, target/profile, architecture priority, libc, APK version/variant, installed OpenLink/OpenNDS/dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs space. Do not infer current state from November 30 output.
+3. **PVE signing:** sign separate copies of the exact r25/r29/r6 APKs with the firmware-matched key. Verify with the matching public key using normal apk verify. Keep unsigned originals and older signed/failed attempts.
+4. **Router trust verification:** transfer only the newly PVE-verified signed copies after the backup and fresh inventory; verify each exact file on the router with its normal trusted-key store and compare exact hashes. No untrusted override.
+5. **Rollback verification:** recheck the existing backend r19 and LuCI r23 rollback package hashes, metadata and signatures; preserve them.
+6. **Forward and reverse simulation:** with the router's own APK version, confirm the exact offline-only simulation command syntax first. Simulate the planned upgrade using the exact signed r25/r29/r6 files and separately simulate downgrade to the preserved r19/r23 packages. Reject unexpected removals, package changes or dependency conflicts.
+7. **Storage:** measure current overlay and tmpfs and assess actual package replacement plus transaction scratch needs. Old free-space figures are historical.
+8. **Explicit transaction approval:** only after all evidence above is reviewed should a separate approval for one exact package transaction be considered.
 
-### PVE signature verification — passed
+## 3. Current runtime/security blockers
 
-The user signed separate copies of the three exact run-139 APKs on PVE using the private key whose DER public fingerprint matches the previously recorded MIR3 trust anchor. All three normal `apk verify` checks returned `OK` with an isolated key directory containing the matching public key. No `--allow-untrusted` override was used during verification. `adbdump` confirmed a signature block for each package. The unsigned originals remain unchanged.
+The LuCI transaction currently stages the OpenLink zone with input/output/forward ACCEPT policies and an explicit router-access rule for TCP/UDP 53, 67, 80, 443, 2050 and 7891. The first-boot setup also configures OpenNDS users-to-router access to local FAS TCP 7891. OpenNDS has its own client-to-router enforcement; inspect the actual installed v11.2 UCI and active fw4/nftables chains before deciding which policies can be narrowed. Do not enable users_to_router_passthrough as a shortcut.
 
-PVE output directory:
-`~/openlink-release-candidate/run139-20261203/signed-retry-20261203/`
+The admin UI and APIs reject direct peers in the configured guest subnet, but they still use the shared Go HTTP listener on port 7891. HTTP does not encrypt login requests or session cookies. A separate management-only HTTPS endpoint/interface with an understood certificate trust path remains a release security gate. The guest-subnet filter does not block other router services such as LuCI or SSH.
 
-| Signed package | SHA-256 |
-|---|---|
-| `openlink-portal 1.0-r23` | `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5` |
-| `luci-app-openlink 1.0-r28` | `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a` |
-| `luci-app-openlink-captive-portal 1.0-r4` | `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8` |
+The remaining live acceptance tests include voucher lifecycle and device binding, Trial/Provider Pass save CPU and expiry/re-prompt behavior, quota persistence/exhaustion/deauthentication, repeated-save firewall idempotency, DHCP/DNS/guest isolation/WAN/IPv6, dashboard counts, all five themes on mobile captive assistants, reboot recovery and CPU/RAM/flash/concurrency on the 128 MB MIR3. See docs/STATUS-2026-12-03.md.
 
-The earlier failed signing attempt under `signed/` is retained for audit only; do not use those files. The public-key file used for PVE verification was copied to a dedicated directory as `public-key.pem`. Private-key bytes were not shared.
+## 4. Router status
 
-## 3. Signing identity and signature status
+The last reported router baseline is historical: Xiaomi Mi Router 3 xiaomi,miwifi-r3; X-WRT snapshot r0-d4ebb18; kernel 6.18.55; ramips/mt7620; mipsel_24kc; musl; APK 3.0.5-r4 OpenSSL; OpenNDS 11.2.0-r1; last reported OpenLink backend r19 / LuCI r23. No fresh router inventory has been collected for the current package set. No router changes were made during this audit.
 
-The user supplied read-only PVE output on 2026-12-03:
-- Local `private-key.pem` permissions: `600`; `public-key.pem`: `644`.
-- Both the private-key-derived public key and the public-key file have DER SHA-256 fingerprint `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`, matching the previously recorded MIR3 firmware trust fingerprint.
-- PVE signer reports `apk-tools 3.0.5`.
+The existing config backup SHA-256 is 96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384. The separate OpenLink /data archive SHA-256 is 4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746. Both must remain untouched. The config archive lacks /etc/openlink/credential.key; the separate private copy is still required. Previously reported rollback package hashes: backend r19 a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095; LuCI r23 86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3. Recheck them before use.
 
-This validates the key-pair identity only. The final r23/r28/r4 candidate files have **not yet been signed** or verified. Never upload or display the private key. Verify signed output with normal trusted-key verification; do not use an untrusted override for signature verification or installation.
+## 5. Operational rule
 
-## 4. Required gates before any router transaction
+Until all gates are closed and a specific action is separately authorized:
+- Keep the MIR3 untouched.
+- Keep main untouched and PR #1 draft/open/unmerged.
+- Do not install, downgrade, transfer packages, refresh feeds, restart services, edit UCI, reload firewall or change network/wireless configuration.
+- Preserve every backup, rollback package, diagnostic archive, old CI artifact and private signing key.
 
-1. **Completed on PVE:** the three exact packages were signed into a separate output directory; unsigned originals were preserved; signed SHA-256 values were recorded; normal signature verification and signature-block inspection passed.
-2. Obtain a fresh read-only MIR3 inventory: board/release/source, kernel, target/profile, ABI/architecture priority, libc, APK tool version/variant, installed packages, OpenNDS and dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs capacity.
-3. **Backup hashes rechecked on PVE:** configuration archive `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384` and OpenLink `/data` archive `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746` both match. The configuration archive membership check returned **MISSING** for `/etc/openlink/credential.key`. Copy that existing file separately from the router to a private PVE directory using a read-only transfer; enforce local directory/file permissions `0700`/`0600`; compare its checksum locally against the router without printing or sharing key bytes; preserve both original archives unchanged.
-4. Recheck the exact r19/r23 rollback APK files, hashes and normal signature trust. Preserve every existing backup, rollback package, diagnostic archive and old CI artifact.
-5. After the fresh inventory and backup checks, stage only the exact PVE-verified signed r23/r28/r4 files and verify each with the router's normal trusted-key store. Then use the router's native APK 3.0.5-r4 in offline/simulation-only mode to prove the forward upgrade plan and reverse rollback plan. Confirm there are no unexpected package removals, unrelated changes or dependency conflicts. Confirm the exact simulation syntax from the device's `apk --help`; do not guess it.
-6. Compare candidate installed-size delta and scratch-space requirements with a fresh read-only storage report. Old overlay/tmpfs readings are historical, not current.
-7. Review all evidence and obtain separate explicit approval for one exact transaction. Signing and successful simulation are not installation authorization.
-
-### Preserved recovery material
-
-- Configuration backup SHA-256: `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`.
-- Separate OpenLink `/data` backup SHA-256: `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`.
-- Historical rollback backend r19 SHA-256: `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`.
-- Historical rollback LuCI r23 SHA-256: `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
-
-The PVE check confirmed `/etc/openlink/credential.key` is **absent** from the November 30 configuration archive. That gap is not yet closed: a separate read-only copy from the router to private PVE storage is required, followed by a local checksum comparison. Do not print, paste, attach or upload the key. The backups are sensitive; keep all copies private and retain them until the release candidate's portal and voucher acceptance tests pass.
+**Build evidence is not runtime certification; a signature is not router trust verification; solver simulation is not installation; installation is not acceptance.**
 
 ## Historical audit trail
+
 
 The sections below preserve previous router snapshots, package sets and testing notes. Package revisions, hashes, storage figures and readiness statements in those sections are historical and must not override the current r23/r28/r4 status above.
 

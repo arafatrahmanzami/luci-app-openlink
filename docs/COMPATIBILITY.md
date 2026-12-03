@@ -1,5 +1,57 @@
 # Current authoritative status — 2026-12-03
 
+> This current checkpoint supersedes all older package revisions, CI run IDs, hashes, signatures and readiness claims in the historical matrix below. Do not reuse the older r23/r28/r4 packages or their signatures.
+
+## Current candidate package build
+
+- Repository: arafatrahmanzami/luci-app-openlink
+- Branch: release-candidate/mipsle-20261129
+- Source commit used by the package build: b91226e8348dbd08045cdadce7db15311ca2a2f9
+- Source validation run #656 (47152976453): success.
+- Focused X-WRT package build run #159 (47152976465): success.
+- Artifact ID: 15751965533; ZIP digest: 33031ea329b463caee4e14dd265eebf7618949d35affd23eb0547bbbe34ed239; independent ZIP test passed.
+- Inner tar SHA-256: 097bfb84389962da33690e4ece207742a76a49b70b8da217d3810238bef21a50; all entries in the manifest passed independently.
+- SDK: X-WRT 26.10 b202611201234, ramips/mt7620, mipsel_24kc, musl, GCC 15.3.0; APK 3.0.5-r4 OpenSSL packager; staged Go 1.27.4.
+- The artifact is an experimental unsigned build, not a stable release.
+
+| Package | Version | Architecture | SHA-256 |
+|---|---|---|---|
+| openlink-portal | 1.0-r25 | mipsel_24kc | a943599168eedd324df21847102fbe45dcfae3825d02a97b9fe878be8629e60f |
+| luci-app-openlink | 1.0-r29 | mipsel_24kc | 511a0d70b89bb35e8c024b178b4498783ee888d2ddd7d9b422bca37cf39072fc |
+| luci-app-openlink-captive-portal | 1.0-r6 | noarch | 4fee381a83a6666cb70936a9ad4e600424f0ea1f628ef60d2bbc69df8f3bcfea |
+
+Dependency floors: backend requires opennds >=11.2.0-r1 and the listed libc/curl/ca-bundle/nftables-json providers; LuCI requires backend >=1.0-r25; meta requires LuCI >=1.0-r29 and backend >=1.0-r25.
+
+The extracted backend is ELF32 little-endian MIPS soft-float. Its file size is 8,296,692 bytes; the backend ELF report and strict segment/section bounds checks passed. Package payloads, metadata and file modes were independently inspected.
+
+## Signing status
+
+The current r25/r29/r6 APKs are **unsigned**. The older signed r23/r28/r4 APKs are superseded; their signatures cannot be transferred to a new package. Sign separate copies of the exact current APKs on PVE using the firmware-matched signing key, verify them normally on PVE, and preserve unsigned originals. Then verify the exact signed copies on the router with its normal trusted-key store. Do not use an untrusted-verification override.
+
+## Router, backups and transaction readiness
+
+The last user-reported MIR3 baseline is historical: Xiaomi Mi Router 3 xiaomi,miwifi-r3, X-WRT snapshot r0-d4ebb18, kernel 6.18.55, ramips/mt7620, mipsel_24kc, musl, APK 3.0.5-r4 OpenSSL, OpenNDS 11.2.0-r1, backend r19 and LuCI r23. A fresh read-only inventory has not been collected for this current package set. Exact live compatibility is therefore not yet certified.
+
+The existing configuration and /data backup archives must remain unchanged. The November 30 configuration archive was confirmed to lack /etc/openlink/credential.key. A separate read-only copy of that file to private PVE storage, with directory mode 0700 and file mode 0600, plus a private checksum comparison, remains mandatory before any transaction. Never print or upload its contents or key hash.
+
+Before any package operation: refresh the device inventory, verify current rollback APK hashes/signatures, verify candidate signatures on the router, run offline-only forward and reverse solver simulations with exact files, and check current overlay/tmpfs and transaction headroom. Get separate explicit authorization for a specific transaction. The router remains untouched.
+
+## Outstanding production security and runtime gates
+
+- Broad ACCEPT policies in the current OpenLink zone and the explicit router service ports must be reviewed against the live OpenNDS users-to-router policy and fw4/nftables state. Do not blindly enable OpenNDS passthrough or replace rules before confirming the portal's DNS/DHCP/FAS requirements.
+- Admin routes are filtered against the configured guest subnet, but the backend still uses a shared HTTP listener on port 7891. Credentials and session cookies are not encrypted by HTTP. A separate management-only HTTPS arrangement with trusted certificates is required for untrusted networks.
+- Voucher/device binding, Trial/Provider Pass duration and quota lifecycle, save latency/CPU, duplicate firewall idempotency, dashboard counts, mobile themes, guest isolation, reboot recovery and 128 MB MIR3 resource measurements require controlled live tests.
+- Payment fields are manual provider information only; no verified payment callbacks or automatic voucher issuance exist.
+- Browser-profile identity is not hardware-secure. Quota exhaustion can block traffic without guaranteeing immediate OpenNDS deauthentication/re-prompt.
+
+See docs/STATUS-2026-12-03.md for the full acceptance matrix and next gates.
+
+---
+
+## Historical compatibility and verification matrix
+
+# Current authoritative status — 2026-12-03
+
 > **This section supersedes older candidate-version, CI-status and installation-readiness statements in the chronological audit below.** Historical artifacts and router checkpoints are retained for traceability; do not reuse old package paths, hashes, or commands as current instructions.
 
 ## Current source and build

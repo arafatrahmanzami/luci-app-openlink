@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased — release engineering in progress
+## 2026-12-03 — current experimental release candidate
+
+- Candidate package set: backend openlink-portal 1.0-r25, LuCI luci-app-openlink 1.0-r29, convenience meta-package luci-app-openlink-captive-portal 1.0-r6.
+- Source validation workflow run #656 passed, including Go format/tests/vet/govulncheck, shell syntax, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep-file checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and a MIPSLE soft-float smoke compile.
+- Focused X-WRT 26.10 ramips/mt7620 package workflow run #159 passed all three APK package builds and the artifact inspection/collection stage.
+- Independent download audit verified the GitHub artifact ZIP digest, ZIP integrity, inner tar integrity and every entry in the inner SHA256SUMS manifest. The three unsigned APK hashes are recorded in docs/STATUS-2026-12-03.md.
+- Candidate adds optional local portal hostname configuration (off by default), per-field Provider Information copy controls, and guest-subnet filtering for OpenLink administrator routes.
+- Administrator transport remains HTTP on the shared port 7891; guest-subnet filtering is not encryption. The broad guest-zone firewall policy still requires runtime reachability testing and a least-privilege design.
+- The r25/r29/r6 CI APKs are unsigned. Earlier signed r23/r28/r4 package copies are superseded and must not be reused.
+- No package has been installed on the MIR3. Private credential-key backup, fresh read-only router inventory, PVE signing of this exact package set, router trusted-key verification, forward/reverse solver plans, storage checks and the complete runtime acceptance matrix remain outstanding.
+
+## Historical candidate notes (r22/r26/r3 and earlier)
+
+## Historical notes — superseded candidate snapshot
 
 - Current release candidate package revisions are backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r26`, and meta-package `luci-app-openlink-captive-portal 1.0-r3`. The prior r21/r25 candidate package files are superseded and must not be installed.
 - Fixed a Bangla Business theme allowlist regression in both LuCI theme synchronization and backend service-start validation; regression tests cover all five themes and invalid names.
