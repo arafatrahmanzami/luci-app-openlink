@@ -116,9 +116,10 @@ func redeemVoucherWithSession(
 	if !old.Expiration.IsZero() && now.After(old.Expiration) {
 		return Voucher{}, errors.New("voucher has expired")
 	}
-	if old.IsUsed && old.Duration > 0 && !old.StartTime.IsZero() &&
-		now.Sub(old.StartTime) > time.Duration(old.Duration)*time.Minute {
-		return Voucher{}, errors.New("voucher duration has expired")
+	if old.IsUsed && !old.StartTime.IsZero() {
+		if _, err := voucherSessionMinutesRemaining(old, now); err != nil {
+			return Voucher{}, err
+		}
 	}
 
 	deviceKnown := false
