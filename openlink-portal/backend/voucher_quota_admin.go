@@ -283,8 +283,8 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if voucher.Duration <= 0 {
 		return Voucher{}, errors.New("duration must be greater than zero")
 	}
-	if voucher.Price < 0 || math.IsNaN(voucher.Price) || math.IsInf(voucher.Price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
+	if err := validateVoucherBDTPrice(voucher.Price); err != nil {
+		return Voucher{}, err
 	}
 	if voucher.DataLimit < 0 {
 		return Voucher{}, errors.New("data limit cannot be negative")
@@ -345,6 +345,23 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 		vouchersCache = oldCache
 		return Voucher{}, fmt.Errorf("persist new voucher: %w", err)
 	}
+	if err := appendVoucherAuditLocked("created", voucher, nil); err != nil {
+		vouchersCache = oldCache
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher database: %w", err, rollbackErr)
+		}
+		if voucher.DataLimit > 0 {
+			orphan := voucher
+			orphan.DataLimit = 0
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			_, cleanupErr := runtime.syncVoucherQuota(cleanupCtx, orphan, oldCache, bridge)
+			cancel()
+			if cleanupErr != nil {
+				return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher quota: %w", err, cleanupErr)
+			}
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
+	}
 	return voucher, nil
 }
 
@@ -404,8 +421,8 @@ func updateVoucherWithQuotaAndRates(
 	}); err != nil {
 		return Voucher{}, err
 	}
-	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
+	if err := validateVoucherBDTPrice(price); err != nil {
+		return Voucher{}, err
 	}
 	index := -1
 	for i := range vouchersCache {
@@ -475,6 +492,24 @@ func updateVoucherWithQuotaAndRates(
 			}
 		}
 		return Voucher{}, fmt.Errorf("persist voucher update: %w", err)
+	}
+	if err := appendVoucherAuditLocked("updated", updated, &old); err != nil {
+		vouchersCache[index] = old
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; restore voucher database: %w", err, rollbackErr)
+		}
+		if old.DataLimit != updated.DataLimit && runtime != nil {
+			rollback := old
+			rollback.DataUsedBytes = updated.DataUsedBytes
+			all := append([]Voucher(nil), vouchersCache...)
+			all[index] = rollback
+			rollbackCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if _, rollbackErr := runtime.syncVoucherQuota(rollbackCtx, rollback, all, bridge); rollbackErr != nil {
+				return Voucher{}, fmt.Errorf("append voucher audit event: %v; restore voucher quota: %w", err, rollbackErr)
+			}
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return updated, nil
 }
