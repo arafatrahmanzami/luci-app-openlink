@@ -260,6 +260,7 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 		case "duration must be greater than zero",
 			"data limit cannot be negative",
 			"price must be a finite non-negative number",
+			"price must have no more than two decimal places",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647":
 			status = http.StatusBadRequest
@@ -359,6 +360,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusConflict
 		case "duration must be greater than zero", "data limit cannot be negative",
 			"price must be a finite non-negative number",
+			"price must have no more than two decimal places",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647":
 			status = http.StatusBadRequest
