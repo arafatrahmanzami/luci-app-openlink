@@ -153,7 +153,7 @@ func main() {
 
 	// Serve administrator assets only to clients outside the configured guest subnet.
 	http.Handle("/admin/", adminNetworkOnly(
-		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin"))),
+		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))),
 	))
 	http.HandleFunc("/", rootHandler)
 
