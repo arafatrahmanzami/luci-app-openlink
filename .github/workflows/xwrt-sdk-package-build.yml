@@ -376,6 +376,91 @@ jobs:
             ) > "$output/${package_name}.payload-SHA256SUMS"
           done
 
+          # Validate the actual backend ELF extracted from the APK. OpenWrt's
+          # sstrip can truncate Go ELF section-name metadata; don't publish an
+          # artifact whose loadable segments or section tables extend past EOF.
+          backend_binary="$(find "$RUNNER_TEMP/openlink-apk-check" -path '*/opt/voucher/voucher_server' -type f -print -quit)"
+          test -n "$backend_binary" && test -s "$backend_binary"
+          file "$backend_binary" | tee "$output/backend-ELF.txt"
+
+          readelf_log="$output/backend-readelf.txt"
+          if ! readelf -h -l -S -A "$backend_binary" > "$readelf_log" 2>&1; then
+            cat "$readelf_log"
+            echo "Backend ELF readelf inspection failed."
+            exit 1
+          fi
+          if grep -Eq 'readelf: (Error|Warning)|Error:|Warning:' "$readelf_log"; then
+            cat "$readelf_log"
+            echo "Backend ELF inspection reported malformed metadata."
+            exit 1
+          fi
+          grep -Fq 'Tag_GNU_MIPS_ABI_FP: Soft float' "$readelf_log" || {
+            cat "$readelf_log"
+            echo "Backend ELF is not confirmed as MIPS soft-float."
+            exit 1
+          }
+
+          python3 - "$backend_binary" <<'PY'
+          import os
+          import struct
+          import sys
+
+          path = sys.argv[1]
+          size = os.path.getsize(path)
+          with open(path, "rb") as f:
+              data = f.read()
+
+          if data[:4] != b"\x7fELF" or len(data) < 52:
+              raise SystemExit("Invalid or truncated ELF header")
+          if data[4] != 1 or data[5] != 1:
+              raise SystemExit("Expected ELF32 little-endian executable")
+
+          fields = struct.unpack_from("<HHIIIIIHHHHHH", data, 16)
+          (etype, machine, _version, _entry, phoff, shoff, _flags,
+           _ehsize, phentsize, phnum, shentsize, shnum, shstrndx) = fields
+
+          if etype != 2 or machine != 8:
+              raise SystemExit(
+                  f"Expected MIPS executable; type={etype}, machine={machine}"
+              )
+          if phentsize != 32 or phnum == 0 or phoff + phentsize * phnum > size:
+              raise SystemExit("Program-header table is invalid or outside the file")
+
+          load_count = 0
+          for i in range(phnum):
+              p = struct.unpack_from("<IIIIIIII", data, phoff + i * phentsize)
+              p_type, p_offset, _vaddr, _paddr, p_filesz, _memsz, _flags, _align = p
+              if p_type == 1:
+                  load_count += 1
+                  if p_offset + p_filesz > size:
+                      raise SystemExit(
+                          f"PT_LOAD segment {i} extends past end of file"
+                      )
+          if load_count == 0:
+              raise SystemExit("No PT_LOAD segments found")
+
+          # A stripped executable may omit its section table entirely.
+          # If present, the section table and referenced string table must fit.
+          if not (shoff == 0 and shnum == 0 and shstrndx == 0):
+              if shentsize != 40 or shnum == 0 or shstrndx >= shnum:
+                  raise SystemExit("Section-header metadata is inconsistent")
+              if shoff + shentsize * shnum > size:
+                  raise SystemExit("Section-header table extends past end of file")
+              sh = struct.unpack_from(
+                  "<IIIIIIIIII", data, shoff + shstrndx * shentsize
+              )
+              names_offset, names_size = sh[4], sh[5]
+              if names_offset + names_size > size:
+                  raise SystemExit(
+                      "Section-name string table extends past end of file"
+                  )
+
+          print(
+              f"ELF bounds OK: {size} bytes, {load_count} PT_LOAD segment(s), "
+              "section metadata valid"
+          )
+          PY
+
           package_revision() {
             local makefile="$1"
             awk -F':=' '
@@ -420,6 +505,7 @@ jobs:
             echo "Host APK packager: X-WRT APK 3.0.5-r4 (OpenSSL)"
             echo "Compatibility reader: APK 3.0.2-r5 rebuilt from X-WRT source 89f57d48f945579fd45566240113be04f9431467"
             echo "Package signing: disabled in public CI"
+            echo "Backend ELF: readelf + MIPS soft-float + program/section bounds checks passed"
             echo "Compatibility check: 3.0.2-r5 adbdump/extract; allow-untrusted used only for local inspection"
             echo "Candidate source commit: $GITHUB_SHA"
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
