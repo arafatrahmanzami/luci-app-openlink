@@ -1032,11 +1032,11 @@ o:depends("provider_pass_renewal", "interval")
 
 o = s:taboption("provider_pass", Value, "provider_pass_upload_rate", translate("Provider Pass Upload Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
-o.description = translate("A positive limit is required. Zero/unlimited is not allowed for this pass.")
+o.description = translate("Enter 0 for unlimited or a positive upload rate in kbit/s.")
 
 o = s:taboption("provider_pass", Value, "provider_pass_download_rate", translate("Provider Pass Download Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
-o.description = translate("A positive limit is required. Configure both upload and download limits before enabling the pass.")
+o.description = translate("Enter 0 for unlimited or a positive download rate in kbit/s.")
 
 o = s:taboption("provider_pass", Value, "provider_pass_data_limit", translate("Provider Pass Total Data Limit (MB, 0 = unlimited)"))
 o.default = "0"; o.datatype = "range(0, 2147483647)"; o.rmempty = false; o.retain = true
