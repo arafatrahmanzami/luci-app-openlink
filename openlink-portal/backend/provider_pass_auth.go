@@ -86,10 +86,10 @@ func buildNDSProviderPassAuthArgs(
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return nil, err
 	}
-	// Both speed limits must be positive. Zero would mean no OpenNDS rate cap.
-	if limits.UploadRate < 1 || limits.UploadRate > 2147483647 ||
-		limits.DownloadRate < 1 || limits.DownloadRate > 2147483647 {
-		return nil, errors.New("provider-pass upload and download rates must both be positive")
+	// Zero means no OpenNDS rate cap (unlimited). Reject negative or out-of-range values.
+	if limits.UploadRate < 0 || limits.UploadRate > 2147483647 ||
+		limits.DownloadRate < 0 || limits.DownloadRate > 2147483647 {
+		return nil, errors.New("provider-pass rates must be zero (unlimited) or positive")
 	}
 	if limits.UploadQuota < 0 || limits.DownloadQuota < 0 {
 		return nil, errors.New("invalid OpenNDS provider-pass quota")
@@ -196,17 +196,17 @@ func providerPassStageHandlerWithDeps(
 	}
 
 	uploadRate, err := deps.readInteger("provider_pass_upload_rate", 32)
-	if err != nil || uploadRate < 1 || uploadRate > 2147483647 {
+	if err != nil || uploadRate < 0 || uploadRate > 2147483647 {
 		log.Printf("Invalid provider-pass upload rate: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
-			map[string]interface{}{"error": "A positive upload limit is required for the provider pass"})
+			map[string]interface{}{"error": "Upload rate must be zero (unlimited) or a positive value"})
 		return
 	}
 	downloadRate, err := deps.readInteger("provider_pass_download_rate", 32)
-	if err != nil || downloadRate < 1 || downloadRate > 2147483647 {
+	if err != nil || downloadRate < 0 || downloadRate > 2147483647 {
 		log.Printf("Invalid provider-pass download rate: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
-			map[string]interface{}{"error": "A positive download limit is required for the provider pass"})
+			map[string]interface{}{"error": "Download rate must be zero (unlimited) or a positive value"})
 		return
 	}
 
