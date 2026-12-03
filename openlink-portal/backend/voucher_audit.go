@@ -51,7 +51,8 @@ func validateVoucherBDTPrice(price float64) error {
 	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		return errors.New("price must be a finite non-negative number")
 	}
-	if math.Abs(price*100-math.Round(price*100)) > 1e-7 {
+	scaled := price * 100
+	if math.IsInf(scaled, 0) || math.Abs(scaled-math.Round(scaled)) > 1e-7 {
 		return errors.New("price must have no more than two decimal places")
 	}
 	return nil
