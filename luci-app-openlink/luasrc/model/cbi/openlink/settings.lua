@@ -53,6 +53,21 @@ local function openlink_html_escape(value)
         :gsub("'", "&#39;")
 end
 
+local function openlink_portal_access_host()
+    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
+    local enabled = uci:get("openlink", "settings", "portal_hostname_enabled") or "0"
+    local hostname = uci:get("openlink", "settings", "portal_hostname") or "hotspot.home.arpa"
+    if enabled == "1" and openlink_transaction.valid_portal_hostname(hostname) then
+        return hostname:lower()
+    end
+    return ip
+end
+
+local function openlink_portal_base_url()
+    local port = uci:get("openlink", "settings", "port") or "7891"
+    return "http://" .. openlink_portal_access_host() .. ":" .. port .. "/"
+end
+
 local function openlink_json_for_script(value)
     local encoded = json.stringify(value) or "null"
     local replacements = {
@@ -897,8 +912,10 @@ o = s:taboption("general", Value, "dhcp_limit", translate("DHCP Limit"))
 o.default = "150"; o.datatype = "range(1, 250)"; o:depends("dhcp_enabled", "1"); o.retain = true
 o = s:taboption("general", Value, "dns1", translate("Primary DNS"))
 o.default = "8.8.8.8"; o.datatype = "ipaddr"; o.retain = true
+o.description = translate("Used for guest clients while local portal hostname mode is disabled. When hostname mode is enabled, DHCP advertises the router as DNS so the local hostname resolves; the router uses its configured upstream DNS.")
 o = s:taboption("general", Value, "dns2", translate("Secondary DNS"))
 o.default = "8.8.4.4"; o.datatype = "ipaddr"; o.retain = true
+o.description = translate("Not advertised to guest clients while local portal hostname mode is enabled. Disable hostname mode to restore the configured DNS1/DNS2 client settings.")
 o = s:taboption("general", Flag, "fw_forward", translate("Allow Forwarding to WAN"))
 o.default = "1"; o.retain = true
 
@@ -913,6 +930,20 @@ o = s:taboption("network", Value, "interface", translate("Gateway Interface"))
 o.default = "br-voucher"; o.rmempty = false; o.retain = true
 o = s:taboption("network", Value, "portal_ip", translate("Portal IP Address"))
 o.default = "192.168.254.1"; o.datatype = "ipaddr"; o.retain = true
+o = s:taboption("network", Flag, "portal_hostname_enabled", translate("Use a Local Portal Hostname"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Optional customer portal DNS alias. When enabled, guest clients use the router for DNS so the local name resolves. The current IP address remains the fallback. This is HTTP and does not enable HTTPS.")
+o = s:taboption("network", Value, "portal_hostname", translate("Portal Hostname"))
+o.default = "hotspot.home.arpa"; o.maxlength = 253; o.rmempty = false; o.retain = true
+o:depends("portal_hostname_enabled", "1")
+o.description = translate("Suggested local name: hotspot.home.arpa. Do not use .local because it is reserved for multicast DNS. You may use a DNS name in a domain you control.")
+o.validate = function(self, value)
+    local normalized = tostring(value or ""):lower()
+    if not openlink_transaction.valid_portal_hostname(normalized) then
+        return nil, translate("Enter a valid fully qualified hostname. Do not enter an IP, URL, port, localhost or .local name.")
+    end
+    return normalized
+end
 o = s:taboption("network", Value, "netmask", translate("Subnet Mask"))
 o.default = "255.255.255.0"; o.datatype = "ipaddr"; o.retain = true
 
@@ -1063,6 +1094,14 @@ o = s:taboption("provider_info", TextValue, "provider_payment_instructions", tra
 o.rows = 4; o.wrap = "soft"; o.rmempty = true; o.retain = true
 o.description = translate("Optional instructions for customers. Text is displayed as plain text, not interpreted as HTML.")
 
+local provider_copy_note = s:taboption("provider_info", DummyValue, "_provider_copy_note", "")
+provider_copy_note.rawhtml = true
+provider_copy_note.cfgvalue = function()
+    return '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
+        openlink_html_escape(translate("Enabled provider and payment fields are displayed publicly on the customer portal with individual Copy buttons. Never enter payment PINs, passwords, private API credentials or one-time codes here.")) ..
+        '</p>'
+end
+
 -- ==========================================
 -- TAB 6: Vouchers List
 -- ==========================================
@@ -1084,14 +1123,17 @@ o.cfgvalue = function()
     local vouchers_json = openlink_json_for_script(vouchers)
     local portal_ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local portal_port = uci:get("openlink", "settings", "port") or "7891"
-    local portal_base = "http://" .. portal_ip .. ":" .. portal_port .. "/"
+    local portal_base = openlink_portal_base_url()
+    local admin_base = "http://" .. portal_ip .. ":" .. portal_port .. "/"
     local portal_base_json = openlink_json_for_script(portal_base)
+    local admin_base_json = openlink_json_for_script(admin_base)
 
     local js = string.format([[
     <script src="/luci-static/resources/openlink/qrcode.js"></script>
     <script>
     var allVouchers = %s;
     var openlinkPortalBase = %s;
+    var openlinkAdminBase = %s;
     function openlinkRenderHelpQr(elementId, value, label) {
         var container = document.getElementById(elementId);
         if (!container) return;
@@ -1140,7 +1182,7 @@ o.cfgvalue = function()
 
         openlinkRenderHelpQr(
             'openlink-admin-help-qr',
-            openlinkPortalBase.replace(/\/?$/, '/admin/'),
+            openlinkAdminBase.replace(//?$/, '/admin/'),
             'Scan to open the administrator login'
         );
     }
@@ -1479,7 +1521,7 @@ o.cfgvalue = function()
     }
 
     </script>
-    ]], vouchers_json, portal_base_json)
+    ]], vouchers_json, portal_base_json, admin_base_json)
 
     local html = '<div style="width:100%;">' ..
                  js ..
@@ -1895,16 +1937,19 @@ o.rawhtml = true
 o.cfgvalue = function()
     local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local port = uci:get("openlink", "settings", "port") or "7891"
-    local portal_url = "http://" .. ip .. ":" .. port .. "/"
-    local admin_url = portal_url .. "admin/"
+    local portal_url = openlink_portal_base_url()
+    local ip_fallback_url = "http://" .. ip .. ":" .. port .. "/"
+    local admin_url = ip_fallback_url .. "admin/"
     local safe_portal_url = openlink_html_escape(portal_url)
+    local safe_ip_fallback_url = openlink_html_escape(ip_fallback_url)
     local safe_admin_url = openlink_html_escape(admin_url)
     return '<div style="display:flex; flex-wrap:wrap; justify-content:center; align-items:stretch; gap:16px; margin-top:24px;">' ..
         '<div style="flex:1 1 260px; min-width:230px; text-align:center; padding:16px; border:1px solid var(--border-color); border-radius:8px; background:var(--background-color-high);">' ..
         '<h4 style="margin-top:0;">' .. translate("Portal Access") .. '</h4>' ..
         '<div id="openlink-portal-help-qr" style="margin:12px auto; text-align:center;"><span>Generating local QR code...</span></div>' ..
         '<p>' .. translate("Portal address") .. ': <a href="' .. safe_portal_url .. '">' .. safe_portal_url .. '</a></p>' ..
-        '<p style="font-size:0.9em;">' .. translate("Scan to open the captive portal login page.") .. '</p></div>' ..
+        '<p>' .. translate("IP fallback") .. ': <a href="' .. safe_ip_fallback_url .. '">' .. safe_ip_fallback_url .. '</a></p>' ..
+        '<p style="font-size:0.9em;">' .. translate("Scan to open the captive portal login page. Use the IP fallback if local DNS is unavailable.") .. '</p></div>' ..
         '<div style="flex:1 1 260px; min-width:230px; text-align:center; padding:16px; border:1px solid var(--border-color); border-radius:8px; background:var(--background-color-high);">' ..
         '<h4 style="margin-top:0;">' .. translate("Admin Panel Address") .. '</h4>' ..
         '<div id="openlink-admin-help-qr" style="margin:12px auto; text-align:center;"><span>Generating local QR code...</span></div>' ..
@@ -1986,7 +2031,7 @@ m.on_before_commit = function(self)
         return
     end
 
-    action.opennds_reload = action.network == true or action.opennds == true
+    action.opennds_reload = action.network == true or action.opennds == true or action.hostname == true
     action.opennds_was_running = action.opennds_reload and
         luci.sys.call("pidof opennds >/dev/null 2>&1") == 0 or false
 
