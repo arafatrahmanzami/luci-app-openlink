@@ -87,7 +87,7 @@ do
         "hotspot.home.arpa",
         "portal.home.arpa",
         "portal.example.com",
-        "xn--bcher-kva.example"
+        "xn--bcher-kva.de"
     }) do
         assert(transaction.valid_portal_hostname(hostname), "valid hostname rejected: " .. hostname)
     end
