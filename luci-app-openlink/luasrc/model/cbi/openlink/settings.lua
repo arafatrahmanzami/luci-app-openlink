@@ -48,6 +48,13 @@ local function openlink_voucher_audit_snapshot(limit)
     end
 
     local records = {}
+    local size = file:seek("end") or 0
+    local start = math.max(0, size - 512 * 1024)
+    file:seek("set", start)
+    if start > 0 then
+        -- Discard a possibly partial first line from the bounded tail window.
+        file:read("*l")
+    end
     for line in file:lines() do
         if #line > 16384 then
             file:close()
