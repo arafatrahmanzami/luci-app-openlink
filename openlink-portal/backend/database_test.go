@@ -17,12 +17,14 @@ func isolateVoucherDatabase(t *testing.T) {
 	dataMutex.Lock()
 	oldVoucherPath := voucherDBPath
 	oldSettingsPath := settingsPath
+	oldAuditPath := voucherAuditPath
 	oldDataDir := dataDir
 	oldVouchers := vouchersCache
 	oldSettings := settingsCache
 
 	voucherDBPath = filepath.Join(dir, "voucher.json")
 	settingsPath = filepath.Join(dir, "settings.json")
+	voucherAuditPath = filepath.Join(dir, "voucher_history.jsonl")
 	dataDir = dir
 	vouchersCache = nil
 	settingsCache = make(map[string]string)
@@ -32,6 +34,7 @@ func isolateVoucherDatabase(t *testing.T) {
 		dataMutex.Lock()
 		voucherDBPath = oldVoucherPath
 		settingsPath = oldSettingsPath
+		voucherAuditPath = oldAuditPath
 		dataDir = oldDataDir
 		vouchersCache = oldVouchers
 		settingsCache = oldSettings
