@@ -58,3 +58,25 @@ func TestAdminSettingsRejectsWrongMethod(t *testing.T) {
 		t.Fatalf("expected 405, got %d", rec.Code)
 	}
 }
+
+func TestAdminSettingsPreservesExplicitCustomCurrency(t *testing.T) {
+	setupMigrationTest(t, map[string]string{
+		"currency_symbol": "৳",
+		"active_theme":    "default",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
+	rec := httptest.NewRecorder()
+	adminGetSettingsHandler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var result map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["currency_symbol"] != "৳" {
+		t.Fatalf("explicit currency setting changed: got %q, want %q", result["currency_symbol"], "৳")
+	}
+}
