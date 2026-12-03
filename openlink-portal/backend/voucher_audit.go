@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"math"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -44,6 +45,16 @@ type voucherAuditEvent struct {
 	VoucherID int                   `json:"voucher_id"`
 	Before    *voucherAuditSnapshot `json:"before,omitempty"`
 	After     *voucherAuditSnapshot `json:"after,omitempty"`
+}
+
+func validateVoucherBDTPrice(price float64) error {
+	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return errors.New("price must be a finite non-negative number")
+	}
+	if math.Abs(price*100-math.Round(price*100)) > 1e-7 {
+		return errors.New("price must have no more than two decimal places")
+	}
+	return nil
 }
 
 func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
