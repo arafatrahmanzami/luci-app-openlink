@@ -14,7 +14,7 @@ define Package/luci-app-openlink
   TITLE:=OpenLink Captive Portal UI
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   DEPENDS:=+luci-base +luci-compat +openlink-portal +jshn +jsonfilter +uci +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci
-  EXTRA_DEPENDS:=openlink-portal (>=1.0-r24)
+  EXTRA_DEPENDS:=openlink-portal (>=1.0-r25)
 endef
 
 define Build/Compile

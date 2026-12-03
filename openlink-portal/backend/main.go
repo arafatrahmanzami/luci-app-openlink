@@ -137,20 +137,24 @@ func main() {
 	http.HandleFunc("/auth", authHandler)
 	http.HandleFunc("/portal", fasPortalHandler)
 
-	// Admin routes
-	http.HandleFunc("/admin/login", adminLoginSecureHandler)
-	http.HandleFunc("/admin/add", authMiddleware(adminAddHandler))
-	http.HandleFunc("/admin/update", authMiddleware(adminUpdateHandler))
-	http.HandleFunc("/admin/delete", authMiddleware(adminDeleteHandler))
-	http.HandleFunc("/admin/vouchers", authMiddleware(adminVouchersHandler))
-	http.HandleFunc("/admin/change-password", authMiddleware(adminChangePasswordSecureHandler))
-	http.HandleFunc("/admin/logout", adminLogoutSecureHandler)
-	http.HandleFunc("/admin/stats", authMiddleware(adminStatsHandler))
-	http.HandleFunc("/admin/settings", authMiddleware(adminGetSettingsHandler))
-	http.HandleFunc("/admin/update-settings", authMiddleware(adminUpdateSettingsHandler))
+	// Administrator pages and APIs are not available from the guest voucher subnet.
+	// The listener remains shared for FAS compatibility; management transport
+	// still requires a trusted HTTPS/management-network arrangement.
+	http.Handle("/admin/login", adminNetworkOnly(http.HandlerFunc(adminLoginSecureHandler)))
+	http.Handle("/admin/add", adminNetworkOnly(authMiddleware(adminAddHandler)))
+	http.Handle("/admin/update", adminNetworkOnly(authMiddleware(adminUpdateHandler)))
+	http.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
+	http.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
+	http.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
+	http.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
+	http.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
+	http.Handle("/admin/settings", adminNetworkOnly(authMiddleware(adminGetSettingsHandler)))
+	http.Handle("/admin/update-settings", adminNetworkOnly(authMiddleware(adminUpdateSettingsHandler)))
 
-	// Serve the portal with theme support
-	http.Handle("/admin/", http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))))
+	// Serve administrator assets only to clients outside the configured guest subnet.
+	http.Handle("/admin/", adminNetworkOnly(
+		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin"))),
+	))
 	http.HandleFunc("/", rootHandler)
 
 	log.Printf("Starting server on :7891, serving from %s", frontendDir)

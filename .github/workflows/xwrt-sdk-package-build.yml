@@ -495,12 +495,12 @@ jobs:
           # The superseded backend r22 artifact failed ELF section-table checks.
           # Enforce package-manager lower bounds so a solver cannot pair this
           # LuCI/meta build with that rejected backend revision.
-          test "$backend_revision" = "1.0-r24"
+          test "$backend_revision" = "1.0-r25"
           test "$luci_revision" = "1.0-r29"
-          test "$meta_revision" = "1.0-r5"
-          grep -Fq 'openlink-portal>=1.0-r24' "$output/luci-app-openlink-$luci_revision.apk.adbdump.txt"
+          test "$meta_revision" = "1.0-r6"
+          grep -Fq 'openlink-portal>=1.0-r25' "$output/luci-app-openlink-$luci_revision.apk.adbdump.txt"
           grep -Fq 'luci-app-openlink>=1.0-r29' "$output/luci-app-openlink-captive-portal-$meta_revision.apk.adbdump.txt"
-          grep -Fq 'openlink-portal>=1.0-r24' "$output/luci-app-openlink-captive-portal-$meta_revision.apk.adbdump.txt"
+          grep -Fq 'openlink-portal>=1.0-r25' "$output/luci-app-openlink-captive-portal-$meta_revision.apk.adbdump.txt"
 
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
           cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
@@ -522,7 +522,7 @@ jobs:
             echo "Backend package revision: $backend_revision"
             echo "LuCI package revision: $luci_revision"
             echo "Meta-package revision: $meta_revision"
-            echo "Version constraints: LuCI requires backend >=1.0-r24; meta requires LuCI >=1.0-r29 and backend >=1.0-r24"
+            echo "Version constraints: LuCI requires backend >=1.0-r25; meta requires LuCI >=1.0-r29 and backend >=1.0-r25"
             echo "IMPORTANT: This SDK build is not certified against the maintainer's older r33269 firmware build."
             echo "Do not install on a different firmware/package ABI without matching validation."
             echo "This is an experimental package-build artifact, not a stable release."
