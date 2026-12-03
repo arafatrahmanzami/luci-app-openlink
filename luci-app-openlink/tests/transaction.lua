@@ -127,3 +127,197 @@ do
 end
 
 print("OpenLink policy-only and hostname transaction tests passed.")
+
+-- Hostname DNS record ownership/update/cleanup tests use a minimal UCI cursor.
+local function hostname_cursor(seed)
+    local db = seed or {
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = { "/lan/" } }
+        },
+        openlink = { settings = { [".type"] = "settings" } }
+    }
+    local cursor = { db = db }
+
+    function cursor:get(config, section, option)
+        local sections = self.db[config]
+        local value = sections and sections[section]
+        if not value then return nil end
+        if option then return value[option] end
+        return value[".type"]
+    end
+
+    function cursor:get_all(config, section)
+        local sections = self.db[config]
+        local value = sections and sections[section]
+        if not value then return nil end
+        local copy = {}
+        for key, item in pairs(value) do
+            if type(item) == "table" then
+                local list = {}
+                for i, entry in ipairs(item) do list[i] = entry end
+                copy[key] = list
+            else
+                copy[key] = item
+            end
+        end
+        return copy
+    end
+
+    function cursor:set(config, section, option, value)
+        self.db[config] = self.db[config] or {}
+        if value == nil then
+            self.db[config][section] = { [".type"] = option }
+        else
+            self.db[config][section] = self.db[config][section] or { [".type"] = "settings" }
+            self.db[config][section][option] = value
+        end
+        return true
+    end
+
+    function cursor:tset(config, section, values)
+        self.db[config] = self.db[config] or {}
+        self.db[config][section] = self.db[config][section] or { [".type"] = "settings" }
+        for key, value in pairs(values) do
+            self.db[config][section][key] = value
+        end
+        return true
+    end
+
+    function cursor:delete(config, section, option)
+        local sections = self.db[config]
+        local value = sections and sections[section]
+        if not value then return true end
+        if option then value[option] = nil else sections[section] = nil end
+        return true
+    end
+
+    function cursor:get_list(config, section, option)
+        local value = self.db[config] and self.db[config][section]
+        if not value or type(value[option]) ~= "table" then return {} end
+        local copy = {}
+        for i, entry in ipairs(value[option]) do copy[i] = entry end
+        return copy
+    end
+
+    function cursor:set_list(config, section, option, values)
+        self.db[config] = self.db[config] or {}
+        self.db[config][section] = self.db[config][section] or { [".type"] = "dnsmasq" }
+        local copy = {}
+        for i, entry in ipairs(values) do copy[i] = entry end
+        self.db[config][section][option] = copy
+        return true
+    end
+
+    function cursor:foreach(config, section_type, callback)
+        local sections = self.db[config] or {}
+        for name, value in pairs(sections) do
+            if value[".type"] == section_type then
+                local entry = {}
+                for key, item in pairs(value) do entry[key] = item end
+                entry[".name"] = name
+                callback(entry)
+            end
+        end
+        return true
+    end
+
+    return cursor
+end
+
+local function portal_hostname_settings(hostname, ip, enabled)
+    return {
+        portal_hostname = hostname or "hotspot.home.arpa",
+        portal_ip = ip or "192.168.254.1",
+        portal_hostname_enabled = enabled or "1"
+    }
+end
+
+-- Create a record and track the exact values OpenLink owns.
+do
+    local cursor = hostname_cursor()
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings())
+    local record = cursor:get_all("dhcp", "openlink_portal_hostname")
+    assert(record and record[".type"] == "domain")
+    assert(record.name == "hotspot.home.arpa" and record.ip == "192.168.254.1")
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_managed") == "1")
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_name") == "hotspot.home.arpa")
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_ip") == "192.168.254.1")
+    local local_domains = cursor:get_list("dhcp", "dnsmasq", "local")
+    assert(#local_domains == 2 and local_domains[2] == "/home.arpa/")
+end
+
+-- Updating the gateway and name together is safe when the record still matches
+-- the exact previously tracked values.
+do
+    local cursor = hostname_cursor()
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings("hotspot.home.arpa", "192.168.254.1"))
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings("portal.home.arpa", "192.168.254.2"))
+    local record = cursor:get_all("dhcp", "openlink_portal_hostname")
+    assert(record.name == "portal.home.arpa" and record.ip == "192.168.254.2")
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_name") == "portal.home.arpa")
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_ip") == "192.168.254.2")
+end
+
+-- Disabling at the same time as changing the portal IP removes the old
+-- OpenLink-owned record using its saved ownership tuple, not the new IP.
+do
+    local cursor = hostname_cursor()
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings("hotspot.home.arpa", "192.168.254.1"))
+    local disabled = portal_hostname_settings("hotspot.home.arpa", "192.168.254.9", "0")
+    transaction.stage_portal_hostname_dns(cursor, disabled)
+    assert(cursor:get("dhcp", "openlink_portal_hostname") == nil)
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_managed") == nil)
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_name") == nil)
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_ip") == nil)
+end
+
+-- Existing matching administrator-owned records are reused but never claimed
+-- or removed by OpenLink.
+do
+    local cursor = hostname_cursor({
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = { "/home.arpa/" } },
+            openlink_portal_hostname = {
+                [".type"] = "domain",
+                name = "hotspot.home.arpa",
+                ip = "192.168.254.1"
+            }
+        },
+        openlink = { settings = { [".type"] = "settings" } }
+    })
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings())
+    assert(cursor:get("openlink", "settings", "portal_hostname_record_managed") == nil)
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings("hotspot.home.arpa", "192.168.254.1", "0"))
+    assert(cursor:get_all("dhcp", "openlink_portal_hostname") ~= nil)
+end
+
+-- Conflicting or externally modified records fail closed and remain untouched.
+do
+    local cursor = hostname_cursor({
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = {} },
+            openlink_portal_hostname = {
+                [".type"] = "domain",
+                name = "other.home.arpa",
+                ip = "192.168.254.9"
+            }
+        },
+        openlink = { settings = { [".type"] = "settings" } }
+    })
+    local ok = pcall(transaction.stage_portal_hostname_dns, cursor, portal_hostname_settings())
+    assert(not ok)
+    local record = cursor:get_all("dhcp", "openlink_portal_hostname")
+    assert(record.name == "other.home.arpa" and record.ip == "192.168.254.9")
+end
+
+do
+    local cursor = hostname_cursor()
+    transaction.stage_portal_hostname_dns(cursor, portal_hostname_settings())
+    -- Simulate a manual dnsmasq edit after OpenLink created its record.
+    cursor.db.dhcp.openlink_portal_hostname.ip = "192.168.254.77"
+    local ok = pcall(transaction.stage_portal_hostname_dns, cursor, portal_hostname_settings("portal.home.arpa", "192.168.254.2"))
+    assert(not ok)
+    local record = cursor:get_all("dhcp", "openlink_portal_hostname")
+    assert(record.ip == "192.168.254.77")
+end
+

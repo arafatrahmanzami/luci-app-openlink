@@ -358,38 +358,43 @@ local function stage_network(uci, settings)
     end
 end
 
-local function stage_portal_hostname_dns(uci, settings)
+function M.stage_portal_hostname_dns(uci, settings)
     local section_name = "openlink_portal_hostname"
     local section_type = uget(uci, "dhcp", section_name)
     local record_managed = uget(uci, "openlink", "settings", "portal_hostname_record_managed") == "1"
+    local managed_name = uget(uci, "openlink", "settings", "portal_hostname_record_name")
+    local managed_ip = uget(uci, "openlink", "settings", "portal_hostname_record_ip")
 
     if settings.portal_hostname_enabled == "1" then
         local hostname = settings.portal_hostname
         if not valid_portal_hostname(hostname) then
             error("OpenLink hostname: enter a valid fully qualified hostname; .local is reserved for multicast DNS", 0)
         end
+        hostname = hostname:lower()
+
         if section_type and section_type ~= "domain" then
             error("OpenLink hostname: dhcp.openlink_portal_hostname exists with a different section type", 0)
         end
 
-        if section_type == "domain" and not record_managed then
-            -- Reuse only an exact pre-existing record; never overwrite an
-            -- administrator-owned section that happens to share our name.
+        if record_managed then
+            if section_type == "domain" then
+                local current = uci:get_all("dhcp", section_name) or {}
+                if type(managed_name) ~= "string" or type(managed_ip) ~= "string" or
+                    current.name ~= managed_name or current.ip ~= managed_ip then
+                    error("OpenLink hostname: its managed DNS record was changed outside OpenLink; refusing to overwrite it", 0)
+                end
+            end
+        elseif section_type == "domain" then
+            -- This is an administrator-owned record. Reuse only an exact
+            -- match; do not claim ownership or alter it.
             local current = uci:get_all("dhcp", section_name) or {}
             if current.name ~= hostname or current.ip ~= settings.portal_ip then
-                error("OpenLink hostname: the DNS section already exists with different values; refusing to overwrite it", 0)
+                error("OpenLink hostname: the reserved DNS section already exists with different values; refusing to overwrite it", 0)
             end
-        else
-            ensure_section(uci, "dhcp", section_name, "domain")
-            utset(uci, "dhcp", section_name, {
-                name = hostname,
-                ip = settings.portal_ip
-            })
-            uset(uci, "openlink", "settings", "portal_hostname_record_managed", "1")
         end
 
-        -- RFC 8375 reserves home.arpa for local homenet use. Add the
-        -- dnsmasq local-zone rule once and preserve all other local entries.
+        -- Keep home.arpa queries inside the router's local resolver.
+        -- Check dnsmasq before changing the domain record.
         if hostname:sub(-10) == ".home.arpa" then
             local dnsmasq_sections = sections(uci, "dhcp", "dnsmasq")
             local dnsmasq = dnsmasq_sections[1]
@@ -415,23 +420,37 @@ local function stage_portal_hostname_dns(uci, settings)
                 must(ok, err, "Could not keep home.arpa DNS queries local")
             end
         end
+
+        if not (section_type == "domain" and not record_managed) then
+            ensure_section(uci, "dhcp", section_name, "domain")
+            utset(uci, "dhcp", section_name, {
+                name = hostname,
+                ip = settings.portal_ip
+            })
+            uset(uci, "openlink", "settings", "portal_hostname_record_managed", "1")
+            uset(uci, "openlink", "settings", "portal_hostname_record_name", hostname)
+            uset(uci, "openlink", "settings", "portal_hostname_record_ip", settings.portal_ip)
+        end
     elseif record_managed then
         if section_type and section_type ~= "domain" then
             error("OpenLink hostname: managed DNS section has an unexpected type; refusing to delete it", 0)
         end
         if section_type == "domain" then
             local current = uci:get_all("dhcp", section_name) or {}
-            if current.name ~= settings.portal_hostname or current.ip ~= settings.portal_ip then
-                error("OpenLink hostname: managed DNS record no longer matches OpenLink's last configuration; refusing to delete it", 0)
+            if type(managed_name) ~= "string" or type(managed_ip) ~= "string" or
+                current.name ~= managed_name or current.ip ~= managed_ip then
+                error("OpenLink hostname: its managed DNS record was changed outside OpenLink; refusing to delete it", 0)
             end
             udelete(uci, "dhcp", section_name)
         end
         udelete(uci, "openlink", "settings", "portal_hostname_record_managed")
+        udelete(uci, "openlink", "settings", "portal_hostname_record_name")
+        udelete(uci, "openlink", "settings", "portal_hostname_record_ip")
     end
 end
 
 local function stage_dhcp(uci, settings)
-    stage_portal_hostname_dns(uci, settings)
+    M.stage_portal_hostname_dns(uci, settings)
     local current_type = uget(uci, "dhcp", "voucher")
 
     if current_type and current_type ~= "dhcp" then
@@ -995,6 +1014,9 @@ function M.stage(uci, action)
         if settings.portal_hostname_enabled == "1" and
             not valid_portal_hostname(settings.portal_hostname) then
             error("OpenLink hostname: enter a valid fully qualified hostname; do not use .local", 0)
+        end
+        if settings.portal_hostname_enabled == "1" and settings.dhcp_enabled ~= "1" then
+            error("OpenLink hostname: local hostname mode requires the OpenLink guest DHCP/DNS service to be enabled", 0)
         end
 
         if action.network then

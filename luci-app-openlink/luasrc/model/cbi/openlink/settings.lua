@@ -936,7 +936,7 @@ o.description = translate("Optional customer portal DNS alias. When enabled, gue
 o = s:taboption("network", Value, "portal_hostname", translate("Portal Hostname"))
 o.default = "hotspot.home.arpa"; o.maxlength = 253; o.rmempty = false; o.retain = true
 o:depends("portal_hostname_enabled", "1")
-o.description = translate("Suggested local name: hotspot.home.arpa. Do not use .local because it is reserved for multicast DNS. You may use a DNS name in a domain you control.")
+o.description = translate("Suggested local name: hotspot.home.arpa. Do not use .local because it is reserved for multicast DNS. You may use a DNS name in a domain you control. Local hostname mode requires OpenLink guest DHCP/DNS to be enabled.")
 o.validate = function(self, value)
     local normalized = tostring(value or ""):lower()
     if not openlink_transaction.valid_portal_hostname(normalized) then
