@@ -72,8 +72,8 @@ func TestVoucherAuditRecordsCreateUpdateRedeemAndDelete(t *testing.T) {
 		events[2].Before.PriceBDT != 10.50 || events[2].After.PriceBDT != 20.75 {
 		t.Fatalf("update before/after snapshots are incomplete: %#v", events[2])
 	}
-	if events[3].Before == nil || events[3].After != nil {
-		t.Fatalf("deleted event must preserve only the prior business snapshot: %#v", events[3])
+	if events[0].Before == nil || events[0].After != nil {
+		t.Fatalf("deleted event must preserve only the prior business snapshot: %#v", events[0])
 	}
 
 	raw, err := os.ReadFile(voucherAuditPath)
