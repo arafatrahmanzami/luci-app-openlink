@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=22
+PKG_RELEASE:=23
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
@@ -18,6 +18,17 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-values.mk
+
+# The X-WRT sstrip pass can leave Go ELF section metadata pointing beyond EOF.
+# Match the pinned packages feed's golang-package.mk workaround even though
+# this package invokes the Go compiler directly instead of GoPackage helpers.
+ifneq ($(CONFIG_USE_SSTRIP),)
+  ifneq ($(CONFIG_DEBUG),)
+    STRIP:=$(TARGET_CROSS)strip --strip-unneeded --remove-section=.comment --remove-section=.note
+  else
+    STRIP:=$(TARGET_CROSS)strip --strip-all
+  endif
+endif
 
 define Package/openlink-portal
   SECTION:=net
