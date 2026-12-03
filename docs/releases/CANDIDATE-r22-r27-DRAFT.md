@@ -23,15 +23,50 @@ The LuCI package release was incremented from r26 to r27 so the controller fix i
 
 ## Build and validation status
 
-The previous X-WRT 26.10 run-15 matrix completed successfully for 18/18 target jobs, including `ramips-mt7620`. Its MIR3 artifact (backend r22 / LuCI r26 / meta r3) is preserved as historical evidence:
+### Current source validation — passed
 
-- Artifact ID: `15548571115`
-- Outer SHA-256: `c2732a3841006776bfe622f9398b84c61eedf3b7bbd0b4acb68bad869333b4e0`
-- Source commit: `f076c7f2234776aa465051b25cff41e8eda90619`
+- [Source-validation run #597](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46925541776)
+- Validated branch head at run time: `d0f521f033a1e74d6bf073c1e1faf98b55ba571e`
+- All source-validation steps completed successfully: Go formatting, Go unit/regression tests, `go vet`, govulncheck, shell syntax, BinAuth reason matching, the three-boundary Bangla Business theme allowlist test, sysupgrade keep-path test, Lua 5.1 syntax, LuCI UCI transaction tests, tracked JSON validation and MIPSLE smoke compilation.
+- Govulncheck output: `No vulnerabilities found.`
+- The smoke artifact is not an installable APK.
 
-The artifact verified package control metadata for backend r22, LuCI r26 and meta r3. The backend ELF was inspected as ELF32 little-endian MIPS, MIPS/o32 soft-float, static; build variables were recorded as `GOOS=linux`, `GOARCH=mipsle`, `GOMIPS=softfloat`, `CGO_ENABLED=0`. The SDK used the X-WRT 26.10 `ramips-mt7620` profile, musl and APK 3.0.5-r4 packager. These results do not certify the corrected r27 package.
+### Current focused MIR3 package build — passed
 
-**Outstanding for r27:** a fresh focused MIR3 build, successful PR source validation including the expanded theme test, fresh artifact checksum/payload audit, fresh package metadata/ELF inspection, and signing of the exact resulting package files. Do not reuse r26 signed-test APKs or its hashes. The public CI package artifacts are unsigned.
+- [Focused X-WRT 26.10 MIR3 package run #137](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/46924499551)
+- Source/package build commit: `0092d012105647c3d09f0994111dce18da5c34cf`
+- Artifact: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`
+- Artifact ID: `15632145336`
+- GitHub artifact SHA-256: `009c2e891c7c4eb69aa918cc0992d7b278f72989ef41f5c16cb786c8feb9658f`
+- Downloaded ZIP SHA-256 independently matched GitHub exactly.
+- Inner tar.gz SHA-256: `ff83f006ceeedaad5a659aca665090d5ce4e01ddb8bc27299d94627ab28f3073`
+- The inner `SHA256SUMS` manifest verified every metadata, payload manifest, file-mode inventory and all three APK archives.
+
+### Exact current APK hashes
+
+| Package | Architecture | SHA-256 |
+|---|---|---|
+| `openlink-portal 1.0-r22` | `mipsel_24kc` | `852920a70f36ec3a04d0242ae46aca237667c4940db5f22a053558d0345dc51a` |
+| `luci-app-openlink 1.0-r27` | `mipsel_24kc` | `5177d7bdd29590240c83571492958722cbb20acc4fd37b626b39b1b426205529` |
+| `luci-app-openlink-captive-portal 1.0-r3` | `noarch` | `a1d8a0c0595df5b281333aae9d8c0e4ef2f28552257e2e56005e327f15ae2ed2` |
+
+Control metadata shows:
+- Backend r22 depends on `ca-bundle`, `curl`, `libc`, `nftables-json` and `opennds >=11.2.0-r1`; recorded installed-size field `8733881`.
+- LuCI r27 depends on `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, `openlink-portal >=1.0-r22`, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`; recorded installed-size field `264082`.
+- Meta r3 depends on `curl`, `libc`, `luci-app-openlink`, `openlink-portal` and `opennds`; recorded installed-size field `1`.
+
+The LuCI r27 package payload manifest includes the controller file with SHA-256 `d9c8a189b4afb86798ce6e5b0441e00d149c2f897e3bb7619fcb8b522a42536a`. This is the corrected checked-Apply controller. Its file-mode inventory also confirms LuCI helper scripts are executable and source/config files have the expected non-executable modes.
+
+The backend payload includes `/opt/voucher/voucher_server` (8,230,229 bytes), all five themes, the current admin web assets, init script, BinAuth setup and `/lib/upgrade/keep.d/openlink`. Its embedded binary payload hash is unchanged from the r22 run-15 artifact. The run-137 build log records the exact Go compile environment: `GOOS=linux`, `GOARCH=mipsle`, `GOMIPS=softfloat`, `CGO_ENABLED=0`, Go 1.27.4. The prior run-15 extraction of the identical backend binary reported ELF32 little-endian MIPS/MIPS32, statically linked. The package builder’s X-WRT SDK target is `ramips/mt7620`, `mipsel_24kc`, musl.
+
+The run-137 bundle says package signing was disabled in public CI. The builder used `--allow-untrusted` only for local extraction/inspection; this is **not** a signature or trust verification. The packages are not approved for router installation until locally signed and verified using the actual MIR3 trust store.
+
+### Package-source provenance
+
+The package build used source commit `0092d012105647c3d09f0994111dce18da5c34cf`. Comparing this commit to the current PR head `d0f521f033a1e74d6bf073c1e1faf98b55ba571e` shows six later commits that modify only `.github/workflows/backend-tests.yml` and documentation. No backend, LuCI or meta-package source files changed after the package build commit. Thus, the built package sources match the package sources currently on the PR branch.
+
+The current run-137 bundle supersedes the previous r22/r26/r3 package set. The earlier r26 package must not be installed.
+
 
 ## Package expectations
 
