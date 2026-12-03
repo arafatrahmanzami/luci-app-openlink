@@ -332,10 +332,26 @@ func recordVoucherQuotaUsage(
 		return nil
 	}
 
+	var auditErr error
+	if old.DataLimit > 0 {
+		if limitBytes, limitErr := voucherQuotaLimitBytes(old); limitErr == nil &&
+			old.DataUsedBytes < limitBytes && updated.DataUsedBytes >= limitBytes {
+			// The observed counter is from the kernel quota object, so this
+			// exhaustion event remains valid even if the JSON snapshot write
+			// below later needs recovery.
+			auditErr = appendVoucherAuditLocked("quota_exhausted", updated, &old)
+		}
+	}
+
 	vouchersCache[voucherIndex] = updated
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache[voucherIndex] = old
 		return fmt.Errorf("persist nftables voucher quota usage: %w", err)
+	}
+	if auditErr != nil {
+		// Never roll back kernel-observed usage just because the audit medium
+		// failed. Surface the problem so the operator can repair storage.
+		return fmt.Errorf("persist quota exhaustion state; audit write failed: %w", auditErr)
 	}
 	return nil
 }
