@@ -2,10 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"math"
 	"path/filepath"
 	"strings"
 	"testing"
