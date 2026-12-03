@@ -1,40 +1,72 @@
 # MIR3 candidate package audit and recovery runbook
 
-> **STATUS: PREPARED FOR FURTHER VERIFICATION — NOT AUTHORIZED FOR INSTALLATION.**
+> **STATUS: FINAL BUILD VERIFIED; SIGNING, FRESH ROUTER INVENTORY AND TRANSACTION PREFLIGHT STILL PENDING — NOT AUTHORIZED FOR INSTALLATION.**
 >
-> This is the authoritative runbook for the current candidate. Do not execute an install, upgrade, downgrade, feed refresh, service restart, UCI edit, firewall reload, network change, or firmware operation from this document. The MIR3 must remain unchanged until all gates below are closed and the user separately authorizes a specific transaction.
+> Keep the MIR3 unchanged. No installation, upgrade, downgrade, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized by this runbook. A separate explicit approval is required for any router package transaction.
 
-## 1. Current candidate identity
+## 1. Active candidate and branch controls
 
 - Repository: `arafatrahmanzami/luci-app-openlink`
 - Candidate branch: `release-candidate/mipsle-20261129`
-- Pull request: [#1 — draft/open; base `main`](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
-- `main` remains the base and must not be changed.
-- Current source package set: backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r27`, convenience meta-package `luci-app-openlink-captive-portal 1.0-r3`. The exact r22/r27/r3 package build has now succeeded in workflow run #137 and its artifact integrity/control metadata were independently checked. Signing, router trust, fresh router inventory and solver/rollback gates remain open.
-- Source-only correction: the checked-Apply confirmation controller now accepts `bangla-business`; the theme regression script now checks that controller boundary; LuCI package release was incremented from r26 to r27 because the controller is packaged.
-- Current source commit chain includes:
-  - `bd9fdd8b0143d4ef98bfb3c20a719407cdb08505` — controller allowlist fix.
-  - `ab89c7a9bf5ce5f2e6786665eae3802438311c57` — regression test covering confirmation allowlist.
-  - `0092d012105647c3d09f0994111dce18da5c34cf` — LuCI package release bump to r27; successful package build #137 used this source commit.
-- Re-read the branch head before any future package build or router operation.
+- Candidate source commit: `08529588eae6dd4b6a9484e1dfcd1e6a20a243d8`
+- PR #1: [draft/open, base `main`, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1). Keep it draft/open/unmerged; do not modify `main`.
+- Source validation run #47009802424 passed.
+- Final MIR3 package run [#47009802425](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47009802425) completed successfully; all build and collection steps passed.
 
-## 2. Build evidence and superseded artifacts
+## 2. Final package artifact — verified, still unsigned
 
-The successful run-15 X-WRT 26.10 matrix built 18/18 target jobs, including `ramips-mt7620`, from source commit `f076c7f2234776aa465051b25cff41e8eda90619`. Its MIR3 artifact was:
+- GitHub artifact ID: `15674197372`; artifact name: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`.
+- Outer ZIP SHA-256: `e1bfb1213f5f927a115c151d085135c835b333f9b9e204f47a0cea9e87c13580`; it matches GitHub's artifact digest and passed ZIP integrity testing.
+- Inner tar SHA-256: `6ed5818b22b89f45126e3743bcf73220ae9cc07b8aed3bc40663729dd7f2f039`; all entries in its `SHA256SUMS` file passed.
+- Toolchain: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK 3.0.5-r4 OpenSSL packager, Go 1.27.4. SDK archive SHA-256: `dd9bbe793e011ca17d5e534757cf5815cd0df53bd842d6c48fc0cac670584806`.
+- APK 3.0.2-r5 was used only as a compatibility reader for metadata/extraction inspection. It did not sign or install packages.
 
-- Artifact: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`
-- Artifact ID: `15548571115`
-- Outer ZIP SHA-256: `c2732a3841006776bfe622f9398b84c61eedf3b7bbd0b4acb68bad869333b4e0`
-- Build toolchain: X-WRT 26.10, `ramips-mt7620`, APK 3.0.5-r4 host packager, Go 1.27.4, CGO disabled.
-- The run-15 backend was built with SDK-derived target settings; build records and workflow inspection report Linux/MIPS little-endian, `GOARCH=mipsle`, `GOMIPS=softfloat`, static MIPS32, matching the reported MIR3 `mipsel_24kc` target.
+| Package | Version | Architecture | SHA-256 |
+|---|---:|---|---|
+| `openlink-portal` | `1.0-r23` | `mipsel_24kc` | `5f5125ff06cad4b798be3e474013e15abee153adbb133cc6313915aff7f90f4c` |
+| `luci-app-openlink` | `1.0-r28` | `mipsel_24kc` | `e0eb15a65cb9903b2e67b71732b4cdf387228976264b66c81ae04625fa43f663` |
+| `luci-app-openlink-captive-portal` | `1.0-r4` | `noarch` | `171a494a22ae9c467afba4cd2077a374e7f19ed14799a97601da30f7cc225b14` |
 
-**Important:** run 15 produced backend r22 / LuCI r26 / meta r3. The r26 LuCI package is now **superseded** because the post-build source audit found and fixed the missing Bangla Business entry in the checked-Apply controller. The corrected LuCI source is r27. Run 15 remains valid historical evidence for the backend r22 and meta-package build process, but its three-package set is not the current installation candidate.
+Required version floors are present in APK metadata: LuCI r28 requires backend `>=1.0-r23`; meta r4 requires LuCI `>=1.0-r28` and backend `>=1.0-r23`. The backend requires OpenNDS `>=11.2.0-r1`.
 
-The r27 source change has not yet been rebuilt into an APK. Its PR validation has not yet been observed after the fix. Do not use the r22/r26/r3 files in `openlink-sign-audit-run15/signed-test` as an installation set.
+The backend ELF is 8,231,156 bytes, SHA-256 `759bbbee09975c6db031aca4f247897add743a077b86f8cb288363bf1b4038d8`; readelf confirms ELF32 LSB MIPS32 and soft-float. The strict build gate confirms executable type/machine, PT_LOAD bounds, section-table bounds and string-table bounds; the report has no readelf warnings/errors. The build log confirms `STRIP="mipsel-openwrt-linux-musl-strip --strip-all"` was active for `voucher_server`, avoiding the defective `sstrip -z` path.
 
-Public CI artifacts are unsigned. Any future signed candidate must be produced using the MIR3's firmware trust domain, checked locally, and verified by the actual router's normal `/etc/apk/keys` trust store without an untrusted override. Do not share the private signing key or its contents.
+The backend r22 artifact from run #137 is rejected for an out-of-bounds section-name table. The r23/r27/r3 run-138 artifact is superseded because the dependency metadata was too permissive. Do not sign or install those earlier sets.
 
-## 3. Last reported MIR3 baseline — must be rechecked
+## 3. Signing identity and signature status
+
+The user supplied read-only PVE output on 2026-12-03:
+- Local `private-key.pem` permissions: `600`; `public-key.pem`: `644`.
+- Both the private-key-derived public key and the public-key file have DER SHA-256 fingerprint `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`, matching the previously recorded MIR3 firmware trust fingerprint.
+- PVE signer reports `apk-tools 3.0.5`.
+
+This validates the key-pair identity only. The final r23/r28/r4 candidate files have **not yet been signed** or verified. Never upload or display the private key. Verify signed output with normal trusted-key verification; do not use an untrusted override for signature verification or installation.
+
+## 4. Required gates before any router transaction
+
+1. Sign only the three exact packages above into a separate output directory, preserving the unsigned originals. Record signed APK SHA-256 values and verify the signature on PVE using the normal trusted key.
+2. Obtain a fresh read-only MIR3 inventory: board/release/source, kernel, target/profile, ABI/architecture priority, libc, APK tool version/variant, installed packages, OpenNDS and dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs capacity.
+3. Reconfirm the off-device configuration and `/data` archive hashes. Check whether the configuration archive contains `/etc/openlink/credential.key` by printing only PRESENT/MISSING. If missing, create a separate root-only copy and verify its hash off-device without exposing its bytes.
+4. Recheck the exact r19/r23 rollback APK files, hashes and normal signature trust. Preserve every existing backup, rollback package, diagnostic archive and old CI artifact.
+5. Stage only the exact signed r23/r28/r4 files, then use the router's native APK 3.0.5-r4 in offline/simulation-only mode to prove the forward upgrade plan and reverse rollback plan. Confirm there are no unexpected package removals, unrelated changes or dependency conflicts. Confirm the exact simulation syntax from the device's `apk --help`; do not guess it.
+6. Compare candidate installed-size delta and scratch-space requirements with a fresh read-only storage report. Old overlay/tmpfs readings are historical, not current.
+7. Review all evidence and obtain separate explicit approval for one exact transaction. Signing and successful simulation are not installation authorization.
+
+### Preserved recovery material
+
+- Configuration backup SHA-256: `96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384`.
+- Separate OpenLink `/data` backup SHA-256: `4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746`.
+- Historical rollback backend r19 SHA-256: `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`.
+- Historical rollback LuCI r23 SHA-256: `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
+
+The old configuration archive's membership for `/etc/openlink/credential.key` is still unresolved. The backups are sensitive; keep all copies private and retain them until the release candidate's portal and voucher acceptance tests pass.
+
+## Historical audit trail
+
+The sections below preserve previous router snapshots, package sets and testing notes. Package revisions, hashes, storage figures and readiness statements in those sections are historical and must not override the current r23/r28/r4 status above.
+
+
+## Historical MIR3 baseline — must be refreshed before any future transaction
 
 The last reported live inventory (2026-11-30 / 2026-12-01) was:
 
