@@ -209,10 +209,7 @@ func TestVoucherUpdateRollsBackWhenAuditLedgerCannotBeWritten(t *testing.T) {
 	if getErr != nil {
 		t.Fatalf("get original voucher: %v", getErr)
 	}
-	if got.Name != "Original" || got.Duration != 30 || got.PriceBDT != 0 {
-		// The voucher stores Price, not a currency-specific field.
-		if got.Name != "Original" || got.Duration != 30 || got.Price != 1.25 {
-			t.Fatalf("voucher update was not rolled back: %#v", got)
-		}
+	if got.Name != "Original" || got.Duration != 30 || got.Price != 1.25 {
+		t.Fatalf("voucher update was not rolled back: %#v", got)
 	}
 }
