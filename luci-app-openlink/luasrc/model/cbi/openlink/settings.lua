@@ -268,7 +268,8 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("invalid download speed limit")
             return
         end
-        if not price:match("^%d+%.?%d*$") or not price_value or price_value < 0
+        if not (price:match("^%d+$") or price:match("^%d+%.%d$") or price:match("^%d+%.%d%d$"))
+            or not price_value or price_value < 0
             or price_value ~= price_value or price_value == math.huge then
             reject_update("invalid price")
             return
@@ -328,7 +329,7 @@ end
 
 local function openlink_valid_price(value)
     if type(value) ~= "string" or #value == 0 or #value > 32 or
-        not value:match("^%d+%.?%d*$") then
+        not (value:match("^%d+$") or value:match("^%d+%.%d$") or value:match("^%d+%.%d%d$")) then
         return false
     end
     local number = tonumber(value)
@@ -1259,7 +1260,7 @@ o.cfgvalue = function()
                 !/^[0-9]+$/.test(dataLimit) ||
                 !/^[0-9]{1,10}$/.test(uploadLimit) || Number(uploadLimit) > 2147483647 ||
                 !/^[0-9]{1,10}$/.test(downloadLimit) || Number(downloadLimit) > 2147483647 ||
-                !/^(0|[0-9]+)(\.[0-9]+)?$/.test(price) ||
+                !/^(0|[0-9]+)(\.[0-9]{1,2})?$/.test(price) ||
                 !/^[01]$/.test(reusable))
                 throw new Error('Please enter valid voucher values');
 
@@ -1307,7 +1308,7 @@ o.cfgvalue = function()
             alert('Enter valid upload and download speed limits (0 inherits the global limit).');
             return;
         }
-        if (!/^[0-9]+(\.[0-9]+)?$/.test(price)) {
+        if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(price)) {
             alert('Enter a valid non-negative price.');
             return;
         }
@@ -1733,7 +1734,7 @@ o.description = translate("Set an independent download speed for this voucher. Z
 
 o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price (BDT)"))
 o.datatype = "ufloat"
-o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 set_edit_value(o, edit_price)
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_edit_reusable", translate("Voucher Type"))
@@ -1815,7 +1816,7 @@ o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price 
 transient_control(o)
 o.default = "0"
 o.datatype = "ufloat"
-o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_single_reusable", translate("Voucher Type"))
 transient_control(o)
@@ -1862,7 +1863,7 @@ o.description = translate("Applied to every voucher in this batch. Zero inherits
 o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"; o.datatype = "ufloat"
-o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_reusable", translate("Voucher Type"))
 transient_control(o)
