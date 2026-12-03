@@ -218,6 +218,30 @@ func redeemVoucherWithSession(
 			vouchersCache[index] = old
 			return Voucher{}, fmt.Errorf("persist voucher redemption: %w", err)
 		}
+		auditAction := ""
+		if !old.IsUsed {
+			if authorizationErr != nil {
+				auditAction = "redemption_pending"
+			} else {
+				auditAction = "redeemed"
+			}
+		} else if !deviceKnown {
+			auditAction = "device_added"
+		}
+		if auditAction != "" {
+			if err := appendVoucherAuditLocked(auditAction, updated, &old); err != nil {
+				if errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+					// An unknown OpenNDS result must retain the binding and quota
+					// reservation for recovery even if the audit medium failed.
+					return updated, fmt.Errorf("%w: voucher audit write failed: %v", errNDSAuthOutcomeUnknown, err)
+				}
+				vouchersCache[index] = old
+				if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+					return Voucher{}, fmt.Errorf("append redemption audit event: %v; roll back voucher state: %w", err, rollbackErr)
+				}
+				return Voucher{}, fmt.Errorf("append redemption audit event: %w", err)
+			}
+		}
 	}
 
 	if authorizationErr != nil {
@@ -460,6 +484,13 @@ func addVoucher(voucher Voucher) error {
 		vouchersCache = oldCache
 		return fmt.Errorf("persist new voucher: %w", err)
 	}
+	if err := appendVoucherAuditLocked("created", voucher, nil); err != nil {
+		vouchersCache = oldCache
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return fmt.Errorf("append voucher audit event: %v; roll back voucher database: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("append voucher audit event: %w", err)
+	}
 	return nil
 }
 
@@ -502,6 +533,9 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		return Voucher{}, errors.New("price must be a finite non-negative number")
 	}
+	if math.Abs(price*100-math.Round(price*100)) > 1e-7 {
+		return Voucher{}, errors.New("price must have no more than two decimal places")
+	}
 
 	index := -1
 	for i := range vouchersCache {
@@ -538,6 +572,13 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache[index] = old
 		return Voucher{}, fmt.Errorf("persist voucher update: %w", err)
+	}
+	if err := appendVoucherAuditLocked("updated", updated, &old); err != nil {
+		vouchersCache[index] = old
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher update: %w", err, rollbackErr)
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return updated, nil
 }
