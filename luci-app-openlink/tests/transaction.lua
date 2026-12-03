@@ -81,4 +81,49 @@ do
     assert(#cursor.commits == 0)
 end
 
-print("OpenLink policy-only UCI transaction tests passed.")
+-- Local hostname validation: home.arpa is preferred; .local and malformed names are rejected.
+do
+    for _, hostname in ipairs({
+        "hotspot.home.arpa",
+        "portal.home.arpa",
+        "portal.example.com",
+        "xn--bcher-kva.example"
+    }) do
+        assert(transaction.valid_portal_hostname(hostname), "valid hostname rejected: " .. hostname)
+    end
+
+    for _, hostname in ipairs({
+        "",
+        "hotspot",
+        "hotspot.local",
+        "printer.local",
+        "localhost",
+        "portal..home.arpa",
+        "-portal.home.arpa",
+        "portal-.home.arpa",
+        "http://hotspot.home.arpa",
+        "hotspot.home.arpa:7891",
+        "192.168.254.1",
+        "999.1.1.1",
+        "bad host.home.arpa",
+        "home.arpa"
+    }) do
+        assert(not transaction.valid_portal_hostname(hostname), "invalid hostname accepted: " .. hostname)
+    end
+end
+
+-- Hostname changes must use checked Apply and update both DNS and OpenNDS.
+do
+    local action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "portal_hostname_enabled", "1" }
+        }
+    })
+    assert(action, tostring(err))
+    assert(action.hostname == true)
+    assert(action.dhcp == true)
+    assert(action.opennds == true)
+    assert(action.structural == true)
+end
+
+print("OpenLink policy-only and hostname transaction tests passed.")

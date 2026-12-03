@@ -53,6 +53,11 @@ local NETWORK_OPTIONS = {
     disable_ipv6 = true
 }
 
+local HOSTNAME_OPTIONS = {
+    portal_hostname_enabled = true,
+    portal_hostname = true
+}
+
 local DHCP_OPTIONS = {
     dhcp_enabled = true,
     dhcp_start = true,
@@ -160,6 +165,51 @@ local function ipv4_number(value)
         if not octet or octet < 0 or octet > 255 then return nil end
     end
     return ((octets[1] * 256 + octets[2]) * 256 + octets[3]) * 256 + octets[4]
+end
+
+local function valid_portal_hostname(host)
+    if type(host) ~= "string" then return false end
+    host = host:lower()
+
+    if #host < 3 or #host > 253 then return false end
+    if host:find("[^a-z0-9%.%-]") or host:find("%.%.") or
+        host:sub(1, 1) == "." or host:sub(-1) == "." then
+        return false
+    end
+
+    -- Reject any dotted-quad numeric address, even if one octet is invalid.
+    if host:match("^%d+%.%d+%.%d+%.%d+$") or ipv4_number(host) then
+        return false
+    end
+
+    local reserved_suffixes = {
+        ".local", ".localhost", ".test", ".invalid", ".example"
+    }
+    for _, suffix in ipairs(reserved_suffixes) do
+        if host == suffix:sub(2) or host:sub(-#suffix) == suffix then
+            return false
+        end
+    end
+
+    -- home.arpa is a special-use namespace; require a hostname below it.
+    if host == "home.arpa" then return false end
+    if host:sub(-5) == ".arpa" and host:sub(-10) ~= ".home.arpa" then
+        return false
+    end
+
+    local labels = 0
+    for label in host:gmatch("[^.]+") do
+        if #label > 63 or label:sub(1, 1) == "-" or label:sub(-1) == "-" or
+            not label:match("^[a-z0-9%-]+$") then
+            return false
+        end
+        labels = labels + 1
+    end
+    return labels >= 2
+end
+
+function M.valid_portal_hostname(host)
+    return valid_portal_hostname(host)
 end
 
 local function mask_prefix(mask)
@@ -308,7 +358,80 @@ local function stage_network(uci, settings)
     end
 end
 
+local function stage_portal_hostname_dns(uci, settings)
+    local section_name = "openlink_portal_hostname"
+    local section_type = uget(uci, "dhcp", section_name)
+    local record_managed = uget(uci, "openlink", "settings", "portal_hostname_record_managed") == "1"
+
+    if settings.portal_hostname_enabled == "1" then
+        local hostname = settings.portal_hostname
+        if not valid_portal_hostname(hostname) then
+            error("OpenLink hostname: enter a valid fully qualified hostname; .local is reserved for multicast DNS", 0)
+        end
+        if section_type and section_type ~= "domain" then
+            error("OpenLink hostname: dhcp.openlink_portal_hostname exists with a different section type", 0)
+        end
+
+        if section_type == "domain" and not record_managed then
+            -- Reuse only an exact pre-existing record; never overwrite an
+            -- administrator-owned section that happens to share our name.
+            local current = uci:get_all("dhcp", section_name) or {}
+            if current.name ~= hostname or current.ip ~= settings.portal_ip then
+                error("OpenLink hostname: the DNS section already exists with different values; refusing to overwrite it", 0)
+            end
+        else
+            ensure_section(uci, "dhcp", section_name, "domain")
+            utset(uci, "dhcp", section_name, {
+                name = hostname,
+                ip = settings.portal_ip
+            })
+            uset(uci, "openlink", "settings", "portal_hostname_record_managed", "1")
+        end
+
+        -- RFC 8375 reserves home.arpa for local homenet use. Add the
+        -- dnsmasq local-zone rule once and preserve all other local entries.
+        if hostname:sub(-10) == ".home.arpa" then
+            local dnsmasq_sections = sections(uci, "dhcp", "dnsmasq")
+            local dnsmasq = dnsmasq_sections[1]
+            if not dnsmasq or type(dnsmasq[".name"]) ~= "string" then
+                error("OpenLink hostname: no dnsmasq section is available for the local home.arpa zone", 0)
+            end
+
+            local local_domains = uci:get_list("dhcp", dnsmasq[".name"], "local")
+            if local_domains == false then
+                error("OpenLink hostname: could not read dnsmasq local-domain settings", 0)
+            end
+            local_domains = local_domains or {}
+            local found = false
+            for _, domain in ipairs(local_domains) do
+                if domain == "/home.arpa/" then
+                    found = true
+                    break
+                end
+            end
+            if not found then
+                local_domains[#local_domains + 1] = "/home.arpa/"
+                local ok, err = uci:set_list("dhcp", dnsmasq[".name"], "local", local_domains)
+                must(ok, err, "Could not keep home.arpa DNS queries local")
+            end
+        end
+    elseif record_managed then
+        if section_type and section_type ~= "domain" then
+            error("OpenLink hostname: managed DNS section has an unexpected type; refusing to delete it", 0)
+        end
+        if section_type == "domain" then
+            local current = uci:get_all("dhcp", section_name) or {}
+            if current.name ~= settings.portal_hostname or current.ip ~= settings.portal_ip then
+                error("OpenLink hostname: managed DNS record no longer matches OpenLink's last configuration; refusing to delete it", 0)
+            end
+            udelete(uci, "dhcp", section_name)
+        end
+        udelete(uci, "openlink", "settings", "portal_hostname_record_managed")
+    end
+end
+
 local function stage_dhcp(uci, settings)
+    stage_portal_hostname_dns(uci, settings)
     local current_type = uget(uci, "dhcp", "voucher")
 
     if current_type and current_type ~= "dhcp" then
@@ -342,8 +465,13 @@ local function stage_dhcp(uci, settings)
             end
         end
         local dns = "6"
-        if settings.dns1 ~= "" then dns = dns .. "," .. settings.dns1 end
-        if settings.dns2 ~= "" then dns = dns .. "," .. settings.dns2 end
+        if settings.portal_hostname_enabled == "1" then
+            -- Guest clients must query the router to resolve the local FQDN.
+            dns = dns .. "," .. settings.portal_ip
+        else
+            if settings.dns1 ~= "" then dns = dns .. "," .. settings.dns1 end
+            if settings.dns2 ~= "" then dns = dns .. "," .. settings.dns2 end
+        end
         if dns ~= "6" then retained[#retained + 1] = dns end
         local ok, err = uci:set_list("dhcp", "voucher", "dhcp_option", retained)
         must(ok, err, "Could not update voucher DHCP DNS options")
@@ -645,7 +773,14 @@ local function stage_opennds(uci, settings, action)
     -- Lifecycle is deliberately handled only after the checked-Apply
     -- transaction is confirmed. Do not start/stop OpenNDS provisionally.
 
-    if action.network then
+    if action.network or action.hostname then
+        local fas_fqdn = "disabled"
+        local walledgarden_fqdns = { settings.portal_ip }
+        if settings.portal_hostname_enabled == "1" then
+            fas_fqdn = settings.portal_hostname
+            walledgarden_fqdns[#walledgarden_fqdns + 1] = fas_fqdn
+        end
+
         utset(uci, "opennds", section_name, {
             fwhook_enabled = "1",
             gatewayinterface = settings.interface,
@@ -653,6 +788,7 @@ local function stage_opennds(uci, settings, action)
             fasport = "7891",
             faspath = "/portal",
             fasremoteip = settings.portal_ip,
+            fasremotefqdn = fas_fqdn,
             fas_secure_enabled = "1"
         })
 
@@ -665,7 +801,7 @@ local function stage_opennds(uci, settings, action)
         udelete(uci, "opennds", section_name, "binauth")
 
         local ok, err = uci:set_list("opennds", section_name,
-            "walledgarden_fqdn_list", { settings.portal_ip })
+            "walledgarden_fqdn_list", walledgarden_fqdns)
         must(ok, err, "Could not update OpenNDS walled garden")
     end
 
@@ -693,7 +829,8 @@ function M.classify(changes)
         lifecycle = false,
         theme = false,
         policy = false,
-        port = false
+        port = false,
+        hostname = false
     }
 
     if type(changes) ~= "table" then
@@ -725,6 +862,8 @@ function M.classify(changes)
                 action.opennds = true
             elseif NETWORK_OPTIONS[option] then
                 action.network = true
+            elseif HOSTNAME_OPTIONS[option] then
+                action.hostname = true
             elseif DHCP_OPTIONS[option] then
                 action.dhcp = true
             elseif FIREWALL_OPTIONS[option] then
@@ -744,6 +883,11 @@ function M.classify(changes)
         else
             return nil, "Unsupported OpenLink UCI change; section or operation is not permitted"
         end
+    end
+
+    if action.hostname then
+        action.dhcp = true
+        action.opennds = true
     end
 
     action.structural = action.network or action.dhcp or action.firewall or action.wireless
@@ -803,7 +947,7 @@ function M.stage(uci, action)
     end
 
     -- No secondary package should be touched for policy/content/theme-only saves.
-    if not (action.network or action.dhcp or action.firewall or action.wireless or
+    if not (action.network or action.hostname or action.dhcp or action.firewall or action.wireless or
         action.opennds or action.lifecycle or action.port) then
         return true
     end
@@ -814,6 +958,8 @@ function M.stage(uci, action)
             port = uget(uci, "openlink", "settings", "port", "7891"),
             interface = uget(uci, "openlink", "settings", "interface", "br-voucher"),
             portal_ip = uget(uci, "openlink", "settings", "portal_ip", "192.168.254.1"),
+            portal_hostname_enabled = uget(uci, "openlink", "settings", "portal_hostname_enabled", "0"),
+            portal_hostname = uget(uci, "openlink", "settings", "portal_hostname", "hotspot.home.arpa"),
             netmask = uget(uci, "openlink", "settings", "netmask", "255.255.255.0"),
             auto_bridge = uget(uci, "openlink", "settings", "auto_bridge", "1"),
             disable_ipv6 = uget(uci, "openlink", "settings", "disable_ipv6", "1"),
@@ -841,6 +987,13 @@ function M.stage(uci, action)
 
         if action.port and settings.port ~= "7891" then
             error("OpenLink currently uses a fixed backend/FAS port of 7891. Changing Portal Port is not supported by this build.", 0)
+        end
+        if settings.portal_hostname_enabled ~= "0" and settings.portal_hostname_enabled ~= "1" then
+            error("OpenLink hostname: enable flag must be 0 or 1", 0)
+        end
+        if settings.portal_hostname_enabled == "1" and
+            not valid_portal_hostname(settings.portal_hostname) then
+            error("OpenLink hostname: enter a valid fully qualified hostname; do not use .local", 0)
         end
 
         if action.network then
