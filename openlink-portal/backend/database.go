@@ -467,6 +467,9 @@ func setupDatabase() error {
 }
 
 func addVoucher(voucher Voucher) error {
+	if err := validateVoucherBDTPrice(voucher.Price); err != nil {
+		return err
+	}
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 
@@ -530,11 +533,8 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	if dataLimit < 0 {
 		return Voucher{}, errors.New("data limit cannot be negative")
 	}
-	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
-	}
-	if math.Abs(price*100-math.Round(price*100)) > 1e-7 {
-		return Voucher{}, errors.New("price must have no more than two decimal places")
+	if err := validateVoucherBDTPrice(price); err != nil {
+		return Voucher{}, err
 	}
 
 	index := -1
