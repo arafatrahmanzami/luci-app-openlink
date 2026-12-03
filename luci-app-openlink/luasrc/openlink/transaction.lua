@@ -886,8 +886,9 @@ function M.classify(changes)
     end
 
     if action.hostname then
+        -- Hostname changes need DNS + the FAS redirect settings, but must not
+        -- overwrite OpenNDS timeout values managed by a separate option group.
         action.dhcp = true
-        action.opennds = true
     end
 
     action.structural = action.network or action.dhcp or action.firewall or action.wireless
@@ -1024,7 +1025,7 @@ function M.stage(uci, action)
             stage_wireless(uci, settings)
         end
 
-        if action.network or action.opennds then
+        if action.network or action.opennds or action.hostname then
             stage_opennds(uci, settings, action)
         end
     end)

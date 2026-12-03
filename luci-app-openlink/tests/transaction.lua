@@ -112,7 +112,7 @@ do
     end
 end
 
--- Hostname changes must use checked Apply and update both DNS and OpenNDS.
+-- Hostname changes must use checked Apply and update DNS/FAS without staging timeout changes.
 do
     local action, err = transaction.classify({
         openlink = {
@@ -122,7 +122,7 @@ do
     assert(action, tostring(err))
     assert(action.hostname == true)
     assert(action.dhcp == true)
-    assert(action.opennds == true)
+    assert(action.opennds == false)
     assert(action.structural == true)
 end
 

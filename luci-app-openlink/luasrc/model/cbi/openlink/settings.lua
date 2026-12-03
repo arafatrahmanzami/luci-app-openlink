@@ -1182,7 +1182,7 @@ o.cfgvalue = function()
 
         openlinkRenderHelpQr(
             'openlink-admin-help-qr',
-            openlinkAdminBase.replace(//?$/, '/admin/'),
+            openlinkAdminBase + 'admin/',
             'Scan to open the administrator login'
         );
     }
