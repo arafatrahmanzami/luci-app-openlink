@@ -77,7 +77,7 @@ func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 // dataMutex for writing so event ordering follows voucher database ordering.
 func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher) error {
 	switch action {
-	case "created", "updated", "redeemed", "redemption_pending", "device_added", "deleted":
+	case "created", "updated", "redeemed", "redemption_pending", "device_added", "quota_exhausted", "deleted":
 	default:
 		return fmt.Errorf("unsupported voucher audit action %q", action)
 	}
