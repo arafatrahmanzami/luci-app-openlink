@@ -459,3 +459,52 @@ func TestNDSCTLAuthSucceededRejectsDeauthSentence(t *testing.T) {
 		t.Fatal("deauth response was incorrectly accepted as an auth response")
 	}
 }
+
+func TestVoucherReconnectSessionDoesNotExtendOriginalExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	hash := strings.Repeat("d", 64)
+	voucher := Voucher{
+		ID:        51,
+		Duration:  90,
+		StartTime: now.Add(-30 * time.Minute),
+	}
+
+	got, err := voucherSessionMinutesRemaining(voucher, now)
+	if err != nil {
+		t.Fatalf("remaining session duration: %v", err)
+	}
+	if got != 60 {
+		t.Fatalf("remaining session = %d minutes, want 60", got)
+	}
+
+	args, err := buildNDSAuthArgsAt("valid-token", voucher, ndsAuthLimits{}, hash, now)
+	if err != nil {
+		t.Fatalf("build reconnect auth args: %v", err)
+	}
+	if args[2] != "60" {
+		t.Fatalf("OpenNDS session duration = %q, want remaining 60 minutes", args[2])
+	}
+
+	// If less than one whole minute remains, do not accidentally grant a new
+	// one-minute session that extends beyond the voucher's original expiry.
+	voucher.StartTime = now.Add(-89*time.Minute - 1*time.Second)
+	if _, err := voucherSessionMinutesRemaining(voucher, now); err == nil {
+		t.Fatal("voucher with less than one minute remaining was accepted")
+	}
+
+	voucher.StartTime = now.Add(-90 * time.Minute)
+	if _, err := voucherSessionMinutesRemaining(voucher, now); err == nil {
+		t.Fatal("voucher at its original expiry was accepted")
+	}
+
+	// A backwards wall-clock adjustment must not grant more than the original
+	// duration on a reconnect.
+	voucher.StartTime = now.Add(10 * time.Minute)
+	got, err = voucherSessionMinutesRemaining(voucher, now)
+	if err != nil {
+		t.Fatalf("future start time: %v", err)
+	}
+	if got != 90 {
+		t.Fatalf("clock rollback extended grant: got %d minutes, want 90", got)
+	}
+}
