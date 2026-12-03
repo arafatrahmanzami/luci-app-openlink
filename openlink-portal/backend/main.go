@@ -440,13 +440,9 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	dataMutex.RUnlock()
 
-	currency := strings.TrimSpace(settings["currency_symbol"])
-	if currency == "" || currency == "$" {
-		// The voucher price records are BDT. Convert the legacy dollar default
-		// at the API boundary while still allowing an administrator to choose
-		// a different display currency deliberately.
-		settings["currency_symbol"] = "BDT "
-	}
+	// Voucher prices are stored and labelled in Bangladeshi taka. Keep
+	// dashboard summaries in the same unit regardless of legacy settings.
+	settings["currency_symbol"] = "BDT "
 	if _, ok := settings["brand_name"]; !ok {
 		settings["brand_name"] = "OpenLink"
 	}
@@ -461,8 +457,12 @@ func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, v := range newSettings {
-		if k == "currency_symbol" || k == "active_theme" || k == "brand_name" {
-			setSetting(k, v)
+		switch k {
+		case "currency_symbol":
+			// BDT is the single accounting unit for voucher prices.
+			_ = setSetting(k, "BDT ")
+		case "active_theme", "brand_name":
+			_ = setSetting(k, v)
 		}
 	}
 	w.Write([]byte(`{"status": "success"}`))
