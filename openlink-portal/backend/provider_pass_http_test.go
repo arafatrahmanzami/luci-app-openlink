@@ -324,19 +324,38 @@ func TestProviderPassHTTPDisabledRejectsBeforeResolvingFAS(t *testing.T) {
 	}
 }
 
-func TestProviderPassHTTPRequiresBothPositiveRateCaps(t *testing.T) {
+func TestProviderPassHTTPZeroRateCapsMeanUnlimited(t *testing.T) {
+	f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
+	f.settings["provider_pass_upload_rate"] = 0
+	f.settings["provider_pass_download_rate"] = 0
+
+	rec := providerPassHTTPRequest(
+		f.handler, strings.Repeat("c", 64), strings.Repeat("d", 64), nil,
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("zero/unlimited rates: got HTTP %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if len(f.commands) != 1 || len(f.commands[0]) != 8 {
+		t.Fatalf("unexpected ndsctl command arguments: %#v", f.commands)
+	}
+	if f.commands[0][3] != "0" || f.commands[0][4] != "0" {
+		t.Fatalf("zero rates were not passed to OpenNDS as unlimited: %#v", f.commands[0])
+	}
+}
+
+func TestProviderPassHTTPRejectsNegativeRateCaps(t *testing.T) {
 	tests := []struct {
 		name   string
 		option string
 	}{
-		{"upload cap missing", "provider_pass_upload_rate"},
-		{"download cap missing", "provider_pass_download_rate"},
+		{"negative upload rate", "provider_pass_upload_rate"},
+		{"negative download rate", "provider_pass_download_rate"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
-			f.settings[tc.option] = 0
+			f.settings[tc.option] = -1
 
 			rec := providerPassHTTPRequest(
 				f.handler, strings.Repeat("c", 64), strings.Repeat("d", 64), nil,
@@ -345,7 +364,7 @@ func TestProviderPassHTTPRequiresBothPositiveRateCaps(t *testing.T) {
 				t.Fatalf("got HTTP %d, want 500: %s", rec.Code, rec.Body.String())
 			}
 			if f.resolveCalls != 0 || f.authCalls != 0 {
-				t.Fatalf("invalid rate config reached FAS/OpenNDS: resolves=%d auth=%d",
+				t.Fatalf("negative rate config reached FAS/OpenNDS: resolves=%d auth=%d",
 					f.resolveCalls, f.authCalls)
 			}
 		})
