@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=29
+PKG_RELEASE:=30
 PKG_LICENSE:=GPL-3.0-only AND MIT
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
