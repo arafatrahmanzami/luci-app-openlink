@@ -162,7 +162,7 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 		`data-openlink-copy="1"`,
 		`aria-live="polite"`,
 		`data-copy-value="Business &lt;tagline&gt;"`,
-		`data-copy-value="Photocopy &lt;script&gt;\nLamination"`,
+		"data-copy-value=\"Photocopy &lt;script&gt;\\nLamination\"",
 		`data-copy-value="+880 1000 000000"`,
 		`data-copy-value="+880 1000 000001"`,
 		`data-copy-value="&lt;script&gt;alert(1)&lt;/script&gt;"`,
