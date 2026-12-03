@@ -59,7 +59,7 @@ func TestAdminSettingsRejectsWrongMethod(t *testing.T) {
 	}
 }
 
-func TestAdminSettingsPreservesExplicitCustomCurrency(t *testing.T) {
+func TestAdminSettingsAlwaysUsesBDTForVoucherAccounting(t *testing.T) {
 	setupMigrationTest(t, map[string]string{
 		"currency_symbol": "৳",
 		"active_theme":    "default",
@@ -76,7 +76,7 @@ func TestAdminSettingsPreservesExplicitCustomCurrency(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result["currency_symbol"] != "৳" {
-		t.Fatalf("explicit currency setting changed: got %q, want %q", result["currency_symbol"], "৳")
+	if result["currency_symbol"] != "BDT " {
+		t.Fatalf("dashboard currency = %q, want BDT", result["currency_symbol"])
 	}
 }
