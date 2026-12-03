@@ -38,6 +38,38 @@ local function openlink_voucher_snapshot()
     return voucher_snapshot, voucher_snapshot_state
 end
 
+-- Read the latest bounded voucher audit history for the dedicated business
+-- history tab. Only the newest 200 JSON-lines records are retained in memory.
+local function openlink_voucher_audit_snapshot(limit)
+    limit = limit or 200
+    local file = io.open("/data/voucher_history.jsonl", "r")
+    if not file then
+        return {}, "missing"
+    end
+
+    local records = {}
+    for line in file:lines() do
+        if #line > 16384 then
+            file:close()
+            return {}, "invalid"
+        end
+        local event = json.parse(line)
+        if type(event) ~= "table" or
+            type(event.action) ~= "string" or
+            type(event.voucher_id) ~= "number" or
+            type(event.timestamp) ~= "string" then
+            file:close()
+            return {}, "invalid"
+        end
+        records[#records + 1] = event
+        if #records > limit then
+            table.remove(records, 1)
+        end
+    end
+    file:close()
+    return records, "ok"
+end
+
 local function openlink_encode_query(value)
     return (tostring(value):gsub("([^%w%-_%.~])", function(c)
         return string.format("%%%02X", string.byte(c))
@@ -1645,6 +1677,77 @@ end
 -- ==========================================
 -- TAB 4: Voucher Management
 -- ==========================================
+s:tab("voucher_history", translate("Voucher History"))
+
+o = s:taboption("voucher_history", DummyValue, "_audit_history", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local records, state = openlink_voucher_audit_snapshot(200)
+    if state == "missing" then
+        return '<div class="cbi-value-description">' ..
+            translate("No voucher history is recorded yet. History begins with this version; older activity is not reconstructed.") ..
+            '</div>'
+    end
+    if state ~= "ok" then
+        return '<div class="alert-message warning">' ..
+            translate("Voucher history is unreadable or contains an invalid record. Do not discard the history file.") ..
+            '</div>'
+    end
+
+    local labels = {
+        created = translate("Created"),
+        updated = translate("Updated"),
+        redeemed = translate("Redeemed"),
+        redemption_pending = translate("Redemption reserved; OpenNDS result pending"),
+        device_added = translate("Device added"),
+        deleted = translate("Deleted")
+    }
+    local html = {
+        '<div style="width:100%;overflow-x:auto;">',
+        '<p class="cbi-value-description">',
+        translate("Latest 200 voucher events. Redeemable voucher codes and device/session identifiers are not stored in this history."),
+        '</p>',
+        '<table class="table cbi-section-table" style="width:100%;min-width:780px;">',
+        '<tr><th>' .. translate("Time (UTC)") .. '</th><th>' .. translate("Event") ..
+        '</th><th>' .. translate("Voucher ID") .. '</th><th>' .. translate("Name") ..
+        '</th><th>' .. translate("Price (BDT)") .. '</th><th>' .. translate("Duration") ..
+        '</th><th>' .. translate("Data Limit") .. '</th><th>' .. translate("Data Used") ..
+        '</th><th>' .. translate("Devices") .. '</th></tr>'
+    }
+
+    if #records == 0 then
+        html[#html + 1] = '<tr><td colspan="9" style="text-align:center;padding:18px;">' ..
+            translate("No voucher events have been recorded yet.") .. '</td></tr>'
+    else
+        for i = #records, 1, -1 do
+            local event = records[i]
+            local snapshot = event.after or event.before or {}
+            local price = tonumber(snapshot.price_bdt)
+            local priceText = price and price >= 0 and string.format("BDT %.2f", price) or "N/A"
+            local duration = tonumber(snapshot.duration_minutes) or 0
+            local durationText = duration > 0 and (duration .. " min") or "N/A"
+            local dataLimit = tonumber(snapshot.data_limit_mb) or 0
+            local dataLimitText = dataLimit == 0 and translate("Unlimited") or (dataLimit .. " MB")
+            local usedBytes = tonumber(snapshot.data_used_bytes) or 0
+            local usedText = string.format("%.2f MB", usedBytes / 1048576)
+            local devices = tonumber(snapshot.device_count) or 0
+            local action = labels[event.action] or translate("Other")
+            html[#html + 1] =
+                '<tr><td>' .. openlink_html_escape(event.timestamp) .. '</td>' ..
+                '<td>' .. openlink_html_escape(action) .. '</td>' ..
+                '<td>' .. openlink_html_escape(event.voucher_id) .. '</td>' ..
+                '<td>' .. openlink_html_escape(snapshot.name or "") .. '</td>' ..
+                '<td>' .. openlink_html_escape(priceText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(durationText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(dataLimitText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(usedText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(devices) .. '</td></tr>'
+        end
+    end
+    html[#html + 1] = '</table></div>'
+    return table.concat(html)
+end
+
 s:tab("vouchers_mgmt", translate("Voucher Management"))
 
 if edit_id ~= "" then
@@ -1946,6 +2049,7 @@ o.cfgvalue = function()
             <li><b>Edit:</b> Change the code, name, or duration of an existing voucher.</li>
             <li><b>Print/PDF:</b> In the Vouchers List, select vouchers and click "Print Selected" to generate low-ink, compact QR codes for printing.</li>
             <li><b>Delete:</b> Revoke vouchers individually or in batches by range.</li>
+            <li><b>History:</b> The Voucher History tab retains create, edit, redemption, device-add and delete events with BDT plan values. It begins recording after this version is installed and does not reconstruct older events.</li>
             <li><i>Per-voucher data quotas are enforced using nftables. Upload and download speed limits are applied independently by openNDS. A speed value of 0 inherits the global OpenLink/openNDS policy; a data quota of 0 means unlimited.</i></li>
         </ul>
 
