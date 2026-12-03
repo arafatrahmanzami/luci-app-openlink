@@ -129,6 +129,8 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	values := map[string]string{
 		"provider_info_enabled":         "1",
 		"provider_business_name":        `<img src=x onerror="alert(1)"> & Provider`,
+		"provider_tagline":              `Business <tagline>`,
+		"provider_services":             "Photocopy <script>\nLamination",
 		"provider_contact_email":        `owner@example.test`,
 		"provider_contact_phone":        `+880 1000 000000`,
 		"provider_whatsapp":             `+880 1000 000001`,
@@ -142,6 +144,8 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	got := renderProviderInfoHTML(values)
 	for _, want := range []string{
 		`&lt;img src=x onerror=&#34;alert(1)&#34;&gt; &amp; Provider`,
+		`Business &lt;tagline&gt;`,
+		`Photocopy &lt;script&gt;`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 		`Nagad &lt;account&gt;`,
 		`Rocket &amp; account`,
@@ -157,6 +161,8 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	for _, want := range []string{
 		`data-openlink-copy="1"`,
 		`aria-live="polite"`,
+		`data-copy-value="Business &lt;tagline&gt;"`,
+		`data-copy-value="Photocopy &lt;script&gt;\nLamination"`,
 		`data-copy-value="+880 1000 000000"`,
 		`data-copy-value="+880 1000 000001"`,
 		`data-copy-value="&lt;script&gt;alert(1)&lt;/script&gt;"`,

@@ -27,7 +27,7 @@ OpenNDS requires fasremotefqdn to resolve to the same address as fasremoteip. Th
 
 ## Provider Information & Payments copy controls
 
-Each displayed provider/contact and manual-payment value has its own Copy / কপি button. This includes business/contact fields, bKash, Nagad, Rocket account details and multi-line payment instructions.
+Each displayed provider/contact and manual-payment value has its own Copy / কপি button. This includes the provider/business name, tagline, address, opening hours, bounded services list, email, phone, WhatsApp, bKash, Nagad, Rocket account details and multi-line payment instructions.
 
 The renderer HTML-escapes provider-supplied data. Copying uses the browser Clipboard API when a secure context supports it and a short-lived textarea fallback on HTTP captive-portal pages. If the browser blocks clipboard access, the user receives a message and can manually select the text.
 

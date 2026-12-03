@@ -129,6 +129,7 @@ func renderProviderInfoHTML(values map[string]string) string {
 			label string
 		}{
 			{"provider_business_name", "Provider"},
+			{"provider_tagline", "Business tagline"},
 			{"provider_contact_email", "Email"},
 			{"provider_contact_phone", "Phone"},
 			{"provider_whatsapp", "WhatsApp"},
@@ -141,6 +142,10 @@ func renderProviderInfoHTML(values map[string]string) string {
 				continue
 			}
 			rows = append(rows, renderProviderCopyRow(field.label, value, false))
+		}
+		services := strings.Join(normalizedBusinessServices(values["provider_services"]), "\n")
+		if services != "" {
+			rows = append(rows, renderProviderCopyRow("Services offered", services, true))
 		}
 		if len(rows) > 0 {
 			sections = append(sections,
@@ -188,11 +193,9 @@ func renderProviderInfoHTML(values map[string]string) string {
 		strings.Join(sections, "") + "</section>"
 }
 
-// renderBusinessServicesHTML renders one escaped list item for each non-empty
-// service line. Input is deliberately bounded for a small router and never
-// interpreted as HTML.
-func renderBusinessServicesHTML(raw string) string {
-	var items []string
+// normalizedBusinessServices applies the same bounds to displayed and copied values.
+func normalizedBusinessServices(raw string) []string {
+	var services []string
 	for _, line := range strings.Split(raw, "\n") {
 		service := strings.TrimSpace(line)
 		if service == "" {
@@ -202,13 +205,25 @@ func renderBusinessServicesHTML(raw string) string {
 		if len(runes) > 160 {
 			service = string(runes[:160])
 		}
-		items = append(items, "<li>"+html.EscapeString(service)+"</li>")
-		if len(items) >= 24 {
+		services = append(services, service)
+		if len(services) >= 24 {
 			break
 		}
 	}
-	if len(items) == 0 {
+	return services
+}
+
+// renderBusinessServicesHTML renders one escaped list item for each non-empty
+// service line. Input is deliberately bounded for a small router and never
+// interpreted as HTML.
+func renderBusinessServicesHTML(raw string) string {
+	services := normalizedBusinessServices(raw)
+	if len(services) == 0 {
 		return ""
+	}
+	var items []string
+	for _, service := range services {
+		items = append(items, "<li>"+html.EscapeString(service)+"</li>")
 	}
 	return "<ul class=\"business-services\">" + strings.Join(items, "") + "</ul>"
 }
