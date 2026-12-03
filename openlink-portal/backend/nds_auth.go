@@ -311,14 +311,54 @@ func selectVoucherNDSAuthLimits(voucher Voucher, inherited ndsAuthLimits) ndsAut
 	return result
 }
 
-// buildNDSAuthArgs always supplies all positional values before custom data.
-// The custom string is intentionally comma-free because ndsctl parses
-// arguments using commas. It identifies the voucher and hashed browser ID.
+// voucherSessionMinutesRemaining returns the maximum session duration that
+// can be granted without extending a voucher beyond its original first-use
+// expiry. OpenNDS ndsctl auth accepts this explicit duration in minutes.
+func voucherSessionMinutesRemaining(voucher Voucher, now time.Time) (int, error) {
+	if voucher.Duration <= 0 {
+		return 0, errors.New("voucher duration must be greater than zero")
+	}
+	if voucher.StartTime.IsZero() {
+		return voucher.Duration, nil
+	}
+
+	// Voucher duration is bounded to a signed 32-bit minute count by the
+	// package's input validators, so this seconds conversion is safe.
+	durationSeconds := int64(voucher.Duration) * 60
+	remainingSeconds := voucher.StartTime.Unix() + durationSeconds - now.Unix()
+	if remainingSeconds < 60 {
+		return 0, errors.New("voucher duration has expired or less than one minute remains")
+	}
+
+	remainingMinutes := remainingSeconds / 60
+	if remainingMinutes > int64(voucher.Duration) {
+		// A backwards system-clock adjustment must not extend the original
+		// grant beyond its configured total duration.
+		remainingMinutes = int64(voucher.Duration)
+	}
+	return int(remainingMinutes), nil
+}
+
+// buildNDSAuthArgs uses the current wall-clock time when calculating a
+// reconnect's remaining session duration.
 func buildNDSAuthArgs(
 	target string,
 	voucher Voucher,
 	limits ndsAuthLimits,
 	deviceHash string,
+) ([]string, error) {
+	return buildNDSAuthArgsAt(target, voucher, limits, deviceHash, time.Now())
+}
+
+// buildNDSAuthArgsAt always supplies all positional values before custom data.
+// The custom string is intentionally comma-free because ndsctl parses
+// arguments using commas. It identifies the voucher and hashed browser ID.
+func buildNDSAuthArgsAt(
+	target string,
+	voucher Voucher,
+	limits ndsAuthLimits,
+	deviceHash string,
+	now time.Time,
 ) ([]string, error) {
 	if target == "" || len(target) > 256 ||
 		strings.ContainsAny(target, ",\r\n\t ") ||
@@ -327,6 +367,10 @@ func buildNDSAuthArgs(
 	}
 	if voucher.ID <= 0 || voucher.Duration <= 0 {
 		return nil, errors.New("invalid voucher ID or duration")
+	}
+	sessionMinutes, err := voucherSessionMinutesRemaining(voucher, now)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return nil, err
@@ -351,7 +395,7 @@ func buildNDSAuthArgs(
 	return []string{
 		"auth",
 		target,
-		strconv.Itoa(voucher.Duration),
+		strconv.Itoa(sessionMinutes),
 		strconv.FormatInt(limits.UploadRate, 10),
 		strconv.FormatInt(limits.DownloadRate, 10),
 		strconv.FormatInt(limits.UploadQuota, 10),
