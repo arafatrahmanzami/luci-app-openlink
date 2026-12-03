@@ -10,12 +10,12 @@
 - Candidate branch: `release-candidate/mipsle-20261129`
 - Pull request: [#1 — draft/open; base `main`](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
 - `main` remains the base and must not be changed.
-- Current source package set: backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r27`, convenience meta-package `luci-app-openlink-captive-portal 1.0-r3`.
+- Current source package set: backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r27`, convenience meta-package `luci-app-openlink-captive-portal 1.0-r3`. The exact r22/r27/r3 package build has now succeeded in workflow run #137 and its artifact integrity/control metadata were independently checked. Signing, router trust, fresh router inventory and solver/rollback gates remain open.
 - Source-only correction: the checked-Apply confirmation controller now accepts `bangla-business`; the theme regression script now checks that controller boundary; LuCI package release was incremented from r26 to r27 because the controller is packaged.
 - Current source commit chain includes:
   - `bd9fdd8b0143d4ef98bfb3c20a719407cdb08505` — controller allowlist fix.
   - `ab89c7a9bf5ce5f2e6786665eae3802438311c57` — regression test covering confirmation allowlist.
-  - `0092d012105647c3d09f0994111dce18da5c34cf` — LuCI package release bump to r27.
+  - `0092d012105647c3d09f0994111dce18da5c34cf` — LuCI package release bump to r27; successful package build #137 used this source commit.
 - Re-read the branch head before any future package build or router operation.
 
 ## 2. Build evidence and superseded artifacts
@@ -103,18 +103,25 @@ Preserve those packages and independently recheck their hashes/signatures during
 
 ## 6. Outstanding verification gates
 
-No current r22/r27/r3 package set is approved for installation. The following gates remain:
+The r22/r27/r3 package build, source validation, archive integrity, package metadata and payload inventory gates are **complete**. The following gates remain; no package set is approved for installation.
 
-1. **Build:** obtain the new focused MIR3 APK build for backend r22 / LuCI r27 / meta r3, built from the corrected release-candidate source; confirm successful source CI including the updated theme-allowlist script.
-2. **Artifact integrity:** verify the exact downloaded bundle digest, ZIP/gzip integrity, inner package checksums and all extracted payload checksums. Keep the original artifact and previous run-15 files unchanged.
-3. **Package metadata and ABI:** inspect all three new APK control records, versions, architecture, dependencies, installed-size data, conffile metadata and package scripts. Inspect the backend ELF header/attributes and exact Go build variables; do not infer the complete ABI from the `file` description alone.
-4. **Signing and trust:** sign the exact r22/r27/r3 files with the matching MIR3 key, verify them with the host tool, transfer only after that check, and verify each exact file on the router using its normal trusted key directory. Never bypass signature verification.
-5. **Fresh router inventory:** recheck board/release, target, architecture priority, APK variant/version, installed OpenLink/OpenNDS/dependency packages, trusted key fingerprints, current service state, conffile hashes and free overlay/tmpfs.
-6. **Backups:** reconfirm off-device configuration and `/data` archives by hash; resolve and separately protect the credential key if it is absent from the November 30 archive.
-7. **Forward simulation:** run a network-disabled, simulation-only transaction on the router with the exact three signed r22/r27/r3 files. The plan must show only the intended backend/LuCI upgrades and meta-package installation, with no unexpected removals, changes or conflicts.
-8. **Rollback plan:** validate that the r19/r23 package files match the installed package family and trust domain. The reverse downgrade path and recovery from a failed/partial transaction are not yet proven by the previous forward simulation.
-9. **Storage:** the earlier reported free-space numbers are not peak transaction-space measurements. Assess the new package installed-size delta and conservative working-space requirement before any transaction.
-10. **Explicit authorization:** only after the preceding evidence is reviewed may a separate, explicit approval for one exact router transaction be considered.
+Completed evidence:
+- Source validation #597 succeeded on current PR source head `d0f521f033a1e74d6bf073c1e1faf98b55ba571e`, including the expanded theme test.
+- Focused MIR3 package run #137 succeeded using source commit `0092d012105647c3d09f0994111dce18da5c34cf`.
+- Artifact ID `15632145336`, GitHub/downloaded ZIP SHA-256 `009c2e891c7c4eb69aa918cc0992d7b278f72989ef41f5c16cb786c8feb9658f`, inner tarball SHA-256 `ff83f006ceeedaad5a659aca665090d5ce4e01ddb8bc27299d94627ab28f3073`.
+- Exact APK SHA-256: backend r22 `852920a70f36ec3a04d0242ae46aca237667c4940db5f22a053558d0345dc51a`; LuCI r27 `5177d7bdd29590240c83571492958722cbb20acc4fd37b626b39b1b426205529`; meta r3 `a1d8a0c0595df5b281333aae9d8c0e4ef2f28552257e2e56005e327f15ae2ed2`.
+- Inner bundle manifest, package archives, metadata inventories, payload SHA-256 manifests and mode inventories all passed validation.
+- Package architecture: backend/LuCI `mipsel_24kc`; meta `noarch`. The r22 builder log records `GOOS=linux`, `GOARCH=mipsle`, `GOMIPS=softfloat`, `CGO_ENABLED=0`, Go 1.27.4. Backend payload is byte-identical to the r22 package from run 15, whose extracted ELF was reported ELF32 LSB MIPS/MIPS32, statically linked.
+- The r22/r27/r3 public CI APKs are unsigned. The CI's `--allow-untrusted` use was only for package extraction/inspection. No trust verification occurred.
+
+Remaining gates:
+1. **Signing and trust:** sign the exact r22/r27/r3 APKs with the matching MIR3 key; verify signatures on the host, then verify each exact package on the router using its normal trusted key directory. Never bypass signature verification. Keep the private key secret.
+2. **Fresh router inventory:** recheck board/release, target, architecture priority, APK variant/version, installed OpenLink/OpenNDS/dependency packages, trusted key fingerprints, current service state, conffile hashes and free overlay/tmpfs.
+3. **Backups:** reconfirm off-device configuration and `/data` archives by hash; check old archive membership for `/etc/openlink/credential.key` without displaying key contents. If absent, create and verify a separate private backup before any package operation.
+4. **Forward simulation:** run a network-disabled, simulation-only transaction on the router with the exact three signed r22/r27/r3 files. The plan must show only the intended backend/LuCI upgrades and meta-package installation, with no unexpected removals, changes or conflicts.
+5. **Rollback plan:** validate that the r19/r23 package files match the installed package family and trust domain. Prove the reverse downgrade path and recovery from a failed/partial transaction without applying it.
+6. **Storage:** the earlier reported free-space numbers are historical, not current peak transaction-space measurements. Assess the exact new package installed-size delta and conservative working-space requirement from a fresh read-only measurement.
+7. **Explicit authorization:** only after the preceding evidence is reviewed may a separate, explicit approval for one exact router transaction be considered.
 
 ## 7. Runtime acceptance remains separate
 
