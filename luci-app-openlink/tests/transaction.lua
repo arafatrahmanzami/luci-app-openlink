@@ -126,7 +126,6 @@ do
     assert(action.structural == true)
 end
 
-print("OpenLink policy-only and hostname transaction tests passed.")
 
 -- Hostname DNS record ownership/update/cleanup tests use a minimal UCI cursor.
 local function hostname_cursor(seed)
@@ -327,7 +326,22 @@ end
 -- mode is active; disabling it removes the UCI option rather than writing
 -- a fake "disabled" hostname.
 do
-    local cursor = hostname_cursor()
+    -- M.stage reads the pending UCI values from the cursor, not from the
+    -- classifier's change-record argument. Model the staged setting here.
+    local cursor = hostname_cursor({
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = { "/lan/" } }
+        },
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                portal_hostname_enabled = "1",
+                portal_hostname = "hotspot.home.arpa",
+                portal_ip = "192.168.254.1",
+                dhcp_enabled = "1"
+            }
+        }
+    })
     local action, err = transaction.classify({
         openlink = {
             { "set", "settings", "portal_hostname_enabled", "1" }
@@ -409,3 +423,4 @@ do
     assert(ok == false and tostring(stage_error):find("requires the OpenLink guest DHCP/DNS service"))
 end
 
+print("OpenLink policy-only and hostname transaction tests passed.")
