@@ -13,17 +13,17 @@ import (
 func TestVoucherAuditRecordsCreateUpdateRedeemAndDelete(t *testing.T) {
 	isolateVoucherDatabase(t)
 
-	if err := addVoucher(Voucher{
+	if _, err := addVoucherWithQuota(Voucher{
 		Code:       "HISTORY-SECRET-CODE",
 		Name:       "Business plan",
 		Duration:   60,
 		Price:      10.50,
 		IsReusable: true,
-	}); err != nil {
+	}, newNftRuntimeWithRunner(&nftFakeRunner{}), ""); err != nil {
 		t.Fatalf("create voucher: %v", err)
 	}
 
-	updated, err := updateVoucher(1, "HISTORY-SECRET-CODE-2", "Business plan plus", 120, 20.75, 100, true)
+	updated, err := updateVoucherWithQuotaAndRates(1, "HISTORY-SECRET-CODE-2", "Business plan plus", 120, 20.75, 0, 0, 0, true, nil, "")
 	if err != nil {
 		t.Fatalf("update voucher: %v", err)
 	}
