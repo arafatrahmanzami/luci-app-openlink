@@ -213,3 +213,53 @@ func TestVoucherUpdateRollsBackWhenAuditLedgerCannotBeWritten(t *testing.T) {
 		t.Fatalf("voucher update was not rolled back: %#v", got)
 	}
 }
+
+func TestRecordVoucherQuotaUsageRecordsOnlyFirstQuotaExhaustion(t *testing.T) {
+	isolateVoucherDatabase(t)
+	hash := strings.Repeat("b", 64)
+	dataMutex.Lock()
+	vouchersCache = []Voucher{{
+		ID:            83,
+		Code:          "QUOTA-EXHAUSTED-TEST",
+		Name:          "Quota plan",
+		Duration:      60,
+		DataLimit:     1,
+		DataUsedBytes: 999999,
+		DeviceHashes:  []string{hash},
+		DeviceBindings: []DeviceBinding{{
+			DeviceHash:   hash,
+			IP:           "192.0.2.83",
+			MAC:          "02:00:00:00:00:83",
+			SessionToken: "quota-session-token",
+		}},
+	}}
+	dataMutex.Unlock()
+
+	if err := recordVoucherQuotaUsage(83, hash, "quota-session-token", 1000000); err != nil {
+		t.Fatalf("record quota exhaustion: %v", err)
+	}
+	events, err := readVoucherAudit(10)
+	if err != nil {
+		t.Fatalf("read quota audit: %v", err)
+	}
+	if len(events) != 1 || events[0].Action != "quota_exhausted" {
+		t.Fatalf("expected one quota_exhausted event, got %#v", events)
+	}
+	if events[0].Before == nil || events[0].After == nil ||
+		events[0].Before.DataUsedBytes != 999999 ||
+		events[0].After.DataUsedBytes != 1000000 {
+		t.Fatalf("quota exhaustion event has wrong before/after usage: %#v", events[0])
+	}
+
+	// Repeated or delayed reports must not create duplicate exhaustion events.
+	if err := recordVoucherQuotaUsage(83, hash, "quota-session-token", 1000000); err != nil {
+		t.Fatalf("record duplicate quota observation: %v", err)
+	}
+	events, err = readVoucherAudit(10)
+	if err != nil {
+		t.Fatalf("read audit after duplicate observation: %v", err)
+	}
+	if len(events) != 1 || events[0].Action != "quota_exhausted" {
+		t.Fatalf("duplicate observation created another event: %#v", events)
+	}
+}
