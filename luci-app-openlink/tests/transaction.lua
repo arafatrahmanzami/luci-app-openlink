@@ -321,3 +321,91 @@ do
     assert(record.ip == "192.168.254.77")
 end
 
+
+
+-- The checked transaction writes a real FAS FQDN only when local hostname
+-- mode is active; disabling it removes the UCI option rather than writing
+-- a fake "disabled" hostname.
+do
+    local cursor = hostname_cursor()
+    local action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "portal_hostname_enabled", "1" }
+        }
+    })
+    assert(action, tostring(err))
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok, tostring(stage_error))
+    assert(cursor:get("opennds", "setup", "fasremotefqdn") == "hotspot.home.arpa")
+    local garden = cursor:get_list("opennds", "setup", "walledgarden_fqdn_list")
+    assert(#garden == 2 and garden[1] == "192.168.254.1" and garden[2] == "hotspot.home.arpa")
+end
+
+do
+    local cursor = hostname_cursor({
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = { "/home.arpa/" } },
+            voucher = { [".type"] = "dhcp", dhcp_option = { "6,192.168.254.1" } },
+            openlink_portal_hostname = {
+                [".type"] = "domain",
+                name = "hotspot.home.arpa",
+                ip = "192.168.254.1"
+            }
+        },
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                portal_hostname_enabled = "0",
+                portal_hostname = "hotspot.home.arpa",
+                portal_ip = "192.168.254.1",
+                portal_hostname_record_managed = "1",
+                portal_hostname_record_name = "hotspot.home.arpa",
+                portal_hostname_record_ip = "192.168.254.1"
+            }
+        },
+        opennds = {
+            setup = {
+                [".type"] = "opennds",
+                fasremotefqdn = "hotspot.home.arpa",
+                walledgarden_fqdn_list = { "192.168.254.1", "hotspot.home.arpa" }
+            }
+        }
+    })
+    local action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "portal_hostname_enabled", "0" }
+        }
+    })
+    assert(action, tostring(err))
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok, tostring(stage_error))
+    assert(cursor:get("opennds", "setup", "fasremotefqdn") == nil)
+    local garden = cursor:get_list("opennds", "setup", "walledgarden_fqdn_list")
+    assert(#garden == 1 and garden[1] == "192.168.254.1")
+end
+
+-- Hostname mode cannot be enabled while OpenLink guest DHCP/DNS is disabled.
+do
+    local cursor = hostname_cursor({
+        dhcp = {
+            dnsmasq = { [".type"] = "dnsmasq", ["local"] = {} }
+        },
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                portal_hostname_enabled = "1",
+                portal_hostname = "hotspot.home.arpa",
+                dhcp_enabled = "0"
+            }
+        }
+    })
+    local action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "portal_hostname_enabled", "1" }
+        }
+    })
+    assert(action, tostring(err))
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok == false and tostring(stage_error):find("requires the OpenLink guest DHCP/DNS service"))
+end
+

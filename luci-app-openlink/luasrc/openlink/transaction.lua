@@ -793,23 +793,27 @@ local function stage_opennds(uci, settings, action)
     -- transaction is confirmed. Do not start/stop OpenNDS provisionally.
 
     if action.network or action.hostname then
-        local fas_fqdn = "disabled"
         local walledgarden_fqdns = { settings.portal_ip }
-        if settings.portal_hostname_enabled == "1" then
-            fas_fqdn = settings.portal_hostname
-            walledgarden_fqdns[#walledgarden_fqdns + 1] = fas_fqdn
-        end
-
-        utset(uci, "opennds", section_name, {
+        local fas_options = {
             fwhook_enabled = "1",
             gatewayinterface = settings.interface,
             gatewayname = "OpenLink Captive Portal",
             fasport = "7891",
             faspath = "/portal",
             fasremoteip = settings.portal_ip,
-            fasremotefqdn = fas_fqdn,
             fas_secure_enabled = "1"
-        })
+        }
+        if settings.portal_hostname_enabled == "1" then
+            local fas_fqdn = settings.portal_hostname:lower()
+            fas_options.fasremotefqdn = fas_fqdn
+            walledgarden_fqdns[#walledgarden_fqdns + 1] = fas_fqdn
+        else
+            -- An empty FQDN disables the optional alias. Do not write a
+            -- sentinel hostname: openNDS would interpret it as a real FQDN.
+            udelete(uci, "opennds", section_name, "fasremotefqdn")
+        end
+
+        utset(uci, "opennds", section_name, fas_options)
 
         if uget(uci, "opennds", section_name, "faskey") == "OpenLinkFASKey2026" then
             udelete(uci, "opennds", section_name, "faskey")
