@@ -440,8 +440,12 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	dataMutex.RUnlock()
 
-	if _, ok := settings["currency_symbol"]; !ok {
-		settings["currency_symbol"] = "$"
+	currency := strings.TrimSpace(settings["currency_symbol"])
+	if currency == "" || currency == "$" {
+		// The voucher price records are BDT. Convert the legacy dollar default
+		// at the API boundary while still allowing an administrator to choose
+		// a different display currency deliberately.
+		settings["currency_symbol"] = "BDT "
 	}
 	if _, ok := settings["brand_name"]; !ok {
 		settings["brand_name"] = "OpenLink"
