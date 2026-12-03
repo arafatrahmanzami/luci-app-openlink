@@ -176,7 +176,7 @@ func TestVoucherBDTPriceAllowsAtMostTwoDecimalPlaces(t *testing.T) {
 			t.Errorf("valid BDT price %v rejected: %v", price, err)
 		}
 	}
-	invalid := []float64{-0.01, 1.234, math.NaN(), math.Inf(1)}
+	invalid := []float64{-0.01, 1.234, math.NaN(), math.Inf(1), math.MaxFloat64}
 	for _, price := range invalid {
 		if err := validateVoucherBDTPrice(price); err == nil {
 			t.Errorf("invalid BDT price %v unexpectedly accepted", price)
