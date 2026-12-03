@@ -1417,6 +1417,13 @@ o.cfgvalue = function()
             name.textContent = 'Name: ' + String(v.name || '');
             card.appendChild(name);
 
+            var priceValue = Number(v.price);
+            var price = d.createElement('p');
+            price.textContent = 'Price: ' +
+                (isFinite(priceValue) && priceValue >= 0 ?
+                    'BDT ' + priceValue.toFixed(2) : 'BDT 0.00');
+            card.appendChild(price);
+
             var code = d.createElement('p');
             code.className = 'code';
             code.textContent = 'Code: ' + String(v.code || '');
@@ -1536,6 +1543,7 @@ o.cfgvalue = function()
                  '<th class="th" style="padding:10px;">' .. translate("ID") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Code") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Name") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Price (BDT)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Duration") .. '</th>' ..
                  '<th class="th" style="padding:10px; min-width:175px;">' .. translate("Limits (Data / Upload / Download)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Type") .. '</th>' ..
@@ -1599,12 +1607,19 @@ o.cfgvalue = function()
             local created_text = openlink_html_escape(created)
             local code_text = openlink_html_escape(v.code or "?")
             local name_text = openlink_html_escape(v.name or "?")
+            local price_value = tonumber(v.price)
+            local price_text = translate("Invalid")
+            if price_value and price_value == price_value and
+                price_value >= 0 and price_value < math.huge then
+                price_text = string.format("BDT %.2f", price_value)
+            end
 
             html_parts[#html_parts + 1] = '<tr class="tr">' ..
                    '<td class="td" style="padding:10px;"><input type="checkbox" class="vchk" value="' .. voucher_id .. '"/></td>' ..
                    '<td class="td" style="padding:10px;">' .. voucher_id .. '</td>' ..
                    '<td class="td" style="padding:10px; font-family:monospace;">' .. code_text .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. name_text .. '</td>' ..
+                   '<td class="td" style="padding:10px; white-space:nowrap;">' .. openlink_html_escape(price_text) .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. openlink_html_escape(dur_str) .. '</td>' ..
                    '<td class="td" style="padding:8px 10px; white-space:normal;">' .. limits_html .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. (v.is_reusable and translate("Reusable") or translate("Single Use")) .. '</td>' ..
@@ -1619,7 +1634,7 @@ o.cfgvalue = function()
         end
     else
         html_parts[#html_parts + 1] =
-            '<tr><td colspan="11" style="text-align:center; padding:20px;">' ..
+            '<tr><td colspan="12" style="text-align:center; padding:20px;">' ..
             translate("No vouchers found.") .. '</td></tr>'
     end
     html_parts[#html_parts + 1] = '</table></div></div>'
@@ -1642,11 +1657,18 @@ if edit_id ~= "" then
                 local dl = v.data_limit or 0
                 local ul = tonumber(v.upload_limit) or 0
                 local down = tonumber(v.download_limit) or 0
+                local price_value = tonumber(v.price)
+                local price_text = translate("Invalid")
+                if price_value and price_value == price_value and
+                    price_value >= 0 and price_value < math.huge then
+                    price_text = string.format("BDT %.2f", price_value)
+                end
                 return '<div style="padding:15px;background:rgba(0,100,200,0.08);border-radius:5px;margin-bottom:15px;">' ..
                     '<h4 style="margin-top:0;">' .. translate("Editing Voucher ID") .. ' ' .. openlink_html_escape(edit_id) .. '</h4>' ..
                     '<table class="table" style="width:100%;">' ..
                     '<tr><td><b>' .. translate("Code") .. ':</b></td><td style="font-family:monospace;">' .. openlink_html_escape(v.code or "") .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Name") .. ':</b></td><td>' .. openlink_html_escape(v.name or "") .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Current Price") .. ':</b></td><td>' .. openlink_html_escape(price_text) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Duration") .. ':</b></td><td>' .. dur .. ' minutes (' .. string.format("%.1f", dur/1440) .. ' days)</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Data Limit") .. ':</b></td><td>' .. (dl == 0 and translate("Unlimited") or (dl .. " MB")) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Upload Limit") .. ':</b></td><td>' .. (ul == 0 and translate("Global / inherited") or (ul .. " kbit/s")) .. '</td></tr>' ..
@@ -1709,8 +1731,9 @@ o.datatype = "uinteger"
 set_edit_value(o, edit_downloadlimit)
 o.description = translate("Set an independent download speed for this voucher. Zero inherits the global OpenLink/openNDS policy. Applies on the next authorization; active sessions are not reconfigured.")
 
-o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price (BDT)"))
 o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
 set_edit_value(o, edit_price)
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_edit_reusable", translate("Voucher Type"))
@@ -1788,10 +1811,11 @@ o.default = "0"
 o.datatype = "uinteger"
 o.description = translate("Zero inherits the global OpenLink/openNDS download policy.")
 
-o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"
 o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_single_reusable", translate("Voucher Type"))
 transient_control(o)
@@ -1835,9 +1859,10 @@ o = s:taboption("vouchers_mgmt", Value, "action_downloadlimit", translate("Downl
 transient_control(o)
 o.default = "0"; o.datatype = "uinteger"
 o.description = translate("Applied to every voucher in this batch. Zero inherits the global download policy.")
-o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"; o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT). This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_reusable", translate("Voucher Type"))
 transient_control(o)
