@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -165,5 +166,53 @@ func TestVoucherAuditRejectsCorruptLedger(t *testing.T) {
 	}
 	if _, err := readVoucherAudit(10); err == nil {
 		t.Fatal("corrupt audit ledger unexpectedly accepted")
+	}
+}
+
+func TestVoucherBDTPriceAllowsAtMostTwoDecimalPlaces(t *testing.T) {
+	valid := []float64{0, 1, 1.2, 1.23, 999999.99}
+	for _, price := range valid {
+		if err := validateVoucherBDTPrice(price); err != nil {
+			t.Errorf("valid BDT price %v rejected: %v", price, err)
+		}
+	}
+	invalid := []float64{-0.01, 1.234, math.NaN(), math.Inf(1)}
+	for _, price := range invalid {
+		if err := validateVoucherBDTPrice(price); err == nil {
+			t.Errorf("invalid BDT price %v unexpectedly accepted", price)
+		}
+	}
+}
+
+func TestVoucherUpdateRollsBackWhenAuditLedgerCannotBeWritten(t *testing.T) {
+	isolateVoucherDatabase(t)
+	if _, err := addVoucherWithQuota(
+		Voucher{Code: "AUDIT-UPDATE", Name: "Original", Duration: 30, Price: 1.25},
+		newNftRuntimeWithRunner(&nftFakeRunner{}), "",
+	); err != nil {
+		t.Fatalf("create initial voucher: %v", err)
+	}
+
+	auditDirectory := filepath.Join(t.TempDir(), "not-a-file")
+	if err := os.Mkdir(auditDirectory, 0700); err != nil {
+		t.Fatalf("create audit directory: %v", err)
+	}
+	voucherAuditPath = auditDirectory
+
+	_, err := updateVoucherWithQuotaAndRates(
+		1, "AUDIT-UPDATE", "Changed", 60, 9.99, 0, 0, 0, false, nil, "",
+	)
+	if err == nil || !strings.Contains(err.Error(), "voucher audit") {
+		t.Fatalf("expected audit write error, got %v", err)
+	}
+	got, getErr := getVoucherByCode("AUDIT-UPDATE")
+	if getErr != nil {
+		t.Fatalf("get original voucher: %v", getErr)
+	}
+	if got.Name != "Original" || got.Duration != 30 || got.PriceBDT != 0 {
+		// The voucher stores Price, not a currency-specific field.
+		if got.Name != "Original" || got.Duration != 30 || got.Price != 1.25 {
+			t.Fatalf("voucher update was not rolled back: %#v", got)
+		}
 	}
 }
