@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"net/http/httptest"
 	"testing"
 )
@@ -104,5 +106,32 @@ func TestAdminNetworkOnlyFailsClosedWhenUCIReadFails(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("failed UCI read should fail closed, got %d", rec.Code)
+	}
+}
+func TestReadAdminGuestNetworkParsesLiveUCISettings(t *testing.T) {
+	dir := t.TempDir()
+	uciPath := filepath.Join(dir, "uci")
+	script := `#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "show" ] && [ "$3" = "openlink" ]; then
+	cat <<'EOF'
+openlink.settings='settings'
+openlink.settings.portal_ip='192.168.254.1'
+openlink.settings.netmask='255.255.255.0'
+EOF
+	exit 0
+fi
+exit 1
+`
+	if err := os.WriteFile(uciPath, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	portalIP, netmask, err := readAdminGuestNetwork()
+	if err != nil {
+		t.Fatalf("read guest network from UCI: %v", err)
+	}
+	if portalIP != "192.168.254.1" || netmask != "255.255.255.0" {
+		t.Fatalf("unexpected guest network values: ip=%q mask=%q", portalIP, netmask)
 	}
 }
