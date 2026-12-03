@@ -42,7 +42,7 @@ func TestAdminSettingsDoesNotExposeCredentials(t *testing.T) {
 	}
 
 	if result["brand_name"] != "OpenLink" ||
-		result["currency_symbol"] != "$" ||
+		result["currency_symbol"] != "BDT " ||
 		result["active_theme"] != "default" {
 		t.Fatal("frontend settings were not returned correctly")
 	}
