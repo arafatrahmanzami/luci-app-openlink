@@ -68,6 +68,25 @@ func TestRenderPortalThemeFreeTrialVisibility(t *testing.T) {
 	}
 }
 
+func TestRenderPortalThemeLoadsCopyHelperOnlyWhenProviderDetailsExist(t *testing.T) {
+	template := []byte("<html><body>{{PROVIDER_INFO}}</body></html>")
+
+	withDetails := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		ProviderInfoHTML: "<section id=\"providerInfo\">Public provider details</section>",
+	})
+	if !strings.Contains(withDetails, `src="/provider-copy.js" defer`) {
+		t.Fatalf("provider copy helper was not loaded: %s", withDetails)
+	}
+	if got := strings.Count(withDetails, "provider-copy.js"); got != 1 {
+		t.Fatalf("copy helper included %d times, want 1", got)
+	}
+
+	withoutDetails := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
+	if strings.Contains(withoutDetails, "provider-copy.js") {
+		t.Fatalf("copy helper should not load when provider details are hidden: %s", withoutDetails)
+	}
+}
+
 func TestRenderPortalThemeEscapesBusinessProfile(t *testing.T) {
 	template := []byte("{{BUSINESS_NAME}}|{{BUSINESS_TAGLINE}}|{{BUSINESS_ADDRESS}}|{{BUSINESS_HOURS}}|{{BUSINESS_SERVICES}}")
 	settings := portalDisplaySettings{

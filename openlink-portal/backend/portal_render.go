@@ -45,6 +45,10 @@ func renderPortalThemeWithSettings(
 	}
 	page = strings.ReplaceAll(page, "{{PROVIDER_PASS_DISPLAY}}", providerPassDisplay)
 	page = strings.ReplaceAll(page, "{{PROVIDER_INFO}}", settings.ProviderInfoHTML)
+	// Provider values are escaped server-side; this helper only handles user-initiated copy clicks.
+	if settings.ProviderInfoHTML != "" && strings.Contains(page, "</body>") {
+		page = strings.Replace(page, "</body>", `<script src="/provider-copy.js" defer></script></body>`, 1)
+	}
 
 	businessName := strings.TrimSpace(settings.BusinessName)
 	if businessName == "" {

@@ -101,6 +101,24 @@ func validPositivePortalInteger(value string, maximum int64) bool {
 	return err == nil && number > 0 && number <= maximum
 }
 
+func renderProviderCopyRow(label, value string, multiline bool) string {
+	safeLabel := html.EscapeString(label)
+	safeValue := html.EscapeString(value)
+
+	valueStyle := "min-width:0;flex:1 1 180px;overflow-wrap:anywhere;"
+	if multiline {
+		valueStyle += "white-space:pre-wrap;"
+	}
+
+	return "<div class=\"openlink-copy-row\" style=\"display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0;\">" +
+		"<div style=\"" + valueStyle + "\"><strong>" + safeLabel + ":</strong> " + safeValue + "</div>" +
+		"<button type=\"button\" data-openlink-copy=\"1\" data-copy-value=\"" + safeValue +
+		"\" aria-label=\"Copy " + safeLabel +
+		"\" style=\"flex:0 0 auto;padding:6px 12px;border:1px solid #9aa4b2;border-radius:8px;background:#f4f6f8;color:#17212f;font:inherit;font-size:.9rem;font-weight:650;cursor:pointer;\">Copy / কপি</button>" +
+		"<span data-openlink-copy-status role=\"status\" aria-live=\"polite\" style=\"min-width:1px;font-size:.85rem;color:#18794e;\"></span>" +
+		"</div>"
+}
+
 func renderProviderInfoHTML(values map[string]string) string {
 	var sections []string
 
@@ -122,14 +140,12 @@ func renderProviderInfoHTML(values map[string]string) string {
 			if value == "" {
 				continue
 			}
-			rows = append(rows,
-				`<p style="margin:5px 0;"><strong>`+html.EscapeString(field.label)+
-					`:</strong> `+html.EscapeString(value)+`</p>`)
+			rows = append(rows, renderProviderCopyRow(field.label, value, false))
 		}
 		if len(rows) > 0 {
 			sections = append(sections,
-				`<div><h3 style="margin:0 0 8px;">Provider Information</h3>`+
-					strings.Join(rows, "")+`</div>`)
+				"<div><h3 style=\"margin:0 0 8px;\">Provider Information</h3>"+
+					strings.Join(rows, "")+"</div>")
 		}
 	}
 
@@ -148,31 +164,28 @@ func renderProviderInfoHTML(values map[string]string) string {
 			if value == "" {
 				continue
 			}
-			rows = append(rows,
-				`<p style="margin:5px 0;"><strong>`+html.EscapeString(field.label)+
-					`:</strong> `+html.EscapeString(value)+`</p>`)
+			rows = append(rows, renderProviderCopyRow(field.label, value, false))
 		}
 
 		instructions := strings.TrimSpace(values["provider_payment_instructions"])
 		if instructions != "" {
 			rows = append(rows,
-				`<div style="margin-top:8px;"><strong>Payment Instructions</strong>`+
-					`<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;">`+
-					html.EscapeString(instructions)+`</div></div>`)
+				"<div style=\"margin-top:8px;\"><strong>Payment Instructions</strong>"+
+					renderProviderCopyRow("Payment Instructions", instructions, true)+"</div>")
 		}
 
 		if len(rows) > 0 {
 			sections = append(sections,
-				`<div style="margin-top:14px;"><h3 style="margin:0 0 8px;">Manual Payment Details</h3>`+
-					strings.Join(rows, "")+`</div>`)
+				"<div style=\"margin-top:14px;\"><h3 style=\"margin:0 0 8px;\">Manual Payment Details</h3>"+
+					strings.Join(rows, "")+"</div>")
 		}
 	}
 
 	if len(sections) == 0 {
 		return ""
 	}
-	return `<section id="providerInfo" style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(128,128,128,.35);text-align:left;">` +
-		strings.Join(sections, "") + `</section>`
+	return "<section id=\"providerInfo\" style=\"margin-top:18px;padding:14px;border:1px solid rgba(128,128,128,.35);border-radius:12px;text-align:left;overflow-wrap:anywhere;\">" +
+		strings.Join(sections, "") + "</section>"
 }
 
 // renderBusinessServicesHTML renders one escaped list item for each non-empty

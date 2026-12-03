@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=23
+PKG_RELEASE:=24
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
@@ -96,6 +96,7 @@ define Package/openlink-portal/install
 	# The old standalone NoDogSplash root page/splash files are not part of this package.
 	$(INSTALL_DIR) $(1)/www/voucher/themes
 	$(CP) ./files/themes/*.html $(1)/www/voucher/themes/
+	$(INSTALL_DATA) ./files/provider-copy.js $(1)/www/voucher/provider-copy.js
 
 	# Background audio is optional. Do not fail package builds when no licensed
 	# audio asset is supplied; the current source intentionally ships no MP3.
