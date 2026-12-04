@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-Current branch checkpoint: `e0bc478b76cf1d046273327557c3e91cfbbe5126`. Package revisions are backend r32, LuCI r38 and meta r15. Source validation run `47377416471` passed. The X-WRT 26.10 APK build run `47377416573` was still in pinned feed/host-tool preparation at the last check; no r32/r38/r15 artifact is confirmed. The last inspected r31/r37/r14 artifact `15847289934` is preserved but superseded. Public CI packages are unsigned, and no router installation or runtime certification has been performed.
+Current next candidate revisions: backend r33, LuCI r39 and meta r16. Baseline r32/r38/r15 source validation run `47377416471` and APK build run `47377416573` passed; artifact `15862597635` is preserved as unsigned baseline. The new payment-authoritative-status and Provider Pass history append changes still need their own CI run and package build. Public CI packages are unsigned, and no router installation or runtime certification has been performed.
 
 - Free Trial Save latency/prolonged CPU and duration/re-prompt behavior remain open pending timestamped MIR3 measurements.
 - Duplicate firewall/UCI/nftables entries remain open pending comparison of UCI sections with active fw4/nftables state.
@@ -10,8 +10,8 @@ Current branch checkpoint: `e0bc478b76cf1d046273327557c3e91cfbbe5126`. Package r
 - The optional separate management-only HTTPS listener is implemented but disabled by default and configured manually through UCI (there is no LuCI configuration form yet). When enabled, HTTP admin routes are blocked while FAS/portal HTTP continues. Certificate lifecycle, trusted administrator clients and MIR3 runtime behavior still require acceptance; when the listener is disabled, the existing HTTP management exposure remains.
 - Portal hostname and provider Copy controls are implemented in source, but require DNS/mobile-captive-assistant and real-browser validation.
 - Data quota exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or a portal re-prompt.
-- A provider-neutral order foundation now exists (integer BDT minor units, idempotency/replay checks and guarded state transitions), but no provider adapter is registered, no credentials or public HTTPS callback listener are configured, and there is no provider-authoritative reconciliation or automatic voucher fulfillment.
-- The current r32/r38/r15 package set is still undergoing CI build/inspection and has no trusted release signature. The r31/r37/r14 artifact is only a previous unsigned baseline. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
+- The provider-neutral order layer now requires authenticated callback verification plus a separate server-to-server authoritative transaction-status query before state changes. No adapter is registered, no credentials or public HTTPS callback listener are configured, and no checkout or automatic voucher fulfillment is enabled.
+- The next r33/r39/r16 source/package set is awaiting fresh CI and has no trusted release signature. The r32/r38/r15 artifact is only an earlier unsigned baseline. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
 
 See docs/IMPLEMENTATION-STATUS-2026-12-04.md and docs/RELEASE_CHECKLIST.md for the current source/CI state and exact remaining gates. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
 

@@ -1,8 +1,8 @@
 # MIR3 candidate package audit and recovery runbook — current checkpoint 2026-12-04
 
-> **STATUS: source validation for r32/r38/r15 passed. The matching X-WRT 26.10 APK build is still running. No r32/r38/r15 package artifact or hashes are confirmed. All CI packages are unsigned. The live MIR3 router is untouched and installation is not authorized.**
+> **STATUS: source validation and X-WRT 26.10 APK build for r32/r38/r15 both passed. Artifact 15862597635 is unsigned experimental output. The next r33/r39/r16 source update awaits its own CI. The live MIR3 router is untouched and installation is not authorized.**
 
-> The last complete, independently inspected APK baseline is r31/r37/r14, artifact 15847289934. It is unsigned and superseded as source contents advance. Do not use an older artifact to certify later source.
+> The last complete, independently inspected APK baseline is r32/r38/r15, artifact 15862597635 (3,324,113 bytes; bundle SHA-256 3d5835ecc0689cda74f53090e0c702442a2078713756474113d2c937b0f72b33). It is unsigned and superseded as source contents advance. Do not use this artifact to certify r33/r39/r16.
 
 > This runbook is an inventory/recovery gate, not permission to modify a router. No package transfer/install, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized here. A separate explicit approval is required for one exact transaction.
 
@@ -10,12 +10,10 @@
 
 - Repository: arafatrahmanzami/luci-app-openlink
 - Branch: release-candidate/mipsle-20261129
-- Last branch commit checked: e0bc478b76cf1d046273327557c3e91cfbbe5126
-- PR #1: draft/open, base main, unmerged. Keep main unchanged.
-- Package revisions on that branch commit: backend r32, LuCI r38, convenience meta r15.
-- Source validation run 47377416471: passed (Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade, Lua 5.1 syntax, LuCI transaction tests, tracked JSON, MIPSLE smoke build).
-- Focused X-WRT 26.10 APK build run 47377416573: still in progress at last verification. SDK download and target/ABI checks passed; pinned feed/host-tool preparation was active. There is no artifact for r32/r38/r15 yet.
-- Last built/inspected baseline: backend r31, LuCI r37, meta r14; artifact 15847289934, 3,319,642 bytes, bundle SHA-256 7fb6b157954a6e31b42209cc9e664191cae912c463eac8c1d72c5a103b7d895d. This artifact is unsigned and does not certify r32/r38/r15.
+- Baseline source commit: e0bc478b76cf1d046273327557c3e91cfbbe5126; PR #1 remains draft/open/unmerged; main untouched.
+- Source validation run 47377416471 and focused X-WRT APK build run 47377416573 both passed.
+- Built package set: backend r32, LuCI r38, meta r15. Artifact 15862597635, 3,324,113 bytes, bundle SHA-256 3d5835ecc0689cda74f53090e0c702442a2078713756474113d2c937b0f72b33.
+- Next source/package candidate: backend r33, LuCI r39, meta r16. It adds provider-authoritative payment status lookup and Provider Pass history append recovery; current-head source validation/build are pending.
 
 The build target is X-WRT 26.10 ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl and APK packaging. Do not use IPK tooling for this build or substitute a different ABI. Public CI packages are unsigned.
 
@@ -24,7 +22,7 @@ The build target is X-WRT 26.10 ramips/mt7620, mipsel_24kc, MIPSLE soft-float, m
 1. **Keep recovery material intact.** Preserve the two existing off-device archives, old rollback packages, historical CI artifacts, diagnostics and signing material. Do not overwrite, clean or repackage them.
 2. **Private credential backup.** The configuration archive does not include /etc/openlink/credential.key. Before a future transaction, make a separate read-only copy of this key into private PVE storage; directory mode 0700, file mode 0600. Compare hashes privately without printing or sharing the key or its hash.
 3. **Fresh read-only inventory.** Collect current board/release/source, kernel, target/profile, architecture priority, libc, APK version/variant, installed OpenLink/OpenNDS/dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs space. Do not infer current state from November 30 output.
-4. **Complete the matching package build.** Require all three r32/r38/r15 APKs, archive integrity, APK 3.0.2-r5 compatibility-reader success, metadata/dependency floor checks, MIPS soft-float ELF bounds, payload manifests and checksums.
+4. **Complete the matching package build.** Require all three r33/r39/r16 APKs, archive integrity, APK 3.0.2-r5 compatibility-reader success, metadata/dependency floor checks, MIPS soft-float ELF bounds, payload manifests and checksums.
 5. **PVE signing and host verification.** Sign separate copies of the exact current APKs with the firmware-matched key. Verify those exact copies with normal host verification. Preserve unsigned originals.
 6. **Router trust verification.** Transfer only the newly verified signed copies after all earlier gates; verify each exact file on the router with its normal trusted-key store. Never use an untrusted-verification override.
 7. **Rollback verification.** Recheck the existing backend r19 and LuCI r23 rollback package hashes, metadata and signatures; preserve them.

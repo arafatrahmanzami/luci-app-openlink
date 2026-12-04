@@ -57,11 +57,11 @@ There is no automatic off-router replication or retention/pruning policy for the
 
 The payment order foundation is not a live payment integration. The provider adapter registry is empty by default, the callback route is not mounted on the captive HTTP listener, there is no dedicated public webhook listener, no customer checkout, and no automatic voucher fulfillment. Manual provider contact/payment details are display-only.
 
-Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. Future adapters must authenticate signed callbacks and obtain provider-authoritative server-side transaction status from the provider API, checking order ID, transaction ID, exact BDT amount and currency. Provider API outages must leave orders pending. Do not manually edit /data/payment_orders.json to force a paid state.
+Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. The adapter contract requires signed callback verification and a separate provider-authoritative status query, checking order ID, transaction ID, exact BDT amount and currency. Provider API outages leave orders pending. There is still no adapter, callback listener, checkout or fulfillment. Do not manually edit /data/payment_orders.json to force a paid state.
 
 ## Quota and session operation
 
-The current nftables quota table maps each active IPv4 client to one quota object. Lifetime voucher and access-pass caps are implemented, but daily/monthly customer quotas are not. Quota exhaustion blocks further packets; it is not a substitute for OpenNDS deauthentication or portal re-prompt. Measure those separately.
+The current nftables quota table maps each active IPv4 client to one quota object. Lifetime voucher and access-pass caps are implemented, but daily/monthly customer quotas are not. Quota exhaustion blocks further packets; it is not a substitute for OpenNDS deauthentication or portal re-prompt. See docs/QUOTA-ARCHITECTURE.md for the required multi-counter/reset/reboot design; do not expose controls until it is prototyped and tested.
 
 Voucher Duration is a maximum session duration. It is not an idle timeout. OpenNDS 11.2 exposes the authenticated idle timeout globally in the current integration; no per-voucher idle-timeout control is implemented.
 
