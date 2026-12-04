@@ -63,7 +63,7 @@ func TestVoucherAuditHashChainAndTamperDetection(t *testing.T) {
 
 func TestVoucherAuditLegacyPrefixCanBeExtended(t *testing.T) {
 	voucherAuditPath = t.TempDir() + "/history.jsonl"
-	legacy := `{"timestamp":"2026-01-01T00:00:00Z","action":"created","voucher_id":7,"after":{"duration_minutes":30}}\n`
+	legacy := `{"timestamp":"2026-01-01T00:00:00Z","action":"created","voucher_id":7,"after":{"duration_minutes":30}}` + "\n"
 	if err := os.WriteFile(voucherAuditPath, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
