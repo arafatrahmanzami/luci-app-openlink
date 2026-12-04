@@ -298,8 +298,6 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 		switch err.Error() {
 		case "duration must be greater than zero",
 			"data limit cannot be negative",
-			"voucher concurrent device limit must be between 1 and 16",
-			"single-use vouchers must have a concurrent device limit of 1",
 			"price must be a finite non-negative number",
 			"price must have no more than two decimal places",
 			"voucher concurrent device limit must be between 1 and 16",
