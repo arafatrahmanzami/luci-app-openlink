@@ -88,6 +88,7 @@ func TestUpdateVoucherPreservesIdentityAndUsageHistory(t *testing.T) {
 	want.Price = 4.25
 	want.DataLimit = 900
 	want.IsReusable = true
+	want.MaxDevices = 1 // Legacy vouchers materialize the default concurrent-device policy on update.
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("updated voucher mismatch:\n got: %#v\nwant: %#v", got, want)
