@@ -130,7 +130,12 @@ func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 		Name: v.Name, PriceBDT: v.Price, DurationMinutes: v.Duration,
 		DataLimitMB: v.DataLimit, UploadKbit: v.UploadLimit,
 		DownloadKbit: v.DownloadLimit, Reusable: v.IsReusable,
-		MaxDevices: func() int { if v.MaxDevices > 0 { return v.MaxDevices }; return 1 }(),
+		MaxDevices: func() int {
+			if v.MaxDevices > 0 {
+				return v.MaxDevices
+			}
+			return 1
+		}(),
 		Used: v.IsUsed, DataUsedBytes: v.DataUsedBytes,
 		DeviceCount: len(v.DeviceHashes),
 	}
