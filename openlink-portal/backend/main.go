@@ -142,22 +142,7 @@ func main() {
 		log.Printf("HTTPS management listener started on %s", adminHTTPS.Address)
 	}
 
-	portalMux := http.NewServeMux()
-	portalMux.HandleFunc("/binauth-stage", binauthStageHandler)
-	portalMux.HandleFunc("/trial-stage", freeTrialStageHandler)
-	portalMux.HandleFunc("/provider-pass-stage", providerPassStageHandler)
-	portalMux.HandleFunc("/nds-deauth", ndsDeauthHandler)
-	portalMux.HandleFunc("/binauth-check", binauthCheckHandler)
-	portalMux.HandleFunc("/auth", authHandler)
-	portalMux.HandleFunc("/portal", fasPortalHandler)
-	if adminHTTPS.Enabled {
-		portalMux.Handle("/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "Administrator access requires HTTPS", http.StatusNotFound)
-		}))
-	} else {
-		portalMux.Handle("/admin/", adminMux)
-	}
-	portalMux.HandleFunc("/", rootHandler)
+	portalMux := newPortalMux(adminMux, adminHTTPS.Enabled)
 
 	log.Printf("Starting captive portal/FAS HTTP server on :7891, serving from %s", frontendDir)
 	server := &http.Server{
@@ -191,6 +176,26 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/", adminNetworkOnly(
 		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))),
 	))
+	return mux
+}
+
+func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/binauth-stage", binauthStageHandler)
+	mux.HandleFunc("/trial-stage", freeTrialStageHandler)
+	mux.HandleFunc("/provider-pass-stage", providerPassStageHandler)
+	mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	mux.HandleFunc("/binauth-check", binauthCheckHandler)
+	mux.HandleFunc("/auth", authHandler)
+	mux.HandleFunc("/portal", fasPortalHandler)
+	if adminHTTPSEnabled {
+		mux.Handle("/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Administrator access requires HTTPS", http.StatusNotFound)
+		}))
+	} else {
+		mux.Handle("/admin/", adminMux)
+	}
+	mux.HandleFunc("/", rootHandler)
 	return mux
 }
 
