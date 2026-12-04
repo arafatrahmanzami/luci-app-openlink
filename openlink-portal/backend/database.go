@@ -78,6 +78,31 @@ func redeemVoucher(
 	)
 }
 
+func activeVoucherDeviceCount(voucher Voucher, now time.Time) int {
+	if len(voucher.DeviceBindings) == 0 {
+		// Legacy records have no session tokens. Treat an unexpired redeemed
+		// voucher as active rather than allowing an untracked parallel session.
+		if voucher.IsUsed && !voucher.StartTime.IsZero() &&
+			(voucher.Duration <= 0 || now.Before(voucher.StartTime.Add(time.Duration(voucher.Duration)*time.Minute))) {
+			return 1
+		}
+		return 0
+	}
+	active := 0
+	seen := make(map[string]struct{}, len(voucher.DeviceBindings))
+	for _, binding := range voucher.DeviceBindings {
+		if binding.SessionToken == "" || binding.DeviceHash == "" {
+			continue
+		}
+		if _, exists := seen[binding.DeviceHash]; exists {
+			continue
+		}
+		seen[binding.DeviceHash] = struct{}{}
+		active++
+	}
+	return active
+}
+
 func redeemVoucherWithSession(
 	code, deviceHash, ip, mac, sessionToken string,
 	maxDevices int,
@@ -141,7 +166,11 @@ func redeemVoucherWithSession(
 		if !old.IsReusable {
 			return Voucher{}, errors.New("voucher is already used by another device")
 		}
-		if len(old.DeviceHashes) >= maxDevices {
+		deviceCount := len(old.DeviceHashes)
+		if sessionToken != "" {
+			deviceCount = activeVoucherDeviceCount(old, now)
+		}
+		if deviceCount >= maxDevices {
 			return Voucher{}, errors.New("voucher device limit reached")
 		}
 	}
