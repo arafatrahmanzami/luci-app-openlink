@@ -31,11 +31,34 @@ func readAdminHTTPSConfig() (adminHTTPSConfig, error) {
 	if err != nil {
 		return adminHTTPSConfig{}, err
 	}
+	if enabled := strings.TrimSpace(values["admin_https_enabled"]); enabled == "" || enabled == "0" {
+		return adminHTTPSConfigFromValues(values, nil, time.Now())
+	} else if enabled != "1" {
+		return adminHTTPSConfig{}, errors.New("admin_https_enabled must be 0 or 1")
+	}
+
+	// Bind only to the configured LAN management address, never to an
+	// arbitrary local address that could belong to the guest voucher bridge.
+	lanOutput, err := exec.Command("uci", "-q", "get", "network.lan.ipaddr").Output()
+	if err != nil {
+		return adminHTTPSConfig{}, fmt.Errorf("read trusted LAN management address: %w", err)
+	}
+	lanIP := net.ParseIP(strings.TrimSpace(string(lanOutput))).To4()
+	if lanIP == nil {
+		return adminHTTPSConfig{}, errors.New("network.lan.ipaddr must contain a valid IPv4 management address")
+	}
 	addresses, err := localInterfaceIPs()
 	if err != nil {
 		return adminHTTPSConfig{}, fmt.Errorf("inspect local interface addresses: %w", err)
 	}
-	return adminHTTPSConfigFromValues(values, addresses, time.Now())
+	var trustedLANIPs []net.IP
+	for _, address := range addresses {
+		if address.To4() != nil && address.To4().Equal(lanIP) {
+			trustedLANIPs = append(trustedLANIPs, lanIP)
+			break
+		}
+	}
+	return adminHTTPSConfigFromValues(values, trustedLANIPs, time.Now())
 }
 
 func localInterfaceIPs() ([]net.IP, error) {
@@ -96,7 +119,7 @@ func adminHTTPSConfigFromValues(values map[string]string, localIPs []net.IP, now
 		}
 	}
 	if !assigned {
-		return adminHTTPSConfig{}, errors.New("HTTPS management bind address is not assigned to a local interface")
+		return adminHTTPSConfig{}, errors.New("HTTPS management bind address is not assigned to the trusted LAN management interface")
 	}
 	if !filepath.IsAbs(certPath) || !filepath.IsAbs(keyPath) {
 		return adminHTTPSConfig{}, errors.New("HTTPS certificate and key paths must be absolute")
