@@ -153,6 +153,7 @@ func scanVoucherAuditLedger(path string, retain int) ([]voucherAuditEvent, strin
 	events := make([]voucherAuditEvent, 0, retain)
 	previousLineHash := voucherAuditZeroHash
 	lineNumber := 0
+	seenIDs := make(map[string]struct{})
 
 	for scanner.Scan() {
 		line := append([]byte(nil), scanner.Bytes()...)
