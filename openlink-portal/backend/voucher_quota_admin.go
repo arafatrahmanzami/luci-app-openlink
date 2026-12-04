@@ -17,6 +17,17 @@ var (
 )
 
 const voucherCodeGenerationAttempts = 10
+const maxVoucherConcurrentDevices = 16
+
+func validateVoucherDevicePolicy(reusable bool, maxDevices int) error {
+	if maxDevices < 1 || maxDevices > maxVoucherConcurrentDevices {
+		return fmt.Errorf("voucher concurrent device limit must be between 1 and %d", maxVoucherConcurrentDevices)
+	}
+	if !reusable && maxDevices != 1 {
+		return errors.New("single-use vouchers must have a concurrent device limit of 1")
+	}
+	return nil
+}
 
 // voucherCodeExistsLocked must only be called while dataMutex is held.
 func voucherCodeExistsLocked(code string) bool {
@@ -289,6 +300,12 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if voucher.DataLimit < 0 {
 		return Voucher{}, errors.New("data limit cannot be negative")
 	}
+	if voucher.MaxDevices == 0 {
+		voucher.MaxDevices = 1
+	}
+	if err := validateVoucherDevicePolicy(voucher.IsReusable, voucher.MaxDevices); err != nil {
+		return Voucher{}, err
+	}
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return Voucher{}, err
 	}
@@ -405,6 +422,24 @@ func updateVoucherWithQuotaAndRates(
 	runtime *nftRuntime,
 	bridge string,
 ) (Voucher, error) {
+	return updateVoucherWithQuotaRatesAndDevices(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, 0, runtime, bridge,
+	)
+}
+
+func updateVoucherWithQuotaRatesAndDevices(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
 	code = strings.TrimSpace(code)
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
@@ -443,6 +478,21 @@ func updateVoucherWithQuotaAndRates(
 	}
 
 	old := vouchersCache[index]
+	if maxDevices == 0 {
+		if !reusable {
+			maxDevices = 1
+		} else if old.MaxDevices > 0 {
+			maxDevices = old.MaxDevices
+		} else {
+			maxDevices = 1
+		}
+	}
+	if err := validateVoucherDevicePolicy(reusable, maxDevices); err != nil {
+		return Voucher{}, err
+	}
+	if maxDevices < activeVoucherDeviceCount(old, time.Now()) {
+		return Voucher{}, fmt.Errorf("%w: disconnect excess voucher devices before reducing the concurrent-device limit", errVoucherHasActiveClients)
+	}
 	updated := old
 	if code != "" {
 		updated.Code = code
@@ -456,6 +506,7 @@ func updateVoucherWithQuotaAndRates(
 	updated.UploadLimit = uploadLimit
 	updated.DownloadLimit = downloadLimit
 	updated.IsReusable = reusable
+	updated.MaxDevices = maxDevices
 
 	if old.DataLimit != updated.DataLimit {
 		if voucherHasLiveBinding(old) {

@@ -139,6 +139,58 @@ func TestRedeemVoucherReusableDeviceLimit(t *testing.T) {
 	}
 }
 
+func TestRedeemVoucherUsesConfiguredConcurrentDeviceLimit(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 31, Code: "CONFIGURED-LIMIT", Duration: 60,
+		IsReusable: true, MaxDevices: 2,
+	})
+
+	authorizeCalls := 0
+	authorize := func(Voucher) error { authorizeCalls++; return nil }
+	for i := 1; i <= 2; i++ {
+		if _, err := redeemVoucherWithSession(
+			"CONFIGURED-LIMIT", testDeviceHash(i), fmt.Sprintf("192.0.2.%d", i),
+			fmt.Sprintf("02:00:00:00:00:%02x", i), fmt.Sprintf("session-token-%d", i),
+			1, authorize,
+		); err != nil {
+			t.Fatalf("configured device %d should be allowed: %v", i, err)
+		}
+	}
+	if _, err := redeemVoucherWithSession(
+		"CONFIGURED-LIMIT", testDeviceHash(3), "192.0.2.3", "02:00:00:00:00:03",
+		"session-token-3", 1, authorize,
+	); err == nil {
+		t.Fatal("third device unexpectedly exceeded configured limit of two")
+	}
+	if authorizeCalls != 2 {
+		t.Fatalf("authorization called %d times, want 2", authorizeCalls)
+	}
+
+	dataMutex.Lock()
+	for i := range vouchersCache[0].DeviceBindings {
+		if vouchersCache[0].DeviceBindings[i].DeviceHash == testDeviceHash(1) {
+			vouchersCache[0].DeviceBindings[i].SessionToken = ""
+			vouchersCache[0].DeviceBindings[i].IP = ""
+			vouchersCache[0].DeviceBindings[i].MAC = ""
+		}
+	}
+	dataMutex.Unlock()
+	if _, err := redeemVoucherWithSession(
+		"CONFIGURED-LIMIT", testDeviceHash(4), "192.0.2.4", "02:00:00:00:00:04",
+		"session-token-4", 1, authorize,
+	); err != nil {
+		t.Fatalf("new device should use released slot: %v", err)
+	}
+	got, err := getVoucherByCode("CONFIGURED-LIMIT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxDevices != 2 || len(got.DeviceHashes) != 3 || activeVoucherDeviceCount(*got, time.Now()) != 2 {
+		t.Fatalf("configured limit or history/active state is wrong: %#v", got)
+	}
+}
+
 func TestRedeemVoucherAuthorizationFailureDoesNotConsume(t *testing.T) {
 	isolateVoucherDatabase(t)
 	addTestVoucher(t, Voucher{ID: 4, Code: "AUTH-FAIL", Duration: 60})

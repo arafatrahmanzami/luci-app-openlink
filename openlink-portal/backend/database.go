@@ -58,6 +58,7 @@ type Voucher struct {
 	DownloadLimit  int             `json:"download_limit,omitempty"`
 	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
 	IsReusable     bool            `json:"is_reusable"`
+	MaxDevices     int             `json:"max_devices,omitempty"`
 	IsUsed         bool            `json:"is_used"`
 	StartTime      time.Time       `json:"start_time,omitempty"`
 	UserIP         string          `json:"user_ip,omitempty"`
@@ -137,6 +138,14 @@ func redeemVoucherWithSession(
 
 	old := vouchersCache[index]
 	now := time.Now()
+	if old.MaxDevices > 0 {
+		if err := validateVoucherDevicePolicy(old.IsReusable, old.MaxDevices); err != nil {
+			return Voucher{}, fmt.Errorf("voucher has an invalid concurrent-device policy: %w", err)
+		}
+		maxDevices = old.MaxDevices
+	} else if maxDevices < 1 {
+		maxDevices = 1
+	}
 
 	if !old.Expiration.IsZero() && now.After(old.Expiration) {
 		return Voucher{}, errors.New("voucher has expired")
@@ -611,6 +620,10 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	updated.Price = price
 	updated.DataLimit = dataLimit
 	updated.IsReusable = reusable
+	updated.MaxDevices = old.MaxDevices
+	if updated.MaxDevices < 1 || !reusable {
+		updated.MaxDevices = 1
+	}
 
 	vouchersCache[index] = updated
 	if err := saveVouchersLocked(); err != nil {
