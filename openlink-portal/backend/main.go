@@ -128,42 +128,70 @@ func main() {
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
 
-	// Setup routes
-	http.HandleFunc("/binauth-stage", binauthStageHandler)
-	http.HandleFunc("/trial-stage", freeTrialStageHandler)
-	http.HandleFunc("/provider-pass-stage", providerPassStageHandler)
-	http.HandleFunc("/nds-deauth", ndsDeauthHandler)
-	http.HandleFunc("/binauth-check", binauthCheckHandler)
-	http.HandleFunc("/auth", authHandler)
-	http.HandleFunc("/portal", fasPortalHandler)
+	// Validate optional HTTPS management before exposing administrator routes.
+	// It is disabled by default; captive portal/FAS remain on HTTP :7891.
+	adminHTTPS, err := readAdminHTTPSConfig()
+	if err != nil {
+		log.Fatalf("Invalid OpenLink HTTPS management configuration: %v", err)
+	}
+	adminMux := newAdminMux()
+	if adminHTTPS.Enabled {
+		if err := startAdminHTTPS(adminHTTPS, adminMux); err != nil {
+			log.Fatalf("Could not start required HTTPS management listener: %v", err)
+		}
+		log.Printf("HTTPS management listener started on %s", adminHTTPS.Address)
+	}
 
-	// Administrator pages and APIs are not available from the guest voucher subnet.
-	// The listener remains shared for FAS compatibility; management transport
-	// still requires a trusted HTTPS/management-network arrangement.
-	http.Handle("/admin/login", adminNetworkOnly(http.HandlerFunc(adminLoginSecureHandler)))
-	http.Handle("/admin/add", adminNetworkOnly(authMiddleware(adminAddHandler)))
-	http.Handle("/admin/update", adminNetworkOnly(authMiddleware(adminUpdateHandler)))
-	http.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
-	http.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
-	http.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
-	http.Handle("/admin/audit/verify", adminNetworkOnly(authMiddleware(adminVoucherAuditVerifyHandler)))
-	http.Handle("/admin/audit/export", adminNetworkOnly(authMiddleware(adminVoucherAuditExportHandler)))
-	http.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
-	http.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
-	http.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
-	http.Handle("/admin/settings", adminNetworkOnly(authMiddleware(adminGetSettingsHandler)))
-	http.Handle("/admin/update-settings", adminNetworkOnly(authMiddleware(adminUpdateSettingsHandler)))
+	portalMux := http.NewServeMux()
+	portalMux.HandleFunc("/binauth-stage", binauthStageHandler)
+	portalMux.HandleFunc("/trial-stage", freeTrialStageHandler)
+	portalMux.HandleFunc("/provider-pass-stage", providerPassStageHandler)
+	portalMux.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	portalMux.HandleFunc("/binauth-check", binauthCheckHandler)
+	portalMux.HandleFunc("/auth", authHandler)
+	portalMux.HandleFunc("/portal", fasPortalHandler)
+	if adminHTTPS.Enabled {
+		portalMux.Handle("/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Administrator access requires HTTPS", http.StatusNotFound)
+		}))
+	} else {
+		portalMux.Handle("/admin/", adminMux)
+	}
+	portalMux.HandleFunc("/", rootHandler)
 
-	// Serve administrator assets only to clients outside the configured guest subnet.
-	http.Handle("/admin/", adminNetworkOnly(
-		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))),
-	))
-	http.HandleFunc("/", rootHandler)
-
-	log.Printf("Starting server on :7891, serving from %s", frontendDir)
-	if err := http.ListenAndServe(":7891", nil); err != nil {
+	log.Printf("Starting captive portal/FAS HTTP server on :7891, serving from %s", frontendDir)
+	server := &http.Server{
+		Addr: ":7891", Handler: portalMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func newAdminMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/admin/login", adminNetworkOnly(http.HandlerFunc(adminLoginSecureHandler)))
+	mux.Handle("/admin/add", adminNetworkOnly(authMiddleware(adminAddHandler)))
+	mux.Handle("/admin/update", adminNetworkOnly(authMiddleware(adminUpdateHandler)))
+	mux.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
+	mux.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
+	mux.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
+	mux.Handle("/admin/audit/verify", adminNetworkOnly(authMiddleware(adminVoucherAuditVerifyHandler)))
+	mux.Handle("/admin/audit/export", adminNetworkOnly(authMiddleware(adminVoucherAuditExportHandler)))
+	mux.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
+	mux.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
+	mux.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
+	mux.Handle("/admin/settings", adminNetworkOnly(authMiddleware(adminGetSettingsHandler)))
+	mux.Handle("/admin/update-settings", adminNetworkOnly(authMiddleware(adminUpdateSettingsHandler)))
+	mux.Handle("/admin/", adminNetworkOnly(
+		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))),
+	))
+	return mux
 }
 
 func rootHandler(w http.ResponseWriter, r *http.Request) {
