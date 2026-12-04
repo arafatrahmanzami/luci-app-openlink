@@ -62,7 +62,7 @@ func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
 	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
 		ClaimedAt: time.Now().UTC(),
 		ClaimCount: 1,
-	}, 0)
+	})
 	dataMutex.Unlock()
 	if err != nil {
 		t.Fatal(err)
