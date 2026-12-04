@@ -1,0 +1,82 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestProviderPassClaimAndRenewalAreRecordedWithoutDeviceIdentity(t *testing.T) {
+	dir := t.TempDir()
+	providerPassClaimsPath = filepath.Join(dir, "claims.json")
+	providerPassHistoryPath = filepath.Join(dir, "history.jsonl")
+	dataMutex.Lock()
+	providerPassClaimsCache = nil
+	dataMutex.Unlock()
+
+	deviceHash := strings.Repeat("a", 64)
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	authorize := func() (AccessQuotaClaim, error) {
+		return AccessQuotaClaim{}, nil
+	}
+	if err := claimProviderPassWithAccessQuota(deviceHash, "interval:1:minutes", start, authorize); err != nil {
+		t.Fatalf("initial claim: %v", err)
+	}
+	if err := claimProviderPassWithAccessQuota(deviceHash, "interval:1:minutes", start.Add(2*time.Minute), authorize); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+
+	events, err := readProviderPassHistory(20)
+	if err != nil {
+		t.Fatalf("read Provider Pass history: %v", err)
+	}
+	if len(events) != 2 || events[0].Action != "renewed" || events[1].Action != "claimed" {
+		t.Fatalf("unexpected claim history: %#v", events)
+	}
+	if events[0].ClaimNumber != 2 || events[1].ClaimNumber != 1 {
+		t.Fatalf("claim sequence numbers are incorrect: %#v", events)
+	}
+	raw, err := os.ReadFile(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), deviceHash) || strings.Contains(string(raw), "session_token") {
+		t.Fatal("Provider Pass history exposed a browser hash or session binding")
+	}
+	info, err := os.Stat(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("history permissions = %04o, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	dataMutex.Lock()
+	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
+		ClaimedAt: time.Now().UTC(),
+		ClaimCount: 1,
+	}, 0)
+	dataMutex.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history?limit=1", nil)
+	rec := httptest.NewRecorder()
+	adminProviderPassHistoryHandler(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "claimed") {
+		t.Fatalf("history response: %d %s", rec.Code, rec.Body.String())
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history?limit=201", nil)
+	badRec := httptest.NewRecorder()
+	adminProviderPassHistoryHandler(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid limit status = %d, want 400", badRec.Code)
+	}
+}
