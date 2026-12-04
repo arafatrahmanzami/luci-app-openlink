@@ -40,7 +40,7 @@
 - Confirmed deauthentication frees the corresponding slot while retaining the historical device hash.
 - Single-use vouchers are restricted to a limit of 1. Invalid values are rejected.
 - A policy reduction below the currently active distinct-device count is rejected until sessions have disconnected.
-- Current source validation passed; the current APK build is still in progress and physical MIR3 runtime acceptance remains deferred. Browser-profile IDs remain the device identity; they are not hardware-secure identifiers.
+- Baseline r31/r37/r14 source validation and package build passed; r32/r38/r15 changes are awaiting fresh CI. Physical MIR3 runtime acceptance remains deferred. Browser-profile IDs remain the device identity; they are not hardware-secure identifiers.
 
 ## Voucher audit append hardening — source change awaiting CI
 
