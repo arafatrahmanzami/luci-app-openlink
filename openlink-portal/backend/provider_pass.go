@@ -20,6 +20,7 @@ var errProviderPassAlreadyClaimed = errors.New("provider pass already claimed in
 type ProviderPassClaim struct {
 	DeviceHash string    `json:"device_hash"`
 	ClaimedAt  time.Time `json:"claimed_at"`
+	ClaimCount int       `json:"claim_count,omitempty"`
 	AccessQuotaClaim
 }
 
@@ -299,9 +300,19 @@ func claimProviderPassWithAccessQuota(
 
 	oldClaims := providerPassClaimsCache
 	updated := append([]ProviderPassClaim(nil), oldClaims...)
+	claimNumber := 1
+	if index >= 0 {
+		claimNumber = oldClaims[index].ClaimCount + 1
+		if claimNumber < 2 {
+			// Legacy claim records predate the durable renewal counter.
+			// Their first recorded renewal is therefore event number two.
+			claimNumber = 2
+		}
+	}
 	newClaim := ProviderPassClaim{
 		DeviceHash:       deviceHash,
 		ClaimedAt:        now.UTC(),
+		ClaimCount:       claimNumber,
 		AccessQuotaClaim: quota,
 	}
 
@@ -315,6 +326,24 @@ func claimProviderPassWithAccessQuota(
 	if err := saveProviderPassClaimsLocked(); err != nil {
 		providerPassClaimsCache = oldClaims
 		return fmt.Errorf("persist provider-pass claim: %w", err)
+	}
+
+	historyAction := "claimed"
+	if index >= 0 {
+		historyAction = "renewed"
+	}
+	if authorizationErr != nil {
+		if index >= 0 {
+			historyAction = "renewal_reserved"
+		} else {
+			historyAction = "claim_reserved"
+		}
+	}
+	if err := appendProviderPassHistoryLocked(historyAction, policy, newClaim); err != nil {
+		// Do not roll back a possibly authorized or reserved OpenNDS session.
+		// The durable claim remains to prevent duplicate use; surface the
+		// missing history event for operator reconciliation.
+		return fmt.Errorf("Provider Pass claim persisted but history append failed: %w", err)
 	}
 
 	if authorizationErr != nil {
