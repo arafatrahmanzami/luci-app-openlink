@@ -2,14 +2,19 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -21,9 +26,18 @@ func init() {
 	}
 }
 
+// The in-memory head avoids rescanning the complete ledger on every voucher
+// mutation. A process restart verifies the ledger once before accepting writes.
+var voucherAuditHeadMu sync.Mutex
+var voucherAuditHeadPath string
+var voucherAuditHeadHash string
+var voucherAuditHeadLoaded bool
+
+const voucherAuditSchemaVersion = 2
+const voucherAuditZeroHash = "0000000000000000000000000000000000000000000000000000000000000000"
+
 // voucherAuditSnapshot deliberately excludes voucher codes, browser hashes,
-// IP/MAC addresses, session tokens and administrator credentials. It records
-// the business-relevant values needed to understand a voucher transaction.
+// IP/MAC addresses, session tokens and administrator credentials.
 type voucherAuditSnapshot struct {
 	Name            string  `json:"name,omitempty"`
 	PriceBDT        float64 `json:"price_bdt"`
@@ -37,14 +51,64 @@ type voucherAuditSnapshot struct {
 	DeviceCount     int     `json:"device_count"`
 }
 
-// voucherAuditEvent is one append-only line. before/after snapshots make
-// edits and deletions understandable without preserving redeemable codes.
+// voucherAuditEvent is one append-only JSONL record. Hash is SHA-256 over the
+// canonical JSON encoding of the other fields in voucherAuditHashPayload.
 type voucherAuditEvent struct {
-	Timestamp time.Time             `json:"timestamp"`
-	Action    string                `json:"action"`
-	VoucherID int                   `json:"voucher_id"`
-	Before    *voucherAuditSnapshot `json:"before,omitempty"`
-	After     *voucherAuditSnapshot `json:"after,omitempty"`
+	SchemaVersion int                   `json:"schema_version,omitempty"`
+	EventID       string                `json:"event_id,omitempty"`
+	PreviousHash  string                `json:"previous_hash,omitempty"`
+	Hash          string                `json:"hash,omitempty"`
+	Timestamp     time.Time             `json:"timestamp"`
+	Action        string                `json:"action"`
+	VoucherID     int                   `json:"voucher_id"`
+	Before        *voucherAuditSnapshot `json:"before,omitempty"`
+	After         *voucherAuditSnapshot `json:"after,omitempty"`
+}
+
+type voucherAuditHashPayload struct {
+	SchemaVersion int                   `json:"schema_version"`
+	EventID       string                `json:"event_id"`
+	PreviousHash  string                `json:"previous_hash"`
+	Timestamp     time.Time             `json:"timestamp"`
+	Action        string                `json:"action"`
+	VoucherID     int                   `json:"voucher_id"`
+	Before        *voucherAuditSnapshot `json:"before,omitempty"`
+	After         *voucherAuditSnapshot `json:"after,omitempty"`
+}
+
+func voucherAuditPayload(event voucherAuditEvent) voucherAuditHashPayload {
+	return voucherAuditHashPayload{
+		SchemaVersion: event.SchemaVersion,
+		EventID: event.EventID,
+		PreviousHash: event.PreviousHash,
+		Timestamp: event.Timestamp,
+		Action: event.Action,
+		VoucherID: event.VoucherID,
+		Before: event.Before,
+		After: event.After,
+	}
+}
+
+func voucherAuditEventHash(event voucherAuditEvent) (string, error) {
+	encoded, err := json.Marshal(voucherAuditPayload(event))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func auditLineHash(line []byte) string {
+	sum := sha256.Sum256(line)
+	return hex.EncodeToString(sum[:])
+}
+
+func newVoucherAuditEventID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate voucher audit event ID: %w", err)
+	}
+	return hex.EncodeToString(raw[:]), nil
 }
 
 func validateVoucherBDTPrice(price float64) error {
@@ -60,21 +124,101 @@ func validateVoucherBDTPrice(price float64) error {
 
 func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 	return &voucherAuditSnapshot{
-		Name:            v.Name,
-		PriceBDT:        v.Price,
-		DurationMinutes: v.Duration,
-		DataLimitMB:     v.DataLimit,
-		UploadKbit:      v.UploadLimit,
-		DownloadKbit:    v.DownloadLimit,
-		Reusable:        v.IsReusable,
-		Used:            v.IsUsed,
-		DataUsedBytes:   v.DataUsedBytes,
-		DeviceCount:     len(v.DeviceHashes),
+		Name: v.Name, PriceBDT: v.Price, DurationMinutes: v.Duration,
+		DataLimitMB: v.DataLimit, UploadKbit: v.UploadLimit,
+		DownloadKbit: v.DownloadLimit, Reusable: v.IsReusable,
+		Used: v.IsUsed, DataUsedBytes: v.DataUsedBytes,
+		DeviceCount: len(v.DeviceHashes),
 	}
 }
 
-// appendVoucherAuditLocked appends and fsyncs one event. The caller must hold
-// dataMutex for writing so event ordering follows voucher database ordering.
+// scanVoucherAuditLedger verifies every v2 record and returns the hash of the
+// last complete raw line. Legacy records are accepted as an unverified prefix;
+// the first v2 record anchors itself to the SHA-256 of that exact legacy line.
+// This provides tamper evidence for new records, not retroactive integrity.
+func scanVoucherAuditLedger(path string, retain int) ([]voucherAuditEvent, string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []voucherAuditEvent{}, voucherAuditZeroHash, nil
+		}
+		return nil, "", fmt.Errorf("open voucher audit ledger: %w", err)
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	events := make([]voucherAuditEvent, 0, retain)
+	seenIDs := make(map[string]struct{})
+	previousLineHash := voucherAuditZeroHash
+	lineNumber := 0
+
+	for scanner.Scan() {
+		line := append([]byte(nil), scanner.Bytes()...)
+		lineNumber++
+		var event voucherAuditEvent
+		if err := json.Unmarshal(line, &event); err != nil {
+			return nil, "", fmt.Errorf("decode voucher audit ledger line %d: %w", lineNumber, err)
+		}
+		if event.VoucherID <= 0 || event.Timestamp.IsZero() || event.Action == "" {
+			return nil, "", fmt.Errorf("voucher audit ledger line %d is invalid", lineNumber)
+		}
+		if event.SchemaVersion != 0 {
+			if event.SchemaVersion != voucherAuditSchemaVersion ||
+				len(event.EventID) != 32 || event.PreviousHash != previousLineHash ||
+				len(event.Hash) != 64 {
+				return nil, "", fmt.Errorf("voucher audit hash-chain metadata is invalid at line %d", lineNumber)
+			}
+			if _, err := hex.DecodeString(event.EventID); err != nil {
+				return nil, "", fmt.Errorf("voucher audit event ID is invalid at line %d", lineNumber)
+			}
+			if _, err := hex.DecodeString(event.Hash); err != nil {
+				return nil, "", fmt.Errorf("voucher audit hash is invalid at line %d", lineNumber)
+			}
+			if _, duplicate := seenIDs[event.EventID]; duplicate {
+				return nil, "", fmt.Errorf("duplicate voucher audit event ID at line %d", lineNumber)
+			}
+			expected, err := voucherAuditEventHash(event)
+			if err != nil || expected != event.Hash {
+				return nil, "", fmt.Errorf("voucher audit hash verification failed at line %d", lineNumber)
+			}
+			seenIDs[event.EventID] = struct{}{}
+		}
+		if retain > 0 {
+			if len(events) < retain {
+				events = append(events, event)
+			} else {
+				copy(events, events[1:])
+				events[len(events)-1] = event
+			}
+		}
+		previousLineHash = auditLineHash(line)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, "", fmt.Errorf("read voucher audit ledger: %w", err)
+	}
+	return events, previousLineHash, nil
+}
+
+// loadVoucherAuditHead verifies the existing ledger once per process/path.
+func loadVoucherAuditHead(path string) (string, error) {
+	voucherAuditHeadMu.Lock()
+	defer voucherAuditHeadMu.Unlock()
+	if voucherAuditHeadLoaded && voucherAuditHeadPath == path {
+		return voucherAuditHeadHash, nil
+	}
+	_, head, err := scanVoucherAuditLedger(path, 0)
+	if err != nil {
+		return "", err
+	}
+	voucherAuditHeadPath = path
+	voucherAuditHeadHash = head
+	voucherAuditHeadLoaded = true
+	return head, nil
+}
+
+// appendVoucherAuditLocked appends and fsyncs one hash-chained event. The
+// caller must hold dataMutex so voucher changes and audit ordering serialize.
 func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher) error {
 	switch action {
 	case "created", "updated", "redeemed", "redemption_pending", "device_added", "quota_exhausted", "deleted":
@@ -86,10 +230,11 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 	}
 
 	event := voucherAuditEvent{
+		SchemaVersion: voucherAuditSchemaVersion,
 		Timestamp: time.Now().UTC(),
-		Action:    action,
+		Action: action,
 		VoucherID: current.ID,
-		After:     makeVoucherAuditSnapshot(current),
+		After: makeVoucherAuditSnapshot(current),
 	}
 	if previous != nil {
 		event.Before = makeVoucherAuditSnapshot(*previous)
@@ -100,13 +245,24 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 			return errors.New("voucher deletion audit requires the previous record")
 		}
 	}
-
+	eventID, err := newVoucherAuditEventID()
+	if err != nil {
+		return err
+	}
+	event.EventID = eventID
+	head, err := loadVoucherAuditHead(voucherAuditPath)
+	if err != nil {
+		return fmt.Errorf("verify existing voucher audit ledger before append: %w", err)
+	}
+	event.PreviousHash = head
+	event.Hash, err = voucherAuditEventHash(event)
+	if err != nil {
+		return fmt.Errorf("hash voucher audit event: %w", err)
+	}
 	encoded, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("encode voucher audit event: %w", err)
 	}
-	encoded = append(encoded, '\n')
-
 	if err := os.MkdirAll(filepath.Dir(voucherAuditPath), 0755); err != nil {
 		return fmt.Errorf("create voucher audit directory: %w", err)
 	}
@@ -118,7 +274,8 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 		_ = file.Close()
 		return fmt.Errorf("set voucher audit permissions: %w", err)
 	}
-	if _, err := file.Write(encoded); err != nil {
+	line := append(append([]byte(nil), encoded...), '\n')
+	if _, err := file.Write(line); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("append voucher audit event: %w", err)
 	}
@@ -129,55 +286,35 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close voucher audit ledger: %w", err)
 	}
+	voucherAuditHeadMu.Lock()
+	voucherAuditHeadPath = voucherAuditPath
+	voucherAuditHeadHash = auditLineHash(encoded)
+	voucherAuditHeadLoaded = true
+	voucherAuditHeadMu.Unlock()
 	return nil
 }
 
-// readVoucherAudit returns only the newest bounded number of records. It
-// streams the ledger and retains at most limit events in memory.
 func readVoucherAudit(limit int) ([]voucherAuditEvent, error) {
 	if limit < 1 || limit > 200 {
 		return nil, errors.New("audit limit must be between 1 and 200")
 	}
-
 	dataMutex.RLock()
 	defer dataMutex.RUnlock()
-
-	file, err := os.Open(voucherAuditPath)
+	events, _, err := scanVoucherAuditLedger(voucherAuditPath, limit)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return []voucherAuditEvent{}, nil
-		}
-		return nil, fmt.Errorf("open voucher audit ledger: %w", err)
+		return nil, err
 	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 4096), 16*1024)
-	events := make([]voucherAuditEvent, 0, limit)
-	for scanner.Scan() {
-		var event voucherAuditEvent
-		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
-			return nil, fmt.Errorf("decode voucher audit ledger: %w", err)
-		}
-		if event.VoucherID <= 0 || event.Timestamp.IsZero() || event.Action == "" {
-			return nil, errors.New("voucher audit ledger contains an invalid event")
-		}
-		if len(events) < limit {
-			events = append(events, event)
-		} else {
-			copy(events, events[1:])
-			events[len(events)-1] = event
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read voucher audit ledger: %w", err)
-	}
-
-	// Newest entries first, matching the admin history view.
 	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
 		events[i], events[j] = events[j], events[i]
 	}
 	return events, nil
+}
+
+func verifyVoucherAuditLedger() error {
+	dataMutex.RLock()
+	defer dataMutex.RUnlock()
+	_, _, err := scanVoucherAuditLedger(voucherAuditPath, 0)
+	return err
 }
 
 func adminVoucherAuditHandler(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +325,6 @@ func adminVoucherAuditHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
-
 	limit := 100
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
@@ -198,14 +334,57 @@ func adminVoucherAuditHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-
 	events, err := readVoucherAudit(limit)
 	if err != nil {
-		http.Error(w, `{"error":"Voucher history is unavailable"}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":"Voucher history integrity check failed"}`, http.StatusInternalServerError)
 		return
 	}
 	if err := json.NewEncoder(w).Encode(events); err != nil {
-		// The response writer may already have been closed by the client.
+		return
+	}
+}
+
+func adminVoucherAuditVerifyHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	if err := verifyVoucherAuditLedger(); err != nil {
+		http.Error(w, `{"status":"corrupt","error":"Audit integrity verification failed"}`, http.StatusConflict)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "verified", "integrity": "sha256-chain"})
+}
+
+func adminVoucherAuditExportHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	dataMutex.RLock()
+	defer dataMutex.RUnlock()
+	if _, _, err := scanVoucherAuditLedger(voucherAuditPath, 0); err != nil {
+		http.Error(w, "Audit integrity verification failed", http.StatusConflict)
+		return
+	}
+	file, err := os.Open(voucherAuditPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			return
+		}
+		http.Error(w, "Audit export unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Disposition", `attachment; filename="openlink-voucher-history.jsonl"`)
+	if _, err := io.Copy(w, file); err != nil {
 		return
 	}
 }

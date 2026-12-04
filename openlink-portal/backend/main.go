@@ -146,6 +146,8 @@ func main() {
 	http.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
 	http.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
 	http.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
+	http.Handle("/admin/audit/verify", adminNetworkOnly(authMiddleware(adminVoucherAuditVerifyHandler)))
+	http.Handle("/admin/audit/export", adminNetworkOnly(authMiddleware(adminVoucherAuditExportHandler)))
 	http.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
 	http.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
 	http.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
