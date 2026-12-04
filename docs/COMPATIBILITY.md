@@ -1,32 +1,27 @@
-# Current authoritative status — 2026-12-03
+ # Current authoritative status — 2026-12-04
 
-> This current checkpoint supersedes all older package revisions, CI run IDs, hashes, signatures and readiness claims in the historical matrix below. Do not reuse the older r23/r28/r4 packages or their signatures.
+> This checkpoint supersedes older package revisions, CI run IDs, hashes, signatures and readiness claims below. The old tables and reports are retained as historical evidence only; do not reuse earlier packages or signatures.
 
-## Current candidate package build
+## Current candidate and CI state
 
-- Repository: arafatrahmanzami/luci-app-openlink
-- Branch: release-candidate/mipsle-20261129
-- Source commit used by the package build: b91226e8348dbd08045cdadce7db15311ca2a2f9
-- Source validation run #656 (47152976453): success.
-- Focused X-WRT package build run #159 (47152976465): success.
-- Artifact ID: 15751965533; ZIP digest: 33031ea329b463caee4e14dd265eebf7618949d35affd23eb0547bbbe34ed239; independent ZIP test passed.
-- Inner tar SHA-256: 097bfb84389962da33690e4ece207742a76a49b70b8da217d3810238bef21a50; all entries in the manifest passed independently.
-- SDK: X-WRT 26.10 b202611201234, ramips/mt7620, mipsel_24kc, musl, GCC 15.3.0; APK 3.0.5-r4 OpenSSL packager; staged Go 1.27.4.
-- The artifact is an experimental unsigned build, not a stable release.
+- Repository: `arafatrahmanzami/luci-app-openlink`
+- Branch: `release-candidate/mipsle-20261129`
+- Code commit under validation/build: `adba2582484c8b162b6858f7da8c3a53b91d1562`
+- PR #1 remains open, draft and unmerged; base `main`.
+- Package revisions: backend `1.0-r31` (`mipsel_24kc`), LuCI `1.0-r37` (`mipsel_24kc`), meta `1.0-r14` (`noarch`).
+- Source validation run `47342566136`: passed.
+- X-WRT 26.10 ramips/mt7620 APK build run `47342566133`: still in progress; no current-head artifact or package hashes are confirmed.
+- Previous experimental artifact `15843710228` contains r30/r36/r13 and is superseded. Preserve it as historical evidence only.
+- The current build uses the pinned X-WRT 26.10 `ramips/mt7620` SDK, MIPSLE soft-float, musl and APK packaging. The public workflow does not sign packages.
 
-| Package | Version | Architecture | SHA-256 |
-|---|---|---|---|
-| openlink-portal | 1.0-r25 | mipsel_24kc | a943599168eedd324df21847102fbe45dcfae3825d02a97b9fe878be8629e60f |
-| luci-app-openlink | 1.0-r29 | mipsel_24kc | 511a0d70b89bb35e8c024b178b4498783ee888d2ddd7d9b422bca37cf39072fc |
-| luci-app-openlink-captive-portal | 1.0-r6 | noarch | 4fee381a83a6666cb70936a9ad4e600424f0ea1f628ef60d2bbc69df8f3bcfea |
+## Current package status
 
-Dependency floors: backend requires opennds >=11.2.0-r1 and the listed libc/curl/ca-bundle/nftables-json providers; LuCI requires backend >=1.0-r25; meta requires LuCI >=1.0-r29 and backend >=1.0-r25.
+The r31/r37/r14 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not populate package hashes or declare the APK set built until run `47342566133` finishes and its artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
 
-The extracted backend is ELF32 little-endian MIPS soft-float. Its file size is 8,296,692 bytes; the backend ELF report and strict segment/section bounds checks passed. Package payloads, metadata and file modes were independently inspected.
 
 ## Signing status
 
-The current r25/r29/r6 APKs are **unsigned**. The older signed r23/r28/r4 APKs are superseded; their signatures cannot be transferred to a new package. Sign separate copies of the exact current APKs on PVE using the firmware-matched signing key, verify them normally on PVE, and preserve unsigned originals. Then verify the exact signed copies on the router with its normal trusted-key store. Do not use an untrusted-verification override.
+The current r31/r37/r14 APK build has not finished, so there are no current-head APKs to sign. Public CI packages are unsigned. The older r30/r36/r13 and earlier signed artifacts are superseded; signatures cannot be transferred to a new package. After a current artifact is produced and independently inspected, sign separate copies on PVE with the firmware-matched key, verify them normally on PVE, and preserve unsigned originals. Router-side trusted-key verification must wait for the separate read-only firmware/trust-store review and explicit transaction authorization. Do not use an untrusted-verification override.
 
 ## Router, backups and transaction readiness
 
@@ -39,20 +34,20 @@ Before any package operation: refresh the device inventory, verify current rollb
 ## Outstanding production security and runtime gates
 
 - Broad ACCEPT policies in the current OpenLink zone and the explicit router service ports must be reviewed against the live OpenNDS users-to-router policy and fw4/nftables state. Do not blindly enable OpenNDS passthrough or replace rules before confirming the portal's DNS/DHCP/FAS requirements.
-- Admin routes are filtered against the configured guest subnet, but the backend still uses a shared HTTP listener on port 7891. Credentials and session cookies are not encrypted by HTTP. A separate management-only HTTPS arrangement with trusted certificates is required for untrusted networks.
+- Admin routes are filtered against the configured guest subnet. An optional separate management-only HTTPS listener is implemented but disabled by default and configured manually through UCI; the shared HTTP FAS listener remains for captive portal traffic. When the TLS listener is disabled, HTTP management exposure remains; certificate trust/lifecycle and device acceptance are still open.
 - Voucher/device binding, Trial/Provider Pass duration and quota lifecycle, save latency/CPU, duplicate firewall idempotency, dashboard counts, mobile themes, guest isolation, reboot recovery and 128 MB MIR3 resource measurements require controlled live tests.
-- Payment fields are manual provider information only; no verified payment callbacks or automatic voucher issuance exist.
+- Manual provider details remain display-only. A provider-neutral order foundation exists, but no provider adapter, credentials, public HTTPS callback listener, provider-authoritative reconciliation, customer checkout or automatic voucher fulfillment is enabled.
 - Browser-profile identity is not hardware-secure. Quota exhaustion can block traffic without guaranteeing immediate OpenNDS deauthentication/re-prompt.
 
-See docs/STATUS-2026-12-03.md for the full acceptance matrix and next gates.
+See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md and docs/MIR3-UPGRADE-RECOVERY.md for the current acceptance matrix and next gates.
 
 ---
 
 ## Historical compatibility and verification matrix
 
-# Current authoritative status — 2026-12-03
+# Historical checkpoint — 2026-12-03 (superseded)
 
-> **This section supersedes older candidate-version, CI-status and installation-readiness statements in the chronological audit below.** Historical artifacts and router checkpoints are retained for traceability; do not reuse old package paths, hashes, or commands as current instructions.
+> This dated section is retained for traceability. It is not the current package, CI or installation-readiness checkpoint. Historical artifacts and router checkpoints are retained for traceability; do not reuse old package paths, hashes, or commands as current instructions.
 
 ## Current source and build
 

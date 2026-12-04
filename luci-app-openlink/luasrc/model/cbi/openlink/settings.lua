@@ -264,7 +264,6 @@ if luci.http.formvalue("do_update_voucher") == "1" then
         local download_limit_text = luci.http.formvalue("v_download_limit") or ""
         local price = luci.http.formvalue("v_price") or ""
         local reusable = luci.http.formvalue("v_reusable") or ""
-        local max_devices_text = luci.http.formvalue("v_max_devices") or "1"
 
         local unit_factors = {
             minutes = 1,
@@ -318,19 +317,13 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("invalid reusable setting")
             return
         end
-        local max_devices = tonumber(max_devices_text)
-        if not max_devices_text:match("^%d+$") or not max_devices or max_devices < 1 or max_devices > 16 or
-            (reusable == "0" and max_devices ~= 1) then
-            reject_update("concurrent device limit must be 1-16; single-use vouchers must use 1")
-            return
-        end
 
         local cmd = "/usr/libexec/openlink-voucher edit " ..
             util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
             util.shellquote(name) .. " " .. util.shellquote(dur) .. " " ..
             util.shellquote(dl) .. " " .. util.shellquote(price) .. " " ..
             util.shellquote(reusable) .. " " .. util.shellquote(upload_limit_text) .. " " ..
-            util.shellquote(download_limit_text) .. " " .. util.shellquote(max_devices_text) .. " 2>&1"
+            util.shellquote(download_limit_text) .. " 2>&1"
 
         local output = luci.sys.exec(cmd ..
             "; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\"") or ""
@@ -407,7 +400,6 @@ if luci.http.formvalue("do_create_voucher") == "1" then
     local download_limit_text = luci.http.formvalue("s_download_limit") or "0"
     local price = luci.http.formvalue("s_price") or ""
     local reusable = luci.http.formvalue("s_reusable") or ""
-    local max_devices_text = luci.http.formvalue("s_max_devices") or "1"
 
     if #code > 64 or code:find("[%c]") then
         reject("custom code must be at most 64 characters and contain no control characters")
@@ -450,16 +442,11 @@ if luci.http.formvalue("do_create_voucher") == "1" then
         reject("invalid voucher type")
         return
     end
-    local max_devices = openlink_parse_uint(max_devices_text, 1, 16)
-    if not max_devices or (reusable == "0" and max_devices ~= 1) then
-        reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
-        return
-    end
 
     local ok, output = openlink_run_voucher_helper(
         "create-one", code, name, tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
+        tostring(upload_limit), tostring(download_limit)
     )
 
     openlink_redirect_notice(
@@ -486,7 +473,6 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
     local download_limit_text = luci.http.formvalue("c_download_limit") or "0"
     local price = luci.http.formvalue("c_price") or "0"
     local reusable = luci.http.formvalue("c_reusable") or "0"
-    local max_devices_text = luci.http.formvalue("c_max_devices") or "1"
 
     if not count then
         reject("batch size must be between 1 and 100")
@@ -522,16 +508,11 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
         reject("invalid voucher type")
         return
     end
-    local max_devices = openlink_parse_uint(max_devices_text, 1, 16)
-    if not max_devices or (reusable == "0" and max_devices ~= 1) then
-        reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
-        return
-    end
 
     local ok, output = openlink_run_voucher_helper(
         "create", tostring(count), tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
+        tostring(upload_limit), tostring(download_limit)
     )
 
     openlink_redirect_notice(
@@ -563,7 +544,6 @@ local edit_reusable = "0"
 local edit_datalimit = "0"
 local edit_uploadlimit = "0"
 local edit_downloadlimit = "0"
-local edit_maxdevices = "1"
 
 if edit_id ~= "" then
     local vouchers = openlink_voucher_snapshot()
@@ -577,7 +557,6 @@ if edit_id ~= "" then
             edit_datalimit = tostring(v.data_limit or 0)
             edit_uploadlimit = tostring(v.upload_limit or 0)
             edit_downloadlimit = tostring(v.download_limit or 0)
-            edit_maxdevices = tostring(v.max_devices or 1)
             break
         end
     end
@@ -1315,16 +1294,13 @@ o.cfgvalue = function()
             var downloadLimit = editField('action_edit_downloadlimit');
             var price = editField('action_edit_price');
             var reusable = editField('action_edit_reusable');
-            var maxDevices = editField('action_edit_max_devices');
 
             if (!/^[1-9][0-9]*$/.test(duration) ||
                 !/^[0-9]+$/.test(dataLimit) ||
                 !/^[0-9]{1,10}$/.test(uploadLimit) || Number(uploadLimit) > 2147483647 ||
                 !/^[0-9]{1,10}$/.test(downloadLimit) || Number(downloadLimit) > 2147483647 ||
                 !/^(0|[0-9]+)(\.[0-9]{1,2})?$/.test(price) ||
-                !/^[01]$/.test(reusable) ||
-                !/^(?:[1-9]|1[0-6])$/.test(maxDevices) ||
-                (reusable === "0" && maxDevices !== "1"))
+                !/^[01]$/.test(reusable))
                 throw new Error('Please enter valid voucher values');
 
             submitOpenLinkAction({
@@ -1338,8 +1314,7 @@ o.cfgvalue = function()
                 v_upload_limit: uploadLimit,
                 v_download_limit: downloadLimit,
                 v_price: price,
-                v_reusable: reusable,
-                v_max_devices: maxDevices
+                v_reusable: reusable
             });
         } catch (e) {
             alert('Voucher update not submitted: ' + e.message);
@@ -1358,7 +1333,6 @@ o.cfgvalue = function()
         var downloadLimit = g('action_single_downloadlimit');
         var price = g('action_single_price');
         var reusable = g('action_single_reusable');
-        var maxDevices = g('action_single_max_devices');
 
         if (!/^[1-9][0-9]*$/.test(duration)) {
             alert('Enter a valid positive duration.');
@@ -1381,10 +1355,6 @@ o.cfgvalue = function()
             alert('Select a valid voucher type.');
             return;
         }
-        if (!/^(?:[1-9]|1[0-6])$/.test(maxDevices) || (reusable === '0' && maxDevices !== '1')) {
-            alert('Use a concurrent device limit from 1 to 16; single-use vouchers must use 1.');
-            return;
-        }
 
         submitOpenLinkAction({
             do_create_voucher: '1',
@@ -1396,8 +1366,7 @@ o.cfgvalue = function()
             s_upload_limit: uploadLimit,
             s_download_limit: downloadLimit,
             s_price: price,
-            s_reusable: reusable,
-            s_max_devices: maxDevices
+            s_reusable: reusable
         });
     }
 
@@ -1415,8 +1384,7 @@ o.cfgvalue = function()
             c_upload_limit: g('c_upload_limit') || g('cbid.openlink.settings.action_uploadlimit') || '0',
             c_download_limit: g('c_download_limit') || g('cbid.openlink.settings.action_downloadlimit') || '0',
             c_price: g('c_price') || g('cbid.openlink.settings.action_price') || '0',
-            c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0',
-            c_max_devices: g('c_max_devices') || g('cbid.openlink.settings.action_max_devices') || '1'
+            c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0'
         });
     }
     function getDurationStr(mins) {
@@ -1885,11 +1853,6 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 set_edit_value(o, edit_reusable)
 
-o = s:taboption("vouchers_mgmt", Value, "action_edit_max_devices", translate("Concurrent Device Limit (1-16)"))
-o.datatype = "range(1, 16)"
-set_edit_value(o, edit_maxdevices)
-o.description = translate("For reusable vouchers, this is the maximum number of distinct browser identities allowed online simultaneously. Confirmed deauthentication releases a slot. Single-use vouchers must use 1.")
-
 o = s:taboption("vouchers_mgmt", DummyValue, "_edit_btn", translate("Update Voucher"))
 o.rawhtml = true
 o.cfgvalue = function()
@@ -1972,12 +1935,6 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
 
-o = s:taboption("vouchers_mgmt", Value, "action_single_max_devices", translate("Concurrent Device Limit (1-16)"))
-transient_control(o)
-o.default = "1"
-o.datatype = "range(1, 16)"
-o.description = translate("For reusable vouchers, set the maximum number of distinct browser identities allowed online simultaneously. Single-use vouchers must use 1.")
-
 o = s:taboption("vouchers_mgmt", DummyValue, "_create_one_btn", translate("Create One Voucher"))
 o.rawhtml = true
 o.cfgvalue = function()
@@ -2025,12 +1982,6 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
 o.description = translate("Applies to all vouchers in this batch.")
-
-o = s:taboption("vouchers_mgmt", Value, "action_max_devices", translate("Concurrent Device Limit per Voucher (1-16)"))
-transient_control(o)
-o.default = "1"
-o.datatype = "range(1, 16)"
-o.description = translate("Applied to each reusable voucher in this batch. Single-use vouchers must use 1.")
 
 o = s:taboption("vouchers_mgmt", DummyValue, "_create_btn", translate("Create Vouchers"))
 o.rawhtml = true

@@ -5,10 +5,10 @@
 - Repository: arafatrahmanzami/luci-app-openlink
 - Branch: release-candidate/mipsle-20261129
 - PR #1 remains open, draft, unmerged; main is untouched.
-- Source checkpoint before the latest TLS-routing regression-test commit: `a66af4f937363cbce52d720dd1a6c0aee237d4ce`. The routing regression test was then added in `fb8ea8cf9c0821194ca79d6377f7326642ec6056`.
-- Latest verified CI checkpoint before the configurable-device-policy change: `44902b600c06fed31590c55a6482e87feeabbc1e`.
-- At that checkpoint, source validation run `47336255160` and X-WRT 26.10 APK build run `47336255054` both passed. Artifact `15843710228` contains backend r30, LuCI r36 and meta r13 APKs, unsigned and experimental; it is retained for comparison only.
-- Current package revisions after this source change: backend 1.0-r31, LuCI 1.0-r37, convenience meta-package 1.0-r14. These require fresh CI before approval.
+- Current code checkpoint: `adba2582484c8b162b6858f7da8c3a53b91d1562`.
+- Source validation run `47342566136` passed on this exact commit, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke build.
+- X-WRT 26.10 APK build run `47342566133` is still in progress for this exact commit. No current-head artifact or package hashes are confirmed yet.
+- Current package revisions: backend 1.0-r31, LuCI 1.0-r37, convenience meta-package 1.0-r14. Artifact `15843710228` for r30/r36/r13 is retained as superseded historical evidence only.
 
 ## Functional source changes made in this pass
 
@@ -22,16 +22,15 @@
 
 - Commit `44902b600c06fed31590c55a6482e87feeabbc1e` passed source validation run `47336255160`: Go tests/vet, govulncheck, shell syntax, BinAuth reason tests, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke build.
 - The same commit passed X-WRT 26.10 APK build run `47336255054`: all three APKs were produced, extracted with the firmware-era APK 3.0.2-r5 compatibility reader, metadata/dependency revisions checked against package Makefiles, MIPS soft-float ELF inspected, and package/payload checksums verified. Artifact `15843710228` is retained but superseded by r31/r37/r14.
-- The configurable concurrent-device-policy change has not yet completed its own source-validation or APK build. Do not install r31/r37/r14 until both current-head workflows pass.
+- The configurable concurrent-device-policy change passed the current-head source-validation run. Do not install r31/r37/r14 until the current-head APK build, signing/trust, exact firmware/ABI review and MIR3 acceptance gates are completed.
 - Public CI APKs are unsigned. A trusted package-signing and device package-trust procedure is still required before installation.
 
 ## Still outstanding in source
 
-- Daily/monthly customer quotas with simultaneous enforcement alongside lifetime limits, explicit timezone/reset boundaries, durable accounting, and verified OpenNDS deauthentication/re-prompt recovery.
-- Per-voucher idle-timeout enforcement. OpenNDS idle timeout is global in the current integration; adding a stored field or polling loop would not be a valid implementation.
-- Per-voucher configurable concurrent-device limits. The active-slot accounting correction is in place, but the production limit is still fixed at one.
-- Payment provider adapters, provider-authoritative transaction verification, public HTTPS callback listener, customer checkout, order reconciliation, and idempotent voucher fulfillment. These can be completed after provider API contracts and credentials are supplied; do not represent the current foundation as live payment processing.
-- Audit off-router replication, retention controls, backup/restore, and operator recovery for disk-full or partial-write conditions.
+- Daily/monthly customer quotas with simultaneous enforcement alongside lifetime limits, explicit timezone/reset boundaries, durable restart recovery, and verified OpenNDS deauthentication/re-prompt behavior. Do not add fields without an enforcement/reset architecture.
+- Per-voucher idle-timeout enforcement. The current OpenNDS 11.2 integration exposes a global authenticated idle timeout, not a documented per-client idle override. Existing voucher Duration controls maximum session duration, not idle timeout. No fake field or polling workaround is shipped.
+- Payment provider adapters, provider-authoritative status reconciliation, public HTTPS callback listener, customer checkout, a server-owned plan catalogue and idempotent voucher fulfillment. Provider API contracts and credentials are intentionally deferred; do not represent the current foundation as live payment processing.
+- Audit append partial-write/trailing-newline recovery, off-router replication, backup/restore and a documented operator recovery procedure. The current append path still needs hardening and external replication is not configured.
 - Complete runbook, privacy/retention notice, support and incident handling documentation.
 
 ## Current source implementation — configurable concurrent devices
@@ -41,7 +40,7 @@
 - Confirmed deauthentication frees the corresponding slot while retaining the historical device hash.
 - Single-use vouchers are restricted to a limit of 1. Invalid values are rejected.
 - A policy reduction below the currently active distinct-device count is rejected until sessions have disconnected.
-- This is source implementation only pending fresh CI and physical MIR3 runtime acceptance. Browser-profile IDs remain the device identity; they are not hardware-secure identifiers.
+- Current source validation passed; the current APK build is still in progress and physical MIR3 runtime acceptance remains deferred. Browser-profile IDs remain the device identity; they are not hardware-secure identifiers.
 
 ## Deferred external acceptance
 

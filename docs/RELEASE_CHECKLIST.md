@@ -1,19 +1,18 @@
 # OpenLink package and release checklist
 
-## Current candidate checkpoint — 2026-12-03
+## Current candidate checkpoint — 2026-12-04
 
-This checkpoint supersedes older candidate status statements below. Current candidate is backend r25 / LuCI r29 / meta r6 from source commit b91226e8348dbd08045cdadce7db15311ca2a2f9.
+This checkpoint applies to code commit `adba2582484c8b162b6858f7da8c3a53b91d1562` on `release-candidate/mipsle-20261129`. Current package revisions are backend r31 / LuCI r37 / meta r14.
 
 ### Completed
 
-- [x] Source validation run #656 passed.
-- [x] X-WRT 26.10 ramips/mt7620 SDK package build run #159 produced all three APKs.
-- [x] Artifact ZIP digest, ZIP integrity, inner tar hash, every inner manifest entry, package hashes, metadata, file lists, modes and backend MIPS soft-float ELF bounds were independently checked.
-- [x] Package versions and dependency floors are recorded in docs/STATUS-2026-12-03.md.
+- [x] Source validation run `47342566136` passed, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
+- [x] Package Makefiles and dependency floors are aligned: LuCI requires backend >=r31; meta requires LuCI >=r37 and backend >=r31.
 
-### Still blocking signing, device install and stable publication
+### Still blocking package approval, signing, device install and stable publication
 
-- [ ] Preserve the downloaded unsigned r25/r29/r6 files and audit reports. The older signed r23/r28/r4 files are superseded.
+- [ ] Complete X-WRT 26.10 ramips/mt7620 APK build run `47342566133`; it is still in progress. Inspect all three APKs, compatibility-reader output, metadata, dependencies, ELF ABI/bounds and checksums before treating this package set as built.
+- [ ] Preserve the earlier unsigned r30/r36/r13 artifact `15843710228` as historical evidence only; it is superseded and is not an install candidate.
 - [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
 - [ ] Capture a fresh read-only MIR3 inventory and confirm exact firmware/source, kernel, target/ABI/libc, APK variant/version, dependencies, trusted keys, services, conffiles and storage.
 - [ ] Sign separate copies of this exact package set on PVE and verify with normal host key verification.
@@ -29,7 +28,7 @@ This checkpoint supersedes older candidate status statements below. Current cand
 
 No package is approved for router installation. Keep PR #1 draft/open/unmerged and main untouched. Preserve all existing backups, diagnostics, rollback packages and signing keys.
 
-See docs/STATUS-2026-12-03.md and docs/MIR3-UPGRADE-RECOVERY.md for the controlling current record.
+See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/KNOWN-ISSUES.md and docs/MIR3-UPGRADE-RECOVERY.md for the controlling current record.
 
 Do not create a public stable release simply because the Go tests pass. The release must include the matching OpenWrt/X-WRT package build and router verification.
 
@@ -46,7 +45,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal.
+- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the current r31/r37/r14 revisions and verify dependency floors from the package Makefiles.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.
@@ -63,6 +62,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] OpenLink and OpenNDS start/stop/enable/disable behavior is correct and remains consistent after reboot.
 - [ ] Customer portal, administrator login, password update/recovery, and all five candidate themes (including Bangla Business) work.
 - [ ] Voucher create, batch create, edit, print/QR, delete, reusable/single-use, expiry, and deauthentication paths pass.
+- [ ] Per-voucher concurrent-device policy (1-16 for reusable vouchers, 1 for single-use) is verified for create, edit, batch create, slot exhaustion, deauthentication slot release and reboot recovery.
 - [ ] Per-voucher upload/download rates and nftables data quota are verified in both directions, including exhaustion and cleanup.
 - [ ] Free Trial combined upload+download data allowance is checked on the MIR3; usage persists across backend restart and is finalized on OpenNDS deauthentication.
 - [ ] Provider Pass combined upload+download allowance is checked for each renewal cycle; previous kernel counters are never reset by renewal.
@@ -71,7 +71,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Custom Provider Pass interval settings work for minutes/hours/days/weeks/months/years, including month-end and leap-year boundaries.
 - [ ] Bangla Business theme is visually checked on mobile and desktop browser clients; provider/business values are escaped and existing voucher/Trial/Pass forms work.
 - [ ] Dashboard live-client statistic is checked against `ndsctl json` and reflects actual OpenNDS sessions, not voucher records alone ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
-- [ ] MFS payment verification remains disabled until official merchant/aggregator APIs and signed sandbox callbacks are validated; no unverified payment may issue a voucher ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
+- [ ] MFS payment verification remains disabled until a plan catalogue, official merchant/aggregator APIs, server-authoritative status checks and signed sandbox callbacks are validated; no unverified payment may issue a voucher ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
 - [ ] Free Trial setting saves do not trigger unrelated network restarts; trial duration/expiry and re-prompt behavior are verified with timestamps and OpenNDS state.
 - [ ] Provider Contact Pass renewal and rate limits are verified.
 - [ ] Guest network isolation, DHCP, DNS, firewall forwarding, captive interception, and recovery after network/firewall reload are verified.

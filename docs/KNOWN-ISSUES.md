@@ -1,19 +1,19 @@
 # Known issues and diagnostic status
 
-## Current candidate checkpoint — 2026-12-03
+## Current candidate checkpoint — 2026-12-04
 
-Current package candidate: backend r25, LuCI r29, meta r6. Source validation run #656 and the X-WRT 26.10 ramips/mt7620 package build run #159 passed. The APKs are unsigned and no router installation or runtime certification has been performed.
+Current code checkpoint: `adba2582484c8b162b6858f7da8c3a53b91d1562`. Package revisions are backend r31, LuCI r37 and meta r14. Source validation run `47342566136` passed. The X-WRT 26.10 APK build run `47342566133` is still in progress for this exact code commit; no current-head artifact is confirmed yet. The earlier r30/r36/r13 artifact `15843710228` is superseded. Public CI packages are unsigned, and no router installation or runtime certification has been performed.
 
 - Free Trial Save latency/prolonged CPU and duration/re-prompt behavior remain open pending timestamped MIR3 measurements.
 - Duplicate firewall/UCI/nftables entries remain open pending comparison of UCI sections with active fw4/nftables state.
 - Current source stages broad OpenLink zone ACCEPT policies and a router-access rule; guest reachability to LuCI/SSH/HTTP/HTTPS must be measured with OpenNDS v11.2 rules active before least-privilege redesign.
-- The admin application filters its own routes by guest subnet, but still serves HTTP on shared port 7891. Credentials and session cookies are not encrypted by HTTP; separate management-only HTTPS remains open.
+- The optional separate management-only HTTPS listener is implemented but disabled by default and configured manually through UCI (there is no LuCI configuration form yet). When enabled, HTTP admin routes are blocked while FAS/portal HTTP continues. Certificate lifecycle, trusted administrator clients and MIR3 runtime behavior still require acceptance; when the listener is disabled, the existing HTTP management exposure remains.
 - Portal hostname and provider Copy controls are implemented in source, but require DNS/mobile-captive-assistant and real-browser validation.
 - Data quota exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or a portal re-prompt.
-- Payment display remains manual; no trusted merchant callback, reconciliation or automatic voucher issuance exists.
-- The exact r25/r29/r6 packages have not been signed or verified by the router. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
+- A provider-neutral order foundation now exists (integer BDT minor units, idempotency/replay checks and guarded state transitions), but no provider adapter is registered, no credentials or public HTTPS callback listener are configured, and there is no provider-authoritative reconciliation or automatic voucher fulfillment.
+- The current r31/r37/r14 package set is still undergoing CI build/inspection and has no trusted release signature. The r30/r36/r13 artifact is superseded. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
 
-See docs/STATUS-2026-12-03.md for the current package hashes, exact gates and acceptance matrix. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
+See docs/IMPLEMENTATION-STATUS-2026-12-04.md and docs/RELEASE_CHECKLIST.md for the current source/CI state and exact remaining gates. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
 
 This file distinguishes confirmed source behavior from router reports that still require runtime evidence. A passing Go test suite does not mark these items resolved.
 
@@ -63,9 +63,9 @@ The theme markup exists, but the repository's music.mp3 was checked and contains
 
 ## 4. Provider Contact Pass renewal and data allowance
 
-**Status: candidate implementation added; CI and router validation pending.**
+**Status: implementation is present in the candidate source; current source validation passed, while MIR3 runtime validation remains pending.**
 
-The candidate adds configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies remain supported with their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps dates such as January 31 to the final day of the target month. Candidate r20 implements a separate combined upload+download data allowance for each successful Provider Pass renewal cycle. Both access-method quota counters are enforced in nftables without polling; exhaustion blocks further packets but is not itself an OpenNDS deauthentication signal.
+The candidate retains configurable rolling intervals of 1–10,000 minutes, hours, days, weeks, months, or years. Legacy once/daily/monthly/yearly policies retain their prior router-local calendar semantics. Custom intervals are anchored to the last successful claim; month/year arithmetic clamps month-end dates. Provider Pass claim/renewal history is also recorded in a privacy-minimized append-only JSONL file. The combined upload+download data allowance is enforced by nftables without polling; exhaustion blocks further packets but is not itself an OpenNDS deauthentication signal.
 
 ## 5. Bangla Business theme
 
@@ -77,7 +77,7 @@ The candidate includes a fifth selectable theme with editable business name, tag
 
 Tracking: [GitHub issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
 
-**Status: not implemented.** The portal currently displays manual bKash/Nagad/Rocket payment details only. Automatic payment initiation, trusted server-side callback verification, idempotent transaction reconciliation, and voucher issuance after verified payment require authorized merchant/aggregator API access and sandbox credentials.
+**Status: foundation only; live payment processing is not implemented.** Manual bKash/Nagad/Rocket details remain display-only. Automatic payment initiation, provider-specific verification, authoritative status reconciliation, customer checkout, a server-owned plan catalogue and voucher issuance after verified payment require an agreed plan catalogue and authorized merchant/aggregator sandbox credentials.
 
 ## 7. Administrator live-client count
 
