@@ -270,7 +270,6 @@ func TestRedeemVoucherWithSessionUpdatesCurrentSessionOnly(t *testing.T) {
 	}
 }
 
-
 func TestRedeemVoucherSessionDeviceLimitCountsOnlyActiveBindings(t *testing.T) {
 	isolateVoucherDatabase(t)
 	addTestVoucher(t, Voucher{
@@ -308,7 +307,6 @@ func TestRedeemVoucherSessionDeviceLimitCountsOnlyActiveBindings(t *testing.T) {
 		t.Fatalf("active device count = %d, want 1", got)
 	}
 }
-
 
 func TestRecordVoucherQuotaUsageIsMonotonicAndSessionSafe(t *testing.T) {
 	isolateVoucherDatabase(t)

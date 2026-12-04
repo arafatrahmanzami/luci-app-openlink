@@ -354,8 +354,8 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status": "accepted",
-		"order_id": order.ID,
+		"status":         "accepted",
+		"order_id":       order.ID,
 		"payment_status": order.Status,
 	})
 }

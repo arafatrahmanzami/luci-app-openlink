@@ -12,7 +12,7 @@ import (
 
 type fakePaymentAdapter struct {
 	notification PaymentNotification
-	err error
+	err          error
 }
 
 func (f fakePaymentAdapter) VerifyCallback(context.Context, http.Header, []byte) (PaymentNotification, error) {
