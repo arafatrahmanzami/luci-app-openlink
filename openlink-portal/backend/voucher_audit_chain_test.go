@@ -11,6 +11,8 @@ import (
 )
 
 func TestVoucherAuditHashChainAndTamperDetection(t *testing.T) {
+	oldPath := voucherAuditPath
+	t.Cleanup(func() { voucherAuditPath = oldPath })
 	voucherAuditPath = t.TempDir() + "/history.jsonl"
 	dataMutex.Lock()
 	if err := appendVoucherAuditLocked("created", Voucher{ID: 1, Code: "NOT-LOGGED", Duration: 30}, nil); err != nil {
