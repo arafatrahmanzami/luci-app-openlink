@@ -1,0 +1,38 @@
+# Optional HTTPS management listener
+
+The OpenLink backend keeps its captive-portal and OpenNDS FAS endpoints on HTTP port 7891. HTTPS management is a separate optional listener and is disabled by default.
+
+## Configuration
+
+Set these UCI options in the existing `openlink.settings` section only after a certificate has been provisioned and its IP Subject Alternative Name matches the bind address:
+
+```sh
+uci set openlink.settings.admin_https_enabled='1'
+uci set openlink.settings.admin_https_bind='192.168.5.1:8443'
+uci set openlink.settings.admin_https_cert='/etc/openlink/management.crt'
+uci set openlink.settings.admin_https_key='/etc/openlink/management.key'
+uci commit openlink
+```
+
+The example address is illustrative. Use an IPv4 address actually assigned to the router's trusted management interface. Do not bind to the guest voucher interface. The backend validates that the address is local, non-loopback, and explicitly includes a port.
+
+The private key must be a regular file with permissions that grant no group or other access (normally mode 0600). The certificate must be a regular file, currently valid, and contain the bind IP as an IP SAN. The certificate and key must match. OpenLink does not generate certificates, install trust roots, or change firewall rules.
+
+When enabled:
+- Administrative pages, login, APIs, and static assets are served only on the configured HTTPS listener.
+- Plain HTTP requests under `/admin/` return 404.
+- The portal, FAS, BinAuth staging, Trial, Provider Pass, and deauthentication endpoints remain on HTTP port 7891 for OpenNDS compatibility.
+- The admin session cookie is marked Secure because login is performed over TLS.
+- If the TLS configuration is invalid or the listener cannot bind during startup, the backend does not fall back to plaintext administrative access.
+
+When disabled (the default), existing management routing remains on HTTP port 7891 and remains subject to the existing guest-subnet restriction. That mode does not provide transport encryption; use a trusted management network or enable HTTPS after provisioning a certificate.
+
+## Operational notes
+
+1. Back up `/etc/config/openlink`, `/etc/openlink/management.crt`, and `/etc/openlink/management.key` securely.
+2. Keep the private key outside Git and outside diagnostic archives.
+3. Test the certificate trust chain on the administrator's device before enabling the listener.
+4. Confirm access through the trusted management LAN and confirm that guest clients cannot access the admin UI.
+5. Disable by setting `admin_https_enabled='0'` and restarting the backend through the normal controlled maintenance procedure.
+
+This feature is not enabled by the package defaults. Do not enable it on the live MIR3 until the certificate, bind address, firewall reachability, and rollback plan have been checked.
