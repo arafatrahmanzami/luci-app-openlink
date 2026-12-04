@@ -1,3 +1,13 @@
+## 2026-12-04 — business-class foundations (experimental; acceptance pending)
+
+- Backend package revision r30 adds an optional, disabled-by-default separate HTTPS management listener; HTTP captive portal and OpenNDS FAS remain on port 7891, and plaintext /admin/ is blocked when HTTPS management is enabled.
+- Voucher audit records now carry schema version, event ID, previous-record hash and SHA-256 hash; authenticated verify and JSONL export endpoints were added. Legacy audit records remain readable as an unverified prefix.
+- Provider Pass claims now persist a claim sequence and append privacy-minimized claim/renewal history records.
+- Added a provider-neutral BDT payment-order foundation with idempotency, strict amount/currency validation, provider-event replay protection, and verified/failed/refunded/reversed state transitions. Provider callbacks reject plaintext HTTP. No provider adapter, merchant credential, public webhook listener, or automatic voucher fulfillment is enabled yet.
+- Reusable voucher concurrent-device accounting now counts active session bindings so a deauthenticated session can release its slot while retaining historical device records.
+- LuCI package revision r36 raises its backend dependency floor to r30; convenience package revision r13 raises its floors to LuCI r36/backend r30.
+- These changes are still experimental. The last source-validation run before the latest formatting fixes failed only the gofmt gate; a fresh validation and package build for the current branch head are required. Daily/monthly quota enforcement, per-voucher idle-timeout and configurable concurrency policies, provider-specific integration and automatic fulfillment, audit replication/retention, and MIR3 runtime acceptance remain open.
+- No router changes were made. Keep PR #1 open/draft/unmerged and keep main untouched.
 # Changelog
 
 ## 2026-12-03 — current experimental release candidate
