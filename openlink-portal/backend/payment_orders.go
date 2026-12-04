@@ -113,7 +113,8 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 			order.AmountMinor < 1 || order.Currency != paymentOrderCurrency ||
 			!validPaymentToken(order.IdempotencyKey, 16, 128) ||
 			!validPaymentOrderStatus(order.Status) ||
-			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
+			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() ||
+			len(order.ProviderEventIDs) > 128 {
 			return nil, fmt.Errorf("payment order %d is invalid", i)
 		}
 		if _, exists := ids[order.ID]; exists {
@@ -125,10 +126,23 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 		ids[order.ID] = struct{}{}
 		idempotency[order.Provider+":"+order.IdempotencyKey] = struct{}{}
 		if order.ProviderTransactionID != "" {
+			if !validPaymentToken(order.ProviderTransactionID, 1, 128) {
+				return nil, errors.New("invalid provider transaction ID")
+			}
 			if _, exists := transactions[order.Provider+":"+order.ProviderTransactionID]; exists {
 				return nil, errors.New("duplicate provider transaction ID")
 			}
 			transactions[order.Provider+":"+order.ProviderTransactionID] = struct{}{}
+		}
+		seenEvents := make(map[string]struct{}, len(order.ProviderEventIDs))
+		for _, eventID := range order.ProviderEventIDs {
+			if !validPaymentToken(eventID, 16, 128) {
+				return nil, errors.New("invalid provider event ID")
+			}
+			if _, exists := seenEvents[eventID]; exists {
+				return nil, errors.New("duplicate provider event ID in order")
+			}
+			seenEvents[eventID] = struct{}{}
 		}
 	}
 	return orders, nil

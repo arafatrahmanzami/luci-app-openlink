@@ -105,7 +105,6 @@ func readProviderPassHistory(limit int) ([]providerPassHistoryEvent, error) {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 4096), 16*1024)
 	events := make([]providerPassHistoryEvent, 0, limit)
-	seen := make(map[string]struct{})
 	for scanner.Scan() {
 		var event providerPassHistoryEvent
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
@@ -119,10 +118,6 @@ func readProviderPassHistory(limit int) ([]providerPassHistoryEvent, error) {
 		if _, err := hex.DecodeString(event.EventID); err != nil {
 			return nil, errors.New("Provider Pass history contains an invalid event ID")
 		}
-		if _, duplicate := seen[event.EventID]; duplicate {
-			return nil, errors.New("Provider Pass history contains a duplicate event ID")
-		}
-		seen[event.EventID] = struct{}{}
 		if len(events) < limit {
 			events = append(events, event)
 		} else {

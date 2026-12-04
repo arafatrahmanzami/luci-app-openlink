@@ -32,6 +32,8 @@ var voucherAuditHeadMu sync.Mutex
 var voucherAuditHeadPath string
 var voucherAuditHeadHash string
 var voucherAuditHeadLoaded bool
+var voucherAuditHeadSize int64
+var voucherAuditHeadModTime time.Time
 
 const voucherAuditSchemaVersion = 2
 const voucherAuditZeroHash = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -149,7 +151,6 @@ func scanVoucherAuditLedger(path string, retain int) ([]voucherAuditEvent, strin
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	events := make([]voucherAuditEvent, 0, retain)
-	seenIDs := make(map[string]struct{})
 	previousLineHash := voucherAuditZeroHash
 	lineNumber := 0
 
@@ -205,7 +206,13 @@ func loadVoucherAuditHead(path string) (string, error) {
 	voucherAuditHeadMu.Lock()
 	defer voucherAuditHeadMu.Unlock()
 	if voucherAuditHeadLoaded && voucherAuditHeadPath == path {
-		return voucherAuditHeadHash, nil
+		info, statErr := os.Stat(path)
+		if os.IsNotExist(statErr) && voucherAuditHeadSize == 0 {
+			return voucherAuditHeadHash, nil
+		}
+		if statErr == nil && info.Size() == voucherAuditHeadSize && info.ModTime().Equal(voucherAuditHeadModTime) {
+			return voucherAuditHeadHash, nil
+		}
 	}
 	_, head, err := scanVoucherAuditLedger(path, 0)
 	if err != nil {
@@ -213,6 +220,12 @@ func loadVoucherAuditHead(path string) (string, error) {
 	}
 	voucherAuditHeadPath = path
 	voucherAuditHeadHash = head
+	voucherAuditHeadSize = 0
+	voucherAuditHeadModTime = time.Time{}
+	if info, statErr := os.Stat(path); statErr == nil {
+		voucherAuditHeadSize = info.Size()
+		voucherAuditHeadModTime = info.ModTime()
+	}
 	voucherAuditHeadLoaded = true
 	return head, nil
 }
@@ -289,6 +302,12 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 	voucherAuditHeadMu.Lock()
 	voucherAuditHeadPath = voucherAuditPath
 	voucherAuditHeadHash = auditLineHash(encoded)
+	voucherAuditHeadSize = 0
+	voucherAuditHeadModTime = time.Time{}
+	if info, statErr := os.Stat(voucherAuditPath); statErr == nil {
+		voucherAuditHeadSize = info.Size()
+		voucherAuditHeadModTime = info.ModTime()
+	}
 	voucherAuditHeadLoaded = true
 	voucherAuditHeadMu.Unlock()
 	return nil
