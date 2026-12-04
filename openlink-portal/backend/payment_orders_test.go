@@ -243,15 +243,13 @@ func TestPaymentWebhookLeavesOrderPendingUntilProviderConfirms(t *testing.T) {
 	// the referenced order does not exist in the local order database.
 	unknown := callback
 	unknown.OrderID = strings.Repeat("f", 32)
-	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
-		callback: unknown, authoritative: func() PaymentNotification {
-			v := unknown
-			v.Status = "pending"
-			return v
-		}(),
-	}); err != nil {
-		t.Fatal(err)
+	unknownAuthoritative := unknown
+	unknownAuthoritative.Status = "pending"
+	paymentAdaptersMu.Lock()
+	paymentAdapters["sandbox"] = fakePaymentAdapter{
+		callback: unknown, authoritative: unknownAuthoritative,
 	}
+	paymentAdaptersMu.Unlock()
 	unknownReq := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
 	unknownReq.TLS = &tls.ConnectionState{}
 	unknownRec := httptest.NewRecorder()
