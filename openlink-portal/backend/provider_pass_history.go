@@ -36,13 +36,13 @@ type providerPassHistoryEvent struct {
 // appendProviderPassHistoryLocked writes a privacy-minimized event. It never
 // stores browser IDs/hashes, IP/MAC addresses, session tokens, or voucher data.
 // Caller holds dataMutex; the event is durable before the claim returns.
-func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassClaim, duration int64) error {
+func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassClaim) error {
 	switch action {
 	case "claimed", "renewed", "claim_reserved", "renewal_reserved":
 	default:
 		return errors.New("unsupported Provider Pass history action")
 	}
-	if claim.ClaimCount < 1 || !validProviderPassRenewalPolicy(policy) || duration < 1 {
+	if claim.ClaimCount < 1 || !validProviderPassRenewalPolicy(policy) {
 		return errors.New("invalid Provider Pass history record")
 	}
 	var id [16]byte
@@ -56,7 +56,6 @@ func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassCl
 		Action: action,
 		ClaimNumber: claim.ClaimCount,
 		RenewalPolicy: policy,
-		DurationMinute: duration,
 		DataLimitMB: claim.DataLimitMB,
 	}
 	line, err := json.Marshal(event)
@@ -114,7 +113,7 @@ func readProviderPassHistory(limit int) ([]providerPassHistoryEvent, error) {
 		}
 		if event.SchemaVersion != 1 || len(event.EventID) != 32 || event.Timestamp.IsZero() ||
 			event.ClaimNumber < 1 || !validProviderPassRenewalPolicy(event.RenewalPolicy) ||
-			event.DurationMinute < 1 || event.DataLimitMB < 0 {
+			event.DurationMinute < 0 || event.DataLimitMB < 0 {
 			return nil, errors.New("Provider Pass history contains an invalid event")
 		}
 		if _, err := hex.DecodeString(event.EventID); err != nil {
