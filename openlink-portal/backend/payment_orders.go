@@ -316,6 +316,53 @@ func registerPaymentAdapter(provider string, adapter PaymentProviderAdapter) err
 	return nil
 }
 
+// validatePendingPaymentNotification verifies that a provider-authoritative
+// pending response refers to a real, outstanding local order. It never mutates
+// the order or persists callback event state.
+func validatePendingPaymentNotification(notification PaymentNotification) error {
+	if !validPaymentProvider(notification.Provider) ||
+		!validPaymentToken(notification.EventID, 16, 128) ||
+		!validPaymentToken(notification.OrderID, 32, 32) ||
+		!validPaymentToken(notification.TransactionID, 1, 128) ||
+		notification.AmountMinor < 1 ||
+		notification.Currency != paymentOrderCurrency ||
+		notification.Status != "pending" {
+		return errors.New("invalid pending payment notification")
+	}
+
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil {
+		return err
+	}
+	orderIndex := -1
+	for i := range orders {
+		if orders[i].ID == notification.OrderID {
+			orderIndex = i
+			break
+		}
+	}
+	if orderIndex < 0 {
+		return errors.New("payment order not found")
+	}
+	order := orders[orderIndex]
+	if order.Provider != notification.Provider ||
+		order.AmountMinor != notification.AmountMinor ||
+		order.Currency != notification.Currency ||
+		order.Status != "pending" ||
+		order.ProviderTransactionID != "" {
+		return errors.New("pending notification does not match an outstanding order")
+	}
+	for i := range orders {
+		if i != orderIndex && orders[i].Provider == notification.Provider &&
+			orders[i].ProviderTransactionID == notification.TransactionID {
+			return errors.New("provider transaction ID is already assigned to another order")
+		}
+	}
+	return nil
+}
+
 func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -370,6 +417,10 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 	// for replay protection. Payment status comes only from the provider API.
 	authoritative.EventID = callback.EventID
 	if authoritative.Status == "pending" {
+		if err := validatePendingPaymentNotification(authoritative); err != nil {
+			http.Error(w, `{"error":"Pending payment does not match an outstanding order"}`, http.StatusConflict)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"status": "pending",

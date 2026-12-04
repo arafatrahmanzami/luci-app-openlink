@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -236,6 +237,27 @@ func TestPaymentWebhookLeavesOrderPendingUntilProviderConfirms(t *testing.T) {
 	}
 	if len(orders) != 1 || orders[0].Status != "pending" {
 		t.Fatalf("pending provider response changed order state: %#v", orders)
+	}
+
+	// A valid callback signature and provider API response are not enough if
+	// the referenced order does not exist in the local order database.
+	unknown := callback
+	unknown.OrderID = strings.Repeat("f", 32)
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
+		callback: unknown, authoritative: func() PaymentNotification {
+			v := unknown
+			v.Status = "pending"
+			return v
+		}(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unknownReq := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	unknownReq.TLS = &tls.ConnectionState{}
+	unknownRec := httptest.NewRecorder()
+	paymentWebhookHandler(unknownRec, unknownReq)
+	if unknownRec.Code != http.StatusConflict {
+		t.Fatalf("unknown pending order status = %d, want 409", unknownRec.Code)
 	}
 }
 
