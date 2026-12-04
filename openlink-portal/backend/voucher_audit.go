@@ -79,13 +79,13 @@ type voucherAuditHashPayload struct {
 func voucherAuditPayload(event voucherAuditEvent) voucherAuditHashPayload {
 	return voucherAuditHashPayload{
 		SchemaVersion: event.SchemaVersion,
-		EventID: event.EventID,
-		PreviousHash: event.PreviousHash,
-		Timestamp: event.Timestamp,
-		Action: event.Action,
-		VoucherID: event.VoucherID,
-		Before: event.Before,
-		After: event.After,
+		EventID:       event.EventID,
+		PreviousHash:  event.PreviousHash,
+		Timestamp:     event.Timestamp,
+		Action:        event.Action,
+		VoucherID:     event.VoucherID,
+		Before:        event.Before,
+		After:         event.After,
 	}
 }
 
@@ -231,10 +231,10 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 
 	event := voucherAuditEvent{
 		SchemaVersion: voucherAuditSchemaVersion,
-		Timestamp: time.Now().UTC(),
-		Action: action,
-		VoucherID: current.ID,
-		After: makeVoucherAuditSnapshot(current),
+		Timestamp:     time.Now().UTC(),
+		Action:        action,
+		VoucherID:     current.ID,
+		After:         makeVoucherAuditSnapshot(current),
 	}
 	if previous != nil {
 		event.Before = makeVoucherAuditSnapshot(*previous)
