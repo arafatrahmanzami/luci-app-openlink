@@ -320,6 +320,10 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"POST required"}`, http.StatusMethodNotAllowed)
 		return
 	}
+	if r.TLS == nil {
+		http.Error(w, `{"error":"Payment callbacks require HTTPS"}`, http.StatusForbidden)
+		return
+	}
 	const prefix = "/payment/webhook/"
 	provider := strings.TrimPrefix(r.URL.Path, prefix)
 	if !strings.HasPrefix(r.URL.Path, prefix) || !validPaymentProvider(provider) {
