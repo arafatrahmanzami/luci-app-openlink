@@ -5,6 +5,7 @@
 - Repository: arafatrahmanzami/luci-app-openlink
 - Branch: release-candidate/mipsle-20261129
 - PR #1 remains open, draft, unmerged; main is untouched.
+- Source checkpoint before this CI-refresh commit: `214b5e6c3f804d729a6e868721c889524cb02bfc`.
 - Candidate package revisions: backend 1.0-r30, LuCI 1.0-r36, convenience meta-package 1.0-r13.
 - The package revisions and source changes are not yet certified by a successful current-head validation/build. Do not install or publish these packages yet.
 
