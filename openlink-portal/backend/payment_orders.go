@@ -333,6 +333,36 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func adminCreatePaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var payload struct {
+		Provider       string `json:"provider"`
+		Plan           string `json:"plan"`
+		AmountMinor    int64  `json:"amount_minor"`
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&payload); err != nil {
+		http.Error(w, `{"error":"Invalid payment order request"}`, http.StatusBadRequest)
+		return
+	}
+	order, err := createPaymentOrder(payload.Provider, payload.Plan, payload.AmountMinor, payload.IdempotencyKey, time.Now())
+	if err != nil {
+		http.Error(w, `{"error":"Payment order could not be created"}`, http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(order)
+}
+
 func adminPaymentOrdersHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
