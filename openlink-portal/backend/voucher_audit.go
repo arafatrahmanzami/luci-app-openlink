@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -238,6 +239,43 @@ func loadVoucherAuditHead(path string) (string, error) {
 	return head, nil
 }
 
+// writeVoucherAuditRecord handles short writes and restores the original
+// file length if any part of the record cannot be written.
+func writeVoucherAuditRecord(w io.Writer, record []byte, rollback func() error) error {
+	fail := func(cause error) error {
+		if rollbackErr := rollback(); rollbackErr != nil {
+			return fmt.Errorf("%w (rollback failed: %v)", cause, rollbackErr)
+		}
+		return cause
+	}
+	for len(record) > 0 {
+		n, err := w.Write(record)
+		if n < 0 || n > len(record) {
+			return fail(fmt.Errorf("invalid write count %d", n))
+		}
+		record = record[n:]
+		if err != nil {
+			return fail(err)
+		}
+		if n == 0 {
+			return fail(io.ErrShortWrite)
+		}
+	}
+	return nil
+}
+
+// invalidateVoucherAuditHead forces the next append to re-scan the ledger
+// after an unsuccessful write or fsync attempt.
+func invalidateVoucherAuditHead(path string) {
+	voucherAuditHeadMu.Lock()
+	if voucherAuditHeadPath == path {
+		voucherAuditHeadLoaded = false
+		voucherAuditHeadSize = 0
+		voucherAuditHeadModTime = time.Time{}
+	}
+	voucherAuditHeadMu.Unlock()
+}
+
 // appendVoucherAuditLocked appends and fsyncs one hash-chained event. The
 // caller must hold dataMutex so voucher changes and audit ordering serialize.
 func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher) error {
@@ -287,7 +325,7 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 	if err := os.MkdirAll(filepath.Dir(voucherAuditPath), 0755); err != nil {
 		return fmt.Errorf("create voucher audit directory: %w", err)
 	}
-	file, err := os.OpenFile(voucherAuditPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(voucherAuditPath, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("open voucher audit ledger: %w", err)
 	}
@@ -295,17 +333,55 @@ func appendVoucherAuditLocked(action string, current Voucher, previous *Voucher)
 		_ = file.Close()
 		return fmt.Errorf("set voucher audit permissions: %w", err)
 	}
-	line := append(append([]byte(nil), encoded...), '\n')
-	if _, err := file.Write(line); err != nil {
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return fmt.Errorf("stat voucher audit ledger: %w", err)
+	}
+	originalSize := info.Size()
+	var separator []byte
+	if originalSize > 0 {
+		var lastByte [1]byte
+		if _, err := file.ReadAt(lastByte[:], originalSize-1); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("inspect voucher audit ledger terminator: %w", err)
+		}
+		if lastByte[0] != '\n' {
+			// Preserve valid legacy JSONL that has no final line delimiter.
+			separator = []byte{'\n'}
+		}
+	}
+	line := make([]byte, 0, len(separator)+len(encoded)+1)
+	line = append(line, separator...)
+	line = append(line, encoded...)
+	line = append(line, '\n')
+	rollback := func() error {
+		if err := file.Truncate(originalSize); err != nil {
+			return fmt.Errorf("truncate partial voucher audit append: %w", err)
+		}
+		if err := file.Sync(); err != nil {
+			return fmt.Errorf("sync voucher audit rollback: %w", err)
+		}
+		return nil
+	}
+	if err := writeVoucherAuditRecord(file, line, rollback); err != nil {
+		invalidateVoucherAuditHead(voucherAuditPath)
 		_ = file.Close()
 		return fmt.Errorf("append voucher audit event: %w", err)
 	}
 	if err := file.Sync(); err != nil {
+		rollbackErr := rollback()
+		invalidateVoucherAuditHead(voucherAuditPath)
 		_ = file.Close()
+		if rollbackErr != nil {
+			return fmt.Errorf("sync voucher audit ledger: %w (rollback also failed: %v)", err, rollbackErr)
+		}
 		return fmt.Errorf("sync voucher audit ledger: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("close voucher audit ledger: %w", err)
+		// The event is durable; reporting failure now could cause callers to
+		// undo voucher state while the audit record remains on disk.
+		log.Printf("OpenLink voucher audit close warning after successful sync: %v", err)
 	}
 	voucherAuditHeadMu.Lock()
 	voucherAuditHeadPath = voucherAuditPath

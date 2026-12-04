@@ -139,6 +139,23 @@ func TestRedeemVoucherReusableDeviceLimit(t *testing.T) {
 	}
 }
 
+func TestLegacyVoucherUpdatePreservesConcurrentDeviceLimit(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 73, Code: "PRESERVE-DEVICE-LIMIT", Duration: 60,
+		Price: 5, IsReusable: true, MaxDevices: 4,
+	})
+	updated, err := updateVoucherWithQuotaAndRates(
+		73, "", "", 60, 5, 0, 0, 0, true, nil, "",
+	)
+	if err != nil {
+		t.Fatalf("legacy update failed: %v", err)
+	}
+	if updated.MaxDevices != 4 {
+		t.Fatalf("legacy update changed max_devices to %d; want 4", updated.MaxDevices)
+	}
+}
+
 func TestRedeemVoucherUsesConfiguredConcurrentDeviceLimit(t *testing.T) {
 	isolateVoucherDatabase(t)
 	addTestVoucher(t, Voucher{

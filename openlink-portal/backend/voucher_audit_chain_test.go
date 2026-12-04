@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,7 +65,7 @@ func TestVoucherAuditHashChainAndTamperDetection(t *testing.T) {
 
 func TestVoucherAuditLegacyPrefixCanBeExtended(t *testing.T) {
 	voucherAuditPath = t.TempDir() + "/history.jsonl"
-	legacy := `{"timestamp":"2026-01-01T00:00:00Z","action":"created","voucher_id":7,"after":{"duration_minutes":30}}` + "\n"
+	legacy := `{"timestamp":"2026-01-01T00:00:00Z","action":"created","voucher_id":7,"after":{"duration_minutes":30}}`
 	if err := os.WriteFile(voucherAuditPath, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +82,9 @@ func TestVoucherAuditLegacyPrefixCanBeExtended(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.HasPrefix(string(raw), legacy+"\n") {
+		t.Fatal("append did not insert a delimiter after the legacy JSON record")
+	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	var event voucherAuditEvent
 	if err := json.Unmarshal([]byte(lines[1]), &event); err != nil {
@@ -87,6 +92,68 @@ func TestVoucherAuditLegacyPrefixCanBeExtended(t *testing.T) {
 	}
 	if event.PreviousHash != auditLineHash([]byte(lines[0])) {
 		t.Fatal("new chain did not anchor to the exact legacy line")
+	}
+}
+
+type failingVoucherAuditWriter struct {
+	data      []byte
+	failAfter int
+}
+
+func (w *failingVoucherAuditWriter) Write(p []byte) (int, error) {
+	remaining := w.failAfter - len(w.data)
+	if remaining <= 0 {
+		return 0, errors.New("simulated storage write failure")
+	}
+	if len(p) > remaining {
+		w.data = append(w.data, p[:remaining]...)
+		return remaining, errors.New("simulated storage write failure")
+	}
+	w.data = append(w.data, p...)
+	return len(p), nil
+}
+
+type shortVoucherAuditWriter struct {
+	buffer   *bytes.Buffer
+	maxWrite int
+}
+
+func (w *shortVoucherAuditWriter) Write(p []byte) (int, error) {
+	if len(p) > w.maxWrite {
+		p = p[:w.maxWrite]
+	}
+	return w.buffer.Write(p)
+}
+
+func TestVoucherAuditPartialWriteRollsBack(t *testing.T) {
+	original := []byte("existing-ledger-record\n")
+	writer := &failingVoucherAuditWriter{
+		data:      append([]byte(nil), original...),
+		failAfter: len(original) + 5,
+	}
+	err := writeVoucherAuditRecord(writer, []byte("new-record\n"), func() error {
+		writer.data = append([]byte(nil), original...)
+		return nil
+	})
+	if err == nil {
+		t.Fatal("partial write unexpectedly succeeded")
+	}
+	if string(writer.data) != string(original) {
+		t.Fatalf("rollback left partial bytes in the ledger: %q", writer.data)
+	}
+}
+
+func TestVoucherAuditWriteRetriesShortWrites(t *testing.T) {
+	var output bytes.Buffer
+	writer := &shortVoucherAuditWriter{buffer: &output, maxWrite: 2}
+	want := []byte("complete-record\n")
+	if err := writeVoucherAuditRecord(writer, want, func() error {
+		return errors.New("unexpected rollback")
+	}); err != nil {
+		t.Fatalf("write short chunks: %v", err)
+	}
+	if !bytes.Equal(output.Bytes(), want) {
+		t.Fatalf("got %q, want %q", output.Bytes(), want)
 	}
 }
 

@@ -361,26 +361,26 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Older management clients may omit the new optional rate fields.
-	// Preserve their existing values rather than silently resetting them.
+	if payload.MaxDevices != nil && (*payload.MaxDevices < 1 || *payload.MaxDevices > maxVoucherConcurrentDevices) {
+		http.Error(w, `{"error":"voucher concurrent device limit must be between 1 and 16"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Older management clients may omit optional rate/device fields.
+	// The updater preserves omitted device limits while holding its write lock.
 	uploadLimit, downloadLimit := 0, 0
-	maxDevices := 1
+	maxDevices := 0
 	dataMutex.RLock()
 	for _, current := range vouchersCache {
 		if current.ID == payload.ID {
 			uploadLimit = current.UploadLimit
 			downloadLimit = current.DownloadLimit
-			if current.MaxDevices > 0 {
-				maxDevices = current.MaxDevices
-			}
 			break
 		}
 	}
 	dataMutex.RUnlock()
 	if payload.MaxDevices != nil {
 		maxDevices = *payload.MaxDevices
-	} else if !*payload.IsReusable {
-		maxDevices = 1
 	}
 	if payload.UploadLimit != nil {
 		uploadLimit = *payload.UploadLimit

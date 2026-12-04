@@ -5,10 +5,10 @@
 - Repository: arafatrahmanzami/luci-app-openlink
 - Branch: release-candidate/mipsle-20261129
 - PR #1 remains open, draft, unmerged; main is untouched.
-- Current code checkpoint: `adba2582484c8b162b6858f7da8c3a53b91d1562`.
-- Source validation run `47342566136` passed on this exact commit, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke build.
-- X-WRT 26.10 APK build run `47342566133` is still in progress for this exact commit. No current-head artifact or package hashes are confirmed yet.
-- Current package revisions: backend 1.0-r31, LuCI 1.0-r37, convenience meta-package 1.0-r14. Artifact `15843710228` for r30/r36/r13 is retained as superseded historical evidence only.
+- Baseline source checkpoint `8756490d59a3842b140878144d1aad1fe54d6647` passed source validation run `47345746302` and X-WRT APK build run `47345746300`.
+- The package build produced backend r31, LuCI r37 and meta r14. It passed the firmware-era APK 3.0.2-r5 reader, dependency/revision checks, MIPS soft-float ELF and bounds inspection, payload checksums and artifact upload. Artifact `15847289934` (3,319,642 bytes; SHA-256 `7fb6b157954a6e31b42209cc9e664191cae912c463eac8c1d72c5a103b7d895d`) is retained as the successful unsigned experimental baseline.
+- The current follow-up hardens JSONL append recovery and prevents older admin requests from resetting a configured device limit. These changes have not yet passed CI.
+- Candidate revisions after this follow-up: backend r32, LuCI r38 and meta r15. They require fresh source validation and APK build before approval.
 
 ## Functional source changes made in this pass
 
@@ -22,7 +22,7 @@
 
 - Commit `44902b600c06fed31590c55a6482e87feeabbc1e` passed source validation run `47336255160`: Go tests/vet, govulncheck, shell syntax, BinAuth reason tests, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke build.
 - The same commit passed X-WRT 26.10 APK build run `47336255054`: all three APKs were produced, extracted with the firmware-era APK 3.0.2-r5 compatibility reader, metadata/dependency revisions checked against package Makefiles, MIPS soft-float ELF inspected, and package/payload checksums verified. Artifact `15843710228` is retained but superseded by r31/r37/r14.
-- The configurable concurrent-device-policy change passed the current-head source-validation run. Do not install r31/r37/r14 until the current-head APK build, signing/trust, exact firmware/ABI review and MIR3 acceptance gates are completed.
+- The baseline r31/r37/r14 concurrent-device-policy change passed source validation and package build. The audit/policy race follow-up has not yet completed CI. Do not install r32/r38/r15 until the current-head source validation, package build, signing/trust, exact firmware/ABI review and MIR3 acceptance gates are completed.
 - Public CI APKs are unsigned. A trusted package-signing and device package-trust procedure is still required before installation.
 
 ## Still outstanding in source
@@ -30,7 +30,7 @@
 - Daily/monthly customer quotas with simultaneous enforcement alongside lifetime limits, explicit timezone/reset boundaries, durable restart recovery, and verified OpenNDS deauthentication/re-prompt behavior. Do not add fields without an enforcement/reset architecture.
 - Per-voucher idle-timeout enforcement. The current OpenNDS 11.2 integration exposes a global authenticated idle timeout, not a documented per-client idle override. Existing voucher Duration controls maximum session duration, not idle timeout. No fake field or polling workaround is shipped.
 - Payment provider adapters, provider-authoritative status reconciliation, public HTTPS callback listener, customer checkout, a server-owned plan catalogue and idempotent voucher fulfillment. Provider API contracts and credentials are intentionally deferred; do not represent the current foundation as live payment processing.
-- Audit append partial-write/trailing-newline recovery, off-router replication, backup/restore and a documented operator recovery procedure. The current append path still needs hardening and external replication is not configured.
+- Off-router audit replication, backup/restore, retention policy and an operator recovery procedure remain outstanding. Local short-write/partial-write rollback and unterminated legacy JSONL recovery are implemented in the current follow-up, pending CI.
 - Complete runbook, privacy/retention notice, support and incident handling documentation.
 
 ## Current source implementation — configurable concurrent devices
@@ -41,6 +41,14 @@
 - Single-use vouchers are restricted to a limit of 1. Invalid values are rejected.
 - A policy reduction below the currently active distinct-device count is rejected until sessions have disconnected.
 - Current source validation passed; the current APK build is still in progress and physical MIR3 runtime acceptance remains deferred. Browser-profile IDs remain the device identity; they are not hardware-secure identifiers.
+
+## Voucher audit append hardening — source change awaiting CI
+
+- Appends now use a full-write loop and restore the original ledger length after write or fsync failure; failed appends invalidate the cached head so the next attempt re-verifies the file.
+- A valid legacy final JSON record without a trailing newline is delimited before the new event. The `previous_hash` remains anchored to the exact legacy JSON bytes, excluding the delimiter.
+- A close warning after successful fsync is logged rather than returned as a transaction failure, avoiding a durable audit event paired with rolled-back voucher state.
+- Regression tests cover partial-write rollback, short-write retries and extension of an unterminated legacy JSONL record.
+- Older management clients that omit `max_devices` now preserve the current policy under the updater's write lock; explicit out-of-range values are rejected.
 
 ## Deferred external acceptance
 
