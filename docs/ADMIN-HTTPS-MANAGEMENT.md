@@ -4,7 +4,7 @@ The OpenLink backend keeps its captive-portal and OpenNDS FAS endpoints on HTTP 
 
 ## Configuration
 
-Set these UCI options in the existing `openlink.settings` section only after a certificate has been provisioned and its IP Subject Alternative Name matches the bind address:
+Open LuCI Services → OpenLink → General Settings → Administrator HTTPS Management. The UI exposes the same options in the existing `openlink.settings` section. Configure them only after a certificate has been provisioned and its IP Subject Alternative Name matches the bind address:
 
 ```sh
 uci set openlink.settings.admin_https_enabled='1'
@@ -33,6 +33,7 @@ When disabled (the default), existing management routing remains on HTTP port 78
 2. Keep the private key outside Git and outside diagnostic archives.
 3. Test the certificate trust chain on the administrator's device before enabling the listener.
 4. Confirm access through the trusted management LAN and confirm that guest clients cannot access the admin UI.
-5. Disable by setting `admin_https_enabled='0'` and restarting the backend through the normal controlled maintenance procedure.
+5. Changes are not hot-reloaded. After checked Save & Apply completes, restart only the OpenLink backend from a trusted SSH session with `/etc/init.d/voucher restart`. This briefly interrupts backend/FAS/portal requests but does not restart OpenNDS.
+6. Disable through the LuCI flag and repeat the controlled backend-only restart. If HTTPS settings are invalid, the portal stays online and HTTP admin remains blocked; repair the settings/certificate over SSH.
 
 This feature is not enabled by the package defaults. Do not enable it on the live MIR3 until the certificate, bind address, firewall reachability, and rollback plan have been checked.

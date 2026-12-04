@@ -107,6 +107,27 @@ local function openlink_portal_base_url()
     return "http://" .. openlink_portal_access_host() .. ":" .. port .. "/"
 end
 
+local function openlink_admin_management_base_url()
+    if uci:get("openlink", "settings", "admin_https_enabled") == "1" then
+        local bind = uci:get("openlink", "settings", "admin_https_bind") or ""
+        local host, port = bind:match("^([0-9%.]+):([0-9]+)$")
+        if not host or not port or #host > 15 then return nil end
+        local octets = 0
+        for part in host:gmatch("[0-9]+") do
+            local value = tonumber(part)
+            if not value or value < 0 or value > 255 then return nil end
+            octets = octets + 1
+        end
+        local port_number = tonumber(port)
+        if octets ~= 4 or not port_number or port_number < 1 or port_number > 65535 or
+            host:match("^127%.") or host == "0.0.0.0" then
+            return nil
+        end
+        return "https://" .. host .. ":" .. port .. "/"
+    end
+    return openlink_portal_base_url()
+end
+
 local function openlink_json_for_script(value)
     local encoded = json.stringify(value) or "null"
     local replacements = {
@@ -771,11 +792,18 @@ local admin_sec = m:section(SimpleSection)
 local admin_btn = admin_sec:option(DummyValue, "_admin_top", "")
 admin_btn.rawhtml = true
 admin_btn.cfgvalue = function()
-    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
-    local port = uci:get("openlink", "settings", "port") or "7891"
-    return '<div style="margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--border-color); width: 100%;">' ..
-           '<a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" class="btn cbi-button cbi-button-positive" style="font-size: 1.1em; padding: 8px 16px; font-weight: bold;">' .. translate("Open Admin Panel") .. '</a>' ..
-           '<p class="cbi-value-description" style="margin-top: 5px; font-size: 1em;">URL: <a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">http://' .. ip .. ':' .. port .. '/admin/</code></a></p></div>'
+    local base = openlink_admin_management_base_url()
+    if not base then
+        return '<div role="alert" style="margin-bottom:5px;padding:12px;border-left:4px solid var(--error);">' ..
+            '<strong>' .. translate("HTTPS management was requested, but the bind address is invalid.") .. '</strong> ' ..
+            translate("Plain HTTP administrator access is intentionally not offered. Correct the HTTPS settings and restart the voucher backend.") ..
+            '</div>'
+    end
+    local url = base .. "admin/"
+    local safe_url = openlink_html_escape(url)
+    return '<div style="margin-bottom:5px;padding-bottom:5px;border-bottom:1px solid var(--border-color);width:100%;">' ..
+        '<a href="' .. safe_url .. '" target="_blank" rel="noopener noreferrer" class="btn cbi-button cbi-button-positive" style="font-size:1.1em;padding:8px 16px;font-weight:bold;">' .. translate("Open Admin Panel") .. '</a>' ..
+        '<p class="cbi-value-description" style="margin-top:5px;font-size:1em;">URL: <a href="' .. safe_url .. '" target="_blank" rel="noopener noreferrer" style="color:#4da6ff;text-decoration:underline;"><code style="color:inherit;background:none;border:0;padding:0;">' .. safe_url .. '</code></a></p></div>'
 end
 
 s = m:section(TypedSection, "settings")
@@ -928,6 +956,79 @@ function openlinkUpdateAdminPassword() {
 }
 </script>
 ]]
+end
+
+o = s:taboption("general", DummyValue, "_admin_https_header", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<h3 style="border-bottom:1px solid var(--border-color);margin-top:20px;padding-bottom:5px;">' ..
+        translate("Administrator HTTPS Management") .. '</h3>'
+end
+
+o = s:taboption("general", Flag, "admin_https_enabled", translate("Enable HTTPS for Administrator Panel"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Disabled by default. When enabled, HTTP /admin/ is blocked and the administrator panel is available only at the HTTPS bind address. FAS and captive portal traffic remains on HTTP port 7891.")
+
+o = s:taboption("general", Value, "admin_https_bind", translate("HTTPS Management Bind (IPv4:Port)"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "192.168.5.1:8443"
+o.description = translate("Must exactly match network.lan.ipaddr and be assigned to the router LAN interface. Do not bind to 0.0.0.0, loopback, the guest portal address or the voucher bridge.")
+o.validate = function(self, value, section)
+    local host, port = tostring(value or ""):match("^([0-9%.]+):([0-9]+)$")
+    if not host or #host > 15 then
+        return nil, translate("Enter a local IPv4 address and explicit port, for example 192.168.5.1:8443.")
+    end
+    local octets = 0
+    for part in host:gmatch("[0-9]+") do
+        local number = tonumber(part)
+        if not number or number < 0 or number > 255 then
+            return nil, translate("Each IPv4 octet must be between 0 and 255.")
+        end
+        octets = octets + 1
+    end
+    local port_number = tonumber(port)
+    if octets ~= 4 or not port_number or port_number < 1 or port_number > 65535 or
+        host:match("^127%.") or host == "0.0.0.0" then
+        return nil, translate("Use a non-loopback IPv4 bind address and a port between 1 and 65535.")
+    end
+    return host .. ":" .. port
+end
+
+o = s:taboption("general", Value, "admin_https_cert", translate("HTTPS Certificate Path"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "/etc/openlink/tls/admin.crt"
+o.validate = function(self, value, section)
+    if type(value) ~= "string" or value:sub(1, 1) ~= "/" or value:find("[%z\r\n]") then
+        return nil, translate("Enter an absolute path to a PEM certificate file.")
+    end
+    return value
+end
+
+o = s:taboption("general", Value, "admin_https_key", translate("HTTPS Private Key Path"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "/etc/openlink/tls/admin.key"
+o.validate = function(self, value, section)
+    if type(value) ~= "string" or value:sub(1, 1) ~= "/" or value:find("[%z\r\n]") then
+        return nil, translate("Enter an absolute path to a PEM private-key file.")
+    end
+    return value
+end
+
+o = s:taboption("general", DummyValue, "_admin_https_restart_notice", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<div style="padding:10px;margin:8px 0;border-left:4px solid var(--warning);background:var(--background-color);">' ..
+        '<strong>' .. translate("Backend restart required.") .. '</strong> ' ..
+        translate("After Save & Apply is confirmed, restart only the OpenLink backend from a trusted SSH session with /etc/init.d/voucher restart. OpenNDS is not restarted. If HTTPS settings are invalid, the portal remains available but HTTP administrator access remains blocked; repair the certificate or bind over SSH.") ..
+        '</div>'
 end
 
 o = s:taboption("general", Value, "port", translate("Portal Port"))
@@ -1185,7 +1286,7 @@ o.cfgvalue = function()
     local portal_ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local portal_port = uci:get("openlink", "settings", "port") or "7891"
     local portal_base = openlink_portal_base_url()
-    local admin_base = "http://" .. portal_ip .. ":" .. portal_port .. "/"
+    local admin_base = openlink_admin_management_base_url() or ""
     local portal_base_json = openlink_json_for_script(portal_base)
     local admin_base_json = openlink_json_for_script(admin_base)
 
@@ -1241,11 +1342,16 @@ o.cfgvalue = function()
             'Scan to open the captive portal'
         );
 
-        openlinkRenderHelpQr(
-            'openlink-admin-help-qr',
-            openlinkAdminBase + 'admin/',
-            'Scan to open the administrator login'
-        );
+        var adminQr = document.getElementById('openlink-admin-help-qr');
+        if (!openlinkAdminBase) {
+            if (adminQr) adminQr.textContent = 'Admin QR unavailable: configure a valid HTTPS management bind.';
+        } else {
+            openlinkRenderHelpQr(
+                'openlink-admin-help-qr',
+                openlinkAdminBase + 'admin/',
+                'Scan to open the administrator login'
+            );
+        }
     }
 
     function openlinkSetupHelpQrRefresh() {
@@ -2079,8 +2185,10 @@ o = s:taboption("help", DummyValue, "_help", "")
 o.rawhtml = true
 o.cfgvalue = function()
     local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
-    local port = uci:get("openlink", "settings", "port") or "7891"
-    local url = "http://" .. ip .. ":" .. port .. "/admin/"
+    local admin_base = openlink_admin_management_base_url()
+    local url = admin_base and (admin_base .. "admin/") or ""
+    local display_url = url ~= "" and url or translate("Unavailable: correct the HTTPS bind, certificate and key settings.")
+    local href = url ~= "" and url or "#"
     return string.format([[
     <div style="padding: 20px; line-height: 1.8; background: var(--background-color-high); border-radius: 8px; border: 1px solid var(--border-color);">
         <h2 style="margin-top:0; color: var(--text-color-high);">OpenLink Captive Portal Setup Guide</h2>
@@ -2112,11 +2220,11 @@ o.cfgvalue = function()
 
         <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">4. Admin Panel</h3>
         <p>Click the <b>Open Admin Panel</b> button at the top of this page.</p>
-        <p><b>URL:</b> <a href="%s" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a></p>
-        <p><a href="%s" target="_blank" class="btn cbi-button cbi-button-positive">Open Admin Panel</a></p>
+        <p><b>URL:</b> <a href="%s" target="_blank" rel="noopener noreferrer" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a></p>
+        <p><a href="%s" target="_blank" rel="noopener noreferrer" class="btn cbi-button cbi-button-positive">Open Admin Panel</a></p>
         <p>Log in with the admin password set in the General Settings tab.</p>
     </div>
-    ]], ip, ip, url, url, url)
+    ]], ip, ip, href, display_url, href)
 end
 
 o = s:taboption("help", DummyValue, "_qr_footer", "")

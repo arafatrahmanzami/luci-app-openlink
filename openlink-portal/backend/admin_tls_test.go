@@ -88,10 +88,8 @@ func TestPortalMuxKeepsFASRoutesAndBlocksAdminWhenHTTPSUnavailable(t *testing.T)
 	if adminRecorder.Code != http.StatusNotFound {
 		t.Fatalf("plaintext admin status = %d, want 404", adminRecorder.Code)
 	}
-	portalRecorder := httptest.NewRecorder()
-	mux.ServeHTTP(portalRecorder, httptest.NewRequest(http.MethodGet, "/portal", nil))
-	if portalRecorder.Code == http.StatusNotFound {
-		t.Fatal("FAS route was removed when HTTPS management configuration was invalid")
+	if _, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, "/portal", nil)); pattern != "/portal" {
+		t.Fatalf("FAS route missing when HTTPS management configuration was invalid: %q", pattern)
 	}
 }
 
