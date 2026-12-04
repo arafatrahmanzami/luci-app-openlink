@@ -270,6 +270,46 @@ func TestRedeemVoucherWithSessionUpdatesCurrentSessionOnly(t *testing.T) {
 	}
 }
 
+
+func TestRedeemVoucherSessionDeviceLimitCountsOnlyActiveBindings(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 91, Code: "ACTIVE-DEVICE-LIMIT", Duration: 60, IsReusable: true,
+	})
+	authorize := func(Voucher) error { return nil }
+	firstHash := testDeviceHash(91)
+	if _, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", firstHash, "192.0.2.91", "02:00:00:00:00:91",
+		"session-token-first", 1, authorize,
+	); err != nil {
+		t.Fatalf("first device authorization: %v", err)
+	}
+	if _, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", testDeviceHash(92), "192.0.2.92", "02:00:00:00:00:92",
+		"session-token-second", 1, authorize,
+	); err == nil {
+		t.Fatal("second simultaneous device exceeded the active-device limit")
+	}
+
+	if err := recordVoucherQuotaUsage(91, firstHash, "session-token-first", 0); err != nil {
+		t.Fatalf("finalize first device session: %v", err)
+	}
+	reconnected, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", testDeviceHash(92), "192.0.2.92", "02:00:00:00:00:92",
+		"session-token-second", 1, authorize,
+	)
+	if err != nil {
+		t.Fatalf("new device should use the released concurrent slot: %v", err)
+	}
+	if len(reconnected.DeviceHashes) != 2 {
+		t.Fatalf("historical device identities were not retained: %#v", reconnected.DeviceHashes)
+	}
+	if got := activeVoucherDeviceCount(reconnected, time.Now()); got != 1 {
+		t.Fatalf("active device count = %d, want 1", got)
+	}
+}
+
+
 func TestRecordVoucherQuotaUsageIsMonotonicAndSessionSafe(t *testing.T) {
 	isolateVoucherDatabase(t)
 
