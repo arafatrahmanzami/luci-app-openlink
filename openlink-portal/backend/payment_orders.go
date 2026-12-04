@@ -271,14 +271,23 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 		if order.Status != "pending" || order.ProviderTransactionID != "" {
 			return PaymentOrder{}, errors.New("only a pending order can fail")
 		}
+		for _, existing := range orders {
+			if existing.Provider == notification.Provider &&
+				existing.ProviderTransactionID == notification.TransactionID {
+				return PaymentOrder{}, errors.New("provider transaction ID was already used")
+			}
+		}
 		order.ProviderTransactionID = notification.TransactionID
 	case "refunded", "reversed":
-		if order.Status != "verified" || order.ProviderTransactionID == "" ||
-			order.ProviderTransactionID != notification.TransactionID {
+		if (order.Status != "verified" && !(notification.Status == "reversed" && order.Status == "refunded")) ||
+			order.ProviderTransactionID == "" || order.ProviderTransactionID != notification.TransactionID {
 			return PaymentOrder{}, errors.New("refund or reversal must reference the verified original transaction")
 		}
 	default:
 		return PaymentOrder{}, errors.New("unsupported payment state transition")
+	}
+	if len(order.ProviderEventIDs) >= 128 {
+		return PaymentOrder{}, errors.New("payment order has reached its provider event limit")
 	}
 	order.Status = notification.Status
 	order.ProviderEventIDs = append(order.ProviderEventIDs, notification.EventID)
