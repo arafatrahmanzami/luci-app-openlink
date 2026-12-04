@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassCl
 	if err := os.MkdirAll(filepath.Dir(providerPassHistoryPath), 0755); err != nil {
 		return fmt.Errorf("create Provider Pass history directory: %w", err)
 	}
-	file, err := os.OpenFile(providerPassHistoryPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(providerPassHistoryPath, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("open Provider Pass history: %w", err)
 	}
@@ -74,16 +75,52 @@ func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassCl
 		_ = file.Close()
 		return fmt.Errorf("secure Provider Pass history: %w", err)
 	}
-	if _, err := file.Write(line); err != nil {
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return fmt.Errorf("stat Provider Pass history: %w", err)
+	}
+	originalSize := info.Size()
+	var separator []byte
+	if originalSize > 0 {
+		var lastByte [1]byte
+		if _, err := file.ReadAt(lastByte[:], originalSize-1); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("inspect Provider Pass history terminator: %w", err)
+		}
+		if lastByte[0] != '\n' {
+			// Preserve a valid final legacy JSONL record without a delimiter.
+			separator = []byte{'\n'}
+		}
+	}
+	record := make([]byte, 0, len(separator)+len(line))
+	record = append(record, separator...)
+	record = append(record, line...)
+	rollback := func() error {
+		if err := file.Truncate(originalSize); err != nil {
+			return fmt.Errorf("truncate partial Provider Pass history append: %w", err)
+		}
+		if err := file.Sync(); err != nil {
+			return fmt.Errorf("sync Provider Pass history rollback: %w", err)
+		}
+		return nil
+	}
+	if err := writeVoucherAuditRecord(file, record, rollback); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("append Provider Pass history: %w", err)
 	}
 	if err := file.Sync(); err != nil {
+		rollbackErr := rollback()
 		_ = file.Close()
+		if rollbackErr != nil {
+			return fmt.Errorf("sync Provider Pass history: %w (rollback also failed: %v)", err, rollbackErr)
+		}
 		return fmt.Errorf("sync Provider Pass history: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("close Provider Pass history: %w", err)
+		// The event is already durable; do not report a failed claim and risk
+		// rolling back claim state while leaving a history event on disk.
+		log.Printf("OpenLink Provider Pass history close warning after successful sync: %v", err)
 	}
 	return nil
 }

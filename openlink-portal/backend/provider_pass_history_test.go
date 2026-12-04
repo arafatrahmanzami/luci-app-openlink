@@ -66,6 +66,46 @@ func TestProviderPassClaimAndRenewalAreRecordedWithoutDeviceIdentity(t *testing.
 	}
 }
 
+func TestProviderPassHistoryAppendRecoversMissingFinalNewline(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+
+	dataMutex.Lock()
+	firstErr := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
+		ClaimedAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+		ClaimCount: 1,
+	})
+	dataMutex.Unlock()
+	if firstErr != nil {
+		t.Fatalf("write first history event: %v", firstErr)
+	}
+	info, err := os.Stat(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(providerPassHistoryPath, info.Size()-1); err != nil {
+		t.Fatalf("remove final line delimiter: %v", err)
+	}
+
+	dataMutex.Lock()
+	secondErr := appendProviderPassHistoryLocked("renewed", "once", ProviderPassClaim{
+		ClaimedAt: time.Date(2026, 12, 4, 12, 2, 0, 0, time.UTC),
+		ClaimCount: 2,
+	})
+	dataMutex.Unlock()
+	if secondErr != nil {
+		t.Fatalf("append after unterminated history record: %v", secondErr)
+	}
+	events, err := readProviderPassHistory(10)
+	if err != nil {
+		t.Fatalf("read recovered Provider Pass history: %v", err)
+	}
+	if len(events) != 2 || events[0].Action != "renewed" || events[1].Action != "claimed" {
+		t.Fatalf("unterminated history record merged with next event: %#v", events)
+	}
+}
+
 func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
 	oldHistoryPath := providerPassHistoryPath
 	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
