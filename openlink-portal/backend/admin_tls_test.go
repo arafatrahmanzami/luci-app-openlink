@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -50,6 +51,48 @@ func makeAdminTestCertificate(t *testing.T, dir string, now time.Time, ip string
 		t.Fatal(err)
 	}
 	return certPath, keyPath
+}
+
+func TestHTTPAdminBlockPolicyFailsClosedWhenHTTPSIsRequestedOrInvalid(t *testing.T) {
+	cases := []struct {
+		name        string
+		config      adminHTTPSConfig
+		configErr   error
+		listenerErr error
+		wantBlocked bool
+	}{
+		{name: "HTTPS disabled", wantBlocked: false},
+		{name: "HTTPS enabled", config: adminHTTPSConfig{Enabled: true}, wantBlocked: true},
+		{name: "invalid requested config", configErr: errors.New("invalid certificate"), wantBlocked: true},
+		{name: "UCI unavailable", configErr: errors.New("uci unavailable"), wantBlocked: true},
+		{name: "listener bind failed", config: adminHTTPSConfig{Enabled: true}, listenerErr: errors.New("address in use"), wantBlocked: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldBlockHTTPAdmin(tc.config, tc.configErr, tc.listenerErr); got != tc.wantBlocked {
+				t.Fatalf("shouldBlockHTTPAdmin() = %v, want %v", got, tc.wantBlocked)
+			}
+		})
+	}
+}
+
+func TestPortalMuxKeepsFASRoutesAndBlocksAdminWhenHTTPSUnavailable(t *testing.T) {
+	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	blockHTTPAdmin := shouldBlockHTTPAdmin(adminHTTPSConfig{}, errors.New("bad cert"), nil)
+	mux := newPortalMux(admin, blockHTTPAdmin)
+
+	adminRecorder := httptest.NewRecorder()
+	mux.ServeHTTP(adminRecorder, httptest.NewRequest(http.MethodGet, "/admin/", nil))
+	if adminRecorder.Code != http.StatusNotFound {
+		t.Fatalf("plaintext admin status = %d, want 404", adminRecorder.Code)
+	}
+	portalRecorder := httptest.NewRecorder()
+	mux.ServeHTTP(portalRecorder, httptest.NewRequest(http.MethodGet, "/portal", nil))
+	if portalRecorder.Code == http.StatusNotFound {
+		t.Fatal("FAS route was removed when HTTPS management configuration was invalid")
+	}
 }
 
 func TestAdminHTTPSDisabledByDefault(t *testing.T) {

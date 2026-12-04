@@ -129,20 +129,25 @@ func main() {
 	watchRuntimeReloadSignals()
 
 	// Validate optional HTTPS management before exposing administrator routes.
-	// It is disabled by default; captive portal/FAS remain on HTTP :7891.
-	adminHTTPS, err := readAdminHTTPSConfig()
-	if err != nil {
-		log.Fatalf("Invalid OpenLink HTTPS management configuration: %v", err)
-	}
+	// A bad certificate, invalid bind or listener error must not take down the
+	// captive portal/FAS server. If HTTPS was requested or its configuration
+	// cannot be validated, keep plaintext /admin/ blocked until repaired.
+	adminHTTPS, configErr := readAdminHTTPSConfig()
+	blockHTTPAdmin := shouldBlockHTTPAdmin(adminHTTPS, configErr, nil)
 	adminMux := newAdminMux()
-	if adminHTTPS.Enabled {
-		if err := startAdminHTTPS(adminHTTPS, adminMux); err != nil {
-			log.Fatalf("Could not start required HTTPS management listener: %v", err)
+	if configErr != nil {
+		log.Printf("HTTPS management is unavailable; plaintext admin remains blocked while captive portal continues: %v", configErr)
+	} else if adminHTTPS.Enabled {
+		listenerErr := startAdminHTTPS(adminHTTPS, adminMux)
+		blockHTTPAdmin = shouldBlockHTTPAdmin(adminHTTPS, nil, listenerErr)
+		if listenerErr != nil {
+			log.Printf("HTTPS management listener could not start; plaintext admin remains blocked while captive portal continues: %v", listenerErr)
+		} else {
+			log.Printf("HTTPS management listener started on %s", adminHTTPS.Address)
 		}
-		log.Printf("HTTPS management listener started on %s", adminHTTPS.Address)
 	}
 
-	portalMux := newPortalMux(adminMux, adminHTTPS.Enabled)
+	portalMux := newPortalMux(adminMux, blockHTTPAdmin)
 
 	log.Printf("Starting captive portal/FAS HTTP server on :7891, serving from %s", frontendDir)
 	server := &http.Server{

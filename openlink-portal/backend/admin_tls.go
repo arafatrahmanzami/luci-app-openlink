@@ -22,6 +22,13 @@ type adminHTTPSConfig struct {
 	TLS     *tls.Config
 }
 
+// shouldBlockHTTPAdmin keeps plaintext management closed whenever HTTPS was
+// requested or its configuration/listener could not be validated. Portal/FAS
+// traffic remains available independently.
+func shouldBlockHTTPAdmin(config adminHTTPSConfig, configErr, listenerErr error) bool {
+	return configErr != nil || config.Enabled || listenerErr != nil
+}
+
 func readAdminHTTPSConfig() (adminHTTPSConfig, error) {
 	output, err := exec.Command("uci", "-q", "show", "openlink").Output()
 	if err != nil {
