@@ -36,6 +36,7 @@ type PaymentOrder struct {
 	IdempotencyKey        string    `json:"idempotency_key"`
 	Status                string    `json:"status"`
 	ProviderTransactionID string    `json:"provider_transaction_id,omitempty"`
+	ProviderEventIDs      []string  `json:"provider_event_ids,omitempty"`
 	VoucherID             int       `json:"voucher_id,omitempty"`
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
@@ -43,6 +44,7 @@ type PaymentOrder struct {
 
 type PaymentNotification struct {
 	Provider      string
+	EventID       string
 	OrderID       string
 	TransactionID string
 	AmountMinor   int64
@@ -193,11 +195,12 @@ func createPaymentOrder(provider, plan string, amountMinor int64, idempotencyKey
 
 func applyPaymentNotification(notification PaymentNotification, now time.Time) (PaymentOrder, error) {
 	if !validPaymentProvider(notification.Provider) ||
+		!validPaymentToken(notification.EventID, 16, 128) ||
 		!validPaymentToken(notification.OrderID, 32, 32) ||
 		!validPaymentToken(notification.TransactionID, 1, 128) ||
 		notification.AmountMinor < 1 || notification.Currency != paymentOrderCurrency ||
 		!validPaymentOrderStatus(notification.Status) || notification.Status == "pending" ||
-		now.IsZero() {
+		notification.Status == "expired" || now.IsZero() {
 		return PaymentOrder{}, errors.New("invalid verified payment notification")
 	}
 	paymentOrdersMu.Lock()
@@ -223,23 +226,48 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 	if order.AmountMinor != notification.AmountMinor || order.Currency != notification.Currency {
 		return PaymentOrder{}, errors.New("verified payment amount or currency does not match the order")
 	}
-	if order.ProviderTransactionID != "" {
-		if order.ProviderTransactionID == notification.TransactionID && order.Status == notification.Status {
+	for _, eventID := range order.ProviderEventIDs {
+		if eventID == notification.EventID {
 			return order, nil
 		}
-		return PaymentOrder{}, errors.New("payment order already has a different terminal transaction")
 	}
 	for _, existing := range orders {
-		if existing.Provider == notification.Provider &&
-			existing.ProviderTransactionID == notification.TransactionID {
-			return PaymentOrder{}, errors.New("provider transaction ID was already used")
+		if existing.ID == order.ID {
+			continue
+		}
+		for _, eventID := range existing.ProviderEventIDs {
+			if existing.Provider == notification.Provider && eventID == notification.EventID {
+				return PaymentOrder{}, errors.New("provider event ID was already used")
+			}
 		}
 	}
-	if order.Status != "pending" {
-		return PaymentOrder{}, errors.New("payment order is not pending")
+	switch notification.Status {
+	case "verified":
+		if order.Status != "pending" || order.ProviderTransactionID != "" {
+			return PaymentOrder{}, errors.New("only a pending order can become verified")
+		}
+		for _, existing := range orders {
+			if existing.Provider == notification.Provider &&
+				existing.ProviderTransactionID == notification.TransactionID {
+				return PaymentOrder{}, errors.New("provider transaction ID was already used")
+			}
+		}
+		order.ProviderTransactionID = notification.TransactionID
+	case "failed":
+		if order.Status != "pending" || order.ProviderTransactionID != "" {
+			return PaymentOrder{}, errors.New("only a pending order can fail")
+		}
+		order.ProviderTransactionID = notification.TransactionID
+	case "refunded", "reversed":
+		if order.Status != "verified" || order.ProviderTransactionID == "" ||
+			order.ProviderTransactionID != notification.TransactionID {
+			return PaymentOrder{}, errors.New("refund or reversal must reference the verified original transaction")
+		}
+	default:
+		return PaymentOrder{}, errors.New("unsupported payment state transition")
 	}
 	order.Status = notification.Status
-	order.ProviderTransactionID = notification.TransactionID
+	order.ProviderEventIDs = append(order.ProviderEventIDs, notification.EventID)
 	order.UpdatedAt = now.UTC()
 	orders[index] = order
 	if err := savePaymentOrdersLocked(orders); err != nil {
