@@ -6,22 +6,22 @@
 
 - Repository: `arafatrahmanzami/luci-app-openlink`
 - Branch: `release-candidate/mipsle-20261129`
-- Code commit under validation/build: `adba2582484c8b162b6858f7da8c3a53b91d1562`
+- Code commit checked: `e0bc478b76cf1d046273327557c3e91cfbbe5126`.
 - PR #1 remains open, draft and unmerged; base `main`.
-- Package revisions: backend `1.0-r31` (`mipsel_24kc`), LuCI `1.0-r37` (`mipsel_24kc`), meta `1.0-r14` (`noarch`).
-- Source validation run `47342566136`: passed.
-- X-WRT 26.10 ramips/mt7620 APK build run `47342566133`: still in progress; no current-head artifact or package hashes are confirmed.
-- Previous experimental artifact `15843710228` contains r30/r36/r13 and is superseded. Preserve it as historical evidence only.
+- Package revisions: backend `1.0-r32` (`mipsel_24kc`), LuCI `1.0-r38` (`mipsel_24kc`), meta `1.0-r15` (`noarch`).
+- Source validation run `47377416471`: passed.
+- X-WRT 26.10 ramips/mt7620 APK build run `47377416573`: still in progress at last check; no r32/r38/r15 artifact or hashes are confirmed.
+- Previous successful baseline artifact `15847289934` contains r31/r37/r14, is unsigned and is preserved as historical evidence only. It does not certify the r32/r38/r15 source.
 - The current build uses the pinned X-WRT 26.10 `ramips/mt7620` SDK, MIPSLE soft-float, musl and APK packaging. The public workflow does not sign packages.
 
 ## Current package status
 
-The r31/r37/r14 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not populate package hashes or declare the APK set built until run `47342566133` finishes and its artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
+The r32/r38/r15 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not populate package hashes or declare the APK set built until run `47377416573` finishes and its artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
 
 
 ## Signing status
 
-The current r31/r37/r14 APK build has not finished, so there are no current-head APKs to sign. Public CI packages are unsigned. The older r30/r36/r13 and earlier signed artifacts are superseded; signatures cannot be transferred to a new package. After a current artifact is produced and independently inspected, sign separate copies on PVE with the firmware-matched key, verify them normally on PVE, and preserve unsigned originals. Router-side trusted-key verification must wait for the separate read-only firmware/trust-store review and explicit transaction authorization. Do not use an untrusted-verification override.
+The current r32/r38/r15 APK build has not finished, so there are no current-head APKs to sign. Public CI packages are unsigned. The r31/r37/r14 baseline artifact and earlier signed artifacts are superseded for the r32/r38/r15 source; signatures cannot be transferred to a new package. After a current artifact is produced and independently inspected, sign separate copies on PVE with the firmware-matched key, verify them normally on PVE, and preserve unsigned originals. Router-side trusted-key verification must wait for the separate read-only firmware/trust-store review and explicit transaction authorization. Do not use an untrusted-verification override.
 
 ## Router, backups and transaction readiness
 

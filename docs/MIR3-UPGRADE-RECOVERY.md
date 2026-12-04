@@ -1,64 +1,68 @@
-# MIR3 candidate package audit and recovery runbook — current checkpoint 2026-12-03
+# MIR3 candidate package audit and recovery runbook — current checkpoint 2026-12-04
 
-> **STATUS: r25/r29/r6 package build and independent archive audit passed; packages are unsigned. The live router remains untouched and installation is not authorized.**
->
-> The historical r23/r28/r4 signing results recorded below are superseded. Do not transfer or install those older package files as a substitute for the current r25/r29/r6 candidate.
->
-> No installation, upgrade, downgrade, feed refresh, package transfer, service restart, UCI edit, firewall reload, network change or firmware operation is authorized by this runbook. A separate explicit approval is required for any exact router transaction.
+> **STATUS: source validation for r32/r38/r15 passed. The matching X-WRT 26.10 APK build is still running. No r32/r38/r15 package artifact or hashes are confirmed. All CI packages are unsigned. The live MIR3 router is untouched and installation is not authorized.**
+
+> The last complete, independently inspected APK baseline is r31/r37/r14, artifact 15847289934. It is unsigned and superseded as source contents advance. Do not use an older artifact to certify later source.
+
+> This runbook is an inventory/recovery gate, not permission to modify a router. No package transfer/install, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized here. A separate explicit approval is required for one exact transaction.
 
 ## 1. Current candidate identity
 
 - Repository: arafatrahmanzami/luci-app-openlink
 - Branch: release-candidate/mipsle-20261129
-- Package source commit: b91226e8348dbd08045cdadce7db15311ca2a2f9
+- Last branch commit checked: e0bc478b76cf1d046273327557c3e91cfbbe5126
 - PR #1: draft/open, base main, unmerged. Keep main unchanged.
-- Source validation run #656 (47152976453): success.
-- X-WRT package build run #159 (47152976465): success.
-- Artifact ID: 15751965533.
-- Outer ZIP SHA-256: 33031ea329b463caee4e14dd265eebf7618949d35affd23eb0547bbbe34ed239.
-- Inner tar SHA-256: 097bfb84389962da33690e4ece207742a76a49b70b8da217d3810238bef21a50.
-- Every entry in the inner SHA256SUMS manifest passed; the three package APK hashes are independently listed below.
+- Package revisions on that branch commit: backend r32, LuCI r38, convenience meta r15.
+- Source validation run 47377416471: passed (Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade, Lua 5.1 syntax, LuCI transaction tests, tracked JSON, MIPSLE smoke build).
+- Focused X-WRT 26.10 APK build run 47377416573: still in progress at last verification. SDK download and target/ABI checks passed; pinned feed/host-tool preparation was active. There is no artifact for r32/r38/r15 yet.
+- Last built/inspected baseline: backend r31, LuCI r37, meta r14; artifact 15847289934, 3,319,642 bytes, bundle SHA-256 7fb6b157954a6e31b42209cc9e664191cae912c463eac8c1d72c5a103b7d895d. This artifact is unsigned and does not certify r32/r38/r15.
 
-| Package | Version | Architecture | SHA-256 |
-|---|---|---|---|
-| openlink-portal | 1.0-r25 | mipsel_24kc | a943599168eedd324df21847102fbe45dcfae3825d02a97b9fe878be8629e60f |
-| luci-app-openlink | 1.0-r29 | mipsel_24kc | 511a0d70b89bb35e8c024b178b4498783ee888d2ddd7d9b422bca37cf39072fc |
-| luci-app-openlink-captive-portal | 1.0-r6 | noarch | 4fee381a83a6666cb70936a9ad4e600424f0ea1f628ef60d2bbc69df8f3bcfea |
-
-The package build uses X-WRT 26.10 SDK ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl, GCC 15.3.0 and APK 3.0.5-r4 OpenSSL. The CI packages are unsigned. The older signed r23/r28/r4 copies are not valid substitutes.
+The build target is X-WRT 26.10 ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl and APK packaging. Do not use IPK tooling for this build or substitute a different ABI. Public CI packages are unsigned.
 
 ## 2. Mandatory gates before any router transaction
 
-1. **Private credential backup:** from the PVE host, make a separate read-only copy of /etc/openlink/credential.key into a private directory; directory 0700, file 0600. Compare the router and local file hashes privately. The November 30 configuration archive does not contain this file. Do not print/paste/upload the key bytes or checksum. Preserve the config and /data archives unchanged.
-2. **Fresh read-only inventory:** collect current board/release/source, kernel, target/profile, architecture priority, libc, APK version/variant, installed OpenLink/OpenNDS/dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs space. Do not infer current state from November 30 output.
-3. **PVE signing:** sign separate copies of the exact r25/r29/r6 APKs with the firmware-matched key. Verify with the matching public key using normal apk verify. Keep unsigned originals and older signed/failed attempts.
-4. **Router trust verification:** transfer only the newly PVE-verified signed copies after the backup and fresh inventory; verify each exact file on the router with its normal trusted-key store and compare exact hashes. No untrusted override.
-5. **Rollback verification:** recheck the existing backend r19 and LuCI r23 rollback package hashes, metadata and signatures; preserve them.
-6. **Forward and reverse simulation:** with the router's own APK version, confirm the exact offline-only simulation command syntax first. Simulate the planned upgrade using the exact signed r25/r29/r6 files and separately simulate downgrade to the preserved r19/r23 packages. Reject unexpected removals, package changes or dependency conflicts.
-7. **Storage:** measure current overlay and tmpfs and assess actual package replacement plus transaction scratch needs. Old free-space figures are historical.
-8. **Explicit transaction approval:** only after all evidence above is reviewed should a separate approval for one exact package transaction be considered.
+1. **Keep recovery material intact.** Preserve the two existing off-device archives, old rollback packages, historical CI artifacts, diagnostics and signing material. Do not overwrite, clean or repackage them.
+2. **Private credential backup.** The configuration archive does not include /etc/openlink/credential.key. Before a future transaction, make a separate read-only copy of this key into private PVE storage; directory mode 0700, file mode 0600. Compare hashes privately without printing or sharing the key or its hash.
+3. **Fresh read-only inventory.** Collect current board/release/source, kernel, target/profile, architecture priority, libc, APK version/variant, installed OpenLink/OpenNDS/dependencies, trusted-key filenames/fingerprint, service state, conffile hashes, overlay and tmpfs space. Do not infer current state from November 30 output.
+4. **Complete the matching package build.** Require all three r32/r38/r15 APKs, archive integrity, APK 3.0.2-r5 compatibility-reader success, metadata/dependency floor checks, MIPS soft-float ELF bounds, payload manifests and checksums.
+5. **PVE signing and host verification.** Sign separate copies of the exact current APKs with the firmware-matched key. Verify those exact copies with normal host verification. Preserve unsigned originals.
+6. **Router trust verification.** Transfer only the newly verified signed copies after all earlier gates; verify each exact file on the router with its normal trusted-key store. Never use an untrusted-verification override.
+7. **Rollback verification.** Recheck the existing backend r19 and LuCI r23 rollback package hashes, metadata and signatures; preserve them.
+8. **Forward and reverse simulation.** Confirm the exact offline-only simulation command syntax using the router's own APK version. Simulate upgrade and downgrade with the exact files. Reject unexpected removals, package changes or dependency conflicts.
+9. **Storage and recovery.** Measure current overlay and tmpfs and estimate package replacement plus transaction scratch space. Prepare an independent recovery path and interruption plan.
+10. **Separate explicit authorization.** Only after all evidence above is reviewed should one exact package transaction be considered.
 
 ## 3. Current runtime/security blockers
 
-The LuCI transaction currently stages the OpenLink zone with input/output/forward ACCEPT policies and an explicit router-access rule for TCP/UDP 53, 67, 80, 443, 2050 and 7891. The first-boot setup also configures OpenNDS users-to-router access to local FAS TCP 7891. OpenNDS has its own client-to-router enforcement; inspect the actual installed v11.2 UCI and active fw4/nftables chains before deciding which policies can be narrowed. Do not enable users_to_router_passthrough as a shortcut.
+The current LuCI transaction source stages the OpenLink zone with ACCEPT policies and an explicit router-access rule for DNS/DHCP/web/FAS ports. OpenNDS has its own client-to-router enforcement. Inspect actual installed OpenNDS 11.2 UCI and fw4/nftables chains before deciding which policies can be narrowed. Do not enable users_to_router_passthrough as a shortcut.
 
-The admin UI and APIs reject direct peers in the configured guest subnet, but they still use the shared Go HTTP listener on port 7891. HTTP does not encrypt login requests or session cookies. A separate management-only HTTPS endpoint/interface with an understood certificate trust path remains a release security gate. The guest-subnet filter does not block other router services such as LuCI or SSH.
+The optional management-only HTTPS listener is implemented but disabled by default and manually configured through UCI. When enabled, HTTP /admin/ routes are blocked while FAS/portal routes remain on HTTP port 7891. The listener has no LuCI configuration form and its certificate trust/lifecycle and MIR3 runtime behavior are not yet accepted. When disabled, management is still HTTP and has no transport encryption.
 
-The remaining live acceptance tests include voucher lifecycle and device binding, Trial/Provider Pass save CPU and expiry/re-prompt behavior, quota persistence/exhaustion/deauthentication, repeated-save firewall idempotency, DHCP/DNS/guest isolation/WAN/IPv6, dashboard counts, all five themes on mobile captive assistants, reboot recovery and CPU/RAM/flash/concurrency on the 128 MB MIR3. See docs/STATUS-2026-12-03.md.
+Additional source/runtime boundaries:
+- The current nftables quota table maps each active IPv4 client to one named quota. Data exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or portal re-prompt.
+- Daily/monthly customer quotas are not implemented; do not treat stored fields or kernel packet drops as a period-reset/accounting design.
+- OpenNDS 11.2 exposes a global authenticated idle timeout; voucher Duration is maximum session duration, not a per-voucher idle timeout.
+- The payment order layer has no registered provider adapter, public callback listener, customer checkout or automatic voucher fulfillment. Orders must not be described as settled from an unverified callback.
 
-## 4. Router status
+The remaining MIR3 acceptance matrix includes voucher lifecycle/device binding, Trial/Provider Pass expiry and quota/re-prompt behavior, save latency/CPU, firewall idempotency, DHCP/DNS/guest isolation/WAN/IPv6, dashboard counts, all themes on mobile captive assistants, reboot recovery and CPU/RAM/flash/concurrency on the 128 MB MIR3.
 
-The last reported router baseline is historical: Xiaomi Mi Router 3 xiaomi,miwifi-r3; X-WRT snapshot r0-d4ebb18; kernel 6.18.55; ramips/mt7620; mipsel_24kc; musl; APK 3.0.5-r4 OpenSSL; OpenNDS 11.2.0-r1; last reported OpenLink backend r19 / LuCI r23. No fresh router inventory has been collected for the current package set. No router changes were made during this audit.
+## 4. Protected router and data state
 
-The existing config backup SHA-256 is 96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384. The separate OpenLink /data archive SHA-256 is 4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746. Both must remain untouched. The config archive lacks /etc/openlink/credential.key; the separate private copy is still required. Previously reported rollback package hashes: backend r19 a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095; LuCI r23 86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3. Recheck them before use.
+The last reported router baseline is historical: Xiaomi Mi Router 3 xiaomi,miwifi-r3; X-WRT snapshot r0-d4ebb18; kernel 6.18.55; ramips/mt7620; mipsel_24kc; musl; APK 3.0.5-r4 OpenSSL; OpenNDS 11.2.0-r1; last reported OpenLink backend r19 / LuCI r23. No fresh router inventory has been collected for this candidate. No changes have been made to the live router.
+
+The existing backups must remain unchanged:
+- openwrt-config-backup-20261130.tar.gz — recorded SHA-256 96b739d93152a2db69ac479dc62d261dc6e62dcc9af517e390d2cc162de54384
+- openlink-data-backup-20261130.tar.gz — recorded SHA-256 4a25daf89247969642e0e5f58f2a4659dd5f515867246b8204676cc275861746
+
+The config archive lacks /etc/openlink/credential.key. Keep a separate private copy before any future operation. Do not print its contents or hash.
 
 ## 5. Operational rule
 
-Until all gates are closed and a specific action is separately authorized:
+Until all gates are closed and one exact action is separately authorized:
 - Keep the MIR3 untouched.
 - Keep main untouched and PR #1 draft/open/unmerged.
-- Do not install, downgrade, transfer packages, refresh feeds, restart services, edit UCI, reload firewall or change network/wireless configuration.
-- Preserve every backup, rollback package, diagnostic archive, old CI artifact and private signing key.
+- Do not install/downgrade/transfer packages, refresh feeds, restart services, edit UCI, reload firewall or change network/wireless configuration.
+- Preserve every backup, rollback package, diagnostic archive, old artifact and private signing key.
 
 **Build evidence is not runtime certification; a signature is not router trust verification; solver simulation is not installation; installation is not acceptance.**
 

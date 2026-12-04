@@ -2,17 +2,18 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-This checkpoint applies to code commit `adba2582484c8b162b6858f7da8c3a53b91d1562` on `release-candidate/mipsle-20261129`. Current package revisions are backend r31 / LuCI r37 / meta r14.
+This checkpoint applies to branch commit `e0bc478b76cf1d046273327557c3e91cfbbe5126` on `release-candidate/mipsle-20261129`. Candidate package revisions are backend r32 / LuCI r38 / meta r15.
 
 ### Completed
 
-- [x] Source validation run `47342566136` passed, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
-- [x] Package Makefiles and dependency floors are aligned: LuCI requires backend >=r31; meta requires LuCI >=r37 and backend >=r31.
+- [x] Source validation run `47377416471` passed, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
+- [x] Package Makefiles and dependency floors are aligned: LuCI requires backend >=r32; meta requires LuCI >=r38 and backend >=r32.
+- [x] Previous fully inspected unsigned baseline r31/r37/r14 artifact `15847289934` is preserved as historical comparison material.
 
 ### Still blocking package approval, signing, device install and stable publication
 
-- [ ] Complete X-WRT 26.10 ramips/mt7620 APK build run `47342566133`; it is still in progress. Inspect all three APKs, compatibility-reader output, metadata, dependencies, ELF ABI/bounds and checksums before treating this package set as built.
-- [ ] Preserve the earlier unsigned r30/r36/r13 artifact `15843710228` as historical evidence only; it is superseded and is not an install candidate.
+- [ ] Complete X-WRT 26.10 ramips/mt7620 APK build run `47377416573`; it was still preparing the pinned feed/host tools at the last check. No r32/r38/r15 artifact or hashes are confirmed.
+- [ ] Preserve the r31/r37/r14 artifact `15847289934` as an unsigned historical baseline; it does not certify r32/r38/r15.
 - [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
 - [ ] Capture a fresh read-only MIR3 inventory and confirm exact firmware/source, kernel, target/ABI/libc, APK variant/version, dependencies, trusted keys, services, conffiles and storage.
 - [ ] Sign separate copies of this exact package set on PVE and verify with normal host key verification.
@@ -45,7 +46,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the current r31/r37/r14 revisions and verify dependency floors from the package Makefiles.
+- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the current r32/r38/r15 revisions and verify dependency floors from the package Makefiles.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.
