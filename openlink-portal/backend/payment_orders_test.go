@@ -20,12 +20,18 @@ func (f fakePaymentAdapter) VerifyCallback(context.Context, http.Header, []byte)
 
 func setupPaymentOrderTest(t *testing.T) {
 	t.Helper()
+	oldPath := paymentOrderPath
 	paymentOrderPath = filepath.Join(t.TempDir(), "payment_orders.json")
-	paymentOrdersMu.Lock()
-	defer paymentOrdersMu.Unlock()
 	paymentAdaptersMu.Lock()
+	oldAdapters := paymentAdapters
 	paymentAdapters = make(map[string]PaymentProviderAdapter)
 	paymentAdaptersMu.Unlock()
+	t.Cleanup(func() {
+		paymentOrderPath = oldPath
+		paymentAdaptersMu.Lock()
+		paymentAdapters = oldAdapters
+		paymentAdaptersMu.Unlock()
+	})
 }
 
 func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T) {
