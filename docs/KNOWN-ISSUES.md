@@ -10,10 +10,10 @@ Current next candidate revisions: backend r33, LuCI r39 and meta r16. Baseline r
 - The optional separate management-only HTTPS listener is implemented but disabled by default and configured manually through UCI (there is no LuCI configuration form yet). When enabled, HTTP admin routes are blocked while FAS/portal HTTP continues. Certificate lifecycle, trusted administrator clients and MIR3 runtime behavior still require acceptance; when the listener is disabled, the existing HTTP management exposure remains.
 - Portal hostname and provider Copy controls are implemented in source, but require DNS/mobile-captive-assistant and real-browser validation.
 - Data quota exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or a portal re-prompt.
-- The provider-neutral order layer now requires authenticated callback verification plus a separate server-to-server authoritative transaction-status query before state changes. No adapter is registered, no credentials or public HTTPS callback listener are configured, and no checkout or automatic voucher fulfillment is enabled.
+- The provider-neutral order layer requires authenticated callback verification plus a separate server-to-server authoritative transaction-status query before state changes. No adapter is registered, no credentials or public HTTPS callback listener are configured, and no checkout or automatic voucher fulfillment is enabled.
 - The next r33/r39/r16 source/package set is awaiting fresh CI and has no trusted release signature. The r32/r38/r15 artifact is only an earlier unsigned baseline. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
 
-See docs/IMPLEMENTATION-STATUS-2026-12-04.md and docs/RELEASE_CHECKLIST.md for the current source/CI state and exact remaining gates. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
+See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md and docs/QUOTA-ARCHITECTURE.md for the current source/CI state and exact remaining gates. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
 
 This file distinguishes confirmed source behavior from router reports that still require runtime evidence. A passing Go test suite does not mark these items resolved.
 

@@ -67,7 +67,7 @@ Until all gates are closed and one exact action is separately authorized:
 ## Historical audit trail
 
 
-The sections below preserve previous router snapshots, package sets and testing notes. Package revisions, hashes, storage figures and readiness statements in those sections are historical and must not override the current r23/r28/r4 status above.
+The sections below preserve previous router snapshots, package sets and testing notes. Package revisions, hashes, storage figures and readiness statements in those sections are historical and must not override the current candidate checkpoint above.
 
 
 ## Historical MIR3 baseline — must be refreshed before any future transaction

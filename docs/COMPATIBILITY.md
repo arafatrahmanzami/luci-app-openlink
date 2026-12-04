@@ -38,7 +38,7 @@ Before any package operation: refresh the device inventory, verify current rollb
 - Manual provider details remain display-only. The candidate order layer requires signed callback verification and separate server-to-server provider-authoritative status lookup before changing order state. No provider adapter, credentials, public HTTPS callback listener, customer checkout or automatic voucher fulfillment is enabled.
 - Browser-profile identity is not hardware-secure. Quota exhaustion can block traffic without guaranteeing immediate OpenNDS deauthentication/re-prompt.
 
-See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md and docs/MIR3-UPGRADE-RECOVERY.md for the current acceptance matrix and next gates.
+See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md, docs/MIR3-UPGRADE-RECOVERY.md and docs/QUOTA-ARCHITECTURE.md for the current acceptance matrix and next gates.
 
 ---
 

@@ -20,18 +20,17 @@
 
 ## Validation status
 
-- Commit `44902b600c06fed31590c55a6482e87feeabbc1e` passed source validation run `47336255160`: Go tests/vet, govulncheck, shell syntax, BinAuth reason tests, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke build.
-- The same commit passed X-WRT 26.10 APK build run `47336255054`: all three APKs were produced, extracted with the firmware-era APK 3.0.2-r5 compatibility reader, metadata/dependency revisions checked against package Makefiles, MIPS soft-float ELF inspected, and package/payload checksums verified. Artifact `15843710228` is retained but superseded by r31/r37/r14.
-- The baseline r31/r37/r14 concurrent-device-policy change passed source validation and package build. The audit/policy race follow-up has not yet completed CI. Do not install r32/r38/r15 until the current-head source validation, package build, signing/trust, exact firmware/ABI review and MIR3 acceptance gates are completed.
+- Baseline commit `e0bc478b76cf1d046273327557c3e91cfbbe5126` passed source validation run `47377416471` and X-WRT APK build run `47377416573`. The built r32/r38/r15 packages passed the APK 3.0.2-r5 compatibility reader, metadata/dependency-floor checks, MIPS soft-float ELF and bounds inspection, payload manifests and checksums. Artifact `15862597635` (3,324,113 bytes; bundle SHA-256 `3d5835ecc0689cda74f53090e0c702442a2078713756474113d2c937b0f72b33`) is unsigned experimental baseline material.
+- The next candidate source is r33/r39/r16. It adds the signed-callback plus authoritative provider-status contract, pending-order validation and Provider Pass history append recovery. These changes still require their own source validation and package build. Do not install these packages; signing/trust, exact firmware/ABI review and MIR3 acceptance remain open.
 - Public CI APKs are unsigned. A trusted package-signing and device package-trust procedure is still required before installation.
 
 ## Still outstanding in source
 
 - Daily/monthly customer quotas with simultaneous enforcement alongside lifetime limits, explicit timezone/reset boundaries, durable restart recovery and verified OpenNDS deauthentication/re-prompt behavior. See `docs/QUOTA-ARCHITECTURE.md`; no daily/monthly controls are shipped.
 - Per-voucher idle-timeout enforcement. The current OpenNDS 11.2 integration exposes a global authenticated idle timeout, not a documented per-client idle override. Existing voucher Duration controls maximum session duration, not idle timeout. No fake field or polling workaround is shipped.
-- Payment provider adapters, provider-authoritative status reconciliation, public HTTPS callback listener, customer checkout, a server-owned plan catalogue and idempotent voucher fulfillment. Provider API contracts and credentials are intentionally deferred; do not represent the current foundation as live payment processing.
+- Provider-specific adapters, provider-authoritative reconciliation retries, public HTTPS callback listener, customer checkout, server-owned plan catalogue and idempotent voucher fulfillment. The generic signed-callback/authoritative-status contract is now present, but provider API contracts and credentials are deferred; do not represent the current foundation as live payment processing.
 - Off-router audit replication, backup/restore and retention policy remain outstanding. Voucher audit and Provider Pass history appends now use full-write handling, rollback on partial-write/fsync errors and delimiter recovery for valid unterminated legacy JSONL records; latest Provider Pass/payment changes still await CI.
-- Operations runbook, privacy/retention notice and support/incident-response guides are now in the candidate tree. Actual customer retention periods, off-router replication and legal review still require operator decisions.
+- Operations runbook, privacy/retention notice, support/incident-response guide and quota architecture decision record are in the candidate tree. Actual customer retention periods, off-router replication and legal review still require operator decisions.
 
 ## Current source implementation — configurable concurrent devices
 
