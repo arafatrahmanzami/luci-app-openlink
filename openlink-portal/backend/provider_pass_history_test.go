@@ -73,7 +73,7 @@ func TestProviderPassHistoryAppendRecoversMissingFinalNewline(t *testing.T) {
 
 	dataMutex.Lock()
 	firstErr := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
-		ClaimedAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+		ClaimedAt:  time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
 		ClaimCount: 1,
 	})
 	dataMutex.Unlock()
@@ -90,7 +90,7 @@ func TestProviderPassHistoryAppendRecoversMissingFinalNewline(t *testing.T) {
 
 	dataMutex.Lock()
 	secondErr := appendProviderPassHistoryLocked("renewed", "once", ProviderPassClaim{
-		ClaimedAt: time.Date(2026, 12, 4, 12, 2, 0, 0, time.UTC),
+		ClaimedAt:  time.Date(2026, 12, 4, 12, 2, 0, 0, time.UTC),
 		ClaimCount: 2,
 	})
 	dataMutex.Unlock()
