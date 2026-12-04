@@ -14,7 +14,7 @@ uci set openlink.settings.admin_https_key='/etc/openlink/management.key'
 uci commit openlink
 ```
 
-The example address is illustrative. Use an IPv4 address actually assigned to the router's trusted management interface. Do not bind to the guest voucher interface. The backend validates that the address is local, non-loopback, and explicitly includes a port.
+The example address is illustrative. Use the IPv4 address configured in `network.lan.ipaddr`, and ensure it is actually assigned to the router's LAN interface. The backend requires an exact match with that trusted LAN address, checks that it is locally assigned, rejects loopback/unspecified/multicast addresses, and requires an explicit port. It will not bind the HTTPS admin listener to the guest voucher bridge.
 
 The private key must be a regular file with permissions that grant no group or other access (normally mode 0600). The certificate must be a regular file, currently valid, and contain the bind IP as an IP SAN. The certificate and key must match. OpenLink does not generate certificates, install trust roots, or change firewall rules.
 
