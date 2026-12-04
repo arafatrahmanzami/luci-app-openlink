@@ -298,8 +298,12 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 		switch err.Error() {
 		case "duration must be greater than zero",
 			"data limit cannot be negative",
+			"voucher concurrent device limit must be between 1 and 16",
+			"single-use vouchers must have a concurrent device limit of 1",
 			"price must be a finite non-negative number",
 			"price must have no more than two decimal places",
+			"voucher concurrent device limit must be between 1 and 16",
+			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647":
 			status = http.StatusBadRequest
@@ -334,6 +338,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		UploadLimit   *int     `json:"upload_limit"`
 		DownloadLimit *int     `json:"download_limit"`
 		IsReusable    *bool    `json:"is_reusable"`
+		MaxDevices    *int     `json:"max_devices"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
@@ -361,15 +366,24 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	// Older management clients may omit the new optional rate fields.
 	// Preserve their existing values rather than silently resetting them.
 	uploadLimit, downloadLimit := 0, 0
+	maxDevices := 1
 	dataMutex.RLock()
 	for _, current := range vouchersCache {
 		if current.ID == payload.ID {
 			uploadLimit = current.UploadLimit
 			downloadLimit = current.DownloadLimit
+			if current.MaxDevices > 0 {
+				maxDevices = current.MaxDevices
+			}
 			break
 		}
 	}
 	dataMutex.RUnlock()
+	if payload.MaxDevices != nil {
+		maxDevices = *payload.MaxDevices
+	} else if !*payload.IsReusable {
+		maxDevices = 1
+	}
 	if payload.UploadLimit != nil {
 		uploadLimit = *payload.UploadLimit
 	}
@@ -377,7 +391,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		downloadLimit = *payload.DownloadLimit
 	}
 
-	updated, err := updateVoucherWithQuotaAndRates(
+	updated, err := updateVoucherWithQuotaRatesAndDevices(
 		payload.ID,
 		payload.Code,
 		payload.Name,
@@ -387,6 +401,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		uploadLimit,
 		downloadLimit,
 		*payload.IsReusable,
+		maxDevices,
 		newNftRuntime(),
 		"",
 	)
@@ -400,6 +415,8 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		case "duration must be greater than zero", "data limit cannot be negative",
 			"price must be a finite non-negative number",
 			"price must have no more than two decimal places",
+			"voucher concurrent device limit must be between 1 and 16",
+			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647":
 			status = http.StatusBadRequest
