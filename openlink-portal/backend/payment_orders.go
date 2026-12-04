@@ -55,7 +55,12 @@ type PaymentNotification struct {
 // verification. No adapter is registered by default, so payment callbacks
 // fail closed until a provider contract and credentials are configured.
 type PaymentProviderAdapter interface {
+	// VerifyCallback authenticates the callback signature and parses the event.
+	// Its reported payment status is not authoritative by itself.
 	VerifyCallback(context.Context, http.Header, []byte) (PaymentNotification, error)
+	// FetchTransactionStatus queries the provider's authenticated server API.
+	// It returns the current status and transaction details for the callback.
+	FetchTransactionStatus(context.Context, PaymentNotification) (PaymentNotification, error)
 }
 
 var paymentOrdersMu sync.Mutex
@@ -342,12 +347,37 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Invalid payment callback"}`, http.StatusBadRequest)
 		return
 	}
-	notification, err := adapter.VerifyCallback(r.Context(), r.Header, body)
-	if err != nil || notification.Provider != provider {
+	callback, err := adapter.VerifyCallback(r.Context(), r.Header, body)
+	if err != nil || callback.Provider != provider {
 		http.Error(w, `{"error":"Payment callback verification failed"}`, http.StatusUnauthorized)
 		return
 	}
-	order, err := applyPaymentNotification(notification, time.Now())
+	authoritative, err := adapter.FetchTransactionStatus(r.Context(), callback)
+	if err != nil {
+		// A provider API outage is not evidence of a failed or paid transaction.
+		http.Error(w, `{"error":"Authoritative payment status is temporarily unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	if authoritative.Provider != callback.Provider ||
+		authoritative.OrderID != callback.OrderID ||
+		authoritative.TransactionID != callback.TransactionID ||
+		authoritative.AmountMinor != callback.AmountMinor ||
+		authoritative.Currency != callback.Currency {
+		http.Error(w, `{"error":"Authoritative payment details do not match the callback"}`, http.StatusConflict)
+		return
+	}
+	// The callback event ID is covered by the verified signature and is used
+	// for replay protection. Payment status comes only from the provider API.
+	authoritative.EventID = callback.EventID
+	if authoritative.Status == "pending" {
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status": "pending",
+			"order_id": callback.OrderID,
+		})
+		return
+	}
+	order, err := applyPaymentNotification(authoritative, time.Now())
 	if err != nil {
 		http.Error(w, `{"error":"Payment notification was rejected"}`, http.StatusConflict)
 		return

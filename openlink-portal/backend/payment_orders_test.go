@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,12 +12,18 @@ import (
 )
 
 type fakePaymentAdapter struct {
-	notification PaymentNotification
-	err          error
+	callback        PaymentNotification
+	authoritative   PaymentNotification
+	callbackErr     error
+	statusLookupErr error
 }
 
 func (f fakePaymentAdapter) VerifyCallback(context.Context, http.Header, []byte) (PaymentNotification, error) {
-	return f.notification, f.err
+	return f.callback, f.callbackErr
+}
+
+func (f fakePaymentAdapter) FetchTransactionStatus(context.Context, PaymentNotification) (PaymentNotification, error) {
+	return f.authoritative, f.statusLookupErr
 }
 
 func setupPaymentOrderTest(t *testing.T) {
@@ -145,6 +152,93 @@ func TestPaymentTransactionAndEventIDsCannotBeReusedAcrossOrders(t *testing.T) {
 	}
 }
 
+func loadPaymentOrdersForTest() ([]PaymentOrder, error) {
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	return loadPaymentOrdersLocked()
+}
+
+func TestPaymentWebhookRequiresAuthoritativeStatusAndMatchingDetails(t *testing.T) {
+	setupPaymentOrderTest(t)
+	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-00000001", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-authoritative-0001",
+		OrderID: order.ID, TransactionID: "txn-authoritative",
+		AmountMinor: 100, Currency: "BDT", Status: "verified",
+	}
+	badAuthoritative := callback
+	badAuthoritative.AmountMinor = 101
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
+		callback: callback, authoritative: badAuthoritative,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	paymentWebhookHandler(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("mismatched authoritative amount status = %d, want 409", rec.Code)
+	}
+	orders, err := loadPaymentOrdersForTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 || orders[0].Status != "pending" {
+		t.Fatalf("mismatched authoritative response changed order state: %#v", orders)
+	}
+
+	paymentAdaptersMu.Lock()
+	paymentAdapters["sandbox"] = fakePaymentAdapter{
+		callback: callback, statusLookupErr: errors.New("provider API unavailable"),
+	}
+	paymentAdaptersMu.Unlock()
+	secondReq := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	secondReq.TLS = &tls.ConnectionState{}
+	second := httptest.NewRecorder()
+	paymentWebhookHandler(second, secondReq)
+	if second.Code != http.StatusServiceUnavailable {
+		t.Fatalf("provider API failure status = %d, want 503", second.Code)
+	}
+}
+
+func TestPaymentWebhookLeavesOrderPendingUntilProviderConfirms(t *testing.T) {
+	setupPaymentOrderTest(t)
+	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-00000001", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-pending-0001",
+		OrderID: order.ID, TransactionID: "txn-pending",
+		AmountMinor: 100, Currency: "BDT", Status: "verified",
+	}
+	authoritative := callback
+	authoritative.Status = "pending"
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
+		callback: callback, authoritative: authoritative,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	paymentWebhookHandler(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("pending authoritative status = %d, want 202", rec.Code)
+	}
+	orders, err := loadPaymentOrdersForTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 || orders[0].Status != "pending" {
+		t.Fatalf("pending provider response changed order state: %#v", orders)
+	}
+}
+
 func TestPaymentWebhookFailsClosedWithoutConfiguredProvider(t *testing.T) {
 	setupPaymentOrderTest(t)
 	httpRequest := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
@@ -176,11 +270,14 @@ func TestPaymentWebhookUsesAdapterVerificationBeforeUpdatingOrder(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := fakePaymentAdapter{notification: PaymentNotification{
+	callback := PaymentNotification{
 		Provider: "sandbox", EventID: "event-verified-0001",
 		OrderID: order.ID, TransactionID: "txn-2001",
-		AmountMinor: 100, Currency: "BDT", Status: "verified",
-	}}
+		AmountMinor: 100, Currency: "BDT", Status: "pending",
+	}
+	authoritative := callback
+	authoritative.Status = "verified"
+	adapter := fakePaymentAdapter{callback: callback, authoritative: authoritative}
 	if err := registerPaymentAdapter("sandbox", adapter); err != nil {
 		t.Fatal(err)
 	}
