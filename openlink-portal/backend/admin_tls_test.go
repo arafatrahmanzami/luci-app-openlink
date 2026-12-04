@@ -10,6 +10,8 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -106,14 +108,14 @@ func TestPortalMuxKeepsFASHTTPAndBlocksPlaintextAdminWhenHTTPSEnabled(t *testing
 		w.WriteHeader(http.StatusNoContent)
 	})
 	secure := newPortalMux(admin, true)
-	if pattern := secure.Handler(httptest.NewRequest(http.MethodGet, "/portal", nil)).pattern; pattern != "/portal" {
+	if _, pattern := secure.Handler(httptest.NewRequest(http.MethodGet, "/portal", nil)); pattern != "/portal" {
 		t.Fatalf("FAS portal route missing from HTTP mux: %q", pattern)
 	}
-	if pattern := secure.Handler(httptest.NewRequest(http.MethodPost, "/admin/login", nil)).pattern; pattern != "/admin/" {
+	if _, pattern := secure.Handler(httptest.NewRequest(http.MethodPost, "/admin/login", nil)); pattern != "/admin/" {
 		t.Fatalf("admin HTTP block missing: %q", pattern)
 	}
 	plain := newPortalMux(admin, false)
-	if pattern := plain.Handler(httptest.NewRequest(http.MethodPost, "/admin/login", nil)).pattern; pattern != "/admin/" {
+	if _, pattern := plain.Handler(httptest.NewRequest(http.MethodPost, "/admin/login", nil)); pattern != "/admin/" {
 		t.Fatalf("admin route not mounted when HTTPS disabled: %q", pattern)
 	}
 }
