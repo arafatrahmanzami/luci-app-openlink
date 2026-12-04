@@ -12,11 +12,21 @@ import (
 
 func TestProviderPassClaimAndRenewalAreRecordedWithoutDeviceIdentity(t *testing.T) {
 	dir := t.TempDir()
-	providerPassClaimsPath = filepath.Join(dir, "claims.json")
-	providerPassHistoryPath = filepath.Join(dir, "history.jsonl")
+	oldClaimsPath := providerPassClaimsPath
+	oldHistoryPath := providerPassHistoryPath
 	dataMutex.Lock()
+	oldClaims := providerPassClaimsCache
 	providerPassClaimsCache = nil
 	dataMutex.Unlock()
+	providerPassClaimsPath = filepath.Join(dir, "claims.json")
+	providerPassHistoryPath = filepath.Join(dir, "history.jsonl")
+	t.Cleanup(func() {
+		dataMutex.Lock()
+		providerPassClaimsCache = oldClaims
+		dataMutex.Unlock()
+		providerPassClaimsPath = oldClaimsPath
+		providerPassHistoryPath = oldHistoryPath
+	})
 
 	deviceHash := strings.Repeat("a", 64)
 	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -57,7 +67,9 @@ func TestProviderPassClaimAndRenewalAreRecordedWithoutDeviceIdentity(t *testing.
 }
 
 func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
+	oldHistoryPath := providerPassHistoryPath
 	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldHistoryPath })
 	dataMutex.Lock()
 	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
 		ClaimedAt:  time.Now().UTC(),
