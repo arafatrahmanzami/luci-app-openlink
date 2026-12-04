@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -146,13 +147,21 @@ func TestPaymentTransactionAndEventIDsCannotBeReusedAcrossOrders(t *testing.T) {
 
 func TestPaymentWebhookFailsClosedWithoutConfiguredProvider(t *testing.T) {
 	setupPaymentOrderTest(t)
+	httpRequest := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	httpRec := httptest.NewRecorder()
+	paymentWebhookHandler(httpRec, httpRequest)
+	if httpRec.Code != http.StatusForbidden {
+		t.Fatalf("plaintext callback status = %d, want 403", httpRec.Code)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
 	rec := httptest.NewRecorder()
 	paymentWebhookHandler(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured provider status = %d, want 503", rec.Code)
 	}
 	get := httptest.NewRequest(http.MethodGet, "/payment/webhook/sandbox", nil)
+	get.TLS = &tls.ConnectionState{}
 	getRec := httptest.NewRecorder()
 	paymentWebhookHandler(getRec, get)
 	if getRec.Code != http.StatusMethodNotAllowed {
@@ -176,6 +185,7 @@ func TestPaymentWebhookUsesAdapterVerificationBeforeUpdatingOrder(t *testing.T) 
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
 	rec := httptest.NewRecorder()
 	paymentWebhookHandler(rec, req)
 	if rec.Code != http.StatusOK {
