@@ -60,7 +60,7 @@ func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
 	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
 	dataMutex.Lock()
 	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
-		ClaimedAt: time.Now().UTC(),
+		ClaimedAt:  time.Now().UTC(),
 		ClaimCount: 1,
 	})
 	dataMutex.Unlock()

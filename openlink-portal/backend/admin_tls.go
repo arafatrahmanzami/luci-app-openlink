@@ -134,7 +134,7 @@ func adminHTTPSConfigFromValues(values map[string]string, localIPs []net.IP, now
 		Enabled: true,
 		Address: address,
 		TLS: &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{pair},
 		},
 	}, nil
@@ -149,12 +149,13 @@ func startAdminHTTPS(config adminHTTPSConfig, handler http.Handler) error {
 		return fmt.Errorf("bind HTTPS management listener: %w", err)
 	}
 	server := &http.Server{
-		Handler: handler, TLSConfig: config.TLS,
+		Handler:           handler,
+		TLSConfig:         config.TLS,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout: 15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 1 << 20,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	go func() {
 		err := server.Serve(tls.NewListener(listener, config.TLS))

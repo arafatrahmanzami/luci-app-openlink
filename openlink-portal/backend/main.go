@@ -146,12 +146,13 @@ func main() {
 
 	log.Printf("Starting captive portal/FAS HTTP server on :7891, serving from %s", frontendDir)
 	server := &http.Server{
-		Addr: ":7891", Handler: portalMux,
+		Addr:              ":7891",
+		Handler:           portalMux,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout: 15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 1 << 20,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)

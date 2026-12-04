@@ -51,12 +51,12 @@ func appendProviderPassHistoryLocked(action, policy string, claim ProviderPassCl
 	}
 	event := providerPassHistoryEvent{
 		SchemaVersion: 1,
-		EventID: hex.EncodeToString(id[:]),
-		Timestamp: claim.ClaimedAt.UTC(),
-		Action: action,
-		ClaimNumber: claim.ClaimCount,
+		EventID:       hex.EncodeToString(id[:]),
+		Timestamp:     claim.ClaimedAt.UTC(),
+		Action:        action,
+		ClaimNumber:   claim.ClaimCount,
 		RenewalPolicy: policy,
-		DataLimitMB: claim.DataLimitMB,
+		DataLimitMB:   claim.DataLimitMB,
 	}
 	line, err := json.Marshal(event)
 	if err != nil {
