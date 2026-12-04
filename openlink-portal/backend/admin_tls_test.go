@@ -21,24 +21,34 @@ import (
 func makeAdminTestCertificate(t *testing.T, dir string, now time.Time, ip string) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	template := x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject: pkix.Name{CommonName: "OpenLink management"},
-		NotBefore: now.Add(-time.Hour),
-		NotAfter: now.Add(24*time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses: []net.IP{net.ParseIP(ip)},
+		Subject:      pkix.Name{CommonName: "OpenLink management"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP(ip)},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	certPath := filepath.Join(dir, "server.crt")
 	keyPath := filepath.Join(dir, "server.key")
-	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0600); err != nil {
+		t.Fatal(err)
+	}
 	return certPath, keyPath
 }
 
@@ -55,15 +65,17 @@ func TestAdminHTTPSRequiresLocalExplicitBindAndValidKeyPermissions(t *testing.T)
 	certPath, keyPath := makeAdminTestCertificate(t, dir, now, "192.0.2.10")
 	values := map[string]string{
 		"admin_https_enabled": "1",
-		"admin_https_bind": "192.0.2.10:8443",
-		"admin_https_cert": certPath,
-		"admin_https_key": keyPath,
+		"admin_https_bind":    "192.0.2.10:8443",
+		"admin_https_cert":    certPath,
+		"admin_https_key":     keyPath,
 	}
 	cfg, err := adminHTTPSConfigFromValues(values, []net.IP{net.ParseIP("192.0.2.10")}, now)
 	if err != nil || !cfg.Enabled || cfg.TLS == nil || cfg.TLS.MinVersion != tls.VersionTLS12 {
 		t.Fatalf("valid HTTPS config rejected: cfg=%#v err=%v", cfg, err)
 	}
-	if err := os.Chmod(keyPath, 0644); err != nil { t.Fatal(err) }
+	if err := os.Chmod(keyPath, 0644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := adminHTTPSConfigFromValues(values, []net.IP{net.ParseIP("192.0.2.10")}, now); err == nil {
 		t.Fatal("group/world-readable private key was accepted")
 	}
@@ -75,12 +87,12 @@ func TestAdminHTTPSFailsClosedForInvalidConfiguration(t *testing.T) {
 	certPath, keyPath := makeAdminTestCertificate(t, dir, now, "192.0.2.10")
 	base := map[string]string{
 		"admin_https_enabled": "1",
-		"admin_https_bind": "192.0.2.10:8443",
-		"admin_https_cert": certPath,
-		"admin_https_key": keyPath,
+		"admin_https_bind":    "192.0.2.10:8443",
+		"admin_https_cert":    certPath,
+		"admin_https_key":     keyPath,
 	}
 	cases := []struct {
-		name string
+		name  string
 		field string
 		value string
 		local []net.IP
@@ -94,7 +106,9 @@ func TestAdminHTTPSFailsClosedForInvalidConfiguration(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			values := map[string]string{}
-			for k, v := range base { values[k] = v }
+			for k, v := range base {
+				values[k] = v
+			}
 			values[tc.field] = tc.value
 			if _, err := adminHTTPSConfigFromValues(values, tc.local, now); err == nil {
 				t.Fatal("invalid HTTPS configuration was accepted")
