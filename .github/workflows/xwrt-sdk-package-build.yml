@@ -347,8 +347,8 @@ jobs:
             echo "Additional APK 3.0.2-r5 compatibility reader is missing."
             exit 1
           }
-          "$current_apk" --version | grep -q '3\\.0\\.5'
-          "$compat_apk" --version | grep -q '3\\.0\\.2'
+          "$current_apk" --version | grep -q '3\.0\.5'
+          "$compat_apk" --version | grep -q '3\.0\.2'
           for package in "${packages[@]}"; do
             package_name="$(basename "$package")"
             extract_dir="$RUNNER_TEMP/openlink-apk-check/${package_name%.apk}"
@@ -377,7 +377,7 @@ jobs:
             cp "$compat_dump_file" "$output/${package_name}.adbdump-apk-3.0.2-r5.txt"
             (
               cd "$extract_dir"
-              find . -mindepth 1 -printf '%m %y %p -> %l\\n' | LC_ALL=C sort
+              find . -mindepth 1 -printf '%m %y %p -> %l\n' | LC_ALL=C sort
             ) > "$output/${package_name}.files-modes.txt"
             (
               cd "$extract_dir"
