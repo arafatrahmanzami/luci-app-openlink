@@ -18,6 +18,7 @@ func isolateVoucherDatabase(t *testing.T) {
 	oldVoucherPath := voucherDBPath
 	oldSettingsPath := settingsPath
 	oldAuditPath := voucherAuditPath
+	oldSequencePath := voucherIDSequencePath
 	oldDataDir := dataDir
 	oldVouchers := vouchersCache
 	oldSettings := settingsCache
@@ -25,6 +26,7 @@ func isolateVoucherDatabase(t *testing.T) {
 	voucherDBPath = filepath.Join(dir, "voucher.json")
 	settingsPath = filepath.Join(dir, "settings.json")
 	voucherAuditPath = filepath.Join(dir, "voucher_history.jsonl")
+	voucherIDSequencePath = filepath.Join(dir, "voucher_id_sequence.json")
 	dataDir = dir
 	vouchersCache = nil
 	settingsCache = make(map[string]string)
@@ -35,6 +37,7 @@ func isolateVoucherDatabase(t *testing.T) {
 		voucherDBPath = oldVoucherPath
 		settingsPath = oldSettingsPath
 		voucherAuditPath = oldAuditPath
+		voucherIDSequencePath = oldSequencePath
 		dataDir = oldDataDir
 		vouchersCache = oldVouchers
 		settingsCache = oldSettings

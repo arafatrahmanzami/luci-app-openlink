@@ -341,16 +341,11 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 		return Voucher{}, errors.New("missing nft runtime")
 	}
 
-	maxID := 0
-	for _, existing := range vouchersCache {
-		if existing.ID > maxID {
-			maxID = existing.ID
-		}
+	nextID, err := nextVoucherIDLocked()
+	if err != nil {
+		return Voucher{}, fmt.Errorf("allocate voucher ID: %w", err)
 	}
-	if maxID == math.MaxInt {
-		return Voucher{}, errors.New("voucher ID space exhausted")
-	}
-	voucher.ID = maxID + 1
+	voucher.ID = nextID
 	if voucher.CreatedAt.IsZero() {
 		voucher.CreatedAt = time.Now().UTC()
 	}

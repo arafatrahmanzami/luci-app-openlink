@@ -16,6 +16,7 @@ var (
 	settingsPath           = "data/settings.json"
 	freeTrialClaimsPath    = "data/free_trials.json"
 	providerPassClaimsPath = "data/provider_pass_claims.json"
+	voucherIDSequencePath  = "data/voucher_id_sequence.json"
 	dataDir                = "data"
 )
 
@@ -26,6 +27,7 @@ func init() {
 		settingsPath = "/data/settings.json"
 		freeTrialClaimsPath = "/data/free_trials.json"
 		providerPassClaimsPath = "/data/provider_pass_claims.json"
+		voucherIDSequencePath = "/data/voucher_id_sequence.json"
 	}
 }
 
@@ -541,13 +543,11 @@ func addVoucher(voucher Voucher) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 
-	maxID := 0
-	for _, v := range vouchersCache {
-		if v.ID > maxID {
-			maxID = v.ID
-		}
+	nextID, err := nextVoucherIDLocked()
+	if err != nil {
+		return fmt.Errorf("allocate voucher ID: %w", err)
 	}
-	voucher.ID = maxID + 1
+	voucher.ID = nextID
 	voucher.CreatedAt = time.Now()
 	oldCache := append([]Voucher(nil), vouchersCache...)
 	vouchersCache = append(vouchersCache, voucher)
