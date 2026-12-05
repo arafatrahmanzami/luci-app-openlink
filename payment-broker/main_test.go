@@ -21,9 +21,14 @@ type fakeProvider struct {
 	validation ProviderValidation
 	queryValidation ProviderValidation
 	queryFound bool
+	refundStart RefundStartResult
+	refundStatus RefundStatusResult
 	createErr error
 	validateErr error
 	queryErr error
+	refundStartErr error
+	refundQueryErr error
+	refundStartCalls int
 }
 
 func (f *fakeProvider) CreateSession(context.Context, Order, Customer, string) (ProviderSession, error) {
@@ -35,6 +40,15 @@ func (f *fakeProvider) ValidateTransaction(context.Context, string) (ProviderVal
 
 func (f *fakeProvider) QueryTransaction(context.Context, string) (ProviderValidation, bool, error) {
 	return f.queryValidation, f.queryFound, f.queryErr
+}
+
+func (f *fakeProvider) StartRefund(context.Context, Order, string, int64, string) (RefundStartResult, error) {
+	f.refundStartCalls++
+	return f.refundStart, f.refundStartErr
+}
+
+func (f *fakeProvider) QueryRefund(context.Context, string) (RefundStatusResult, error) {
+	return f.refundStatus, f.refundQueryErr
 }
 
 func testServer(t *testing.T) (*Server, *Store, []byte, *fakeProvider) {
@@ -439,4 +453,82 @@ func TestSignedOrderStatusDoesNotPromotePendingOrProviderOutage(t *testing.T) {
 	stored, err = store.GetOrder("site-a", order.ID)
 	if err != nil { t.Fatal(err) }
 	if stored.Status != "awaiting_payment" { t.Fatalf("provider outage changed status to %q", stored.Status) }
+}
+
+func createVerifiedBrokerOrder(t *testing.T, srv *Server, store *Store, key []byte, provider *fakeProvider) Order {
+	t.Helper()
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t,key,http.MethodPost,"/v1/sites/site-a/orders",body))
+	if create.Code != http.StatusCreated { t.Fatalf("create order: %d %s",create.Code,create.Body.String()) }
+	order,err:=store.GetOrder("site-a",validCreateRequest().OrderID)
+	if err!=nil {t.Fatal(err)}
+	if _,err:=store.BeginCheckout(order.ID);err!=nil {t.Fatal(err)}
+	if err:=store.MarkAwaitingPayment(order.ID,"session-123",provider.session.GatewayURL);err!=nil {t.Fatal(err)}
+	if err:=store.ApplyValidation(ProviderValidation{ValID:"paid-val-1",TranID:order.TransactionID,BankTransactionID:"BANK-PAID-1",AmountMinor:order.AmountMinor,Currency:"BDT",Status:"VALID",RiskLevel:"0"});err!=nil {t.Fatal(err)}
+	verified,err:=store.GetOrder("site-a",order.ID)
+	if err!=nil {t.Fatal(err)}
+	return verified
+}
+
+func TestAuthenticatedRefundEndpointStartsOneFullRefundAndIsIdempotent(t *testing.T) {
+	srv,store,key,provider:=testServer(t)
+	order:=createVerifiedBrokerOrder(t,srv,store,key,provider)
+	provider.refundStart=RefundStartResult{Status:"success",RefundRefID:"REFUND-001",BankTransactionID:order.BankTransactionID}
+	body:=[]byte(`{"remarks":"Customer request"}`)
+	path:="/v1/sites/site-a/orders/"+order.ID+"/refund"
+	first:=httptest.NewRecorder()
+	srv.Handler().ServeHTTP(first,signedRequest(t,key,http.MethodPost,path,body))
+	if first.Code!=http.StatusAccepted {t.Fatalf("refund request: %d %s",first.Code,first.Body.String())}
+	stored,err:=store.GetOrder("site-a",order.ID)
+	if err!=nil {t.Fatal(err)}
+	if stored.RefundStatus!="processing" || stored.RefundRefID!="REFUND-001" || stored.RefundAmountMinor!=order.AmountMinor || stored.Status!="verified" {
+		t.Fatalf("unexpected refund state: %#v",stored)
+	}
+	second:=httptest.NewRecorder()
+	srv.Handler().ServeHTTP(second,signedRequest(t,key,http.MethodPost,path,body))
+	if second.Code!=http.StatusAccepted {t.Fatalf("duplicate refund: %d %s",second.Code,second.Body.String())}
+	if provider.refundStartCalls!=1 {t.Fatalf("provider refund API called %d times, want exactly once",provider.refundStartCalls)}
+}
+
+func TestRefundStatusQueryRevokesOrderOnlyAfterProviderConfirmsRefund(t *testing.T) {
+	srv,store,key,provider:=testServer(t)
+	order:=createVerifiedBrokerOrder(t,srv,store,key,provider)
+	prepared,shouldStart,err:=store.PrepareFullRefund("site-a",order.ID,"Customer request")
+	if err!=nil || !shouldStart {t.Fatalf("prepare refund: %#v %v %v",prepared,shouldStart,err)}
+	if err:=store.RecordRefundStart("site-a",order.ID,"success","REFUND-002");err!=nil {t.Fatal(err)}
+	provider.refundStatus=RefundStatusResult{Status:"refunded",RefundRefID:"REFUND-002",TransactionID:order.TransactionID,BankTransactionID:order.BankTransactionID}
+	path:="/v1/sites/site-a/orders/"+order.ID
+	response:=httptest.NewRecorder()
+	srv.Handler().ServeHTTP(response,signedRequest(t,key,http.MethodGet,path,nil))
+	if response.Code!=http.StatusOK {t.Fatalf("order lookup: %d %s",response.Code,response.Body.String())}
+	var result SiteOrderResponse
+	if err:=json.Unmarshal(response.Body.Bytes(),&result);err!=nil {t.Fatal(err)}
+	if result.Status!="refunded" || result.RefundStatus!="refunded" || result.EventID=="" {t.Fatalf("refund not finalized: %#v",result)}
+	stored,err:=store.GetOrder("site-a",order.ID)
+	if err!=nil {t.Fatal(err)}
+	if stored.Status!="refunded" || stored.EventID==order.EventID {t.Fatalf("refund event/status not persisted: %#v",stored)}
+}
+
+func TestRefundInitiationTimeoutReusesSameRefundTransactionID(t *testing.T) {
+	srv,store,key,provider:=testServer(t)
+	order:=createVerifiedBrokerOrder(t,srv,store,key,provider)
+	provider.refundStartErr=context.DeadlineExceeded
+	body:=[]byte(`{"remarks":"Timeout recovery"}`)
+	path:="/v1/sites/site-a/orders/"+order.ID+"/refund"
+	first:=httptest.NewRecorder()
+	srv.Handler().ServeHTTP(first,signedRequest(t,key,http.MethodPost,path,body))
+	if first.Code!=http.StatusServiceUnavailable {t.Fatalf("first refund attempt: %d %s",first.Code,first.Body.String())}
+	stored,err:=store.GetOrder("site-a",order.ID)
+	if err!=nil {t.Fatal(err)}
+	refundTransID:=stored.RefundTransID
+	if stored.RefundStatus!="unknown" || refundTransID=="" {t.Fatalf("unknown refund outcome not saved: %#v",stored)}
+	provider.refundStartErr=nil
+	provider.refundStart=RefundStartResult{Status:"processing",RefundRefID:"REFUND-RETRY",BankTransactionID:order.BankTransactionID}
+	second:=httptest.NewRecorder()
+	srv.Handler().ServeHTTP(second,signedRequest(t,key,http.MethodPost,path,body))
+	if second.Code!=http.StatusAccepted {t.Fatalf("retry refund: %d %s",second.Code,second.Body.String())}
+	stored,err=store.GetOrder("site-a",order.ID)
+	if err!=nil {t.Fatal(err)}
+	if stored.RefundTransID!=refundTransID || stored.RefundRefID!="REFUND-RETRY" {t.Fatalf("retry did not reuse same provider refund ID: %#v",stored)}
 }
