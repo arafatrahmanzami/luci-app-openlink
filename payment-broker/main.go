@@ -31,6 +31,7 @@ const (
 type PaymentGateway interface {
 	CreateSession(context.Context, Order, Customer, string) (ProviderSession, error)
 	ValidateTransaction(context.Context, string) (ProviderValidation, error)
+	QueryTransaction(context.Context, string) (ProviderValidation, bool, error)
 }
 
 type Config struct {
@@ -106,10 +107,12 @@ type SiteOrderResponse struct {
 }
 
 type Server struct {
-	config  Config
-	store   *Store
-	nonceMu sync.Mutex
-	nonces  map[string]time.Time
+	config       Config
+	store        *Store
+	nonceMu      sync.Mutex
+	nonces       map[string]time.Time
+	reconcileMu  sync.Mutex
+	reconcileAt  map[string]time.Time
 }
 
 func NewServer(cfg Config, store *Store) (*Server, error) {
@@ -128,7 +131,7 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 			return nil, fmt.Errorf("a return URL is required for site %q", site)
 		}
 	}
-	return &Server{config: cfg, store: store, nonces: make(map[string]time.Time)}, nil
+	return &Server{config: cfg, store: store, nonces: make(map[string]time.Time), reconcileAt: make(map[string]time.Time)}, nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -313,6 +316,24 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+func (s *Server) shouldReconcileOrder(orderID string, now time.Time) bool {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	for id, last := range s.reconcileAt {
+		if now.Sub(last) > 5*time.Minute {
+			delete(s.reconcileAt, id)
+		}
+	}
+	if last, ok := s.reconcileAt[orderID]; ok && now.Sub(last) < 15*time.Second {
+		return false
+	}
+	if len(s.reconcileAt) >= 20000 {
+		return false
+	}
+	s.reconcileAt[orderID] = now
+	return true
+}
+
 func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	site, id := r.PathValue("site"), r.PathValue("id")
 	if !s.authenticateSite(r, site, nil) {
@@ -323,6 +344,23 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// Recover a completed transaction when the provider IPN was delayed or lost.
+	// This is triggered by a signed router status request, not by a background poller.
+	if (order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
+		s.shouldReconcileOrder(order.ID, time.Now()) {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		validation, found, queryErr := s.config.Provider.QueryTransaction(ctx, order.TransactionID)
+		cancel()
+		if queryErr != nil {
+			log.Printf("SSLCOMMERZ transaction reconciliation unavailable: order=%s: %v", order.ID, queryErr)
+		} else if found && validation.Status != "PENDING" {
+			if applyErr := s.store.ApplyValidation(validation); applyErr != nil {
+				log.Printf("SSLCOMMERZ transaction reconciliation rejected: order=%s: %v", order.ID, applyErr)
+			} else {
+				order, _ = s.store.GetOrder(site, id)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
