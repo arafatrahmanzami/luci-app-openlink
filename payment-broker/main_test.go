@@ -532,3 +532,75 @@ func TestRefundInitiationTimeoutReusesSameRefundTransactionID(t *testing.T) {
 	if err!=nil {t.Fatal(err)}
 	if stored.RefundTransID!=refundTransID || stored.RefundRefID!="REFUND-RETRY" {t.Fatalf("retry did not reuse same provider refund ID: %#v",stored)}
 }
+
+func createVerifiedStoreOrder(t *testing.T, store *Store) Order {
+	t.Helper()
+	request := validCreateRequest()
+	order, _, err := store.CreateOrder("site-a", request)
+	if err != nil { t.Fatal(err) }
+	if _, err := store.BeginCheckout(order.ID); err != nil { t.Fatal(err) }
+	if err := store.MarkAwaitingPayment(order.ID, "session-123", "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY"); err != nil { t.Fatal(err) }
+	if err := store.ApplyValidation(ProviderValidation{
+		ValID:"validation-store-1", TranID:order.TransactionID, BankTransactionID:"BANK-STORE-1",
+		AmountMinor:order.AmountMinor, Currency:"BDT", Status:"VALID", RiskLevel:"0",
+	}); err != nil { t.Fatal(err) }
+	verified, err := store.GetOrder("site-a", order.ID)
+	if err != nil { t.Fatal(err) }
+	return verified
+}
+
+func TestFullRefundRequiresVerifiedPaymentAndBankReference(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "payment.json"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	request := validCreateRequest()
+	pending, _, err := store.CreateOrder("site-a", request)
+	if err != nil { t.Fatal(err) }
+	if _, _, err := store.PrepareFullRefund("site-a", pending.ID, "Customer request"); err == nil {
+		t.Fatal("pending payment was accepted for refund")
+	}
+	if _, err := store.BeginCheckout(pending.ID); err != nil { t.Fatal(err) }
+	if err := store.MarkAwaitingPayment(pending.ID, "session-1", "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY"); err != nil { t.Fatal(err) }
+	if err := store.ApplyValidation(ProviderValidation{ValID:"validation-no-bank",TranID:pending.TransactionID,AmountMinor:pending.AmountMinor,Currency:"BDT",Status:"VALID",RiskLevel:"0"}); err != nil { t.Fatal(err) }
+	if _, _, err := store.PrepareFullRefund("site-a", pending.ID, "Customer request"); err == nil {
+		t.Fatal("verified order without bank transaction reference was accepted for refund")
+	}
+}
+
+func TestFullRefundIntentSurvivesRestartAndProviderConfirmation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "payment.json")
+	store, err := OpenStore(path)
+	if err != nil { t.Fatal(err) }
+	order := createVerifiedStoreOrder(t, store)
+	prepared, shouldStart, err := store.PrepareFullRefund("site-a", order.ID, "Customer requested refund")
+	if err != nil || !shouldStart { t.Fatalf("prepare full refund: shouldStart=%v err=%v",shouldStart,err) }
+	refundTransactionID := prepared.RefundTransID
+	if !strings.HasPrefix(refundTransactionID,"OLR") || len(refundTransactionID)>30 {
+		t.Fatalf("invalid stored refund transaction ID: %q",refundTransactionID)
+	}
+	if err := store.MarkRefundUnknown("site-a",order.ID); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	reopened, err := OpenStore(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	recovered, shouldStart, err := reopened.PrepareFullRefund("site-a",order.ID,"Customer requested refund")
+	if err != nil || !shouldStart { t.Fatalf("recover refund intent: shouldStart=%v err=%v",shouldStart,err) }
+	if recovered.RefundTransID != refundTransactionID { t.Fatalf("refund transaction ID changed after restart: %q != %q",recovered.RefundTransID,refundTransactionID) }
+	if err := reopened.RecordRefundStart("site-a",order.ID,"processing","REF-STORE-1"); err != nil { t.Fatal(err) }
+	if err := reopened.ApplyRefundStatus("site-a",order.ID,RefundStatusResult{
+		Status:"processing", RefundRefID:"REF-STORE-1", TransactionID:order.TransactionID, BankTransactionID:order.BankTransactionID,
+	}); err != nil { t.Fatal(err) }
+	stillProcessing, err := reopened.GetOrder("site-a",order.ID)
+	if err != nil { t.Fatal(err) }
+	if stillProcessing.Status!="verified" || stillProcessing.RefundStatus!="processing" {
+		t.Fatalf("voucher/payment state changed before provider confirmation: %#v",stillProcessing)
+	}
+	if err := reopened.ApplyRefundStatus("site-a",order.ID,RefundStatusResult{
+		Status:"refunded", RefundRefID:"REF-STORE-1", TransactionID:order.TransactionID, BankTransactionID:order.BankTransactionID,
+	}); err != nil { t.Fatal(err) }
+	completed, err := reopened.GetOrder("site-a",order.ID)
+	if err != nil { t.Fatal(err) }
+	if completed.Status!="refunded" || completed.RefundStatus!="refunded" || completed.EventID=="" {
+		t.Fatalf("provider-confirmed refund did not persist after restart: %#v",completed)
+	}
+}
