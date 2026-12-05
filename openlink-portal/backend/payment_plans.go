@@ -17,10 +17,10 @@ const maxPaymentPlans = 64
 var paymentPlansMu sync.RWMutex
 
 type paymentPlan struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	AmountMinor int64               `json:"amount_minor"`
-	Enabled     bool                `json:"enabled"`
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	AmountMinor int64              `json:"amount_minor"`
+	Enabled     bool               `json:"enabled"`
 	VoucherSpec PaymentVoucherSpec `json:"voucher_spec"`
 }
 
