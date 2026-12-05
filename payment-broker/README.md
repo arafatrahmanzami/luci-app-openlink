@@ -21,7 +21,7 @@ The OpenLink router integration now includes an outbound signed HTTPS client, ad
 - Go 1.26 or later.
 - A public DNS name and valid TLS certificate for the broker.
 - Authorized SSLCOMMERZ merchant onboarding and sandbox credentials for sandbox testing.
-- A legally authorized adult/business representative must handle merchant onboarding, contracts, KYC and production credentials.
+- A legally authorized adult/business representative must handle merchant onboarding, contracts, KYC and production credentials. The broker's public IP must be registered with SSLCOMMERZ before live refund requests are used.
 - Do not use live mode until the merchant account has been approved and sandbox, callback, refund and reversal acceptance tests have passed.
 
 ## Configuration
@@ -68,7 +68,7 @@ Headers:
 - X-OpenLink-Nonce: random URL-safe nonce, 24–96 characters.
 - X-OpenLink-Signature: lowercase hex HMAC-SHA256 digest.
 
-The site return URL is an operator-configured portal URL. Example for the MIR3 voucher network: `mir3-lab=http://192.168.254.1:7891/payment/return`. The browser redirect is only a navigation aid; it never proves payment. The router independently checks the signed broker order status.
+The site return URL is an operator-configured portal URL. Example for the MIR3 voucher network: `mir3-lab=http://192.168.254.1:7891/payment/return` (the current captive-portal listener is on TCP 7891). The browser redirect is only a navigation aid; it never proves payment. The router independently checks the signed broker order status.
 
 Endpoints:
 
@@ -76,7 +76,7 @@ Endpoints:
 - GET /v1/sites/{site}/orders/{order-id}: return site-scoped broker status, transaction ID and validation/risk details. It never accepts a payment status from the router.
 - GET /healthz: liveness only; it does not disclose merchant or order data.
 - GET /checkout/{opaque-token} and POST /checkout/{opaque-token}/start: customer checkout.
-- POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`.
+- POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`. A provider `cancelled` refund status is held for manual merchant review and cannot be automatically retried or treated as a completed refund.
 - GET or POST /return/{opaque-token}: customer-facing return page; the redirect itself is never proof of payment.
 
 The broker's SSLCOMMERZ IPN URL must be entered in the merchant portal and point to the public HTTPS broker endpoint (`https://pay.example.com/ipn/sslcommerz`); the router itself is not an IPN listener. For live refunds, SSLCOMMERZ requires the broker's public IP to be registered in the merchant account. Sandbox and production must use their respective credentials and endpoints.\n\nThe router's client configuration is stored separately at `/etc/openlink/payment-broker.json` with mode `0600`; it contains only the broker HTTPS origin, site ID and site-specific HMAC key. It does not contain SSLCOMMERZ credentials. Use the same site ID/key pair in `OPENLINK_SITE_KEYS` on the broker. The portal plan catalogue is managed through the authenticated `/admin/payments/plans` GET/POST API. It is stored at `/data/payment_plans.json` (mode `0600`).
