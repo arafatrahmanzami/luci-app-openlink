@@ -4,6 +4,7 @@ name: Experimental X-WRT 26.10 MIPSLE APK package build
 # build is expensive; group package changes, pass source CI, then dispatch once.
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
