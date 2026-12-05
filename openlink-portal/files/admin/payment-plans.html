@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenLink Payment Plans</title>
+  <style>
+    :root{font-family:system-ui,sans-serif;color:#18212b;background:#f3f5f8}
+    body{margin:0;padding:20px}
+    main{max-width:920px;margin:2vh auto;background:#fff;padding:22px;border:1px solid #d8dee8;border-radius:14px;box-shadow:0 8px 28px #0000000d}
+    h1{font-size:1.5rem;margin:0 0 8px}
+    p{line-height:1.55;color:#596579}
+    .notice{padding:12px;border-left:4px solid #1458a6;background:#f0f5fb;margin:16px 0}
+    .status{min-height:1.5em;margin:12px 0;font-weight:600}
+    .plan{border:1px solid #d8dee8;border-radius:10px;padding:14px;margin:12px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+    label{display:block;font-size:.86rem;font-weight:650;margin:6px 0}
+    input,select{box-sizing:border-box;width:100%;padding:10px;border:1px solid #c7cfdb;border-radius:7px;font:inherit;background:#fff}
+    input[type=checkbox]{width:auto}
+    .check{display:flex;align-items:center;gap:8px;margin-top:30px}
+    button,.button{display:inline-block;border:0;border-radius:7px;padding:10px 15px;background:#1458a6;color:#fff;font:inherit;font-weight:650;cursor:pointer;text-decoration:none}
+    button.secondary{background:#5d6878}
+    button.danger{background:#9d3434}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+    small{color:#687386}
+    @media(max-width:540px){body{padding:10px}main{padding:15px}.check{margin-top:6px}}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Online payment plans</h1>
+  <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
+  <div class="notice"><strong>Payment connection:</strong> this page manages the plan catalogue only. The hosted broker, HTTPS certificate and authorized SSLCOMMERZ merchant sandbox account must be configured separately. Do not enter merchant credentials here.</div>
+  <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
+  <section id="plans" aria-label="Current payment plans"></section>
+  <h2>Add a plan</h2>
+  <form id="new-plan">
+    <div class="grid">
+      <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
+      <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
+      <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
+      <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
+      <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
+      <div><label for="plan-upload">Upload limit (kbit/s; 0 = unlimited)</label><input id="plan-upload" required type="number" min="0" max="2147483647" value="0"></div>
+      <div><label for="plan-download">Download limit (kbit/s; 0 = unlimited)</label><input id="plan-download" required type="number" min="0" max="2147483647" value="0"></div>
+      <div><label for="plan-devices">Maximum devices (1–16)</label><input id="plan-devices" required type="number" min="1" max="16" value="1"></div>
+    </div>
+    <div class="grid">
+      <label class="check"><input id="plan-reusable" type="checkbox"> Reusable voucher</label>
+      <label class="check"><input id="plan-enabled" type="checkbox" checked> Enable this plan for customers</label>
+    </div>
+    <div class="actions"><button type="submit">Add plan and save</button><button type="button" class="secondary" id="reload">Reload saved plans</button></div>
+  </form>
+  <p><small>Amount limits follow the payment provider contract. A saved plan affects new orders only; each payment order keeps its own immutable price and voucher-term snapshot.</small></p>
+</main>
+<script>
+(() => {
+  const status = document.getElementById('status');
+  const plansRoot = document.getElementById('plans');
+  let plans = [];
+  const api = '/admin/payments/plans';
+  const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
+  function setStatus(message, error=false) { status.textContent = message; status.style.color = error ? '#9d3434' : '#18794e'; }
+  function moneyToPaisa(value) {
+    const match = String(value).trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+    if (!match) throw new Error('Enter a BDT amount with up to two decimal places.');
+    const whole = Number(match[1]);
+    const fraction = Number((match[2] || '').padEnd(2, '0'));
+    const amount = whole * 100 + fraction;
+    if (!Number.isSafeInteger(amount) || amount < 1000 || amount > 50000000) throw new Error('Amount must be between BDT 10.00 and BDT 500,000.00.');
+    return amount;
+  }
+  function paisaToMoney(value) { return (value / 100).toFixed(2); }
+  async function request(method, body) {
+    const response = await fetch(api, {method, credentials:'same-origin', headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+    if (response.status === 401 || response.status === 403) throw new Error('Administrator session required. Sign in to the OpenLink admin panel and reopen this page.');
+    if (!response.ok) throw new Error('Payment plan API returned HTTP ' + response.status + '.');
+    return response.status === 204 ? null : response.json();
+  }
+  function renderPlans() {
+    plansRoot.replaceChildren();
+    if (!plans.length) { plansRoot.appendChild(el('p','No payment plans are saved yet. Add one below.')); return; }
+    plans.forEach((plan,index) => {
+      const card = el('article'); card.className = 'plan';
+      const title = el('h3', plan.name + ' — ৳' + paisaToMoney(plan.amount_minor)); card.appendChild(title);
+      const details = el('p', plan.id + ' · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
+      card.appendChild(details);
+      const actions = el('div'); actions.className = 'actions';
+      const toggle = el('button', plan.enabled ? 'Disable plan' : 'Enable plan'); toggle.type='button'; toggle.className='secondary';
+      toggle.addEventListener('click', async () => { const copy=plans.map(p=>({...p})); copy[index].enabled=!copy[index].enabled; await save(copy); });
+      const remove = el('button','Remove'); remove.type='button'; remove.className='danger';
+      remove.addEventListener('click', async () => { if (!window.confirm('Remove plan ' + plan.id + '? Existing orders are not changed.')) return; await save(plans.filter((_,i)=>i!==index)); });
+      actions.append(toggle,remove); card.appendChild(actions); plansRoot.appendChild(card);
+    });
+  }
+  async function load() { try { plans=await request('GET'); if (!Array.isArray(plans)) throw new Error('Server returned an invalid plan catalogue.'); renderPlans(); setStatus('Loaded ' + plans.length + ' saved plan(s).'); } catch(error) { setStatus(error.message,true); } }
+  async function save(next) {
+    try { await request('POST',next); plans=next; renderPlans(); setStatus('Payment plans saved successfully.'); }
+    catch(error) { setStatus(error.message,true); }
+  }
+  document.getElementById('new-plan').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      const id=document.getElementById('plan-id').value.trim();
+      const name=document.getElementById('plan-name').value.trim();
+      if (!/^[A-Za-z0-9_.-]{1,64}$/.test(id)) throw new Error('Plan ID may contain only letters, numbers, dot, underscore and hyphen.');
+      if (plans.some(p=>p.id===id)) throw new Error('That plan ID already exists.');
+      const reusable=document.getElementById('plan-reusable').checked;
+      const maxDevices=Number(document.getElementById('plan-devices').value);
+      if (!reusable && maxDevices!==1) throw new Error('Single-use voucher plans must have a device limit of 1.');
+      const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
+      const plan={id,name,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled:document.getElementById('plan-enabled').checked,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
+      await save([...plans,plan]);
+      event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
+    } catch(error) { setStatus(error.message,true); }
+  });
+  document.getElementById('reload').addEventListener('click',load);
+  load();
+})();
+</script>
+</body>
+</html>
