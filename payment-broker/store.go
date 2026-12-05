@@ -400,3 +400,159 @@ func sPublicHost(raw string) string {
 	return ""
 }
 
+
+func newRefundTransactionID() (string, error) {
+	var raw [13]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "OLR" + strings.ToUpper(hex.EncodeToString(raw[:])), nil
+}
+
+func (s *Store) PrepareFullRefund(site, id, remarks string) (Order, bool, error) {
+	remarks = strings.TrimSpace(remarks)
+	if len(remarks) == 0 || len(remarks) > 255 {
+		return Order{}, false, errors.New("refund remarks must contain 1 to 255 characters")
+	}
+	for _, r := range remarks {
+		if r < 0x20 || r == 0x7f {
+			return Order{}, false, errors.New("refund remarks contain a control character")
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.SiteID != site || order.ID != id {
+			continue
+		}
+		if order.Status == "refunded" || order.RefundStatus == "refunded" {
+			return *order, false, nil
+		}
+		if order.RefundStatus == "processing" || order.RefundStatus == "initiating" || order.RefundStatus == "unknown" {
+			if order.RefundRemarks != remarks || order.RefundAmountMinor != order.AmountMinor {
+				return Order{}, false, errors.New("a different refund request is already active for this order")
+			}
+			return *order, order.RefundStatus != "processing", nil
+		}
+		if order.Status != "verified" {
+			return Order{}, false, errors.New("only a verified payment can be refunded")
+		}
+		if order.BankTransactionID == "" {
+			return Order{}, false, errors.New("bank transaction reference is missing; manual merchant review is required")
+		}
+		transactionID, err := newRefundTransactionID()
+		if err != nil {
+			return Order{}, false, fmt.Errorf("generate refund transaction ID: %w", err)
+		}
+		old := *order
+		order.RefundTransID = transactionID
+		order.RefundRefID = ""
+		order.RefundAmountMinor = order.AmountMinor
+		order.RefundRemarks = remarks
+		order.RefundStatus = "initiating"
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return Order{}, false, err
+		}
+		return *order, true, nil
+	}
+	return Order{}, false, os.ErrNotExist
+}
+
+func (s *Store) MarkRefundUnknown(site, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.SiteID != site || order.ID != id {
+			continue
+		}
+		if order.RefundStatus != "initiating" {
+			return errors.New("refund is not in initiation state")
+		}
+		old := *order
+		order.RefundStatus = "unknown"
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return err
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
+
+func (s *Store) RecordRefundStart(site, id, status, refundRefID string) error {
+	if status != "success" && status != "processing" && status != "failed" {
+		return errors.New("unsupported SSLCOMMERZ refund initiation status")
+	}
+	if (status == "success" || status == "processing") && !isToken(refundRefID) {
+		return errors.New("SSLCOMMERZ refund reference ID is invalid")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.SiteID != site || order.ID != id {
+			continue
+		}
+		if order.Status != "verified" || (order.RefundStatus != "initiating" && order.RefundStatus != "unknown") {
+			return errors.New("payment order is not eligible to record refund initiation")
+		}
+		old := *order
+		if status == "failed" {
+			order.RefundStatus = "failed"
+			order.RefundRefID = ""
+		} else {
+			order.RefundStatus = "processing"
+			order.RefundRefID = refundRefID
+		}
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return err
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
+
+func (s *Store) ApplyRefundStatus(site, id string, result RefundStatusResult) error {
+	if result.Status != "refunded" && result.Status != "processing" && result.Status != "cancelled" {
+		return errors.New("unsupported SSLCOMMERZ refund status")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.SiteID != site || order.ID != id {
+			continue
+		}
+		if order.Status != "verified" && order.Status != "refunded" {
+			return errors.New("payment order is not eligible for refund status reconciliation")
+		}
+		if order.RefundRefID == "" || result.RefundRefID != order.RefundRefID ||
+			result.BankTransactionID != order.BankTransactionID || result.TransactionID != order.TransactionID {
+			return errors.New("SSLCOMMERZ refund status does not match the stored payment transaction")
+		}
+		old := *order
+		order.RefundStatus = result.Status
+		if result.Status == "refunded" {
+			if order.Status != "refunded" {
+				eventID, err := newOpaqueToken()
+				if err != nil { return fmt.Errorf("generate refund event ID: %w", err) }
+				order.EventID = eventID
+			}
+			order.Status = "refunded"
+		}
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return err
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
