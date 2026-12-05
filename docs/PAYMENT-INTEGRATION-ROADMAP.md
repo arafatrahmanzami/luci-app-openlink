@@ -1,0 +1,152 @@
+# OpenLink payment integration roadmap
+
+**Status:** Required product capability; implementation is not yet live.  
+**Currency:** BDT only for the initial Bangladesh rollout.  
+**Target:** Paid captive-portal voucher purchase before authentication, with automatic voucher issuance only after independently verified settlement.
+
+## 1. Current implementation boundary
+
+The candidate already contains a provider-neutral payment-order foundation in `openlink-portal/backend/payment_orders.go`:
+
+- Durable payment orders under `/data/payment_orders.json`, written atomically with restrictive permissions.
+- Integer-paisa BDT amounts; no floating-point amount input.
+- Idempotency keys and immutable voucher-term snapshots.
+- Provider adapter interface with callback verification and authenticated transaction-status lookup.
+- Server-side comparison of provider, order reference, transaction ID, amount and currency.
+- Duplicate-event protection and guarded state transitions.
+- Voucher issuance after a provider-authoritative verified result.
+- Retryable refund/reversal revocation and authenticated admin reconciliation.
+
+This is **not** a working payment integration. There is no registered provider adapter, customer checkout UI, provider-specific API client, configured merchant credential, public callback deployment or enabled channel. Do not advertise online payment as available until the required gates below pass.
+
+## 2. Required architecture: hosted payment broker
+
+Do not turn the MIR3 router into a public payment server. Do not expose the captive portal HTTP listener on port 7891 to the public internet. The public provider callback and merchant credentials belong on a separately hosted, TLS-protected payment broker.
+
+### Purchase and fulfillment flow
+
+1. The pre-auth captive portal displays only administrator-configured voucher plans and their BDT prices. The plan identifier, price and voucher terms are read from the server-side plan catalogue; the browser cannot set or change the amount or voucher limits.
+2. The local voucher backend creates a pending payment order with an immutable voucher-term snapshot and a cryptographically random order ID. It sends an authenticated, site-bound HTTPS request to the payment broker.
+3. The broker verifies the router/site identity, order ID, exact BDT amount, plan and immutable terms, then starts the selected provider's hosted checkout and returns only the provider checkout URL and an opaque return reference.
+4. The customer's browser is redirected to the provider-hosted payment page. OpenLink never collects or stores card numbers, card security codes, wallet PINs, OTPs or provider login credentials.
+5. Provider IPN/webhook notifications arrive at the broker's public HTTPS endpoint. The broker authenticates/parses the provider event and queries the provider's authenticated server API. The callback body and the customer's browser return are not payment proof.
+6. The broker persists the authoritative state and event identity. It handles duplicates and out-of-order notifications and exposes a site-authenticated order-status result.
+7. The customer's browser returns to the local portal using a short-lived opaque reference. The router makes an on-demand authenticated HTTPS status request to the broker. Only a provider-authoritative verified result matching the local order, provider, transaction, amount and BDT currency may enter the existing voucher-fulfillment path.
+8. The local backend issues one voucher from the immutable order snapshot. Existing idempotency and order-to-voucher linkage protect retries. The portal then displays the voucher code and lets the customer redeem it.
+9. Refund or reversal events are verified by the broker and relayed as authoritative state. The router uses the existing deauthentication/revocation path; failed revocation remains retryable and must not silently remove the record while an authenticated session is still active.
+
+### MIR3 resource policy
+
+- No always-running payment polling daemon on the router.
+- No provider SDK or heavyweight runtime on MIR3 unless a measured requirement justifies it.
+- No public inbound payment listener on the router.
+- Provider secrets, signing keys and callback endpoints stay on the broker.
+- The router makes only on-demand HTTPS calls for checkout creation, return/status lookup and explicit reconciliation.
+- Broker credentials are site-specific, revocable and stored with restrictive permissions. Prefer mutual TLS or request signatures with timestamp, nonce and replay protection.
+- A router outage must not turn an unverified order into a paid order. The broker retains the verified result until the router can reconcile it.
+
+## 3. Provider rollout
+
+### Phase A — SSLCOMMERZ hosted checkout
+
+Use the official SSLCOMMERZ Hosted Payment API as the first aggregator integration, subject to merchant onboarding and the actual channel list enabled for the merchant account.
+
+The official documentation describes server-side session initiation, redirect to a hosted payment page, server-to-server IPN, and mandatory transaction validation. It lists card and local mobile/internet banking channel identifiers including bKash, DBBL Mobile Banking and Upay. The final checkout channels must be taken from the merchant's enabled configuration rather than hard-coded assumptions.
+
+Official references:
+- https://developer.sslcommerz.com/doc/v4/index.html
+- https://developer.sslcommerz.com/doc/v4/google-pay-integration.html
+
+The initial adapter must:
+- Create the hosted checkout session from the broker, not from browser JavaScript or the router.
+- Use a unique merchant transaction ID tied to the immutable local order.
+- Always supply a public broker IPN URL.
+- Treat the browser success URL as a user-experience redirect only.
+- Validate the IPN transaction with the provider's validation API.
+- Match the validation response's transaction ID, amount and currency to the persisted order.
+- Reject invalid, non-BDT, mismatched, duplicate or risk-flagged transactions according to the merchant's agreed risk policy.
+- Handle timeout/unknown outcomes by querying the provider; never convert a network error into payment success or failure.
+- Use sandbox credentials in test environments and separate production credentials in the production secret store.
+
+Google Pay is a separate enablement step within SSLCOMMERZ. Its hosted-checkout documentation says the merchant must ask SSLCOMMERZ operations to enable it; the method must remain hidden until that approval and end-to-end sandbox/merchant testing are complete.
+
+### Phase B — direct bKash Checkout
+
+Add a separate direct bKash adapter only if the operator needs direct bKash checkout beyond the bKash channel offered by the chosen aggregator, or needs bKash-specific features unavailable through that aggregator.
+
+Use the current official bKash developer documentation and the product/API version provisioned for the merchant account. Keep tokens and application credentials on the broker. Use create/execute/query operations, reconcile uncertain outcomes with the provider's query API, and verify every order amount and currency. Agreement/tokenized checkout is optional and must not be enabled without explicit business need and customer consent.
+
+Official references:
+- https://developer.bka.sh/docs/checkout-url-process-overview
+- https://merchantdemo.sandbox.bka.sh/
+
+### Phase C — Nagad
+
+Do not invent a Nagad API from unofficial examples. The merchant must supply the current official integration guide/version, callback contract, signing/encryption requirements, production endpoint details and sandbox access obtained through Nagad's authorized onboarding process.
+
+The adapter is not complete until those exact materials have been reviewed and signature, replay, query-status, timeout, refund and reversal tests have passed.
+
+### Phase D — Rocket
+
+The public DBBL Rocket merchant page describes a merchant-initiated payment flow with receipt and customer SMS/IVR confirmation. That page does not establish a public automated e-commerce checkout API.
+
+Before implementing a direct Rocket adapter, obtain DBBL's authorized merchant/e-commerce API specification and confirmation of the merchant product, callback/status lookup method, settlement semantics, refund/reversal flow and sandbox availability. If DBBL does not provision an automated API, do not simulate one or infer payment from a screenshot, SMS or customer-provided transaction ID.
+
+Official reference:
+- https://www.dutchbanglabank.com/rocket/merchant-payment.html
+
+### Phase E — Apple Pay
+
+Apple's published country/region support list does not include Bangladesh at the time of this roadmap. Keep Apple Pay disabled for a Bangladesh-based merchant deployment unless an acquiring partner and eligible merchant entity in a supported region explicitly provision it and legal/contractual review confirms the arrangement. Do not imply that an Apple Pay button can be enabled locally simply by adding frontend code.
+
+Official reference:
+- https://support.apple.com/en-us/102775
+
+## 4. Security and operational requirements
+
+- The server-side plan catalogue is the only source of price and voucher terms. Never trust a browser-supplied price or bandwidth/duration limit.
+- Use integer paisa for every order amount and settlement comparison.
+- Never expose store passwords, API keys, private keys, access tokens or signing material to LuCI, the captive portal, logs, customer HTML or browser storage.
+- Never collect PAN/card number, CVV, wallet PIN or OTP in OpenLink forms.
+- Require HTTPS with certificate validation for router-to-broker and broker-to-provider requests.
+- Public provider callbacks terminate only at the broker's TLS endpoint. Validate request size, content type, provider identity, event signature/reference, timestamp/replay controls as prescribed by the provider, and authoritative status via provider API.
+- Use unique event IDs and provider transaction IDs with durable replay/idempotency checks.
+- Do not issue a voucher on redirect alone, unsigned callback, screenshot, SMS, customer message or local browser state.
+- Keep merchant keys out of GitHub, issue comments, CI artifacts and this repository. Use an adult/legal business representative's authorized merchant onboarding and the broker's secret-management mechanism.
+- Apply explicit cancellation and expiry rules to pending orders. A late verified payment must reconcile safely and never cause duplicate voucher issue.
+- Full refunds/reversals must have tested voucher deauthentication and revocation. Partial refunds require a separate accounting and entitlement policy and are not supported by the current order foundation.
+- Add redacted operational audit events and reconciliation reporting without logging cardholder or wallet authentication data.
+- Define settlement reporting, fees, merchant accounting, dispute handling, retention and support responsibilities before production enablement.
+
+## 5. Test and acceptance gates
+
+### Local automated tests
+
+- Provider-specific request/response parsing and decimal-to-paisa conversion.
+- Wrong store/merchant identity, unknown order, wrong provider, wrong transaction, amount/currency mismatch and malformed values.
+- Invalid signature, stale timestamp, replayed event and duplicate transaction.
+- Duplicate, delayed, out-of-order, failed, cancelled, expired, pending, refunded and reversed events.
+- Provider timeout, ambiguous outcome and retry after broker/router restart.
+- Payment verified but voucher persistence fails; duplicate fulfilment after recovery; refund deauthentication failure; idempotent re-delivery.
+- No voucher is issued for pending, failed, unverified or mismatched orders.
+- No paid order is discarded when the browser closes or the router is temporarily offline.
+
+### Sandbox/merchant acceptance
+
+- Separate sandbox and production environments and credentials.
+- Provider's supported payment channels confirmed against the actual merchant account.
+- End-to-end hosted checkout with customer return and IPN received independently.
+- Provider transaction query confirms exact amount, currency, transaction and merchant.
+- Test success, customer cancel, timeout, network interruption, duplicate notification, refund and reversal.
+- Test voucher issuance exactly once and successful authentication on the guest network.
+- Run refund/reversal acceptance with active voucher sessions and confirm safe deauthentication/re-prompt.
+
+### Release gate
+
+No payment channel is enabled in production until its provider adapter, broker deployment, secret handling, merchant approval, sandbox results, callback reachability, reconciliation, refunds and end-to-end voucher tests are reviewed and signed off. A successful compile or mocked test is not live-payment acceptance.
+
+## 6. Required external prerequisites
+
+Actual merchant onboarding, contracts, KYC and production credentials must be completed by the legally authorized adult/business representative. Do not bypass provider eligibility or identity checks. No merchant secret or personal financial credential should be pasted into chat or committed to the repository.
+
+The OpenLink source can be developed and tested with mocks and provider sandboxes before production credentials exist. Live processing cannot be honestly claimed until authorized merchant access and provider acceptance are complete.

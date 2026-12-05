@@ -1,5 +1,7 @@
 # Payment order foundation
 
+**Payment implementation is a required OpenLink capability.** See [Payment integration roadmap](PAYMENT-INTEGRATION-ROADMAP.md) for the provider plan, hosted-broker architecture, onboarding dependencies and acceptance criteria. This document remains the source-level description of the current payment-order foundation; it is not evidence of a live provider integration.
+
 This document describes the experimental provider-neutral payment-order layer. It is not a live payment integration and must not be advertised as accepting online payments.
 
 ## Current behavior
