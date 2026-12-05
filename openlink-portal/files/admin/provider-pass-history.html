@@ -86,7 +86,7 @@
       headers: { "Accept": "application/json" }
     });
     if (response.status === 401 || response.status === 403) {
-      throw new Error("Administrator session is missing or expired. Sign in through OpenLink Admin, then reload this page.");
+      throw new Error("Administrator access was denied. Sign in through OpenLink Admin, complete any required password change, and use an allowed management network.");
     }
     if (!response.ok) {
       throw new Error("Request failed (HTTP " + response.status + "). Check the backend log and try again.");
