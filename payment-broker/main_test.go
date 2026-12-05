@@ -603,6 +603,17 @@ func TestFullRefundIntentSurvivesRestartAndProviderConfirmation(t *testing.T) {
 	if completed.Status!="refunded" || completed.RefundStatus!="refunded" || completed.EventID=="" {
 		t.Fatalf("provider-confirmed refund did not persist after restart: %#v",completed)
 	}
+	if err := reopened.ApplyRefundStatus("site-a", order.ID, RefundStatusResult{Status:"processing", RefundRefID:"REF-STORE-1", TransactionID:order.TransactionID, BankTransactionID:order.BankTransactionID}); err == nil {
+		t.Fatal("late processing response downgraded a completed refund")
+	}
+	if err := reopened.ApplyRefundStatus("site-a", order.ID, RefundStatusResult{Status:"cancelled", RefundRefID:"REF-STORE-1", TransactionID:order.TransactionID, BankTransactionID:order.BankTransactionID}); err == nil {
+		t.Fatal("late cancelled response downgraded a completed refund")
+	}
+	stillCompleted, err := reopened.GetOrder("site-a", order.ID)
+	if err != nil { t.Fatal(err) }
+	if stillCompleted.Status != "refunded" || stillCompleted.RefundStatus != "refunded" {
+		t.Fatalf("completed refund state was changed by a late provider result: %#v", stillCompleted)
+	}
 }
 
 func TestCancelledRefundRequiresManualReviewAndCannotStartAnotherRefund(t *testing.T) {
