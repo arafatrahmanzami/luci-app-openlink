@@ -30,6 +30,7 @@ func newFreeTrialHTTPTestHandler(
 				"free_trial_duration":      7,
 				"free_trial_upload_rate":   128,
 				"free_trial_download_rate": 256,
+				"free_trial_data_limit":    0,
 			}
 			value, ok := values[option]
 			if !ok {
@@ -38,6 +39,17 @@ func newFreeTrialHTTPTestHandler(
 			return value, nil
 		},
 		resolveClient: func(token string) (ndsClientInfo, error) {
+			if token != "valid-token-123" {
+				return ndsClientInfo{}, errors.New("invalid test token")
+			}
+			return ndsClientInfo{
+				Token: token,
+				IP:    "192.0.2.10",
+				MAC:   "02:00:00:00:00:10",
+				State: ndsStatePreauthenticated,
+			}, nil
+		},
+		resolveClientState: func(token string) (ndsClientInfo, error) {
 			if token != "valid-token-123" {
 				return ndsClientInfo{}, errors.New("invalid test token")
 			}
@@ -228,6 +240,7 @@ func TestFreeTrialHTTPSettingReadFailures(t *testing.T) {
 		"free_trial_duration",
 		"free_trial_upload_rate",
 		"free_trial_download_rate",
+		"free_trial_data_limit",
 	}
 
 	for _, option := range options {
@@ -506,5 +519,106 @@ func TestFreeTrialHTTPDeauthsWhenDuplicateFoundAfterAuthorization(t *testing.T) 
 		(*captured)[1][1] != "valid-token-123" {
 		t.Fatalf("second command was not deauth for the authorized client: %#v",
 			(*captured)[1])
+	}
+}
+
+func TestFreeTrialHTTPEnforcesCombinedDataQuota(t *testing.T) {
+	handler, calls, _, deps := newFreeTrialHTTPTestHandler(t, 1, []byte("Yes"), nil)
+	(*deps).readSetting = func(option string, _ int) (int64, error) {
+		values := map[string]int64{
+			"free_trial_enabled":       1,
+			"free_trial_duration":      7,
+			"free_trial_upload_rate":   128,
+			"free_trial_download_rate": 256,
+			"free_trial_data_limit":    25,
+		}
+		value, ok := values[option]
+		if !ok {
+			return 0, errors.New("unexpected setting: " + option)
+		}
+		return value, nil
+	}
+	rollbackCalls := 0
+	(*deps).prepareQuota = func(hash string, client ndsClientInfo, name string, limit int64) (AccessQuotaClaim, func() error, error) {
+		if limit != 25 || client.IP != "192.0.2.10" || client.Token != "valid-token-123" {
+			t.Fatalf("unexpected quota preparation input: limit=%d client=%#v", limit, client)
+		}
+		wantName, err := nftTrialQuotaName(hash)
+		if err != nil || name != wantName {
+			t.Fatalf("quota name = %q, want %q (err=%v)", name, wantName, err)
+		}
+		return AccessQuotaClaim{
+			DataLimitMB:  limit,
+			IP:           client.IP,
+			MAC:          strings.ToLower(client.MAC),
+			SessionToken: client.Token,
+			QuotaName:    name,
+		}, func() error {
+			rollbackCalls++
+			return nil
+		}, nil
+	}
+	(*deps).claimWithQuota = claimFreeTrialWithAccessQuota
+
+	rec := freeTrialTestRequest(handler, strings.Repeat("e", 64))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got HTTP %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if *calls != 1 {
+		t.Fatalf("ndsctl auth calls = %d, want 1", *calls)
+	}
+	if rollbackCalls != 0 {
+		t.Fatalf("successful trial unexpectedly rolled back its quota %d times", rollbackCalls)
+	}
+	if len(freeTrialClaimsCache) != 1 {
+		t.Fatalf("stored trial claims = %d, want 1", len(freeTrialClaimsCache))
+	}
+	claim := freeTrialClaimsCache[0]
+	if claim.DataLimitMB != 25 || claim.IP != "192.0.2.10" ||
+		claim.MAC != "02:00:00:00:00:10" || claim.SessionToken != "valid-token-123" ||
+		!strings.HasPrefix(claim.QuotaName, "olt_") {
+		t.Fatalf("combined quota/session binding not persisted: %#v", claim.AccessQuotaClaim)
+	}
+}
+
+func TestFreeTrialHTTPRollsBackQuotaWhenAuthorizationFails(t *testing.T) {
+	handler, calls, _, deps := newFreeTrialHTTPTestHandler(
+		t, 1, []byte("No"), errors.New("simulated ndsctl failure"),
+	)
+	(*deps).readSetting = func(option string, _ int) (int64, error) {
+		values := map[string]int64{
+			"free_trial_enabled":       1,
+			"free_trial_duration":      7,
+			"free_trial_upload_rate":   128,
+			"free_trial_download_rate": 256,
+			"free_trial_data_limit":    10,
+		}
+		value, ok := values[option]
+		if !ok {
+			return 0, errors.New("unexpected setting: " + option)
+		}
+		return value, nil
+	}
+	rollbackCalls := 0
+	(*deps).prepareQuota = func(hash string, client ndsClientInfo, name string, limit int64) (AccessQuotaClaim, func() error, error) {
+		return AccessQuotaClaim{
+			DataLimitMB: limit, IP: client.IP, MAC: strings.ToLower(client.MAC),
+			SessionToken: client.Token, QuotaName: name,
+		}, func() error { rollbackCalls++; return nil }, nil
+	}
+	(*deps).claimWithQuota = claimFreeTrialWithAccessQuota
+
+	rec := freeTrialTestRequest(handler, strings.Repeat("f", 64))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("got HTTP %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	if *calls != 3 {
+		t.Fatalf("ndsctl auth calls = %d, want 3", *calls)
+	}
+	if rollbackCalls != 1 {
+		t.Fatalf("quota rollback calls = %d, want 1", rollbackCalls)
+	}
+	if len(freeTrialClaimsCache) != 0 {
+		t.Fatalf("failed authorization consumed a trial claim: %#v", freeTrialClaimsCache)
 	}
 }

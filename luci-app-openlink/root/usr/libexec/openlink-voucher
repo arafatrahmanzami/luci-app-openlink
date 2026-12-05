@@ -87,6 +87,7 @@ build_add_body() {
     json_add_int download_limit "$DOWNLOADLIMIT"
     json_add_double price "$PRICE"
     json_add_boolean is_reusable "$REUSABLE"
+    json_add_int max_devices "$MAXDEVICES"
     BODY="$(json_dump)"
 
     [ -n "$BODY" ] || {
@@ -136,6 +137,11 @@ valid_rate() {
         [ "$1" -le 2147483647 ] 2>/dev/null
 }
 
+valid_device_limit() {
+    valid_uint "$1" && [ "${#1}" -le 2 ] &&
+        [ "$1" -ge 1 ] && [ "$1" -le 16 ] 2>/dev/null
+}
+
 valid_price() {
     case "$1" in
         ''|*[!0-9.]*|.*|*.*.*|*.) return 1 ;;
@@ -165,6 +171,7 @@ case "$ACTION" in
         REUSABLE="${7-}"
         UPLOADLIMIT="${8:-0}"
         DOWNLOADLIMIT="${9:-0}"
+        MAXDEVICES="${10:-1}"
 
         valid_uint "$DURATION" && [ "${#DURATION}" -le 10 ] &&
             [ "$DURATION" -gt 0 ] 2>/dev/null &&
@@ -193,6 +200,8 @@ case "$ACTION" in
             0|1) ;;
             *) echo "Reusable must be 0 or 1"; exit 1 ;;
         esac
+        valid_device_limit "$MAXDEVICES" || { echo "Concurrent device limit must be between 1 and 16"; exit 1; }
+        [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
 
         login || {
             echo "$LOGIN_ERROR"
@@ -220,6 +229,7 @@ case "$ACTION" in
         REUSABLE="${6:-0}"
         UPLOADLIMIT="${7:-0}"
         DOWNLOADLIMIT="${8:-0}"
+        MAXDEVICES="${9:-1}"
 
         valid_uint "$COUNT" && [ "${#COUNT}" -le 3 ] &&
             [ "$COUNT" -ge 1 ] 2>/dev/null &&
@@ -255,6 +265,8 @@ case "$ACTION" in
             0|1) ;;
             *) echo "Reusable must be 0 or 1"; exit 1 ;;
         esac
+        valid_device_limit "$MAXDEVICES" || { echo "Concurrent device limit must be between 1 and 16"; exit 1; }
+        [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
 
         login || {
             echo "Batch creation stopped: $LOGIN_ERROR"
@@ -326,6 +338,7 @@ case "$ACTION" in
         REUSABLE="${8-}"
         UPLOADLIMIT="${9:-0}"
         DOWNLOADLIMIT="${10:-0}"
+        MAXDEVICES="${11:-1}"
 
         case "$ID" in
             ''|*[!0-9]*) echo "Invalid voucher ID"; exit 1 ;;
@@ -349,6 +362,8 @@ case "$ACTION" in
             0|1) ;;
             *) echo "Reusable must be 0 or 1"; exit 1 ;;
         esac
+        valid_device_limit "$MAXDEVICES" || { echo "Concurrent device limit must be between 1 and 16"; exit 1; }
+        [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
         valid_rate "$UPLOADLIMIT" && valid_rate "$DOWNLOADLIMIT" || {
             echo "Invalid upload or download speed limit"
             exit 1
@@ -370,6 +385,7 @@ case "$ACTION" in
         json_add_int upload_limit "$UPLOADLIMIT"
         json_add_int download_limit "$DOWNLOADLIMIT"
         json_add_boolean is_reusable "$REUSABLE"
+        json_add_int max_devices "$MAXDEVICES"
         BODY="$(json_dump)"
 
         login || {

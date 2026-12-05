@@ -36,11 +36,13 @@ func TestParseOpenLinkUCIShowRejectsMalformedValue(t *testing.T) {
 
 func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 	base := map[string]string{
-		"provider_pass_enabled":       "1",
-		"provider_pass_duration":      "5",
-		"provider_pass_renewal":       "once",
-		"provider_pass_upload_rate":   "128",
-		"provider_pass_download_rate": "256",
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "once",
+		"provider_pass_renewal_interval": "1",
+		"provider_pass_renewal_unit":     "days",
+		"provider_pass_upload_rate":      "128",
+		"provider_pass_download_rate":    "256",
 	}
 
 	if got := buildPortalDisplaySettings(base).ProviderPassEnabled; !got {
@@ -53,12 +55,15 @@ func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 		value string
 	}{
 		{"disabled", "provider_pass_enabled", "0"},
-		{"zero upload", "provider_pass_upload_rate", "0"},
-		{"zero download", "provider_pass_download_rate", "0"},
+		{"empty upload rate", "provider_pass_upload_rate", ""},
+		{"empty download rate", "provider_pass_download_rate", ""},
+		{"negative upload rate", "provider_pass_upload_rate", "-1"},
+		{"negative download rate", "provider_pass_download_rate", "-1"},
 		{"missing duration", "provider_pass_duration", ""},
 		{"invalid duration", "provider_pass_duration", "0"},
 		{"invalid renewal", "provider_pass_renewal", "weekly"},
-		{"rate too large", "provider_pass_upload_rate", "2147483648"},
+		{"upload rate too large", "provider_pass_upload_rate", "2147483648"},
+		{"download rate too large", "provider_pass_download_rate", "2147483648"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,16 +79,40 @@ func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 	}
 }
 
+func TestPortalDisplaySettingsAllowsUnlimitedProviderPassRates(t *testing.T) {
+	values := map[string]string{
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "once",
+		"provider_pass_renewal_interval": "1",
+		"provider_pass_renewal_unit":     "days",
+		"provider_pass_upload_rate":      "0",
+		"provider_pass_download_rate":    "0",
+	}
+
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero upload and download rates mean unlimited and must not hide Provider Pass")
+	}
+
+	values["provider_pass_upload_rate"] = "128"
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero download rate must remain a valid unlimited setting")
+	}
+	values["provider_pass_upload_rate"] = "0"
+	values["provider_pass_download_rate"] = "256"
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero upload rate must remain a valid unlimited setting")
+	}
+}
+
 func TestPortalDisplaySettingsUsesHandlerDefaultsForUnsetOptions(t *testing.T) {
 	values := map[string]string{
-		"provider_pass_enabled":       "1",
-		"provider_pass_upload_rate":   "128",
-		"provider_pass_download_rate": "256",
+		"provider_pass_enabled": "1",
 	}
 
 	settings := buildPortalDisplaySettings(values)
 	if !settings.ProviderPassEnabled {
-		t.Fatal("unset duration and renewal should use the handler defaults of 5 minutes and once")
+		t.Fatal("unset duration, renewal, and rate caps should use the handler defaults")
 	}
 
 	values["provider_pass_duration"] = ""
@@ -98,10 +127,37 @@ func TestPortalDisplaySettingsUsesHandlerDefaultsForUnsetOptions(t *testing.T) {
 	}
 }
 
+func TestPortalDisplaySettingsSupportsCustomProviderPassRenewal(t *testing.T) {
+	values := map[string]string{
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "interval",
+		"provider_pass_renewal_interval": "15",
+		"provider_pass_renewal_unit":     "minutes",
+		"provider_pass_upload_rate":      "128",
+		"provider_pass_download_rate":    "256",
+	}
+	if !buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("valid custom Provider Pass renewal was hidden")
+	}
+
+	values["provider_pass_renewal_interval"] = "0"
+	if buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("zero custom renewal interval must hide Provider Pass")
+	}
+	values["provider_pass_renewal_interval"] = "15"
+	values["provider_pass_renewal_unit"] = "fortnights"
+	if buildPortalDisplaySettings(values).ProviderPassEnabled {
+		t.Fatal("unsupported custom renewal unit must hide Provider Pass")
+	}
+}
+
 func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	values := map[string]string{
 		"provider_info_enabled":         "1",
 		"provider_business_name":        `<img src=x onerror="alert(1)"> & Provider`,
+		"provider_tagline":              `Business <tagline>`,
+		"provider_services":             "Photocopy <script>\nLamination",
 		"provider_contact_email":        `owner@example.test`,
 		"provider_contact_phone":        `+880 1000 000000`,
 		"provider_whatsapp":             `+880 1000 000001`,
@@ -115,6 +171,8 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	got := renderProviderInfoHTML(values)
 	for _, want := range []string{
 		`&lt;img src=x onerror=&#34;alert(1)&#34;&gt; &amp; Provider`,
+		`Business &lt;tagline&gt;`,
+		`Photocopy &lt;script&gt;`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 		`Nagad &lt;account&gt;`,
 		`Rocket &amp; account`,
@@ -126,6 +184,23 @@ func TestRenderProviderInfoHTMLEscapesAllProviderValues(t *testing.T) {
 	}
 	if strings.Contains(got, "<script>") || strings.Contains(got, "<img ") {
 		t.Fatalf("unsafe provider HTML was emitted: %s", got)
+	}
+	for _, want := range []string{
+		`data-openlink-copy="1"`,
+		`aria-live="polite"`,
+		`data-copy-value="Business &lt;tagline&gt;"`,
+		`data-copy-value="+880 1000 000000"`,
+		`data-copy-value="+880 1000 000001"`,
+		`data-copy-value="&lt;script&gt;alert(1)&lt;/script&gt;"`,
+		`Copy / কপি`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("provider copy control missing or unsafe: %q", want)
+		}
+	}
+	wantServicesCopy := "data-copy-value=\"Photocopy &lt;script&gt;" + "\n" + "Lamination\""
+	if !strings.Contains(got, wantServicesCopy) {
+		t.Errorf("multi-line service copy value missing or changed")
 	}
 }
 
@@ -147,5 +222,49 @@ func TestRenderProviderInfoHonorsVisibilitySwitches(t *testing.T) {
 	}
 	if strings.Contains(got, "Hidden payment") {
 		t.Fatal("disabled payment details were rendered")
+	}
+}
+
+func TestRenderBusinessServicesEscapesAndBoundsInput(t *testing.T) {
+	raw := "Computer typing\n\nPhotocopy <script>alert(1)</script>\nLamination"
+	got := renderBusinessServicesHTML(raw)
+	if !strings.Contains(got, "Computer typing") ||
+		!strings.Contains(got, "Photocopy &lt;script&gt;alert(1)&lt;/script&gt;") ||
+		!strings.Contains(got, "Lamination") {
+		t.Fatalf("business services were not rendered safely: %s", got)
+	}
+	if strings.Contains(got, "<script>") {
+		t.Fatalf("unescaped HTML found in service list: %s", got)
+	}
+
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = "Service"
+	}
+	bounded := renderBusinessServicesHTML(strings.Join(lines, "\n"))
+	if got := strings.Count(bounded, "<li>"); got != 24 {
+		t.Fatalf("rendered %d service items, want maximum of 24", got)
+	}
+}
+
+func TestBuildPortalDisplaySettingsLoadsBusinessProfile(t *testing.T) {
+	values := map[string]string{
+		"provider_business_name": "সেবা কেন্দ্র",
+		"provider_tagline":       "সব সেবা এক ঠিকানায়",
+		"provider_address":       "Bogura",
+		"provider_opening_hours": "সকাল ৯টা – রাত ৮টা",
+		"provider_services":      "কম্পিউটার কম্পোজ\nফটোকপি\nলেমিনেশন",
+	}
+	settings := buildPortalDisplaySettings(values)
+	if settings.BusinessName != values["provider_business_name"] ||
+		settings.BusinessTagline != values["provider_tagline"] ||
+		settings.BusinessAddress != values["provider_address"] ||
+		settings.BusinessHours != values["provider_opening_hours"] {
+		t.Fatalf("business profile fields were not loaded: %#v", settings)
+	}
+	for _, service := range []string{"কম্পিউটার কম্পোজ", "ফটোকপি", "লেমিনেশন"} {
+		if !strings.Contains(settings.BusinessServicesHTML, service) {
+			t.Errorf("service %q missing from rendered HTML: %s", service, settings.BusinessServicesHTML)
+		}
 	}
 }

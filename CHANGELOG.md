@@ -1,4 +1,57 @@
+## 2026-12-04 — business-class foundations (experimental; acceptance pending)
+
+- Backend package revision r30 adds an optional, disabled-by-default separate HTTPS management listener; HTTP captive portal and OpenNDS FAS remain on port 7891, and plaintext /admin/ is blocked when HTTPS management is enabled.
+- Voucher audit records now carry schema version, event ID, previous-record hash and SHA-256 hash; authenticated verify and JSONL export endpoints were added. Legacy audit records remain readable as an unverified prefix.
+- Provider Pass claims now persist a claim sequence and append privacy-minimized claim/renewal history records.
+- Added a provider-neutral BDT payment-order foundation with idempotency, strict amount/currency validation, provider-event replay protection, and verified/failed/refunded/reversed state transitions. Provider callbacks reject plaintext HTTP. No provider adapter, merchant credential, public webhook listener, or automatic voucher fulfillment is enabled yet.
+- Reusable voucher concurrent-device accounting now counts active session bindings so a deauthenticated session can release its slot while retaining historical device records.
+- LuCI package revision r36 raises its backend dependency floor to r30; convenience package revision r13 raises its floors to LuCI r36/backend r30.
+- These changes are still experimental. The last source-validation run before the latest formatting fixes failed only the gofmt gate; a fresh validation and package build for the current branch head are required. Daily/monthly quota enforcement, per-voucher idle-timeout and configurable concurrency policies, provider-specific integration and automatic fulfillment, audit replication/retention, and MIR3 runtime acceptance remain open.
+- No router changes were made. Keep PR #1 open/draft/unmerged and keep main untouched.
 # Changelog
+
+## 2026-12-03 — current experimental release candidate
+
+- Candidate package set: backend openlink-portal 1.0-r25, LuCI luci-app-openlink 1.0-r29, convenience meta-package luci-app-openlink-captive-portal 1.0-r6.
+- Source validation workflow run #656 passed, including Go format/tests/vet/govulncheck, shell syntax, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep-file checks, Lua 5.1 syntax, LuCI transaction tests, JSON validation and a MIPSLE soft-float smoke compile.
+- Focused X-WRT 26.10 ramips/mt7620 package workflow run #159 passed all three APK package builds and the artifact inspection/collection stage.
+- Independent download audit verified the GitHub artifact ZIP digest, ZIP integrity, inner tar integrity and every entry in the inner SHA256SUMS manifest. The three unsigned APK hashes are recorded in docs/STATUS-2026-12-03.md.
+- Candidate adds optional local portal hostname configuration (off by default), per-field Provider Information copy controls, and guest-subnet filtering for OpenLink administrator routes.
+- Administrator transport remains HTTP on the shared port 7891; guest-subnet filtering is not encryption. The broad guest-zone firewall policy still requires runtime reachability testing and a least-privilege design.
+- The r25/r29/r6 CI APKs are unsigned. Earlier signed r23/r28/r4 package copies are superseded and must not be reused.
+- No package has been installed on the MIR3. Private credential-key backup, fresh read-only router inventory, PVE signing of this exact package set, router trusted-key verification, forward/reverse solver plans, storage checks and the complete runtime acceptance matrix remain outstanding.
+
+## Historical candidate notes (r22/r26/r3 and earlier)
+
+## Historical notes — superseded candidate snapshot
+
+- Current release candidate package revisions are backend `openlink-portal 1.0-r22`, LuCI `luci-app-openlink 1.0-r26`, and meta-package `luci-app-openlink-captive-portal 1.0-r3`. The prior r21/r25 candidate package files are superseded and must not be installed.
+- Fixed a Bangla Business theme allowlist regression in both LuCI theme synchronization and backend service-start validation; regression tests cover all five themes and invalid names.
+- Restricted `/tmp/voucher.log` to mode `0600`, including when an existing log has broader permissions; a regression test verifies hardening.
+- Added an OpenWrt/X-WRT sysupgrade keep rule for `/data` and `/etc/openlink/credential.key`, preserving runtime records and the key needed to decrypt the administrator credential in future sysupgrade backups. The existing November 30 backup still requires a direct archive-member check for the key.
+- Updated CI to Go 1.27.4, added `govulncheck` (the reviewed source head reported “No vulnerabilities found”), and enabled weekly Dependabot checks for Go modules and GitHub Actions.
+- Added a source-based feature-parity review: all nine LuCI tabs, all pre-existing setting identifiers, all registered route paths, and the four original themes remain; Bangla Business is added. Two legacy MAC authentication endpoints intentionally return HTTP 410/no-store.
+- Admin UI transport remains HTTP on port 7891 unless an external trusted HTTPS layer is configured. Do not claim end-to-end transport encryption; see the feature-parity/security review.
+
+- Added configurable Provider Contact Pass renewal intervals (minutes, hours, days, weeks, months, years), while preserving legacy once/daily/monthly/yearly policies. The feature has unit/regression coverage and passed candidate CI.
+- Added optional combined upload+download data allowances in decimal MB for Free Trial and Provider Contact Pass. Each limited claim uses one identity/renewal-cycle nftables quota counter; no traffic-accounting polling daemon is introduced.
+- Added quota/session lifecycle handling: map the verified OpenNDS client before authorization, persist the kernel counter on deauthentication, preserve counters on renewal/restart, and fail closed when an active quota counter has disappeared.
+- Added bounded 3-second ndsctl command execution for Trial and Provider Pass handlers.
+- Corrected the admin dashboard live-client statistic to query OpenNDS once per authenticated dashboard request, count actual `Authenticated` clients (including Trial and Provider Pass sessions), and display unavailable rather than a fabricated count on query failure; regression tests cover parsing and API behavior.
+- Candidate package revisions are now backend 1.0-r21, LuCI 1.0-r25, and convenience meta-package 1.0-r3. Source CI passes for the current candidate; the r21/r25/r3 APK rebuild and APK 3.0.2-r5 compatibility-reader check are pending. Earlier experimental APKs contain superseded revisions. No candidate packages are approved for installation on the reported r33269 firmware.
+- Data quota exhaustion drops further client traffic at nftables. It does not guarantee immediate OpenNDS deauthentication or an instant portal re-prompt.
+- Voucher database writes now force private `0600` permissions, including when an existing file was more permissive; a regression test covers that path.
+- Package metadata now declares project URLs, license identifiers and maintainer fields; the convenience meta-package sets `PKGARCH:=all` after the package framework include so the setting is retained.
+- Added a Bangla Business customer portal theme with editable business name, tagline, address, opening hours, and HTML-escaped service list; the existing voucher, trial, and provider-pass FAS flows are retained.
+
+- Expanded repository documentation and added explicit runtime issue triage and release acceptance gates.
+- Expanded GitHub Actions validation to include shell syntax checks, JSON validation, and a MIPSLE Go backend cross-compile smoke artifact.
+- The CI smoke artifact is not an OpenWrt package. No APK/IPK package release or stable GitHub Release is claimed by this section.
+- Removed superseded, uninstalled NoDogSplash-era assets, temporary LuCI source backups, the unused polling data daemon, and obsolete duplicate helpers from the release-candidate tree; the original backup branch is unchanged.
+- The invalid placeholder MP3 was removed. The package Makefile now installs an audio file only when a real optional asset is supplied.
+- The source manifest is explicitly marked as a historical snapshot; it is not misrepresented as the candidate-tree checksum manifest.
+- No runtime bug fix is claimed for Free Trial expiry/CPU behavior or duplicate firewall entries.
+
 
 ## Verified source baseline — backend 1.0-r19 / LuCI 1.0-r23
 

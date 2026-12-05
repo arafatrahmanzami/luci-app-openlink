@@ -45,6 +45,20 @@ func renderPortalThemeWithSettings(
 	}
 	page = strings.ReplaceAll(page, "{{PROVIDER_PASS_DISPLAY}}", providerPassDisplay)
 	page = strings.ReplaceAll(page, "{{PROVIDER_INFO}}", settings.ProviderInfoHTML)
+	// Provider values are escaped server-side; this helper only handles user-initiated copy clicks.
+	if settings.ProviderInfoHTML != "" && strings.Contains(page, "</body>") {
+		page = strings.Replace(page, "</body>", `<script src="/provider-copy.js" defer></script></body>`, 1)
+	}
+
+	businessName := strings.TrimSpace(settings.BusinessName)
+	if businessName == "" {
+		businessName = brand
+	}
+	page = strings.ReplaceAll(page, "{{BUSINESS_NAME}}", html.EscapeString(businessName))
+	page = strings.ReplaceAll(page, "{{BUSINESS_TAGLINE}}", html.EscapeString(settings.BusinessTagline))
+	page = strings.ReplaceAll(page, "{{BUSINESS_ADDRESS}}", html.EscapeString(settings.BusinessAddress))
+	page = strings.ReplaceAll(page, "{{BUSINESS_HOURS}}", html.EscapeString(settings.BusinessHours))
+	page = strings.ReplaceAll(page, "{{BUSINESS_SERVICES}}", settings.BusinessServicesHTML)
 
 	return page
 }
@@ -53,7 +67,7 @@ func renderPortalThemeWithSettings(
 // Keep this validation at every boundary that can select a template.
 func isSupportedPortalTheme(theme string) bool {
 	switch theme {
-	case "default", "modern", "corporate", "music":
+	case "default", "modern", "corporate", "music", "bangla-business":
 		return true
 	default:
 		return false

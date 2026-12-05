@@ -42,6 +42,7 @@ func newProviderPassHTTPTestHandler(
 			"provider_pass_duration":      7,
 			"provider_pass_upload_rate":   128,
 			"provider_pass_download_rate": 256,
+			"provider_pass_data_limit":    0,
 		},
 		renewalPolicy: "daily",
 	}
@@ -69,6 +70,17 @@ func newProviderPassHTTPTestHandler(
 				RHID: strings.Repeat("d", 64),
 			}, ndsClientInfo{
 				Token: "valid-token-123",
+				IP:    "192.0.2.10",
+				MAC:   "02:00:00:00:00:10",
+				State: ndsStatePreauthenticated,
+			}, nil
+		},
+		resolveClientState: func(token string) (ndsClientInfo, error) {
+			if token != "valid-token-123" {
+				return ndsClientInfo{}, errors.New("invalid test token")
+			}
+			return ndsClientInfo{
+				Token: token,
 				IP:    "192.0.2.10",
 				MAC:   "02:00:00:00:00:10",
 				State: ndsStatePreauthenticated,
@@ -105,7 +117,8 @@ func newProviderPassHTTPTestHandler(
 		now: func() time.Time {
 			return time.Date(2026, 11, 23, 12, 30, 0, 0, time.FixedZone("router-local", 6*60*60))
 		},
-		claim: claimProviderPassWithSession,
+		claim:          claimProviderPassWithSession,
+		claimWithQuota: claimProviderPassWithAccessQuota,
 	}
 
 	f.handler = func(w http.ResponseWriter, r *http.Request) {
@@ -311,19 +324,38 @@ func TestProviderPassHTTPDisabledRejectsBeforeResolvingFAS(t *testing.T) {
 	}
 }
 
-func TestProviderPassHTTPRequiresBothPositiveRateCaps(t *testing.T) {
+func TestProviderPassHTTPZeroRateCapsMeanUnlimited(t *testing.T) {
+	f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
+	f.settings["provider_pass_upload_rate"] = 0
+	f.settings["provider_pass_download_rate"] = 0
+
+	rec := providerPassHTTPRequest(
+		f.handler, strings.Repeat("c", 64), strings.Repeat("d", 64), nil,
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("zero/unlimited rates: got HTTP %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if len(f.commands) != 1 || len(f.commands[0]) != 8 {
+		t.Fatalf("unexpected ndsctl command arguments: %#v", f.commands)
+	}
+	if f.commands[0][3] != "0" || f.commands[0][4] != "0" {
+		t.Fatalf("zero rates were not passed to OpenNDS as unlimited: %#v", f.commands[0])
+	}
+}
+
+func TestProviderPassHTTPRejectsNegativeRateCaps(t *testing.T) {
 	tests := []struct {
 		name   string
 		option string
 	}{
-		{"upload cap missing", "provider_pass_upload_rate"},
-		{"download cap missing", "provider_pass_download_rate"},
+		{"negative upload rate", "provider_pass_upload_rate"},
+		{"negative download rate", "provider_pass_download_rate"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
-			f.settings[tc.option] = 0
+			f.settings[tc.option] = -1
 
 			rec := providerPassHTTPRequest(
 				f.handler, strings.Repeat("c", 64), strings.Repeat("d", 64), nil,
@@ -332,7 +364,7 @@ func TestProviderPassHTTPRequiresBothPositiveRateCaps(t *testing.T) {
 				t.Fatalf("got HTTP %d, want 500: %s", rec.Code, rec.Body.String())
 			}
 			if f.resolveCalls != 0 || f.authCalls != 0 {
-				t.Fatalf("invalid rate config reached FAS/OpenNDS: resolves=%d auth=%d",
+				t.Fatalf("negative rate config reached FAS/OpenNDS: resolves=%d auth=%d",
 					f.resolveCalls, f.authCalls)
 			}
 		})
@@ -434,5 +466,79 @@ func TestProviderPassHTTPDeauthsWhenDuplicateFoundAfterAuthorization(t *testing.
 	}
 	if len(f.deleted) != 0 {
 		t.Fatalf("FAS session should remain after rejected duplicate claim: %#v", f.deleted)
+	}
+}
+
+func TestProviderPassHTTPEnforcesCombinedDataQuota(t *testing.T) {
+	f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
+	f.settings["provider_pass_data_limit"] = 50
+	rollbackCalls := 0
+	f.deps.prepareQuota = func(hash string, client ndsClientInfo, name string, limit int64) (AccessQuotaClaim, func() error, error) {
+		wantName, err := nftProviderPassQuotaName(hash, f.deps.now().UnixNano())
+		if err != nil || name != wantName {
+			t.Fatalf("quota name = %q, want %q (err=%v)", name, wantName, err)
+		}
+		if limit != 50 || client.IP != "192.0.2.10" || client.Token != "valid-token-123" {
+			t.Fatalf("unexpected quota preparation input: limit=%d client=%#v", limit, client)
+		}
+		return AccessQuotaClaim{
+			DataLimitMB:  limit,
+			IP:           client.IP,
+			MAC:          strings.ToLower(client.MAC),
+			SessionToken: client.Token,
+			QuotaName:    name,
+		}, func() error { rollbackCalls++; return nil }, nil
+	}
+
+	rec := providerPassHTTPRequest(
+		f.handler, strings.Repeat("e", 64), strings.Repeat("f", 64), nil,
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got HTTP %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if f.authCalls != 1 {
+		t.Fatalf("ndsctl auth calls = %d, want 1", f.authCalls)
+	}
+	if rollbackCalls != 0 {
+		t.Fatalf("successful Provider Pass unexpectedly rolled back quota %d times", rollbackCalls)
+	}
+	if len(providerPassClaimsCache) != 1 {
+		t.Fatalf("provider pass claims = %d, want 1", len(providerPassClaimsCache))
+	}
+	claim := providerPassClaimsCache[0]
+	if claim.DataLimitMB != 50 || claim.IP != "192.0.2.10" ||
+		claim.MAC != "02:00:00:00:00:10" || claim.SessionToken != "valid-token-123" ||
+		!strings.HasPrefix(claim.QuotaName, "olp_") {
+		t.Fatalf("combined quota/session binding not persisted: %#v", claim.AccessQuotaClaim)
+	}
+}
+
+func TestProviderPassBlocksRenewalUntilPreviousQuotaSessionCleanup(t *testing.T) {
+	isolateProviderPassDatabase(t)
+	hash := strings.Repeat("a", 64)
+	claim := ProviderPassClaim{
+		DeviceHash: hash,
+		ClaimedAt:  time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+		AccessQuotaClaim: AccessQuotaClaim{
+			DataLimitMB:  10,
+			IP:           "192.0.2.10",
+			MAC:          "02:00:00:00:00:10",
+			SessionToken: "active-token-123",
+			QuotaName:    "olp_" + hash + "_1793534400000000000",
+		},
+	}
+	providerPassClaimsCache = []ProviderPassClaim{claim}
+	authorized := false
+	err := claimProviderPassWithAccessQuota(hash, "daily",
+		time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC),
+		func() (AccessQuotaClaim, error) {
+			authorized = true
+			return AccessQuotaClaim{}, nil
+		})
+	if !errors.Is(err, errProviderPassSessionCleanupPending) {
+		t.Fatalf("got %v, want cleanup-pending error", err)
+	}
+	if authorized {
+		t.Fatal("authorization ran while previous limited pass session was still active")
 	}
 }

@@ -17,12 +17,14 @@ func isolateVoucherDatabase(t *testing.T) {
 	dataMutex.Lock()
 	oldVoucherPath := voucherDBPath
 	oldSettingsPath := settingsPath
+	oldAuditPath := voucherAuditPath
 	oldDataDir := dataDir
 	oldVouchers := vouchersCache
 	oldSettings := settingsCache
 
 	voucherDBPath = filepath.Join(dir, "voucher.json")
 	settingsPath = filepath.Join(dir, "settings.json")
+	voucherAuditPath = filepath.Join(dir, "voucher_history.jsonl")
 	dataDir = dir
 	vouchersCache = nil
 	settingsCache = make(map[string]string)
@@ -32,6 +34,7 @@ func isolateVoucherDatabase(t *testing.T) {
 		dataMutex.Lock()
 		voucherDBPath = oldVoucherPath
 		settingsPath = oldSettingsPath
+		voucherAuditPath = oldAuditPath
 		dataDir = oldDataDir
 		vouchersCache = oldVouchers
 		settingsCache = oldSettings
@@ -85,6 +88,7 @@ func TestUpdateVoucherPreservesIdentityAndUsageHistory(t *testing.T) {
 	want.Price = 4.25
 	want.DataLimit = 900
 	want.IsReusable = true
+	want.MaxDevices = 1 // Legacy vouchers materialize the default concurrent-device policy on update.
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("updated voucher mismatch:\n got: %#v\nwant: %#v", got, want)

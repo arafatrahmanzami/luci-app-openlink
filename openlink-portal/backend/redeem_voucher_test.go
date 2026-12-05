@@ -139,6 +139,75 @@ func TestRedeemVoucherReusableDeviceLimit(t *testing.T) {
 	}
 }
 
+func TestLegacyVoucherUpdatePreservesConcurrentDeviceLimit(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 73, Code: "PRESERVE-DEVICE-LIMIT", Duration: 60,
+		Price: 5, IsReusable: true, MaxDevices: 4,
+	})
+	updated, err := updateVoucherWithQuotaAndRates(
+		73, "", "", 60, 5, 0, 0, 0, true, nil, "",
+	)
+	if err != nil {
+		t.Fatalf("legacy update failed: %v", err)
+	}
+	if updated.MaxDevices != 4 {
+		t.Fatalf("legacy update changed max_devices to %d; want 4", updated.MaxDevices)
+	}
+}
+
+func TestRedeemVoucherUsesConfiguredConcurrentDeviceLimit(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 31, Code: "CONFIGURED-LIMIT", Duration: 60,
+		IsReusable: true, MaxDevices: 2,
+	})
+
+	authorizeCalls := 0
+	authorize := func(Voucher) error { authorizeCalls++; return nil }
+	for i := 1; i <= 2; i++ {
+		if _, err := redeemVoucherWithSession(
+			"CONFIGURED-LIMIT", testDeviceHash(i), fmt.Sprintf("192.0.2.%d", i),
+			fmt.Sprintf("02:00:00:00:00:%02x", i), fmt.Sprintf("session-token-%d", i),
+			1, authorize,
+		); err != nil {
+			t.Fatalf("configured device %d should be allowed: %v", i, err)
+		}
+	}
+	if _, err := redeemVoucherWithSession(
+		"CONFIGURED-LIMIT", testDeviceHash(3), "192.0.2.3", "02:00:00:00:00:03",
+		"session-token-3", 1, authorize,
+	); err == nil {
+		t.Fatal("third device unexpectedly exceeded configured limit of two")
+	}
+	if authorizeCalls != 2 {
+		t.Fatalf("authorization called %d times, want 2", authorizeCalls)
+	}
+
+	dataMutex.Lock()
+	for i := range vouchersCache[0].DeviceBindings {
+		if vouchersCache[0].DeviceBindings[i].DeviceHash == testDeviceHash(1) {
+			vouchersCache[0].DeviceBindings[i].SessionToken = ""
+			vouchersCache[0].DeviceBindings[i].IP = ""
+			vouchersCache[0].DeviceBindings[i].MAC = ""
+		}
+	}
+	dataMutex.Unlock()
+	if _, err := redeemVoucherWithSession(
+		"CONFIGURED-LIMIT", testDeviceHash(4), "192.0.2.4", "02:00:00:00:00:04",
+		"session-token-4", 1, authorize,
+	); err != nil {
+		t.Fatalf("new device should use released slot: %v", err)
+	}
+	got, err := getVoucherByCode("CONFIGURED-LIMIT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxDevices != 2 || len(got.DeviceHashes) != 3 || activeVoucherDeviceCount(*got, time.Now()) != 2 {
+		t.Fatalf("configured limit or history/active state is wrong: %#v", got)
+	}
+}
+
 func TestRedeemVoucherAuthorizationFailureDoesNotConsume(t *testing.T) {
 	isolateVoucherDatabase(t)
 	addTestVoucher(t, Voucher{ID: 4, Code: "AUTH-FAIL", Duration: 60})
@@ -270,6 +339,44 @@ func TestRedeemVoucherWithSessionUpdatesCurrentSessionOnly(t *testing.T) {
 	}
 }
 
+func TestRedeemVoucherSessionDeviceLimitCountsOnlyActiveBindings(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID: 91, Code: "ACTIVE-DEVICE-LIMIT", Duration: 60, IsReusable: true,
+	})
+	authorize := func(Voucher) error { return nil }
+	firstHash := testDeviceHash(91)
+	if _, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", firstHash, "192.0.2.91", "02:00:00:00:00:91",
+		"session-token-first", 1, authorize,
+	); err != nil {
+		t.Fatalf("first device authorization: %v", err)
+	}
+	if _, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", testDeviceHash(92), "192.0.2.92", "02:00:00:00:00:92",
+		"session-token-second", 1, authorize,
+	); err == nil {
+		t.Fatal("second simultaneous device exceeded the active-device limit")
+	}
+
+	if err := recordVoucherQuotaUsage(91, firstHash, "session-token-first", 0); err != nil {
+		t.Fatalf("finalize first device session: %v", err)
+	}
+	reconnected, err := redeemVoucherWithSession(
+		"ACTIVE-DEVICE-LIMIT", testDeviceHash(92), "192.0.2.92", "02:00:00:00:00:92",
+		"session-token-second", 1, authorize,
+	)
+	if err != nil {
+		t.Fatalf("new device should use the released concurrent slot: %v", err)
+	}
+	if len(reconnected.DeviceHashes) != 2 {
+		t.Fatalf("historical device identities were not retained: %#v", reconnected.DeviceHashes)
+	}
+	if got := activeVoucherDeviceCount(reconnected, time.Now()); got != 1 {
+		t.Fatalf("active device count = %d, want 1", got)
+	}
+}
+
 func TestRecordVoucherQuotaUsageIsMonotonicAndSessionSafe(t *testing.T) {
 	isolateVoucherDatabase(t)
 
@@ -373,5 +480,46 @@ func TestRecordVoucherQuotaUsageRejectsUnknownBinding(t *testing.T) {
 	)
 	if err == nil {
 		t.Fatal("expected unknown device binding to be rejected")
+	}
+}
+
+func TestRedeemVoucherPersistsBindingWhenAuthorizationOutcomeIsUnknown(t *testing.T) {
+	isolateVoucherDatabase(t)
+	addTestVoucher(t, Voucher{
+		ID:        80,
+		Code:      "PENDING-AUTH",
+		Duration:  45,
+		DataLimit: 128,
+	})
+
+	hash := testDeviceHash(80)
+	voucher, err := redeemVoucherWithSession(
+		"PENDING-AUTH",
+		hash,
+		"192.0.2.80",
+		"02:00:00:00:00:80",
+		"valid-token-80",
+		1,
+		func(Voucher) error { return errNDSAuthOutcomeUnknown },
+	)
+	if !errors.Is(err, errNDSAuthOutcomeUnknown) {
+		t.Fatalf("got %v, want unresolved OpenNDS authorization error", err)
+	}
+	if !voucher.IsUsed || len(voucher.DeviceHashes) != 1 || len(voucher.DeviceBindings) != 1 {
+		t.Fatalf("unknown authorization did not reserve voucher redemption: %#v", voucher)
+	}
+	binding := voucher.DeviceBindings[0]
+	if binding.DeviceHash != hash || binding.IP != "192.0.2.80" ||
+		binding.MAC != "02:00:00:00:00:80" || binding.SessionToken != "valid-token-80" {
+		t.Fatalf("pending voucher binding was not retained: %#v", binding)
+	}
+
+	persisted, getErr := getVoucherByCode("PENDING-AUTH")
+	if getErr != nil {
+		t.Fatalf("read persisted voucher: %v", getErr)
+	}
+	if !persisted.IsUsed || len(persisted.DeviceBindings) != 1 ||
+		persisted.DeviceBindings[0].SessionToken != "valid-token-80" {
+		t.Fatalf("pending voucher binding did not survive reload: %#v", persisted)
 	}
 }

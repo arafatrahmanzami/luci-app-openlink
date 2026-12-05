@@ -5,6 +5,78 @@ local util = require "luci.util"
 local dispatcher = require "luci.dispatcher"
 local openlink_transaction = require "luci.openlink.transaction"
 
+-- Cache one voucher database snapshot for this LuCI request. The status panel,
+-- list, and optional edit summary all render during the same CBI page render;
+-- they must not reopen and decode the same JSON file independently.
+local voucher_snapshot_loaded = false
+local voucher_snapshot = {}
+local voucher_snapshot_state = "missing"
+
+local function openlink_voucher_snapshot()
+    if voucher_snapshot_loaded then
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    voucher_snapshot_loaded = true
+    local file = io.open("/data/voucher.json", "r")
+    if not file then
+        voucher_snapshot_state = "missing"
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    local data = file:read("*a") or ""
+    file:close()
+
+    local records = json.parse(data)
+    if type(records) ~= "table" then
+        voucher_snapshot_state = "invalid"
+        return voucher_snapshot, voucher_snapshot_state
+    end
+
+    voucher_snapshot = records
+    voucher_snapshot_state = "ok"
+    return voucher_snapshot, voucher_snapshot_state
+end
+
+-- Read the latest bounded voucher audit history for the dedicated business
+-- history tab. Only the newest 200 JSON-lines records are retained in memory.
+local function openlink_voucher_audit_snapshot(limit)
+    limit = limit or 200
+    local file = io.open("/data/voucher_history.jsonl", "r")
+    if not file then
+        return {}, "missing"
+    end
+
+    local records = {}
+    local size = file:seek("end") or 0
+    local start = math.max(0, size - 512 * 1024)
+    file:seek("set", start)
+    if start > 0 then
+        -- Discard a possibly partial first line from the bounded tail window.
+        file:read("*l")
+    end
+    for line in file:lines() do
+        if #line > 16384 then
+            file:close()
+            return {}, "invalid"
+        end
+        local event = json.parse(line)
+        if type(event) ~= "table" or
+            type(event.action) ~= "string" or
+            type(event.voucher_id) ~= "number" or
+            type(event.timestamp) ~= "string" then
+            file:close()
+            return {}, "invalid"
+        end
+        records[#records + 1] = event
+        if #records > limit then
+            table.remove(records, 1)
+        end
+    end
+    file:close()
+    return records, "ok"
+end
+
 local function openlink_encode_query(value)
     return (tostring(value):gsub("([^%w%-_%.~])", function(c)
         return string.format("%%%02X", string.byte(c))
@@ -18,6 +90,42 @@ local function openlink_html_escape(value)
         :gsub(">", "&gt;")
         :gsub('"', "&quot;")
         :gsub("'", "&#39;")
+end
+
+local function openlink_portal_access_host()
+    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
+    local enabled = uci:get("openlink", "settings", "portal_hostname_enabled") or "0"
+    local hostname = uci:get("openlink", "settings", "portal_hostname") or "hotspot.home.arpa"
+    if enabled == "1" and openlink_transaction.valid_portal_hostname(hostname) then
+        return hostname:lower()
+    end
+    return ip
+end
+
+local function openlink_portal_base_url()
+    local port = uci:get("openlink", "settings", "port") or "7891"
+    return "http://" .. openlink_portal_access_host() .. ":" .. port .. "/"
+end
+
+local function openlink_admin_management_base_url()
+    if uci:get("openlink", "settings", "admin_https_enabled") == "1" then
+        local bind = uci:get("openlink", "settings", "admin_https_bind") or ""
+        local host, port = bind:match("^([0-9%.]+):([0-9]+)$")
+        if not host or not port or #host > 15 then return nil end
+        local octets = 0
+        for part in host:gmatch("[0-9]+") do
+            local value = tonumber(part)
+            if not value or value < 0 or value > 255 then return nil end
+            octets = octets + 1
+        end
+        local port_number = tonumber(port)
+        if octets ~= 4 or not port_number or port_number < 1 or port_number > 65535 or
+            host:match("^127%.") or host == "0.0.0.0" then
+            return nil
+        end
+        return "https://" .. host .. ":" .. port .. "/"
+    end
+    return openlink_portal_base_url()
 end
 
 local function openlink_json_for_script(value)
@@ -177,6 +285,7 @@ if luci.http.formvalue("do_update_voucher") == "1" then
         local download_limit_text = luci.http.formvalue("v_download_limit") or ""
         local price = luci.http.formvalue("v_price") or ""
         local reusable = luci.http.formvalue("v_reusable") or ""
+        local max_devices_text = luci.http.formvalue("v_max_devices") or "1"
 
         local unit_factors = {
             minutes = 1,
@@ -220,7 +329,8 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("invalid download speed limit")
             return
         end
-        if not price:match("^%d+%.?%d*$") or not price_value or price_value < 0
+        if not (price:match("^%d+$") or price:match("^%d+%.%d$") or price:match("^%d+%.%d%d$"))
+            or not price_value or price_value < 0
             or price_value ~= price_value or price_value == math.huge then
             reject_update("invalid price")
             return
@@ -229,13 +339,19 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("invalid reusable setting")
             return
         end
+        local max_devices = tonumber(max_devices_text)
+        if not max_devices_text:match("^%d+$") or not max_devices or max_devices < 1 or max_devices > 16 or
+            (reusable == "0" and max_devices ~= 1) then
+            reject_update("concurrent device limit must be 1-16; single-use vouchers must use 1")
+            return
+        end
 
         local cmd = "/usr/libexec/openlink-voucher edit " ..
             util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
             util.shellquote(name) .. " " .. util.shellquote(dur) .. " " ..
             util.shellquote(dl) .. " " .. util.shellquote(price) .. " " ..
             util.shellquote(reusable) .. " " .. util.shellquote(upload_limit_text) .. " " ..
-            util.shellquote(download_limit_text) .. " 2>&1"
+            util.shellquote(download_limit_text) .. " " .. util.shellquote(max_devices_text) .. " 2>&1"
 
         local output = luci.sys.exec(cmd ..
             "; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\"") or ""
@@ -280,7 +396,7 @@ end
 
 local function openlink_valid_price(value)
     if type(value) ~= "string" or #value == 0 or #value > 32 or
-        not value:match("^%d+%.?%d*$") then
+        not (value:match("^%d+$") or value:match("^%d+%.%d$") or value:match("^%d+%.%d%d$")) then
         return false
     end
     local number = tonumber(value)
@@ -312,6 +428,7 @@ if luci.http.formvalue("do_create_voucher") == "1" then
     local download_limit_text = luci.http.formvalue("s_download_limit") or "0"
     local price = luci.http.formvalue("s_price") or ""
     local reusable = luci.http.formvalue("s_reusable") or ""
+    local max_devices_text = luci.http.formvalue("s_max_devices") or "1"
 
     if #code > 64 or code:find("[%c]") then
         reject("custom code must be at most 64 characters and contain no control characters")
@@ -354,11 +471,16 @@ if luci.http.formvalue("do_create_voucher") == "1" then
         reject("invalid voucher type")
         return
     end
+    local max_devices = openlink_parse_uint(max_devices_text, 1, 16)
+    if not max_devices or (reusable == "0" and max_devices ~= 1) then
+        reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
+        return
+    end
 
     local ok, output = openlink_run_voucher_helper(
         "create-one", code, name, tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit)
+        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
     )
 
     openlink_redirect_notice(
@@ -385,6 +507,7 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
     local download_limit_text = luci.http.formvalue("c_download_limit") or "0"
     local price = luci.http.formvalue("c_price") or "0"
     local reusable = luci.http.formvalue("c_reusable") or "0"
+    local max_devices_text = luci.http.formvalue("c_max_devices") or "1"
 
     if not count then
         reject("batch size must be between 1 and 100")
@@ -420,11 +543,16 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
         reject("invalid voucher type")
         return
     end
+    local max_devices = openlink_parse_uint(max_devices_text, 1, 16)
+    if not max_devices or (reusable == "0" and max_devices ~= 1) then
+        reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
+        return
+    end
 
     local ok, output = openlink_run_voucher_helper(
         "create", tostring(count), tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit)
+        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
     )
 
     openlink_redirect_notice(
@@ -456,27 +584,22 @@ local edit_reusable = "0"
 local edit_datalimit = "0"
 local edit_uploadlimit = "0"
 local edit_downloadlimit = "0"
+local edit_maxdevices = "1"
 
 if edit_id ~= "" then
-    local f = io.open("/data/voucher.json", "r")
-    if f then
-        local data = f:read("*a")
-        f:close()
-        local vouchers = json.parse(data)
-        if vouchers then
-            for _, v in ipairs(vouchers) do
-                if tostring(v.id) == edit_id then
-                    edit_code = v.code or ""
-                    edit_name = v.name or ""
-                    edit_duration = tostring(v.duration or 1440)
-                    edit_price = tostring(v.price or 0)
-                    edit_reusable = v.is_reusable and "1" or "0"
-                    edit_datalimit = tostring(v.data_limit or 0)
-                    edit_uploadlimit = tostring(v.upload_limit or 0)
-                    edit_downloadlimit = tostring(v.download_limit or 0)
-                    break
-                end
-            end
+    local vouchers = openlink_voucher_snapshot()
+    for _, v in ipairs(vouchers) do
+        if tostring(v.id) == edit_id then
+            edit_code = v.code or ""
+            edit_name = v.name or ""
+            edit_duration = tostring(v.duration or 1440)
+            edit_price = tostring(v.price or 0)
+            edit_reusable = v.is_reusable and "1" or "0"
+            edit_datalimit = tostring(v.data_limit or 0)
+            edit_uploadlimit = tostring(v.upload_limit or 0)
+            edit_downloadlimit = tostring(v.download_limit or 0)
+            edit_maxdevices = tostring(v.max_devices or 1)
+            break
         end
     end
 end
@@ -505,6 +628,14 @@ local openlink_cursor_proxy = setmetatable({}, { __index = openlink_base_cursor 
 openlink_cursor_proxy.apply = function(_, rollback)
     if m.openlink_r15_block_apply then
         return false, "OpenLink Apply was blocked because unrelated UCI changes are pending"
+    end
+
+    if m.openlink_r15_fast_apply then
+        local committed, commit_error =
+            openlink_transaction.commit_policy_only(openlink_base_cursor)
+        m.openlink_r15_apply_success = committed == true
+        m.openlink_r15_apply_error = commit_error
+        return committed, commit_error
     end
 
     local result, err = openlink_base_cursor.apply(openlink_base_cursor, rollback)
@@ -661,11 +792,18 @@ local admin_sec = m:section(SimpleSection)
 local admin_btn = admin_sec:option(DummyValue, "_admin_top", "")
 admin_btn.rawhtml = true
 admin_btn.cfgvalue = function()
-    local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
-    local port = uci:get("openlink", "settings", "port") or "7891"
-    return '<div style="margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--border-color); width: 100%;">' ..
-           '<a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" class="btn cbi-button cbi-button-positive" style="font-size: 1.1em; padding: 8px 16px; font-weight: bold;">' .. translate("Open Admin Panel") .. '</a>' ..
-           '<p class="cbi-value-description" style="margin-top: 5px; font-size: 1em;">URL: <a href="http://' .. ip .. ':' .. port .. '/admin/" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">http://' .. ip .. ':' .. port .. '/admin/</code></a></p></div>'
+    local base = openlink_admin_management_base_url()
+    if not base then
+        return '<div role="alert" style="margin-bottom:5px;padding:12px;border-left:4px solid var(--error);">' ..
+            '<strong>' .. translate("HTTPS management was requested, but the bind address is invalid.") .. '</strong> ' ..
+            translate("Plain HTTP administrator access is intentionally not offered. Correct the HTTPS settings and restart the voucher backend.") ..
+            '</div>'
+    end
+    local url = base .. "admin/"
+    local safe_url = openlink_html_escape(url)
+    return '<div style="margin-bottom:5px;padding-bottom:5px;border-bottom:1px solid var(--border-color);width:100%;">' ..
+        '<a href="' .. safe_url .. '" target="_blank" rel="noopener noreferrer" class="btn cbi-button cbi-button-positive" style="font-size:1.1em;padding:8px 16px;font-weight:bold;">' .. translate("Open Admin Panel") .. '</a>' ..
+        '<p class="cbi-value-description" style="margin-top:5px;font-size:1em;">URL: <a href="' .. safe_url .. '" target="_blank" rel="noopener noreferrer" style="color:#4da6ff;text-decoration:underline;"><code style="color:inherit;background:none;border:0;padding:0;">' .. safe_url .. '</code></a></p></div>'
 end
 
 s = m:section(TypedSection, "settings")
@@ -719,20 +857,12 @@ o.cfgvalue = function()
             openlink_html_escape(status_error or "ubus status request failed") .. '</div>'
     end
 
-    local database_state = "missing"
+    local records, database_state = openlink_voucher_snapshot()
     local database_detail = translate("Voucher database is not readable")
-    local database_file = io.open("/data/voucher.json", "r")
-    if database_file then
-        local contents = database_file:read("*a") or ""
-        database_file:close()
-        local records = json.parse(contents)
-        if type(records) == "table" then
-            database_state = "ok"
-            database_detail = string.format(translate("Readable (%d vouchers)"), #records)
-        else
-            database_state = "invalid"
-            database_detail = translate("Voucher database JSON is invalid")
-        end
+    if database_state == "ok" then
+        database_detail = string.format(translate("Readable (%d vouchers)"), #records)
+    elseif database_state == "invalid" then
+        database_detail = translate("Voucher database JSON is invalid")
     end
 
     local settings_state = uci:get("openlink", "settings", "portal_ip") and "ok" or "missing"
@@ -828,6 +958,79 @@ function openlinkUpdateAdminPassword() {
 ]]
 end
 
+o = s:taboption("general", DummyValue, "_admin_https_header", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<h3 style="border-bottom:1px solid var(--border-color);margin-top:20px;padding-bottom:5px;">' ..
+        translate("Administrator HTTPS Management") .. '</h3>'
+end
+
+o = s:taboption("general", Flag, "admin_https_enabled", translate("Enable HTTPS for Administrator Panel"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Disabled by default. When enabled, HTTP /admin/ is blocked and the administrator panel is available only at the HTTPS bind address. FAS and captive portal traffic remains on HTTP port 7891.")
+
+o = s:taboption("general", Value, "admin_https_bind", translate("HTTPS Management Bind (IPv4:Port)"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "192.168.5.1:8443"
+o.description = translate("Must exactly match network.lan.ipaddr and be assigned to the router LAN interface. Do not bind to 0.0.0.0, loopback, the guest portal address or the voucher bridge.")
+o.validate = function(self, value, section)
+    local host, port = tostring(value or ""):match("^([0-9%.]+):([0-9]+)$")
+    if not host or #host > 15 then
+        return nil, translate("Enter a local IPv4 address and explicit port, for example 192.168.5.1:8443.")
+    end
+    local octets = 0
+    for part in host:gmatch("[0-9]+") do
+        local number = tonumber(part)
+        if not number or number < 0 or number > 255 then
+            return nil, translate("Each IPv4 octet must be between 0 and 255.")
+        end
+        octets = octets + 1
+    end
+    local port_number = tonumber(port)
+    if octets ~= 4 or not port_number or port_number < 1 or port_number > 65535 or
+        host:match("^127%.") or host == "0.0.0.0" then
+        return nil, translate("Use a non-loopback IPv4 bind address and a port between 1 and 65535.")
+    end
+    return host .. ":" .. port
+end
+
+o = s:taboption("general", Value, "admin_https_cert", translate("HTTPS Certificate Path"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "/etc/openlink/tls/admin.crt"
+o.validate = function(self, value, section)
+    if type(value) ~= "string" or value:sub(1, 1) ~= "/" or value:find("[%z\r\n]") then
+        return nil, translate("Enter an absolute path to a PEM certificate file.")
+    end
+    return value
+end
+
+o = s:taboption("general", Value, "admin_https_key", translate("HTTPS Private Key Path"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "/etc/openlink/tls/admin.key"
+o.validate = function(self, value, section)
+    if type(value) ~= "string" or value:sub(1, 1) ~= "/" or value:find("[%z\r\n]") then
+        return nil, translate("Enter an absolute path to a PEM private-key file.")
+    end
+    return value
+end
+
+o = s:taboption("general", DummyValue, "_admin_https_restart_notice", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    return '<div style="padding:10px;margin:8px 0;border-left:4px solid var(--warning);background:var(--background-color);">' ..
+        '<strong>' .. translate("Backend restart required.") .. '</strong> ' ..
+        translate("After Save & Apply is confirmed, restart only the OpenLink backend from a trusted SSH session with /etc/init.d/voucher restart. OpenNDS is not restarted. If HTTPS settings are invalid, the portal remains available but HTTP administrator access remains blocked; repair the certificate or bind over SSH.") ..
+        '</div>'
+end
+
 o = s:taboption("general", Value, "port", translate("Portal Port"))
 o.default = "7891"; o.datatype = "port"; o.retain = true
 o.description = translate("This release uses a fixed backend and FAS port (7891). Only 7891 is supported.")
@@ -837,6 +1040,7 @@ o:value("default", translate("Default Theme"))
 o:value("modern", translate("Modern Theme"))
 o:value("corporate", translate("Corporate Theme"))
 o:value("music", translate("Music Theme"))
+o:value("bangla-business", translate("Bangla Business / Service Center Theme"))
 o.default = "modern"; o.retain = true
 
 o = s:taboption("general", DummyValue, "_hdr_timeout", "")
@@ -870,8 +1074,10 @@ o = s:taboption("general", Value, "dhcp_limit", translate("DHCP Limit"))
 o.default = "150"; o.datatype = "range(1, 250)"; o:depends("dhcp_enabled", "1"); o.retain = true
 o = s:taboption("general", Value, "dns1", translate("Primary DNS"))
 o.default = "8.8.8.8"; o.datatype = "ipaddr"; o.retain = true
+o.description = translate("Used for guest clients while local portal hostname mode is disabled. When hostname mode is enabled, DHCP advertises the router as DNS so the local hostname resolves; the router uses its configured upstream DNS.")
 o = s:taboption("general", Value, "dns2", translate("Secondary DNS"))
 o.default = "8.8.4.4"; o.datatype = "ipaddr"; o.retain = true
+o.description = translate("Not advertised to guest clients while local portal hostname mode is enabled. Disable hostname mode to restore the configured DNS1/DNS2 client settings.")
 o = s:taboption("general", Flag, "fw_forward", translate("Allow Forwarding to WAN"))
 o.default = "1"; o.retain = true
 
@@ -886,6 +1092,20 @@ o = s:taboption("network", Value, "interface", translate("Gateway Interface"))
 o.default = "br-voucher"; o.rmempty = false; o.retain = true
 o = s:taboption("network", Value, "portal_ip", translate("Portal IP Address"))
 o.default = "192.168.254.1"; o.datatype = "ipaddr"; o.retain = true
+o = s:taboption("network", Flag, "portal_hostname_enabled", translate("Use a Local Portal Hostname"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Optional customer portal DNS alias. When enabled, guest clients use the router for DNS so the local name resolves. The current IP address remains the fallback. This is HTTP and does not enable HTTPS.")
+o = s:taboption("network", Value, "portal_hostname", translate("Portal Hostname"))
+o.default = "hotspot.home.arpa"; o.maxlength = 253; o.rmempty = false; o.retain = true
+o:depends("portal_hostname_enabled", "1")
+o.description = translate("Suggested local name: hotspot.home.arpa. Do not use .local because it is reserved for multicast DNS. You may use a DNS name in a domain you control. Local hostname mode requires OpenLink guest DHCP/DNS to be enabled.")
+o.validate = function(self, value)
+    local normalized = tostring(value or ""):lower()
+    if not openlink_transaction.valid_portal_hostname(normalized) then
+        return nil, translate("Enter a valid fully qualified hostname. Do not enter an IP, URL, port, localhost or .local name.")
+    end
+    return normalized
+end
 o = s:taboption("network", Value, "netmask", translate("Subnet Mask"))
 o.default = "255.255.255.0"; o.datatype = "ipaddr"; o.retain = true
 
@@ -932,6 +1152,10 @@ o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
 o = s:taboption("trial", Value, "free_trial_download_rate", translate("Trial Download Limit (kbit/s, 0 = unlimited)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
 
+o = s:taboption("trial", Value, "free_trial_data_limit", translate("Trial Total Data Limit (MB, 0 = unlimited)"))
+o.default = "0"; o.datatype = "range(0, 2147483647)"; o.rmempty = false; o.retain = true
+o.description = translate("Combined upload + download allowance for this one-time trial claim. Enforced by a single nftables quota counter; no polling daemon.")
+
 -- ==========================================
 -- TAB 4: Provider Contact Pass
 -- ==========================================
@@ -949,16 +1173,36 @@ o:value("once", translate("Once (lifetime)"))
 o:value("daily", translate("Once per local calendar day"))
 o:value("monthly", translate("Once per local calendar month"))
 o:value("yearly", translate("Once per local calendar year"))
+o:value("interval", translate("Custom interval"))
 o.default = "once"; o.rmempty = false; o.retain = true
-o.description = translate("Renewal periods use the router's local date and time.")
+o.description = translate("Custom intervals are measured from the previous successful claim. Existing daily/monthly/yearly policies keep their local calendar behavior.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_renewal_interval", translate("Custom Renewal Interval"))
+o.default = "1"; o.datatype = "range(1, 10000)"; o.rmempty = false; o.retain = true
+o:depends("provider_pass_renewal", "interval")
+o.description = translate("Number of units between claims (1–10000).")
+
+o = s:taboption("provider_pass", ListValue, "provider_pass_renewal_unit", translate("Custom Renewal Unit"))
+o:value("minutes", translate("Minutes"))
+o:value("hours", translate("Hours"))
+o:value("days", translate("Days"))
+o:value("weeks", translate("Weeks"))
+o:value("months", translate("Months"))
+o:value("years", translate("Years"))
+o.default = "days"; o.rmempty = false; o.retain = true
+o:depends("provider_pass_renewal", "interval")
 
 o = s:taboption("provider_pass", Value, "provider_pass_upload_rate", translate("Provider Pass Upload Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
-o.description = translate("A positive limit is required. Zero/unlimited is not allowed for this pass.")
+o.description = translate("Enter 0 for unlimited or a positive upload rate in kbit/s.")
 
 o = s:taboption("provider_pass", Value, "provider_pass_download_rate", translate("Provider Pass Download Limit (kbit/s)"))
 o.default = "0"; o.datatype = "uinteger"; o.rmempty = false; o.retain = true
-o.description = translate("A positive limit is required. Configure both upload and download limits before enabling the pass.")
+o.description = translate("Enter 0 for unlimited or a positive download rate in kbit/s.")
+
+o = s:taboption("provider_pass", Value, "provider_pass_data_limit", translate("Provider Pass Total Data Limit (MB, 0 = unlimited)"))
+o.default = "0"; o.datatype = "range(0, 2147483647)"; o.rmempty = false; o.retain = true
+o.description = translate("Combined upload + download allowance for each successfully renewed pass period. Enforced by a single nftables quota counter; no polling daemon.")
 
 -- ==========================================
 -- TAB 5: Provider Information & Payments
@@ -971,6 +1215,20 @@ o.description = translate("Show the provider details below on the customer porta
 
 o = s:taboption("provider_info", Value, "provider_business_name", translate("Provider / Business Name"))
 o.maxlength = 128; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_tagline", translate("Business Tagline"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+o.description = translate("Shown on the Bangla Business portal theme.")
+
+o = s:taboption("provider_info", Value, "provider_address", translate("Business Address"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", Value, "provider_opening_hours", translate("Opening Hours"))
+o.maxlength = 160; o.rmempty = true; o.retain = true
+
+o = s:taboption("provider_info", TextValue, "provider_services", translate("Services Offered"))
+o.rows = 6; o.wrap = "soft"; o.rmempty = true; o.retain = true
+o.description = translate("Enter one service per line, for example: Computer typing, Photocopy, Lamination, Online form assistance, Passport photo or Studio service.")
 
 o = s:taboption("provider_info", Value, "provider_contact_email", translate("Contact Email"))
 o.maxlength = 160; o.rmempty = true; o.retain = true
@@ -998,6 +1256,14 @@ o = s:taboption("provider_info", TextValue, "provider_payment_instructions", tra
 o.rows = 4; o.wrap = "soft"; o.rmempty = true; o.retain = true
 o.description = translate("Optional instructions for customers. Text is displayed as plain text, not interpreted as HTML.")
 
+local provider_copy_note = s:taboption("provider_info", DummyValue, "_provider_copy_note", "")
+provider_copy_note.rawhtml = true
+provider_copy_note.cfgvalue = function()
+    return '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
+        openlink_html_escape(translate("Enabled provider and payment fields are displayed publicly on the customer portal with individual Copy buttons. Never enter payment PINs, passwords, private API credentials or one-time codes here.")) ..
+        '</p>'
+end
+
 -- ==========================================
 -- TAB 6: Vouchers List
 -- ==========================================
@@ -1015,25 +1281,21 @@ end
 o = s:taboption("vouchers_list", DummyValue, "_table", "")
 o.rawhtml = true
 o.cfgvalue = function()
-    local f = io.open("/data/voucher.json", "r")
-    local vouchers = {}
-    if f then
-        local data = f:read("*a")
-        f:close()
-        vouchers = json.parse(data) or {}
-    end
-
+    local vouchers = openlink_voucher_snapshot()
     local vouchers_json = openlink_json_for_script(vouchers)
     local portal_ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local portal_port = uci:get("openlink", "settings", "port") or "7891"
-    local portal_base = "http://" .. portal_ip .. ":" .. portal_port .. "/"
+    local portal_base = openlink_portal_base_url()
+    local admin_base = openlink_admin_management_base_url() or ""
     local portal_base_json = openlink_json_for_script(portal_base)
+    local admin_base_json = openlink_json_for_script(admin_base)
 
     local js = string.format([[
     <script src="/luci-static/resources/openlink/qrcode.js"></script>
     <script>
     var allVouchers = %s;
     var openlinkPortalBase = %s;
+    var openlinkAdminBase = %s;
     function openlinkRenderHelpQr(elementId, value, label) {
         var container = document.getElementById(elementId);
         if (!container) return;
@@ -1080,11 +1342,16 @@ o.cfgvalue = function()
             'Scan to open the captive portal'
         );
 
-        openlinkRenderHelpQr(
-            'openlink-admin-help-qr',
-            openlinkPortalBase.replace(/\/?$/, '/admin/'),
-            'Scan to open the administrator login'
-        );
+        var adminQr = document.getElementById('openlink-admin-help-qr');
+        if (!openlinkAdminBase) {
+            if (adminQr) adminQr.textContent = 'Admin QR unavailable: configure a valid HTTPS management bind.';
+        } else {
+            openlinkRenderHelpQr(
+                'openlink-admin-help-qr',
+                openlinkAdminBase + 'admin/',
+                'Scan to open the administrator login'
+            );
+        }
     }
 
     function openlinkSetupHelpQrRefresh() {
@@ -1154,13 +1421,16 @@ o.cfgvalue = function()
             var downloadLimit = editField('action_edit_downloadlimit');
             var price = editField('action_edit_price');
             var reusable = editField('action_edit_reusable');
+            var maxDevices = editField('action_edit_max_devices');
 
             if (!/^[1-9][0-9]*$/.test(duration) ||
                 !/^[0-9]+$/.test(dataLimit) ||
                 !/^[0-9]{1,10}$/.test(uploadLimit) || Number(uploadLimit) > 2147483647 ||
                 !/^[0-9]{1,10}$/.test(downloadLimit) || Number(downloadLimit) > 2147483647 ||
-                !/^(0|[0-9]+)(\.[0-9]+)?$/.test(price) ||
-                !/^[01]$/.test(reusable))
+                !/^(0|[0-9]+)(\.[0-9]{1,2})?$/.test(price) ||
+                !/^[01]$/.test(reusable) ||
+                !/^(?:[1-9]|1[0-6])$/.test(maxDevices) ||
+                (reusable === "0" && maxDevices !== "1"))
                 throw new Error('Please enter valid voucher values');
 
             submitOpenLinkAction({
@@ -1174,7 +1444,8 @@ o.cfgvalue = function()
                 v_upload_limit: uploadLimit,
                 v_download_limit: downloadLimit,
                 v_price: price,
-                v_reusable: reusable
+                v_reusable: reusable,
+                v_max_devices: maxDevices
             });
         } catch (e) {
             alert('Voucher update not submitted: ' + e.message);
@@ -1193,6 +1464,7 @@ o.cfgvalue = function()
         var downloadLimit = g('action_single_downloadlimit');
         var price = g('action_single_price');
         var reusable = g('action_single_reusable');
+        var maxDevices = g('action_single_max_devices');
 
         if (!/^[1-9][0-9]*$/.test(duration)) {
             alert('Enter a valid positive duration.');
@@ -1207,12 +1479,16 @@ o.cfgvalue = function()
             alert('Enter valid upload and download speed limits (0 inherits the global limit).');
             return;
         }
-        if (!/^[0-9]+(\.[0-9]+)?$/.test(price)) {
+        if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(price)) {
             alert('Enter a valid non-negative price.');
             return;
         }
         if (!/^[01]$/.test(reusable)) {
             alert('Select a valid voucher type.');
+            return;
+        }
+        if (!/^(?:[1-9]|1[0-6])$/.test(maxDevices) || (reusable === '0' && maxDevices !== '1')) {
+            alert('Use a concurrent device limit from 1 to 16; single-use vouchers must use 1.');
             return;
         }
 
@@ -1226,7 +1502,8 @@ o.cfgvalue = function()
             s_upload_limit: uploadLimit,
             s_download_limit: downloadLimit,
             s_price: price,
-            s_reusable: reusable
+            s_reusable: reusable,
+            s_max_devices: maxDevices
         });
     }
 
@@ -1244,7 +1521,8 @@ o.cfgvalue = function()
             c_upload_limit: g('c_upload_limit') || g('cbid.openlink.settings.action_uploadlimit') || '0',
             c_download_limit: g('c_download_limit') || g('cbid.openlink.settings.action_downloadlimit') || '0',
             c_price: g('c_price') || g('cbid.openlink.settings.action_price') || '0',
-            c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0'
+            c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0',
+            c_max_devices: g('c_max_devices') || g('cbid.openlink.settings.action_max_devices') || '1'
         });
     }
     function getDurationStr(mins) {
@@ -1316,6 +1594,13 @@ o.cfgvalue = function()
             var name = d.createElement('p');
             name.textContent = 'Name: ' + String(v.name || '');
             card.appendChild(name);
+
+            var priceValue = Number(v.price);
+            var price = d.createElement('p');
+            price.textContent = 'Price: ' +
+                (isFinite(priceValue) && priceValue >= 0 ?
+                    'BDT ' + priceValue.toFixed(2) : 'BDT 0.00');
+            card.appendChild(price);
 
             var code = d.createElement('p');
             code.className = 'code';
@@ -1421,7 +1706,7 @@ o.cfgvalue = function()
     }
 
     </script>
-    ]], vouchers_json, portal_base_json)
+    ]], vouchers_json, portal_base_json, admin_base_json)
 
     local html = '<div style="width:100%;">' ..
                  js ..
@@ -1436,6 +1721,7 @@ o.cfgvalue = function()
                  '<th class="th" style="padding:10px;">' .. translate("ID") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Code") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Name") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Price (BDT)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Duration") .. '</th>' ..
                  '<th class="th" style="padding:10px; min-width:175px;">' .. translate("Limits (Data / Upload / Download)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Type") .. '</th>' ..
@@ -1444,6 +1730,7 @@ o.cfgvalue = function()
                  '<th class="th" style="padding:10px;">' .. translate("Created") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Actions") .. '</th>' ..
                  '</tr>'
+    local html_parts = { html }
 
     if #vouchers > 0 then
         for _, v in ipairs(vouchers) do
@@ -1498,12 +1785,19 @@ o.cfgvalue = function()
             local created_text = openlink_html_escape(created)
             local code_text = openlink_html_escape(v.code or "?")
             local name_text = openlink_html_escape(v.name or "?")
+            local price_value = tonumber(v.price)
+            local price_text = translate("Invalid")
+            if price_value and price_value == price_value and
+                price_value >= 0 and price_value < math.huge then
+                price_text = string.format("BDT %.2f", price_value)
+            end
 
-            html = html .. '<tr class="tr">' ..
+            html_parts[#html_parts + 1] = '<tr class="tr">' ..
                    '<td class="td" style="padding:10px;"><input type="checkbox" class="vchk" value="' .. voucher_id .. '"/></td>' ..
                    '<td class="td" style="padding:10px;">' .. voucher_id .. '</td>' ..
                    '<td class="td" style="padding:10px; font-family:monospace;">' .. code_text .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. name_text .. '</td>' ..
+                   '<td class="td" style="padding:10px; white-space:nowrap;">' .. openlink_html_escape(price_text) .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. openlink_html_escape(dur_str) .. '</td>' ..
                    '<td class="td" style="padding:8px 10px; white-space:normal;">' .. limits_html .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. (v.is_reusable and translate("Reusable") or translate("Single Use")) .. '</td>' ..
@@ -1517,38 +1811,114 @@ o.cfgvalue = function()
                    '</td></tr>'
         end
     else
-        html = html .. '<tr><td colspan="11" style="text-align:center; padding:20px;">' .. translate("No vouchers found.") .. '</td></tr>'
+        html_parts[#html_parts + 1] =
+            '<tr><td colspan="12" style="text-align:center; padding:20px;">' ..
+            translate("No vouchers found.") .. '</td></tr>'
     end
-    html = html .. '</table></div></div>'
-    return html
+    html_parts[#html_parts + 1] = '</table></div></div>'
+    return table.concat(html_parts)
 end
 
 -- ==========================================
 -- TAB 4: Voucher Management
 -- ==========================================
+s:tab("voucher_history", translate("Voucher History"))
+
+o = s:taboption("voucher_history", DummyValue, "_audit_history", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local records, state = openlink_voucher_audit_snapshot(200)
+    if state == "missing" then
+        return '<div class="cbi-value-description">' ..
+            translate("No voucher history is recorded yet. History begins with this version; older activity is not reconstructed.") ..
+            '</div>'
+    end
+    if state ~= "ok" then
+        return '<div class="alert-message warning">' ..
+            translate("Voucher history is unreadable or contains an invalid record. Do not discard the history file.") ..
+            '</div>'
+    end
+
+    local labels = {
+        created = translate("Created"),
+        updated = translate("Updated"),
+        redeemed = translate("Redeemed"),
+        redemption_pending = translate("Redemption reserved; OpenNDS result pending"),
+        device_added = translate("Device added"),
+        quota_exhausted = translate("Data quota exhausted"),
+        deleted = translate("Deleted")
+    }
+    local html = {
+        '<div style="width:100%;overflow-x:auto;">',
+        '<p class="cbi-value-description">',
+        translate("Latest 200 voucher events. Redeemable voucher codes and device/session identifiers are not stored in this history."),
+        '</p>',
+        '<table class="table cbi-section-table" style="width:100%;min-width:780px;">',
+        '<tr><th>' .. translate("Time (UTC)") .. '</th><th>' .. translate("Event") ..
+        '</th><th>' .. translate("Voucher ID") .. '</th><th>' .. translate("Name") ..
+        '</th><th>' .. translate("Price (BDT)") .. '</th><th>' .. translate("Duration") ..
+        '</th><th>' .. translate("Data Limit") .. '</th><th>' .. translate("Data Used") ..
+        '</th><th>' .. translate("Devices") .. '</th></tr>'
+    }
+
+    if #records == 0 then
+        html[#html + 1] = '<tr><td colspan="9" style="text-align:center;padding:18px;">' ..
+            translate("No voucher events have been recorded yet.") .. '</td></tr>'
+    else
+        for i = #records, 1, -1 do
+            local event = records[i]
+            local snapshot = event.after or event.before or {}
+            local price = tonumber(snapshot.price_bdt)
+            local priceText = price and price >= 0 and string.format("BDT %.2f", price) or "N/A"
+            local duration = tonumber(snapshot.duration_minutes) or 0
+            local durationText = duration > 0 and (duration .. " min") or "N/A"
+            local dataLimit = tonumber(snapshot.data_limit_mb) or 0
+            local dataLimitText = dataLimit == 0 and translate("Unlimited") or (dataLimit .. " MB")
+            local usedBytes = tonumber(snapshot.data_used_bytes) or 0
+            local usedText = string.format("%.2f MB", usedBytes / 1048576)
+            local devices = tonumber(snapshot.device_count) or 0
+            local action = labels[event.action] or translate("Other")
+            html[#html + 1] =
+                '<tr><td>' .. openlink_html_escape(event.timestamp) .. '</td>' ..
+                '<td>' .. openlink_html_escape(action) .. '</td>' ..
+                '<td>' .. openlink_html_escape(event.voucher_id) .. '</td>' ..
+                '<td>' .. openlink_html_escape(snapshot.name or "") .. '</td>' ..
+                '<td>' .. openlink_html_escape(priceText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(durationText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(dataLimitText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(usedText) .. '</td>' ..
+                '<td>' .. openlink_html_escape(devices) .. '</td></tr>'
+        end
+    end
+    html[#html + 1] = '</table></div>'
+    return table.concat(html)
+end
+
 s:tab("vouchers_mgmt", translate("Voucher Management"))
 
 if edit_id ~= "" then
     o = s:taboption("vouchers_mgmt", DummyValue, "_edit_info", "")
     o.rawhtml = true
     o.cfgvalue = function()
-        local f = io.open("/data/voucher.json", "r")
-        if not f then return "" end
-        local data = f:read("*a")
-        f:close()
-        local vouchers = json.parse(data)
-        if not vouchers then return "" end
+        local vouchers = openlink_voucher_snapshot()
         for _, v in ipairs(vouchers) do
             if tostring(v.id) == edit_id then
                 local dur = v.duration or 0
                 local dl = v.data_limit or 0
                 local ul = tonumber(v.upload_limit) or 0
                 local down = tonumber(v.download_limit) or 0
+                local price_value = tonumber(v.price)
+                local price_text = translate("Invalid")
+                if price_value and price_value == price_value and
+                    price_value >= 0 and price_value < math.huge then
+                    price_text = string.format("BDT %.2f", price_value)
+                end
                 return '<div style="padding:15px;background:rgba(0,100,200,0.08);border-radius:5px;margin-bottom:15px;">' ..
                     '<h4 style="margin-top:0;">' .. translate("Editing Voucher ID") .. ' ' .. openlink_html_escape(edit_id) .. '</h4>' ..
                     '<table class="table" style="width:100%;">' ..
                     '<tr><td><b>' .. translate("Code") .. ':</b></td><td style="font-family:monospace;">' .. openlink_html_escape(v.code or "") .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Name") .. ':</b></td><td>' .. openlink_html_escape(v.name or "") .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Current Price") .. ':</b></td><td>' .. openlink_html_escape(price_text) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Duration") .. ':</b></td><td>' .. dur .. ' minutes (' .. string.format("%.1f", dur/1440) .. ' days)</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Data Limit") .. ':</b></td><td>' .. (dl == 0 and translate("Unlimited") or (dl .. " MB")) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Upload Limit") .. ':</b></td><td>' .. (ul == 0 and translate("Global / inherited") or (ul .. " kbit/s")) .. '</td></tr>' ..
@@ -1611,14 +1981,20 @@ o.datatype = "uinteger"
 set_edit_value(o, edit_downloadlimit)
 o.description = translate("Set an independent download speed for this voucher. Zero inherits the global OpenLink/openNDS policy. Applies on the next authorization; active sessions are not reconfigured.")
 
-o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price (BDT)"))
 o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 set_edit_value(o, edit_price)
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_edit_reusable", translate("Voucher Type"))
 o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 set_edit_value(o, edit_reusable)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_max_devices", translate("Concurrent Device Limit (1-16)"))
+o.datatype = "range(1, 16)"
+set_edit_value(o, edit_maxdevices)
+o.description = translate("For reusable vouchers, this is the maximum number of distinct browser identities allowed online simultaneously. Confirmed deauthentication releases a slot. Single-use vouchers must use 1.")
 
 o = s:taboption("vouchers_mgmt", DummyValue, "_edit_btn", translate("Update Voucher"))
 o.rawhtml = true
@@ -1690,16 +2066,23 @@ o.default = "0"
 o.datatype = "uinteger"
 o.description = translate("Zero inherits the global OpenLink/openNDS download policy.")
 
-o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"
 o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_single_reusable", translate("Voucher Type"))
 transient_control(o)
 o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
+
+o = s:taboption("vouchers_mgmt", Value, "action_single_max_devices", translate("Concurrent Device Limit (1-16)"))
+transient_control(o)
+o.default = "1"
+o.datatype = "range(1, 16)"
+o.description = translate("For reusable vouchers, set the maximum number of distinct browser identities allowed online simultaneously. Single-use vouchers must use 1.")
 
 o = s:taboption("vouchers_mgmt", DummyValue, "_create_one_btn", translate("Create One Voucher"))
 o.rawhtml = true
@@ -1737,9 +2120,10 @@ o = s:taboption("vouchers_mgmt", Value, "action_downloadlimit", translate("Downl
 transient_control(o)
 o.default = "0"; o.datatype = "uinteger"
 o.description = translate("Applied to every voucher in this batch. Zero inherits the global download policy.")
-o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price ($)"))
+o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"; o.datatype = "ufloat"
+o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
 
 o = s:taboption("vouchers_mgmt", ListValue, "action_reusable", translate("Voucher Type"))
 transient_control(o)
@@ -1747,6 +2131,12 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
 o.description = translate("Applies to all vouchers in this batch.")
+
+o = s:taboption("vouchers_mgmt", Value, "action_max_devices", translate("Concurrent Device Limit per Voucher (1-16)"))
+transient_control(o)
+o.default = "1"
+o.datatype = "range(1, 16)"
+o.description = translate("Applied to each reusable voucher in this batch. Single-use vouchers must use 1.")
 
 o = s:taboption("vouchers_mgmt", DummyValue, "_create_btn", translate("Create Vouchers"))
 o.rawhtml = true
@@ -1795,8 +2185,10 @@ o = s:taboption("help", DummyValue, "_help", "")
 o.rawhtml = true
 o.cfgvalue = function()
     local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
-    local port = uci:get("openlink", "settings", "port") or "7891"
-    local url = "http://" .. ip .. ":" .. port .. "/admin/"
+    local admin_base = openlink_admin_management_base_url()
+    local url = admin_base and (admin_base .. "admin/") or ""
+    local display_url = url ~= "" and url or translate("Unavailable: correct the HTTPS bind, certificate and key settings.")
+    local href = url ~= "" and url or "#"
     return string.format([[
     <div style="padding: 20px; line-height: 1.8; background: var(--background-color-high); border-radius: 8px; border: 1px solid var(--border-color);">
         <h2 style="margin-top:0; color: var(--text-color-high);">OpenLink Captive Portal Setup Guide</h2>
@@ -1822,16 +2214,17 @@ o.cfgvalue = function()
             <li><b>Edit:</b> Change the code, name, or duration of an existing voucher.</li>
             <li><b>Print/PDF:</b> In the Vouchers List, select vouchers and click "Print Selected" to generate low-ink, compact QR codes for printing.</li>
             <li><b>Delete:</b> Revoke vouchers individually or in batches by range.</li>
+            <li><b>History:</b> The Voucher History tab retains create, edit, redemption, device-add and delete events with BDT plan values. It begins recording after this version is installed and does not reconstruct older events.</li>
             <li><i>Per-voucher data quotas are enforced using nftables. Upload and download speed limits are applied independently by openNDS. A speed value of 0 inherits the global OpenLink/openNDS policy; a data quota of 0 means unlimited.</i></li>
         </ul>
 
         <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">4. Admin Panel</h3>
         <p>Click the <b>Open Admin Panel</b> button at the top of this page.</p>
-        <p><b>URL:</b> <a href="%s" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a></p>
-        <p><a href="%s" target="_blank" class="btn cbi-button cbi-button-positive">Open Admin Panel</a></p>
+        <p><b>URL:</b> <a href="%s" target="_blank" rel="noopener noreferrer" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a></p>
+        <p><a href="%s" target="_blank" rel="noopener noreferrer" class="btn cbi-button cbi-button-positive">Open Admin Panel</a></p>
         <p>Log in with the admin password set in the General Settings tab.</p>
     </div>
-    ]], ip, ip, url, url, url)
+    ]], ip, ip, href, display_url, href)
 end
 
 o = s:taboption("help", DummyValue, "_qr_footer", "")
@@ -1839,16 +2232,19 @@ o.rawhtml = true
 o.cfgvalue = function()
     local ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local port = uci:get("openlink", "settings", "port") or "7891"
-    local portal_url = "http://" .. ip .. ":" .. port .. "/"
-    local admin_url = portal_url .. "admin/"
+    local portal_url = openlink_portal_base_url()
+    local ip_fallback_url = "http://" .. ip .. ":" .. port .. "/"
+    local admin_url = ip_fallback_url .. "admin/"
     local safe_portal_url = openlink_html_escape(portal_url)
+    local safe_ip_fallback_url = openlink_html_escape(ip_fallback_url)
     local safe_admin_url = openlink_html_escape(admin_url)
     return '<div style="display:flex; flex-wrap:wrap; justify-content:center; align-items:stretch; gap:16px; margin-top:24px;">' ..
         '<div style="flex:1 1 260px; min-width:230px; text-align:center; padding:16px; border:1px solid var(--border-color); border-radius:8px; background:var(--background-color-high);">' ..
         '<h4 style="margin-top:0;">' .. translate("Portal Access") .. '</h4>' ..
         '<div id="openlink-portal-help-qr" style="margin:12px auto; text-align:center;"><span>Generating local QR code...</span></div>' ..
         '<p>' .. translate("Portal address") .. ': <a href="' .. safe_portal_url .. '">' .. safe_portal_url .. '</a></p>' ..
-        '<p style="font-size:0.9em;">' .. translate("Scan to open the captive portal login page.") .. '</p></div>' ..
+        '<p>' .. translate("IP fallback") .. ': <a href="' .. safe_ip_fallback_url .. '">' .. safe_ip_fallback_url .. '</a></p>' ..
+        '<p style="font-size:0.9em;">' .. translate("Scan to open the captive portal login page. Use the IP fallback if local DNS is unavailable.") .. '</p></div>' ..
         '<div style="flex:1 1 260px; min-width:230px; text-align:center; padding:16px; border:1px solid var(--border-color); border-radius:8px; background:var(--background-color-high);">' ..
         '<h4 style="margin-top:0;">' .. translate("Admin Panel Address") .. '</h4>' ..
         '<div id="openlink-admin-help-qr" style="margin:12px auto; text-align:center;"><span>Generating local QR code...</span></div>' ..
@@ -1889,7 +2285,8 @@ local function openlink_sync_theme()
         default = true,
         modern = true,
         corporate = true,
-        music = true
+        music = true,
+        ["bangla-business"] = true
     }
     if not allowed[theme] then
         return false, translate("The selected portal theme is invalid.")
@@ -1929,7 +2326,7 @@ m.on_before_commit = function(self)
         return
     end
 
-    action.opennds_reload = action.network == true or action.opennds == true
+    action.opennds_reload = action.network == true or action.opennds == true or action.hostname == true
     action.opennds_was_running = action.opennds_reload and
         luci.sys.call("pidof opennds >/dev/null 2>&1") == 0 or false
 
@@ -1943,10 +2340,17 @@ m.on_before_commit = function(self)
         return
     end
 
-    -- Every non-empty OpenLink Apply uses the checked transaction. Policy-only
-    -- changes are confirmed immediately in on_after_apply; structural changes
-    -- remain provisional until the user confirms them on the package-local page.
+    -- Only changes that can affect connectivity or service lifecycle need
+    -- checked rollback. Policy/content/theme updates touch OpenLink UCI only;
+    -- commit them immediately without allocating rpcd's global rollback slot.
+    local requires_confirmation = action.structural == true or
+        action.opennds == true or action.lifecycle == true
+
+    -- Keep CBI's normal apply hook so it does not commit every package in
+    -- parsechain. The cursor proxy handles policy-only saves by committing
+    -- just the OpenLink package and skipping rpcd's global rollback snapshot.
     self.apply_on_parse = true
+    self.openlink_r15_fast_apply = not requires_confirmation
 end
 
 -- CBI's on_after_apply hook runs even when uci:apply() fails. Never infer
@@ -1966,7 +2370,27 @@ m.on_after_apply = function(self)
         return
     end
 
-    local requires_confirmation = action.structural or action.opennds or action.lifecycle
+    if self.openlink_r15_fast_apply then
+        if self.openlink_r15_apply_success ~= true then
+            self.message = translate("OpenLink policy settings could not be applied: ") ..
+                tostring(self.openlink_r15_apply_error or "unknown UCI error")
+            return
+        end
+
+        if action.theme then
+            local theme_ok, theme_error = openlink_sync_theme()
+            if not theme_ok then
+                self.message = theme_error
+                return
+            end
+        end
+
+        self.message = translate(
+            "OpenLink policy and content settings were saved without a checked rollback or network service restart."
+        )
+        return
+    end
+
     local is_pending, seconds, rollback_sid, rollback_token = self.uci:rollback_pending()
     local current_sid = dispatcher.context.authsession
 
@@ -2003,31 +2427,6 @@ m.on_after_apply = function(self)
         self.uci:rollback()
         self.message = translate(
             "OpenLink could not safely record rollback ownership; the router configuration was rolled back."
-        )
-        return
-    end
-
-    if not requires_confirmation then
-        -- Runtime policy/content and theme changes cannot disconnect the router.
-        -- Confirm them immediately to release rpcd's single global rollback slot.
-        local confirmed, confirm_error = self.uci:confirm(rollback_token)
-        if not confirmed then
-            self.uci:rollback()
-            self.message = translate("OpenLink settings could not be confirmed: ") ..
-                tostring(confirm_error or "unknown UCI error")
-            return
-        end
-
-        if record.action.theme then
-            local theme_ok, theme_error = openlink_sync_theme()
-            if not theme_ok then
-                self.message = theme_error
-                return
-            end
-        end
-
-        self.message = translate(
-            "OpenLink policy and content settings were saved without restarting network services."
         )
         return
     end

@@ -1,0 +1,535 @@
+name: Experimental X-WRT 26.10 MIPSLE APK package build
+
+# This is intentionally manual-dispatch only. A full SDK + Go/APK host-tool
+# build is expensive; group package changes, pass source CI, then dispatch once.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openlink-xwrt-sdk-${{ github.ref }}
+  # Manual package builds should not be cancelled by ordinary candidate pushes.
+  cancel-in-progress: false
+
+jobs:
+  build-packages:
+    name: Build all three APK packages with X-WRT 26.10 ramips/mt7620 SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out candidate source
+        uses: actions/checkout@v7
+
+      - name: Download official X-WRT 26.10 ramips/mt7620 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_url="https://downloads.x-wrt.com/rom/sdk/x-wrt-sdk-26.10_b202611201234-ramips-mt7620_gcc-15.3.0_musl.Linux-x86_64.tar.zst"
+          archive="$RUNNER_TEMP/x-wrt-sdk-26.10-ramips-mt7620.tar.zst"
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 "$sdk_url" --output "$archive"
+          test -s "$archive"
+          sha256sum "$archive" | tee "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt"
+          mkdir -p "$RUNNER_TEMP/xwrt-sdk-extract"
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP/xwrt-sdk-extract"
+          target_mk="$(find "$RUNNER_TEMP/xwrt-sdk-extract" -type f -path '*/include/target.mk' -print -quit)"
+          test -n "$target_mk"
+          sdk_root="${target_mk%/include/target.mk}"
+          test -f "$sdk_root/Makefile"
+          echo "SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "SDK archive: $sdk_url"
+          echo "SDK root: $sdk_root"
+
+      - name: Verify SDK target and ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_basename="$(basename "$SDK_ROOT")"
+          expected_basename="x-wrt-sdk-26.10_b202611201234-ramips-mt7620_gcc-15.3.0_musl.Linux-x86_64"
+          [ "$sdk_basename" = "$expected_basename" ] || {
+            echo "Unexpected SDK archive/root: $sdk_basename"
+            exit 1
+          }
+
+          test -s "$SDK_ROOT/include/target.mk"
+          target_stage="$SDK_ROOT/staging_dir/target-mipsel_24kc_musl"
+          test -d "$target_stage" || {
+            echo "Expected MIPSLE musl target staging directory is missing: $target_stage"
+            find "$SDK_ROOT/staging_dir" -maxdepth 1 -type d -name 'target-*' -print || true
+            exit 1
+          }
+
+          echo "Verified X-WRT target: ramips/mt7620"
+          echo "Verified Go/package ABI: linux/mipsle soft-float, mipsel_24kc"
+          echo "Verified libc: musl"
+          echo "SDK build: x-wrt-sdk-26.10_b202611201234"
+          echo "Host APK source revision: 8b34d6283fc51dc3d5235d4ea3c97c72cd8ed506"
+
+      - name: Prepare pinned X-WRT packages feed and host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          feed_commit="8d42ff917a63640c9310083c504c94b58455b031"
+
+          test -x "$SDK_ROOT/scripts/feeds"
+          test -s "$SDK_ROOT/feeds.conf.default"
+          awk '!($1 ~ /^src-/ && $2 == "packages")' "$SDK_ROOT/feeds.conf.default" > "$SDK_ROOT/feeds.conf"
+          printf 'src-git packages https://github.com/x-wrt/packages.git^%s\n' "$feed_commit" >> "$SDK_ROOT/feeds.conf"
+
+          cd "$SDK_ROOT"
+          ./scripts/feeds update packages
+          ./scripts/feeds install -p packages golang golang1.27 golang-bootstrap
+
+          # SDKs exported from an OPKG build omit package/system/apk and its
+          # host-build rules. Restore the APK and Lua host-build definitions
+          # from the X-WRT source revision nearest this SDK build timestamp.
+          # Pin every Git blob so this never follows a moving branch or accepts
+          # an unexpected upstream file.
+          xwrt_source_commit="8b34d6283fc51dc3d5235d4ea3c97c72cd8ed506"
+          restore_xwrt_file() {
+            local path="$1"
+            local expected_blob="$2"
+            local destination="$SDK_ROOT/$path"
+            mkdir -p "$(dirname "$destination")"
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://raw.githubusercontent.com/x-wrt/x-wrt/$xwrt_source_commit/$path" \
+              --output "$destination"
+            local actual_blob
+            actual_blob="$(git hash-object "$destination")"
+            if [ "$actual_blob" != "$expected_blob" ]; then
+              echo "Pinned X-WRT source mismatch: $path"
+              echo "Expected Git blob: $expected_blob"
+              echo "Actual Git blob:   $actual_blob"
+              exit 1
+            fi
+          }
+
+          while IFS='|' read -r path blob; do
+            [ -n "$path" ] || continue
+            restore_xwrt_file "$path" "$blob"
+          done <<'XWRT_HOST_BUILD_FILES'
+          package/system/apk/Makefile|14f3a41a7f5c3e3cd9070a68baccfbd812af4175
+          package/system/apk/patches/0001-openwrt-move-layer-db-to-temp-folder.patch|56cf1b742b2a20bb6a6c5c76543af573751d323e
+          package/system/apk/patches/0002-openwrt-wiki-help-link.patch|dd6466709e1282a46a687533b0eb241b07fef317
+          package/system/apk/patches/0010-app_list-add-full-print.patch|f060931ef7957939014661da73d988d646691759
+          package/system/apk/patches/0011-genhelp-reproducible-gzip.patch|f6684f29e6fd629fa806ab4569fe2a1aa55604ff
+          package/system/apk/patches/0012-crypto_openssl-use-deterministic-ECDSA-signatures.patch|225ba6936fec84d1c9c7920d4ed30372cd7a307a
+          package/system/apk/patches/0100-add-add-force-reinstall-option.patch|829184bea5c4b9c02e6ea6e0776bf0b7aa2082d6
+          package/utils/lua/Makefile|36d332f1c762b0a427f14c98efb1dcff67c43bae
+          package/utils/lua/patches-host/001-include-version-number.patch|806d37003edc5f98c188a9f0586768cc885e346e
+          package/utils/lua/patches-host/010-lua-5.1.3-lnum-full-260308.patch|fd398c28d1188c36fb1040dd1013d1f0ad68f12c
+          package/utils/lua/patches-host/011-lnum-use-double.patch|14c720bf1990b5a836d610d920b6aed147788d75
+          package/utils/lua/patches-host/012-lnum-fix-ltle-relational-operators.patch|3d3d6850e215e4c4c2ff9735f5ac29ec7f9ef27b
+          package/utils/lua/patches-host/013-lnum-strtoul-parsing-fixes.patch|8887229589d90895d97ac394220393329bbaba4c
+          package/utils/lua/patches-host/015-lnum-ppc-compat.patch|2ea59f1769e7fb9a1237a4ebbf25691d72700d79
+          package/utils/lua/patches-host/030-archindependent-bytecode.patch|8dfef85d0d7e654dd89835d77280958f1457ba08
+          package/utils/lua/patches-host/100-no_readline.patch|700114e43cd113af3d4342d9ad4c06525e49741d
+          package/utils/lua/patches-host/400-CVE-2014-5461.patch|cce73ff96bdc36ee76246278faeb8e49b7a177da
+          XWRT_HOST_BUILD_FILES
+
+          test -s "$SDK_ROOT/package/system/apk/Makefile"
+          test -s "$SDK_ROOT/package/utils/lua/Makefile"
+          test -d "$SDK_ROOT/package/system/apk/patches"
+          test -d "$SDK_ROOT/package/utils/lua/patches-host"
+          echo "Restored X-WRT APK 3.0.5 host-build definition and pinned Lua 5.1 host dependency."
+          echo "X-WRT source revision: $xwrt_source_commit"
+
+          # The SDK exports a generated Config-build.in at its root. It
+          # preserves the package-manager choice from the firmware build used
+          # to create the SDK. This SDK was exported with OPKG selected, while
+          # OpenLink's target firmware uses APK. Change only that captured
+          # build default so the SDK's defconfig retains APK mode.
+          test -s "$SDK_ROOT/Config-build.in" || {
+            echo "SDK is missing its generated Config-build.in."
+            exit 1
+          }
+          grep -q '^config USE_APK$' "$SDK_ROOT/Config-build.in" || {
+            echo "SDK Config-build.in does not expose the USE_APK option."
+            exit 1
+          }
+          sed -i '/^config USE_APK$/,/^$/ s/default n$/default y/' \
+            "$SDK_ROOT/Config-build.in"
+          sed -n '/^config USE_APK$/,/^$/p' "$SDK_ROOT/Config-build.in" \
+            | grep -q 'default y' || {
+              echo "Could not enable APK as the SDK package-manager default."
+              exit 1
+            }
+
+          # Generate the SDK's baseline config from the now-correct Kconfig.
+          make defconfig
+          test -s .config || {
+            echo "X-WRT make defconfig did not create the SDK baseline .config."
+            exit 1
+          }
+          set_config() {
+            local symbol="$1"
+            local value="$2"
+            sed -i -E "/^(# )?CONFIG_${symbol}(=| is not set$)/d" .config
+            printf '%s\n' "$value" >> .config
+          }
+          # CONFIG_USE_APK controls the output package format (.apk vs .ipk).
+          # Do not require a target-side apk-openssl package in this SDK: the
+          # target package is not a dependency of OpenLink's packages, and its
+          # Kconfig symbol may be absent from an SDK exported from an OPKG build.
+          # The host APK packager is compiled explicitly below.
+          set_config GOLANG_BUILD_BOOTSTRAP 'CONFIG_GOLANG_BUILD_BOOTSTRAP=y'
+          set_config USE_APK 'CONFIG_USE_APK=y'
+          set_config SIGN_EACH_PACKAGE '# CONFIG_SIGN_EACH_PACKAGE is not set'
+          echo "SDK .config package-manager settings:"
+          grep -E '^(# )?CONFIG_(USE_APK|SIGN_EACH_PACKAGE|GOLANG_BUILD_BOOTSTRAP)' .config || true
+          for setting in \
+            'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' \
+            'CONFIG_USE_APK=y' \
+            '# CONFIG_SIGN_EACH_PACKAGE is not set'; do
+            grep -Fqx "$setting" .config || {
+              echo "Required build setting is missing: $setting"
+              exit 1
+            }
+          done
+
+          test "$(git -C feeds/packages rev-parse HEAD)" = "$feed_commit"
+
+          # Build the matching X-WRT-patched APK 3.0.5 host packager.
+          # This SDK omits the host target because it was exported from OPKG mode.
+          # Build the matching X-WRT-patched APK 3.0.5 host packager.
+          # This SDK omits the host target because it was exported from OPKG mode.
+          make package/system/apk/host/compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin" || {
+            echo "X-WRT APK host utility was not staged: $apk_bin"
+            exit 1
+          }
+          "$apk_bin" --version | tee "$RUNNER_TEMP/apk-host-version.txt"
+          grep -q '3\.0\.5' "$RUNNER_TEMP/apk-host-version.txt" || {
+            echo "Unexpected APK host-tool version; expected X-WRT apk-tools 3.0.5."
+            exit 1
+          }
+
+          # Build the X-WRT-staged Go compiler used by openlink-portal.
+          make package/feeds/packages/golang/host/compile V=s -j2
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin" || {
+            echo "Pinned X-WRT Go 1.27 host compiler was not staged."
+            exit 1
+          }
+          "$go_bin" version | grep -E '^go version go1\.27([.]| )'
+
+      - name: Install OpenLink package source directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SDK_ROOT/package/openlink-portal"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink"
+          mkdir -p "$SDK_ROOT/package/luci-app-openlink-captive-portal"
+          cp -a "$GITHUB_WORKSPACE/openlink-portal/." "$SDK_ROOT/package/openlink-portal/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink/." "$SDK_ROOT/package/luci-app-openlink/"
+          cp -a "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/." "$SDK_ROOT/package/luci-app-openlink-captive-portal/"
+
+      - name: Verify APK mode and prepare Go modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'CONFIG_USE_APK=y' "$SDK_ROOT/.config" || {
+            echo "Package build is not in APK mode."
+            exit 1
+          }
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin"
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org,direct "$go_bin" mod download)
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" mod verify)
+          (cd "$GITHUB_WORKSPACE/openlink-portal/backend" && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" test ./... && \
+            GOTOOLCHAIN=local GOPROXY=off "$go_bin" vet ./...)
+
+      - name: Build Go backend package
+        run: cd "$SDK_ROOT" && make package/openlink-portal/compile V=s -j2
+
+      - name: Build LuCI application package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink/compile V=s -j2
+
+      - name: Build convenience meta-package
+        run: cd "$SDK_ROOT" && make package/luci-app-openlink-captive-portal/compile V=s -j2
+
+      - name: Build APK 3.0.2-r5 compatibility reader from reported firmware source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="89f57d48f945579fd45566240113be04f9431467"
+          package_dir="$SDK_ROOT/package/system/apk"
+          mkdir -p "$package_dir"
+
+          # Replace the 26.10 APK 3.0.5 recipe with the exact APK 3.0.2-r5
+          # recipe and patches from the reported r33269 X-WRT source commit.
+          rm -rf "$package_dir/patches"
+          mkdir -p "$package_dir/patches"
+          restore_firmware_apk_file() {
+            local path="$1"
+            local expected_blob="$2"
+            local destination="$SDK_ROOT/$path"
+            mkdir -p "$(dirname "$destination")"
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://raw.githubusercontent.com/x-wrt/x-wrt/$source_commit/$path" \
+              --output "$destination"
+            local actual_blob
+            actual_blob="$(git hash-object "$destination")"
+            if [ "$actual_blob" != "$expected_blob" ]; then
+              echo "Reported-firmware APK source mismatch: $path"
+              echo "Expected Git blob: $expected_blob"
+              echo "Actual Git blob:   $actual_blob"
+              exit 1
+            fi
+          }
+
+          while IFS='|' read -r path blob; do
+            [ -n "$path" ] || continue
+            restore_firmware_apk_file "$path" "$blob"
+          done <<'FIRMWARE_APK_FILES'
+          package/system/apk/Makefile|98902565e2338cd3bf5946b210ffba12b66c3e25
+          package/system/apk/patches/0001-openwrt-move-layer-db-to-temp-folder.patch|79e94f78b0ab040b57a6adb7d4b3c42f02df36a9
+          package/system/apk/patches/0010-app_list-add-full-print.patch|f060931ef7957939014661da73d988d646691759
+          package/system/apk/patches/0020-io-fix-invalid-fetch-timestamps-with-wget-backend.patch|f10f135d20c04a819428977cf5a3cff2bf99ac57
+          package/system/apk/patches/0030-defines-align-apk_array.patch|f024f02af44a236660932a392c4e17b391dbe07b
+          package/system/apk/patches/0031-defines-rework-apk_unaligned_-helpers.patch|e2396f2c0e04bd9e3c5571061a96e2b62fba42c3
+          package/system/apk/patches/0032-extract_v3-fix-unaligned-access-of-file-mode.patch|3f72de2a09fd06f80a8c6a3756e1e4d7160af37d
+          package/system/apk/patches/0033-io-synchronize-istream-buffer-alignment-with-file-of.patch|bac6324d21bb2b4a14e8a0bb95ac980e98c1c5ca
+          package/system/apk/patches/0034-io-handle-edge-case-when-refilling-read-buffer.patch|9bc143e0e6880cd413c4a636d8ee15c4ca9985cb
+          FIRMWARE_APK_FILES
+
+          grep -Fqx 'PKG_VERSION=3.0.2' "$package_dir/Makefile"
+          grep -Fqx 'PKG_RELEASE:=5' "$package_dir/Makefile"
+          # Invoke HostBuild in the package directory directly. The SDK's
+          # generated top-level package dependency index is for the newer APK
+          # recipe and does not expose this historical reader as a target.
+          make -C "$package_dir" TOPDIR="$SDK_ROOT" host-compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin"
+          "$apk_bin" --version | tee "$RUNNER_TEMP/apk-firmware-reader-version.txt"
+          grep -q '3\.0\.2' "$RUNNER_TEMP/apk-firmware-reader-version.txt"
+          cp "$apk_bin" "$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
+          echo "Built APK 3.0.2-r5 host reader from $source_commit and verified all eight firmware patch blobs."
+
+      - name: Collect and inspect the three APK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/openlink-xwrt-26.10-mt7620"
+          mkdir -p "$output/packages"
+          grep -Fqx 'CONFIG_USE_APK=y' "$SDK_ROOT/.config"
+
+          mapfile -t packages < <(
+            find "$SDK_ROOT/bin/packages" -type f -name '*.apk' \
+              | grep -E '/(openlink-portal|luci-app-openlink|luci-app-openlink-captive-portal)-.*\.apk$' \
+              | sort
+          )
+          printf '%s\n' "${packages[@]}"
+          test "${#packages[@]}" -eq 3 || {
+            echo "Expected exactly three OpenLink APK archives, found ${#packages[@]}."
+            find "$SDK_ROOT/bin/packages" -type f \( -name '*.apk' -o -name '*.ipk' \) -print
+            exit 1
+          }
+
+          # The 3.0.5 X-WRT packager created these archives. Read and extract
+          # them with a separately built 3.0.2-r5 reader reconstructed from the
+          # exact APK package recipe and patch set in the reported firmware tree.
+          apk_bin="$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
+          test -x "$apk_bin" || {
+            echo "Firmware-matched APK 3.0.2-r5 compatibility reader is missing."
+            exit 1
+          }
+          "$apk_bin" --version | grep -q '3\.0\.2'
+          for package in "${packages[@]}"; do
+            package_name="$(basename "$package")"
+            extract_dir="$RUNNER_TEMP/openlink-apk-check/${package_name%.apk}"
+            dump_file="$RUNNER_TEMP/${package_name}.adbdump-apk-3.0.2-r5.txt"
+            mkdir -p "$extract_dir"
+
+            "$apk_bin" adbdump "$package" > "$dump_file"
+            test -s "$dump_file"
+
+            # Public CI intentionally has no trusted release-signing key.
+            # Permit the SDK's untrusted signature only for local payload
+            # extraction; this is NOT signature verification or install approval.
+            "$apk_bin" --allow-untrusted extract --no-chown --destination "$extract_dir" "$package"
+            test -n "$(find "$extract_dir" -mindepth 1 -print -quit)"
+
+            cp "$package" "$output/packages/"
+            # Preserve raw control metadata and extracted payload inventory
+            # so reviewers can audit fields, installed paths, and file modes.
+            cp "$dump_file" "$output/${package_name}.adbdump.txt"
+            (
+              cd "$extract_dir"
+              find . -mindepth 1 -printf '%m %y %p -> %l\n' | LC_ALL=C sort
+            ) > "$output/${package_name}.files-modes.txt"
+            (
+              cd "$extract_dir"
+              find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+            ) > "$output/${package_name}.payload-SHA256SUMS"
+          done
+
+          # Validate the actual backend ELF extracted from the APK. OpenWrt's
+          # sstrip can truncate Go ELF section-name metadata; don't publish an
+          # artifact whose loadable segments or section tables extend past EOF.
+          backend_binary="$(find "$RUNNER_TEMP/openlink-apk-check" -path '*/opt/voucher/voucher_server' -type f -print -quit)"
+          test -n "$backend_binary" && test -s "$backend_binary"
+          file "$backend_binary" | tee "$output/backend-ELF.txt"
+
+          readelf_log="$output/backend-readelf.txt"
+          if ! readelf -h -l -S -A "$backend_binary" > "$readelf_log" 2>&1; then
+            cat "$readelf_log"
+            echo "Backend ELF readelf inspection failed."
+            exit 1
+          fi
+          if grep -Eq 'readelf: (Error|Warning)|Error:|Warning:' "$readelf_log"; then
+            cat "$readelf_log"
+            echo "Backend ELF inspection reported malformed metadata."
+            exit 1
+          fi
+          grep -Fq 'Tag_GNU_MIPS_ABI_FP: Soft float' "$readelf_log" || {
+            cat "$readelf_log"
+            echo "Backend ELF is not confirmed as MIPS soft-float."
+            exit 1
+          }
+
+          python3 - "$backend_binary" <<'PY'
+          import os
+          import struct
+          import sys
+
+          path = sys.argv[1]
+          size = os.path.getsize(path)
+          with open(path, "rb") as f:
+              data = f.read()
+
+          if data[:4] != b"\x7fELF" or len(data) < 52:
+              raise SystemExit("Invalid or truncated ELF header")
+          if data[4] != 1 or data[5] != 1:
+              raise SystemExit("Expected ELF32 little-endian executable")
+
+          fields = struct.unpack_from("<HHIIIIIHHHHHH", data, 16)
+          (etype, machine, _version, _entry, phoff, shoff, _flags,
+           _ehsize, phentsize, phnum, shentsize, shnum, shstrndx) = fields
+
+          if etype != 2 or machine != 8:
+              raise SystemExit(
+                  f"Expected MIPS executable; type={etype}, machine={machine}"
+              )
+          if phentsize != 32 or phnum == 0 or phoff + phentsize * phnum > size:
+              raise SystemExit("Program-header table is invalid or outside the file")
+
+          load_count = 0
+          for i in range(phnum):
+              p = struct.unpack_from("<IIIIIIII", data, phoff + i * phentsize)
+              p_type, p_offset, _vaddr, _paddr, p_filesz, _memsz, _flags, _align = p
+              if p_type == 1:
+                  load_count += 1
+                  if p_offset + p_filesz > size:
+                      raise SystemExit(
+                          f"PT_LOAD segment {i} extends past end of file"
+                      )
+          if load_count == 0:
+              raise SystemExit("No PT_LOAD segments found")
+
+          # A stripped executable may omit its section table entirely.
+          # If present, the section table and referenced string table must fit.
+          if not (shoff == 0 and shnum == 0 and shstrndx == 0):
+              if shentsize != 40 or shnum == 0 or shstrndx >= shnum:
+                  raise SystemExit("Section-header metadata is inconsistent")
+              if shoff + shentsize * shnum > size:
+                  raise SystemExit("Section-header table extends past end of file")
+              sh = struct.unpack_from(
+                  "<IIIIIIIIII", data, shoff + shstrndx * shentsize
+              )
+              names_offset, names_size = sh[4], sh[5]
+              if names_offset + names_size > size:
+                  raise SystemExit(
+                      "Section-name string table extends past end of file"
+                  )
+
+          print(
+              f"ELF bounds OK: {size} bytes, {load_count} PT_LOAD segment(s), "
+              "section metadata valid"
+          )
+          PY
+
+          package_revision() {
+            local makefile="$1"
+            awk -F':=' '
+              $1 == "PKG_VERSION" { gsub(/[[:space:]]/, "", $2); version=$2 }
+              $1 == "PKG_RELEASE" { gsub(/[[:space:]]/, "", $2); release=$2 }
+              END {
+                if (version == "" || release == "") exit 1
+                printf "%s-r%s\n", version, release
+              }
+            ' "$makefile"
+          }
+
+          backend_revision="$(package_revision "$GITHUB_WORKSPACE/openlink-portal/Makefile")"
+          luci_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink/Makefile")"
+          meta_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/Makefile")"
+
+          assert_package_revision() {
+            local package="$1" revision="$2" arch="$3"
+            local metadata="$output/${package}-${revision}.apk.adbdump.txt"
+            test -s "$output/packages/${package}-${revision}.apk"
+            grep -Fqx "  version: $revision" "$metadata"
+            grep -Fqx "  arch: $arch" "$metadata"
+          }
+
+          # Ensure artifact provenance and names come from the actual package
+          # Makefiles, and cross-check the versions reported by the firmware-era
+          # APK 3.0.2-r5 reader before publishing the bundle.
+          assert_package_revision openlink-portal "$backend_revision" mipsel_24kc
+          assert_package_revision luci-app-openlink "$luci_revision" mipsel_24kc
+          assert_package_revision luci-app-openlink-captive-portal "$meta_revision" noarch
+
+          # Derive dependency floors from the current package Makefiles rather
+          # than hard-coding release numbers here. This keeps the collector
+          # synchronized with intentional package revision bumps.
+          grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-${luci_revision}.apk.adbdump.txt"
+          grep -Fq "luci-app-openlink>=${luci_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
+          grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
+
+          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
+          {
+            echo "Build: Experimental X-WRT 26.10 APK package build"
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            echo "Target: ramips/mt7620"
+            echo "Architecture: mipsel_24kc (MIPSLE soft-float)"
+            echo "Libc: musl"
+            echo "Compiler: GCC 15.3.0"
+            echo "Package manager: APK"
+            echo "Host APK packager: X-WRT APK 3.0.5-r4 (OpenSSL)"
+            echo "Compatibility reader: APK 3.0.2-r5 rebuilt from X-WRT source 89f57d48f945579fd45566240113be04f9431467"
+            echo "Package signing: disabled in public CI"
+            echo "Backend ELF: readelf + MIPS soft-float + program/section bounds checks passed"
+            echo "Compatibility check: 3.0.2-r5 adbdump/extract; allow-untrusted used only for local inspection"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
+            echo "Backend package revision: $backend_revision"
+            echo "LuCI package revision: $luci_revision"
+            echo "Meta-package revision: $meta_revision"
+            echo "Version constraints: LuCI requires backend >=${backend_revision}; meta requires LuCI >=${luci_revision} and backend >=${backend_revision}"
+            echo "IMPORTANT: This SDK build is not certified against the maintainer's older r33269 firmware build."
+            echo "Do not install on a different firmware/package ABI without matching validation."
+            echo "This is an experimental package-build artifact, not a stable release."
+          } > "$output/BUILD-INFO.txt"
+
+          (
+            cd "$output"
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$output" .
+
+      - name: Upload experimental APK package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14

@@ -198,5 +198,17 @@ func deleteVoucherWithCleanup(
 		}
 		return fmt.Errorf("persist voucher deletion: %w", err)
 	}
+	if err := appendVoucherAuditLocked("deleted", updated, &updated); err != nil {
+		// Keep a retryable, revoked record if the permanent history could not
+		// be written. Its session tokens are already cleared and quota removed.
+		vouchersCache = append(vouchersCache, updated)
+		for i := len(vouchersCache) - 1; i > index; i-- {
+			vouchersCache[i], vouchersCache[i-1] = vouchersCache[i-1], vouchersCache[i]
+		}
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return fmt.Errorf("append voucher deletion audit event: %v; restore voucher record: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("append voucher deletion audit event: %w", err)
+	}
 	return nil
 }

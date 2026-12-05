@@ -92,7 +92,8 @@ local function run_post_confirm_actions(record, session)
             default = true,
             modern = true,
             corporate = true,
-            music = true
+            music = true,
+            ["bangla-business"] = true
         }
         if not allowed[theme] then
             messages[#messages + 1] = "Configuration confirmed, but the selected theme is invalid."

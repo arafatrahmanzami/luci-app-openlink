@@ -22,6 +22,89 @@ func isolateNftIntegrationVoucher(t *testing.T, voucher Voucher) {
 	})
 }
 
+func TestReconcileVoucherQuotaSessionsRestoresChangedDHCPAddress(t *testing.T) {
+	const token = "session-token-dhcp"
+	hash := strings.Repeat("b", 64)
+	voucher := Voucher{ID: 62, DataLimit: 10, DeviceBindings: []DeviceBinding{{
+		DeviceHash: hash, IP: "192.0.2.62", MAC: "02:00:00:00:00:62", SessionToken: token,
+	}}}
+	isolateNftIntegrationVoucher(t, voucher)
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		tableListResponse(true),
+		quotaListResponse(`{"quota":{"family":"inet","table":"openlink_quota","name":"olq_62","bytes":10000000,"used":500,"inv":false}}`),
+		tableListResponse(true),
+		quotaListResponse(`{"quota":{"family":"inet","table":"openlink_quota","name":"olq_62","bytes":10000000,"used":500,"inv":false}}`),
+		{output: testNftClientQuotaMap("", "")}, {},
+		{output: testNftClientQuotaMap("olq_62", "192.0.2.62")}, {},
+	}}
+	resolve := func(gotToken string) (ndsClientInfo, error) {
+		if gotToken != token {
+			t.Fatalf("resolve token = %q", gotToken)
+		}
+		return ndsClientInfo{Token: token, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", State: ndsStateAuthenticated}, nil
+	}
+	deauth := func(string) ([]byte, error) { t.Fatal("valid session deauthenticated"); return nil, nil }
+	finalize := func(string, *nftRuntime) error { t.Fatal("valid session finalized"); return nil }
+	if err := reconcileVoucherQuotaSessions(context.Background(), []Voucher{voucher}, newNftRuntimeWithRunner(fake), resolve, deauth, finalize); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if len(fake.calls) != 8 {
+		t.Fatalf("nft calls = %d, want 8", len(fake.calls))
+	}
+	if got := vouchersCache[0].DeviceBindings[0].IP; got != "192.0.2.63" {
+		t.Fatalf("persisted IP = %q", got)
+	}
+	if !strings.Contains(string(fake.calls[5].input), `192.0.2.63 : "olq_62"`) {
+		t.Fatalf("new mapping not installed: %s", fake.calls[5].input)
+	}
+	if !strings.Contains(string(fake.calls[7].input), "destroy element inet openlink_quota client_quota { 192.0.2.62 }") {
+		t.Fatalf("old mapping not removed: %s", fake.calls[7].input)
+	}
+}
+
+func TestReconcileVoucherQuotaSessionsDeauthenticatesExhaustedCounter(t *testing.T) {
+	const token = "session-token-exhausted"
+	hash := strings.Repeat("c", 64)
+	voucher := Voucher{ID: 63, DataLimit: 1, DeviceBindings: []DeviceBinding{{
+		DeviceHash: hash, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", SessionToken: token,
+	}}}
+	isolateNftIntegrationVoucher(t, voucher)
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		tableListResponse(true),
+		quotaListResponse(`{"quota":{"family":"inet","table":"openlink_quota","name":"olq_63","bytes":1000000,"used":1000000,"inv":false}}`),
+		tableListResponse(true),
+		quotaListResponse(`{"quota":{"family":"inet","table":"openlink_quota","name":"olq_63","bytes":1000000,"used":1000000,"inv":false}}`),
+		{output: testNftClientQuotaMap("olq_63", "192.0.2.63")}, {},
+	}}
+	var didDeauth, didFinalize bool
+	resolve := func(string) (ndsClientInfo, error) {
+		return ndsClientInfo{Token: token, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", State: ndsStateAuthenticated}, nil
+	}
+	deauth := func(got string) ([]byte, error) {
+		if got != token {
+			t.Fatalf("token=%q", got)
+		}
+		didDeauth = true
+		return []byte("Yes"), nil
+	}
+	finalize := func(got string, _ *nftRuntime) error {
+		if got != token {
+			t.Fatalf("token=%q", got)
+		}
+		didFinalize = true
+		return nil
+	}
+	if err := reconcileVoucherQuotaSessions(context.Background(), []Voucher{voucher}, newNftRuntimeWithRunner(fake), resolve, deauth, finalize); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if !didDeauth || !didFinalize {
+		t.Fatalf("deauthenticated=%v finalized=%v", didDeauth, didFinalize)
+	}
+	if len(fake.calls) != 6 {
+		t.Fatalf("nft calls = %d, want 6", len(fake.calls))
+	}
+}
+
 func TestNftRuntimeMapsExhaustedQuotaForRecovery(t *testing.T) {
 	fake := &nftFakeRunner{
 		responses: []nftFakeResponse{
@@ -63,7 +146,9 @@ func TestPrepareVoucherQuotaMappingAddsBeforeAuthorization(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_50","bytes":1000000,"used":0,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("", "")},
 			{},
+			{output: testNftClientQuotaMap("olq_50", "192.0.2.50")},
 			{},
 		},
 	}
@@ -78,17 +163,17 @@ func TestPrepareVoucherQuotaMappingAddsBeforeAuthorization(t *testing.T) {
 	if rollback == nil {
 		t.Fatal("expected mapping rollback callback")
 	}
-	if len(fake.calls) != 5 {
-		t.Fatalf("got %d commands before rollback, want 5", len(fake.calls))
+	if len(fake.calls) != 6 {
+		t.Fatalf("got %d commands before rollback, want 6", len(fake.calls))
 	}
-	if !strings.Contains(string(fake.calls[4].input), "add element") {
-		t.Fatalf("mapping was not installed: %s", fake.calls[4].input)
+	if !strings.Contains(string(fake.calls[5].input), "add element") {
+		t.Fatalf("mapping was not installed: %s", fake.calls[5].input)
 	}
 	if err := rollback(); err != nil {
 		t.Fatalf("rollback mapping: %v", err)
 	}
-	if len(fake.calls) != 6 ||
-		!strings.Contains(string(fake.calls[5].input), "destroy element") {
+	if len(fake.calls) != 8 ||
+		!strings.Contains(string(fake.calls[7].input), "destroy element") {
 		t.Fatalf("mapping rollback was not performed: %#v", fake.calls)
 	}
 }
@@ -145,6 +230,7 @@ func TestFinalizeVoucherNDSDeauthPersistsUsageAndRemovesMapping(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_41","bytes":20000000,"used":12345,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("olq_41", "192.0.2.41")},
 			{},
 		},
 	}
@@ -160,11 +246,11 @@ func TestFinalizeVoucherNDSDeauthPersistsUsageAndRemovesMapping(t *testing.T) {
 	if binding.IP != "" || binding.MAC != "" || binding.SessionToken != "" {
 		t.Fatalf("session binding was not cleared: %#v", binding)
 	}
-	if len(fake.calls) != 3 {
-		t.Fatalf("got %d nft commands, want 3", len(fake.calls))
+	if len(fake.calls) != 4 {
+		t.Fatalf("got %d nft commands, want 4", len(fake.calls))
 	}
-	if !strings.Contains(string(fake.calls[2].input), "destroy element") {
-		t.Fatalf("deauthentication did not remove mapping: %s", fake.calls[2].input)
+	if !strings.Contains(string(fake.calls[3].input), "destroy element") {
+		t.Fatalf("deauthentication did not remove mapping: %s", fake.calls[3].input)
 	}
 }
 
@@ -182,6 +268,7 @@ func TestFinalizeVoucherNDSDeauthExhaustsWhenQuotaCounterIsMissing(t *testing.T)
 		responses: []nftFakeResponse{
 			tableListResponse(true),
 			quotaListResponse(""),
+			{output: testNftClientQuotaMap("olq_44", "192.0.2.44")},
 			{},
 		},
 	}
@@ -232,6 +319,8 @@ func TestPrepareVoucherQuotaMappingMovesIPAtomically(t *testing.T) {
 				"family":"inet","table":"openlink_quota",
 				"name":"olq_52","bytes":1000000,"used":0,"inv":false
 			}}`),
+			{output: testNftClientQuotaMap("olq_52", "192.0.2.52")},
+			{output: testNftClientQuotaMap("", "")},
 			{},
 		},
 	}
@@ -257,14 +346,14 @@ func TestPrepareVoucherQuotaMappingMovesIPAtomically(t *testing.T) {
 	if rollback == nil {
 		t.Fatal("expected rollback function for moved mapping")
 	}
-	if len(fake.calls) != 5 {
-		t.Fatalf("got %d nft commands, want 5", len(fake.calls))
+	if len(fake.calls) != 7 {
+		t.Fatalf("got %d nft commands, want 7", len(fake.calls))
 	}
 
-	script := string(fake.calls[4].input)
+	script := string(fake.calls[6].input)
 	for _, fragment := range []string{
-		"delete element inet openlink_quota client_quota { 192.0.2.52 }",
-		"delete element inet openlink_quota clients { 192.0.2.52 }",
+		"destroy element inet openlink_quota client_quota { 192.0.2.52 }",
+		"destroy element inet openlink_quota clients { 192.0.2.52 }",
 		`add element inet openlink_quota client_quota { 192.0.2.53 : "olq_52" }`,
 		"add element inet openlink_quota clients { 192.0.2.53 }",
 	} {
