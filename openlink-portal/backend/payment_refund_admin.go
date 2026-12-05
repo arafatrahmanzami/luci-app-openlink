@@ -54,7 +54,7 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"Voucher revocation completed but refund ledger needs reconciliation"}`, http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"refunded","order_id":updated.ID,"payment_status":updated.Status})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "refunded", "order_id": updated.ID, "payment_status": updated.Status})
 		return
 	}
 	if order.Status != "verified" {
@@ -105,7 +105,7 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":brokerOrder.RefundStatus,"order_id":order.ID,"payment_status":brokerOrder.Status})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": brokerOrder.RefundStatus, "order_id": order.ID, "payment_status": brokerOrder.Status})
 		return
 	}
 	if brokerOrder.RefundStatus != "processing" {
@@ -117,7 +117,7 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"processing","order_id":order.ID,"refund_amount_minor":brokerOrder.RefundAmountMinor,"payment_status":brokerOrder.Status})
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "processing", "order_id": order.ID, "refund_amount_minor": brokerOrder.RefundAmountMinor, "payment_status": brokerOrder.Status})
 }
 
 func adminPaymentOrderStatusHandler(w http.ResponseWriter, r *http.Request) {
