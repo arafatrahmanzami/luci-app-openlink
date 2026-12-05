@@ -343,7 +343,7 @@ func TestReturnRedirectsToTheConfiguredPortalAndNeverSetsPaymentState(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if location.Scheme != "http" || location.Host != "192.168.254.1" ||
+	if location.Scheme != "http" || location.Host != "192.168.254.1:7891" ||
 		location.Path != "/payment/return" || location.Query().Get("order_id") != response.OrderID {
 		t.Fatalf("unexpected return destination: %s", location)
 	}
