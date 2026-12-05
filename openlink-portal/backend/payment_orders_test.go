@@ -306,7 +306,51 @@ func TestAdminPaymentOrderReconcileCannotMarkPendingOrderPaid(t *testing.T) {
 	}
 }
 
-func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T) {
+func TestFailedPaymentWebhookAcknowledgesWithoutVoucherFulfillment(t *testing.T) {
+	setupPaymentOrderTest(t)
+	isolateVoucherDatabase(t)
+	order, err := createPaymentOrderWithVoucherSpec(
+		"sandbox", "plan-30m", 500, "failed-order-key01",
+		PaymentVoucherSpec{DurationMinutes: 30, Reusable: false, MaxDevices: 1}, time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-failure-0001", OrderID: order.ID,
+		TransactionID: "txn-failure-0001", AmountMinor: 500, Currency: "BDT", Status: "pending",
+	}
+	authoritative := callback
+	authoritative.Status = "failed"
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
+		callback: callback, authoritative: authoritative,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+		req.TLS = &tls.ConnectionState{}
+		rec := httptest.NewRecorder()
+		paymentWebhookHandlerWithDeps(rec, req, newNftRuntimeWithRunner(&nftFakeRunner{}), func(string) error { return nil })
+		return rec
+	}
+	for attempt := 1; attempt <= 2; attempt++ {
+		rec := call()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("failed-payment callback attempt %d status=%d body=%s", attempt, rec.Code, rec.Body.String())
+		}
+	}
+	updated, err := loadPaymentOrder(order.ID)
+	if err != nil || updated.Status != "failed" || updated.VoucherID != 0 {
+		t.Fatalf("failed order state is invalid: %#v %v", updated, err)
+	}
+	vouchers, err := getVouchers()
+	if err != nil || len(vouchers) != 0 {
+		t.Fatalf("failed payment unexpectedly issued a voucher: %#v %v", vouchers, err)
+	}
+}
+
+func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T)
 	setupPaymentOrderTest(t)
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	first, err := createPaymentOrder("sandbox", "plan-30m", 12500, "order-key-00000001", now)

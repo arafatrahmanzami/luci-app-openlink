@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-This checkpoint records the verified r35/r41/r18 baseline and the pending r36/r42/r19 payment voucher fulfilment/revocation source update.
+This checkpoint records the r35/r41/r18 verified baseline, r36/r42/r19 payment fulfilment source update and the pending r37/r43/r20 failed-payment/reconciliation correction.
 
 ### Completed baseline
 
@@ -13,8 +13,8 @@ This checkpoint records the verified r35/r41/r18 baseline and the pending r36/r4
 
 ### Current source follow-up — pending CI
 
-- [ ] Validate r36/r42/r19 payment order voucher-term snapshots, idempotent verified-payment issuance, crash recovery between voucher/order commits, and refund/reversal revocation retry after deauthentication failure.
-- [ ] Build and inspect all three matching r36/r42/r19 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
+- [ ] Validate r37/r43/r20 failed-payment terminal acknowledgement (no voucher issuance), plus the already implemented voucher-term snapshot, idempotent verified-payment issuance, crash recovery, refund/reversal retry and admin-only reconciliation.
+- [ ] Build and inspect all three matching r37/r43/r20 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
 
 ### Still blocking signing, device install and stable publication
 - [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
@@ -49,7 +49,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at r36/r42/r19 and verify dependency floors from the package Makefiles.
+- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at r37/r43/r20 and verify dependency floors from the package Makefiles.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.

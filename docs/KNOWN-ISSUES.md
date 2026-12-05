@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-Current candidate base commit `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612` and APK build run `47469937562`; artifact `15912355021` contains unsigned r35/r41/r18. This change advances the candidate to backend r36, LuCI r42 and meta r19 and requires fresh CI. Public packages remain unsigned; no router installation or runtime certification has been performed.
+Current candidate base commit `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612` and APK build run `47469937562`; artifact `15912355021` contains unsigned r35/r41/r18. The r36/r42/r19 baseline passed source Go formatting/tests/vet and source checks in run `47478942462`; matching APK build `47478942461` is still in progress. The failed-payment acknowledgement follow-up advances the candidate to backend r37, LuCI r43 and meta r20 and requires fresh CI. Public packages remain unsigned; no router installation or runtime certification has been performed.
 
 - Free Trial Save latency/prolonged CPU and duration/re-prompt behavior remain open pending timestamped MIR3 measurements.
 - Duplicate firewall/UCI/nftables entries remain open pending comparison of UCI sections with active fw4/nftables state.

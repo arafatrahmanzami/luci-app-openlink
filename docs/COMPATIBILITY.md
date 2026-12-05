@@ -9,13 +9,13 @@
 - Code checkpoint `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612` and X-WRT 26.10 package build run `47469937562`.
 - Built revisions at that checkpoint: backend `1.0-r35` (`mipsel_24kc`), LuCI `1.0-r41` (`mipsel_24kc`), meta `1.0-r18` (`noarch`).
 - Artifact `15912355021`, 3,326,097 bytes; bundle SHA-256 `2adb5bae3eaed779875339a9851ce835acccb68220af3a36f2131b9b08be7a9a`. Unsigned experimental output, not approved for installation.
-- Current candidate source/package revisions: backend r36, LuCI r42, meta r19. Fresh CI on the payment fulfilment/revocation update is pending.
+- Baseline r36/r42/r19 source validation run `47478942462` passed Go formatting/tests/vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks; APK build run `47478942461` is in progress and no artifact is confirmed. The failed-payment acknowledgement follow-up advances candidate revisions to backend r37, LuCI r43 and meta r20; fresh CI is pending.
 - PR #1 remains open, draft and unmerged; base `main`.
 - The current build uses the pinned X-WRT 26.10 `ramips/mt7620` SDK, MIPSLE soft-float, musl and APK packaging. The public workflow does not sign packages.
 
 ## Current package status
 
-The r36/r42/r19 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not declare this package set built until current-head source validation and package workflow finish and the artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
+The r37/r43/r20 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not declare this package set built until current-head source validation and package workflow finish and the artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
 
 
 ## Signing status

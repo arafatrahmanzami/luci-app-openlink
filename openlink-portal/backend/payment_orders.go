@@ -622,6 +622,10 @@ func retryStoredPaymentOrderLocked(
 	case "verified":
 		updated, _, err := fulfillVerifiedPaymentOrderLocked(order, runtime)
 		return updated, err
+	case "failed":
+		// A provider-confirmed failure is a valid terminal notification, but
+		// it must never create or revoke a voucher.
+		return order, nil
 	case "refunded", "reversed":
 		if err := revokePaymentVoucherForOrder(order, runtime, deauth); err != nil {
 			return order, err
@@ -641,6 +645,9 @@ func retryPaymentOrderProcessing(orderID string, runtime *nftRuntime, deauth fun
 	order, err := loadPaymentOrder(orderID)
 	if err != nil {
 		return PaymentOrder{}, err
+	}
+	if order.Status != "verified" && order.Status != "refunded" && order.Status != "reversed" {
+		return PaymentOrder{}, rejectPaymentNotification("payment order status is not eligible for voucher recovery")
 	}
 	return retryStoredPaymentOrderLocked(order, runtime, deauth)
 }
