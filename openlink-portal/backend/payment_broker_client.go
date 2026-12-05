@@ -14,8 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"strconv"
+		"strconv"
 	"strings"
 	"time"
 )
@@ -36,10 +35,10 @@ type paymentBrokerClient struct {
 }
 
 type brokerOrderRequest struct {
-	OrderID     string            `json:"order_id"`
-	Plan        string            `json:"plan"`
-	AmountMinor int64             `json:"amount_minor"`
-	Currency    string            `json:"currency"`
+	OrderID     string             `json:"order_id"`
+	Plan        string             `json:"plan"`
+	AmountMinor int64              `json:"amount_minor"`
+	Currency    string             `json:"currency"`
 	VoucherSpec PaymentVoucherSpec `json:"voucher_spec"`
 }
 
