@@ -105,8 +105,10 @@ type SiteOrderResponse struct {
 }
 
 type Server struct {
-	config Config
-	store  *Store
+	config  Config
+	store   *Store
+	nonceMu sync.Mutex
+	nonces  map[string]time.Time
 }
 
 func NewServer(cfg Config, store *Store) (*Server, error) {
@@ -125,7 +127,7 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 			return nil, fmt.Errorf("a return URL is required for site %q", site)
 		}
 	}
-	return &Server{config: cfg, store: store}, nil
+	return &Server{config: cfg, store: store, nonces: make(map[string]time.Time)}, nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -185,7 +187,9 @@ func (s *Server) authenticateSite(r *http.Request, site string, body []byte) boo
 	nonce := r.Header.Get("X-OpenLink-Nonce")
 	signature := r.Header.Get("X-OpenLink-Signature")
 	seconds, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || time.Since(time.Unix(seconds, 0)) > 3*time.Minute || time.Until(time.Unix(seconds, 0)) > 3*time.Minute {
+	now := time.Now()
+	signedAt := time.Unix(seconds, 0)
+	if err != nil || now.Sub(signedAt) > 3*time.Minute || signedAt.Sub(now) > 3*time.Minute {
 		return false
 	}
 	if len(nonce) < 24 || len(nonce) > 96 || !isToken(nonce) || len(signature) != 64 {
@@ -199,7 +203,28 @@ func (s *Server) authenticateSite(r *http.Request, site string, body []byte) boo
 	message := strings.Join([]string{ts, nonce, r.Method, r.URL.EscapedPath(), hex.EncodeToString(sum[:])}, "\n")
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte(message))
-	return hmac.Equal(provided, mac.Sum(nil))
+	if !hmac.Equal(provided, mac.Sum(nil)) {
+		return false
+	}
+
+	// Reject replayed signed requests, including duplicates inside the
+	// timestamp acceptance window. Fail closed if the bounded cache is full.
+	cacheKey := site + ":" + nonce
+	s.nonceMu.Lock()
+	defer s.nonceMu.Unlock()
+	for existing, expires := range s.nonces {
+		if !now.Before(expires) {
+			delete(s.nonces, existing)
+		}
+	}
+	if _, exists := s.nonces[cacheKey]; exists {
+		return false
+	}
+	if len(s.nonces) >= 50000 {
+		return false
+	}
+	s.nonces[cacheKey] = signedAt.Add(3 * time.Minute)
+	return true
 }
 
 // SignSiteRequest is shared by the OpenLink router client and broker tests.
