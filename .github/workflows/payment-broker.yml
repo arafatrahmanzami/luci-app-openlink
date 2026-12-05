@@ -1,0 +1,53 @@
+name: OpenLink payment broker
+
+on:
+  push:
+    branches:
+      - release-candidate/mipsle-20261129
+    paths:
+      - "payment-broker/**"
+      - ".github/workflows/payment-broker.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "payment-broker/**"
+      - ".github/workflows/payment-broker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: payment-broker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Broker unit and security checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache: true
+          cache-dependency-path: payment-broker/go.mod
+      - name: Verify formatting
+        working-directory: payment-broker
+        run: |
+          test -z "$(gofmt -l *.go)" || {
+            gofmt -l *.go
+            exit 1
+          }
+      - name: Test
+        working-directory: payment-broker
+        run: go test -race -count=1 ./...
+      - name: Vet
+        working-directory: payment-broker
+        run: go vet ./...
+      - name: Build Linux binary
+        working-directory: payment-broker
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/openlink-payment-broker .
+      - name: Check binary
+        run: file /tmp/openlink-payment-broker
