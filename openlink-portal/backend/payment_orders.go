@@ -221,8 +221,8 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 		} else if order.RefundAmountMinor != order.AmountMinor {
 			return nil, fmt.Errorf("payment order %d has a non-full refund amount", i)
 		}
-		if order.RefundStatus == "refunded" && order.Status != "refunded" {
-			return nil, fmt.Errorf("payment order %d has a refund state without a refunded payment state", i)
+		if order.RefundStatus == "refunded" && order.Status != "refunded" && order.Status != "reversed" {
+			return nil, fmt.Errorf("payment order %d has a refund state without a refunded or reversed payment state", i)
 		}
 		if order.Status == "refunded" && order.RefundStatus != "refunded" {
 			return nil, fmt.Errorf("payment order %d has a refunded payment without a completed refund state", i)
@@ -419,14 +419,26 @@ func createPaymentOrderWithSpec(
 }
 
 func applyPaymentNotification(notification PaymentNotification, now time.Time) (PaymentOrder, error) {
-	if !validPaymentProvider(notification.Provider) ||
-		!validPaymentToken(notification.EventID, 16, 128) ||
-		!validPaymentOrderID(notification.OrderID) ||
-		!validPaymentToken(notification.TransactionID, 1, 128) ||
-		notification.AmountMinor < 1 || notification.Currency != paymentOrderCurrency ||
-		!validPaymentOrderStatus(notification.Status) || notification.Status == "pending" ||
-		notification.Status == "expired" || now.IsZero() {
-		return PaymentOrder{}, rejectPaymentNotification("invalid verified payment notification")
+	if !validPaymentProvider(notification.Provider) {
+		return PaymentOrder{}, rejectPaymentNotification("invalid payment provider")
+	}
+	if !validPaymentToken(notification.EventID, 16, 128) {
+		return PaymentOrder{}, rejectPaymentNotification("invalid provider event ID")
+	}
+	if !validPaymentOrderID(notification.OrderID) {
+		return PaymentOrder{}, rejectPaymentNotification("invalid payment order ID")
+	}
+	if !validPaymentToken(notification.TransactionID, 1, 128) {
+		return PaymentOrder{}, rejectPaymentNotification("invalid provider transaction ID")
+	}
+	if notification.AmountMinor < 1 || notification.Currency != paymentOrderCurrency {
+		return PaymentOrder{}, rejectPaymentNotification("invalid payment amount or currency")
+	}
+	if !validPaymentOrderStatus(notification.Status) || notification.Status == "pending" || notification.Status == "expired" {
+		return PaymentOrder{}, rejectPaymentNotification("invalid final payment status")
+	}
+	if now.IsZero() {
+		return PaymentOrder{}, rejectPaymentNotification("payment notification timestamp is missing")
 	}
 	paymentOrdersMu.Lock()
 	defer paymentOrdersMu.Unlock()
@@ -493,6 +505,9 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 		if (order.Status != "verified" && !(notification.Status == "reversed" && order.Status == "refunded")) ||
 			order.ProviderTransactionID == "" || order.ProviderTransactionID != notification.TransactionID {
 			return PaymentOrder{}, rejectPaymentNotification("refund or reversal must reference the verified original transaction")
+		}		if notification.Status == "refunded" {
+			order.RefundStatus = "refunded"
+			order.RefundAmountMinor = order.AmountMinor
 		}
 	default:
 		return PaymentOrder{}, rejectPaymentNotification("unsupported payment state transition")
