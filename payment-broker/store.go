@@ -438,7 +438,7 @@ func (s *Store) PrepareFullRefund(site, id, remarks string) (Order, bool, error)
 		if order.Status != "verified" {
 			return Order{}, false, errors.New("only a verified payment can be refunded")
 		}
-		if order.BankTransactionID == "" {
+		if order.BankTransactionID == "" || len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID) {
 			return Order{}, false, errors.New("bank transaction reference is missing; manual merchant review is required")
 		}
 		transactionID, err := newRefundTransactionID()
