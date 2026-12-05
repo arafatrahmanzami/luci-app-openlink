@@ -254,3 +254,71 @@ func newPaymentIdempotencyKey() (string, error) {
 	}
 	return hex.EncodeToString(raw[:]), nil
 }
+
+type paymentBrokerConfigView struct {
+	URL        string `json:"url"`
+	SiteID     string `json:"site_id"`
+	Configured bool   `json:"configured"`
+}
+
+func adminPaymentBrokerConfigHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		data, err := os.ReadFile(paymentBrokerConfigPath)
+		if os.IsNotExist(err) {
+			_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{Configured: false})
+			return
+		}
+		if err != nil {
+			http.Error(w, `{"error":"Could not read broker configuration"}`, http.StatusInternalServerError)
+			return
+		}
+		var cfg paymentBrokerConfig
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&cfg) != nil {
+			http.Error(w, `{"error":"Broker configuration is invalid"}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{URL: cfg.URL, SiteID: cfg.SiteID, Configured: true})
+	case http.MethodPost:
+		if r.TLS == nil {
+			http.Error(w, `{"error":"Broker secrets can only be saved over HTTPS"}`, http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		var cfg paymentBrokerConfig
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&cfg); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, `{"error":"Invalid broker configuration"}`, http.StatusBadRequest)
+			return
+		}
+		u, err := url.Parse(strings.TrimSpace(cfg.URL))
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			http.Error(w, `{"error":"Broker URL must be an HTTPS origin"}`, http.StatusBadRequest)
+			return
+		}
+		if !validPaymentToken(cfg.SiteID, 2, 64) {
+			http.Error(w, `{"error":"Invalid broker site ID"}`, http.StatusBadRequest)
+			return
+		}
+		key, err := hex.DecodeString(cfg.SiteKeyHex)
+		if err != nil || len(key) < 32 || len(key) > 128 {
+			http.Error(w, `{"error":"Site key must be 32 to 128 random bytes encoded as hex"}`, http.StatusBadRequest)
+			return
+		}
+		cfg.URL = strings.TrimRight(u.String(), "/")
+		cfg.SiteKeyHex = strings.ToLower(cfg.SiteKeyHex)
+		if err := writeJSONAtomic(paymentBrokerConfigPath, cfg, 0600); err != nil {
+			http.Error(w, `{"error":"Could not securely save broker configuration"}`, http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
