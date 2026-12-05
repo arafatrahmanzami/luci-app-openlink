@@ -1260,9 +1260,23 @@ o.description = translate("Optional instructions for customers. Text is displaye
 local provider_copy_note = s:taboption("provider_info", DummyValue, "_provider_copy_note", "")
 provider_copy_note.rawhtml = true
 provider_copy_note.cfgvalue = function()
-    return '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
+    local admin_base = openlink_admin_management_base_url()
+    local payment_url = admin_base and (admin_base .. "admin/payment-plans.html") or nil
+    local note = '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
         openlink_html_escape(translate("Enabled provider and payment fields are displayed publicly on the customer portal with individual Copy buttons. Never enter payment PINs, passwords, private API credentials or one-time codes here.")) ..
         '</p>'
+    if payment_url then
+        note = note .. '<div style="padding:12px;margin:10px 0;border:1px solid var(--border-color);border-radius:8px;">' ..
+            '<strong>' .. openlink_html_escape(translate("Online payment plans")) .. '</strong>' ..
+            '<p>' .. openlink_html_escape(translate("Manage fixed BDT prices and the voucher terms customers can purchase. This page is separate from manual bKash/Nagad/Rocket payment details.")) .. '</p>' ..
+            '<a class="btn cbi-button cbi-button-positive" href="' .. openlink_html_escape(payment_url) .. '" target="_blank" rel="noopener noreferrer">' ..
+            openlink_html_escape(translate("Manage Online Payment Plans")) .. '</a></div>'
+    else
+        note = note .. '<p class="alert-message warning">' ..
+            openlink_html_escape(translate("Configure a valid administrator HTTPS bind to open the online payment plan manager.")) ..
+            '</p>'
+    end
+    return note
 end
 
 -- ==========================================
