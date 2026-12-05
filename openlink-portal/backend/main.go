@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -516,21 +517,57 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 
 func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var newSettings map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&newSettings); err != nil {
-		http.Error(w, `{"error": "Invalid request body"}`, http.StatusBadRequest)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
-	for k, v := range newSettings {
-		switch k {
+
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	var newSettings map[string]string
+	if err := decoder.Decode(&newSettings); err != nil || newSettings == nil {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+
+	updates := make(map[string]string, len(newSettings))
+	for key, value := range newSettings {
+		switch key {
 		case "currency_symbol":
 			// BDT is the single accounting unit for voucher prices.
-			_ = setSetting(k, "BDT ")
-		case "active_theme", "brand_name":
-			_ = setSetting(k, v)
+			updates[key] = "BDT "
+		case "active_theme":
+			if !isSupportedPortalTheme(value) {
+				http.Error(w, `{"error":"Unsupported portal theme"}`, http.StatusBadRequest)
+				return
+			}
+			updates[key] = value
+		case "brand_name":
+			if len(value) > 128 {
+				http.Error(w, `{"error":"Brand name must be 128 bytes or fewer"}`, http.StatusBadRequest)
+				return
+			}
+			updates[key] = value
 		}
 	}
-	w.Write([]byte(`{"status": "success"}`))
+	if len(updates) == 0 {
+		http.Error(w, `{"error":"No supported settings were provided"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Batch all accepted fields into one atomic, fsynced settings-file update.
+	if err := setSettings(updates); err != nil {
+		log.Printf("Could not persist admin settings: %v", err)
+		http.Error(w, `{"error":"Could not persist settings"}`, http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write([]byte(`{"status":"success"}`))
 }
 
 func adminStatsHandler(w http.ResponseWriter, r *http.Request) {

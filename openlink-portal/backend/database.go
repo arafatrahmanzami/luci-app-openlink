@@ -680,3 +680,31 @@ func setSetting(key, value string) error {
 	}
 	return nil
 }
+
+// setSettings updates multiple settings with one durable file replacement.
+// On failure, the in-memory cache is restored to its exact previous value.
+func setSettings(updates map[string]string) error {
+	if len(updates) == 0 {
+		return errors.New("no settings to update")
+	}
+
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	previous := settingsCache
+	updated := make(map[string]string, len(previous)+len(updates))
+	for key, value := range previous {
+		updated[key] = value
+	}
+	for key, value := range updates {
+		updated[key] = value
+	}
+
+	settingsCache = updated
+	if err := saveSettingsLocked(); err != nil {
+		settingsCache = previous
+		return fmt.Errorf("persist settings: %w", err)
+	}
+	return nil
+}
+
