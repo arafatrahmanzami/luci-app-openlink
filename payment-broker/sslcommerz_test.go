@@ -197,3 +197,91 @@ func TestSSLCommerzQueryTransactionRejectsAmbiguousAndUnauthenticatedResults(t *
 		})
 	}
 }
+
+func TestSSLCommerzStartsOnlyMatchingFullRefund(t *testing.T) {
+	tranID := "OL0123456789ABCDEF0123456789"
+	var got url.Values
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/validator/api/merchantTransIDvalidationAPI.php" {
+			t.Fatalf("unexpected refund request: %s %s", r.Method, r.URL.Path)
+		}
+		got = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"APIConnect":"DONE","bank_tran_id":"BANK-100","trans_id":"`+tranID+`","refund_ref_id":"REF-100","status":"success","errorReason":""}`))
+	}))
+	defer mock.Close()
+	c := &SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+	order := Order{Status:"verified",TransactionID:tranID,BankTransactionID:"BANK-100",AmountMinor:2570,Currency:"BDT"}
+	result, err := c.StartRefund(context.Background(), order, "OLR0123456789ABCDEF0123456789", 2570, "Customer request")
+	if err != nil { t.Fatal(err) }
+	if result.Status != "success" || result.RefundRefID != "REF-100" || result.BankTransactionID != "BANK-100" {
+		t.Fatalf("unexpected refund initiation result: %#v", result)
+	}
+	for key, expected := range map[string]string{
+		"bank_tran_id":"BANK-100",
+		"refund_trans_id":"OLR0123456789ABCDEF0123456789",
+		"refund_amount":"25.70",
+		"refund_remarks":"Customer request",
+		"refe_id":strings.Repeat("a",32),
+		"store_id":"store-01",
+		"store_passwd":"server-only",
+		"v":"1",
+		"format":"json",
+	} {
+		if got.Get(key) != expected { t.Fatalf("refund parameter %s=%q want %q",key,got.Get(key),expected) }
+	}
+}
+
+func TestSSLCommerzRejectsRefundAmountAndTransactionMismatches(t *testing.T) {
+	c := &SSLCommerz{storeID:"store-01",password:"server-only"}
+	order := Order{Status:"verified",TransactionID:"OL0123456789ABCDEF0123456789",BankTransactionID:"BANK-100",AmountMinor:2570,Currency:"BDT"}
+	if _, err := c.StartRefund(context.Background(),order,"OLR0123456789ABCDEF0123456789",2569,"Customer request"); err == nil {
+		t.Fatal("partial refund amount was accepted")
+	}
+	order.Status = "pending"
+	if _, err := c.StartRefund(context.Background(),order,"OLR0123456789ABCDEF0123456789",2570,"Customer request"); err == nil {
+		t.Fatal("unverified payment was accepted for refund")
+	}
+	order.Status = "verified"
+	order.BankTransactionID = ""
+	if _, err := c.StartRefund(context.Background(),order,"OLR0123456789ABCDEF0123456789",2570,"Customer request"); err == nil {
+		t.Fatal("refund without a bank transaction ID was accepted")
+	}
+}
+
+func TestSSLCommerzQueriesRefundStatusAndChecksTransactionBinding(t *testing.T) {
+	tranID := "OL0123456789ABCDEF0123456789"
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path != "/validator/api/merchantTransIDvalidationAPI.php" || r.Method != http.MethodGet {
+			t.Fatalf("unexpected refund status query: %s %s",r.Method,r.URL.Path)
+		}
+		for key, expected := range map[string]string{"refund_ref_id":"REF-200","store_id":"store-01","store_passwd":"server-only","v":"1","format":"json"} {
+			if r.URL.Query().Get(key) != expected { t.Errorf("query parameter %s=%q want %q",key,r.URL.Query().Get(key),expected) }
+		}
+		w.Header().Set("Content-Type","application/json")
+		_,_=w.Write([]byte(`{"APIConnect":"DONE","bank_tran_id":"BANK-200","tran_id":"`+tranID+`","refund_ref_id":"REF-200","status":"refunded"}`))
+	}))
+	defer mock.Close()
+	c:=&SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+	result,err:=c.QueryRefund(context.Background(),"REF-200")
+	if err!=nil {t.Fatal(err)}
+	if result.Status!="refunded" || result.RefundRefID!="REF-200" || result.TransactionID!=tranID || result.BankTransactionID!="BANK-200" {
+		t.Fatalf("unexpected refund status: %#v",result)
+	}
+}
+
+func TestSSLCommerzRefundStatusRejectsWrongReferenceAndUnauthenticatedResponse(t *testing.T) {
+	for name, response := range map[string]string{
+		"unauthenticated": `{"APIConnect":"FAILED","bank_tran_id":"BANK-200","tran_id":"OL0123456789ABCDEF0123456789","refund_ref_id":"REF-200","status":"refunded"}`,
+		"wrong refund ref": `{"APIConnect":"DONE","bank_tran_id":"BANK-200","tran_id":"OL0123456789ABCDEF0123456789","refund_ref_id":"OTHER","status":"refunded"}`,
+		"missing bank reference": `{"APIConnect":"DONE","bank_tran_id":"","tran_id":"OL0123456789ABCDEF0123456789","refund_ref_id":"REF-200","status":"refunded"}`,
+		"unsupported state": `{"APIConnect":"DONE","bank_tran_id":"BANK-200","tran_id":"OL0123456789ABCDEF0123456789","refund_ref_id":"REF-200","status":"failed"}`,
+	} {
+		t.Run(name,func(t *testing.T){
+			mock:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=w.Write([]byte(response))}))
+			defer mock.Close()
+			c:=&SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+			if _,err:=c.QueryRefund(context.Background(),"REF-200");err==nil {t.Fatal("invalid refund status response was accepted")}
+		})
+	}
+}
