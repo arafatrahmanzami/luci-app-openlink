@@ -250,6 +250,62 @@ func TestVerifiedPaymentVoucherLinkRecoversAfterVoucherCommitBeforeOrderLink(t *
 	}
 }
 
+func TestAdminPaymentOrderReconcileResumesStoredVerifiedOrder(t *testing.T) {
+	setupPaymentOrderTest(t)
+	isolateVoucherDatabase(t)
+	order, err := createPaymentOrderWithVoucherSpec(
+		"sandbox", "plan-30m", 500, "reconcile-order-key01",
+		PaymentVoucherSpec{DurationMinutes: 30, Reusable: false, MaxDevices: 1}, time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = applyPaymentNotification(PaymentNotification{
+		Provider: "sandbox", EventID: "reconcile-event-01", OrderID: order.ID,
+		TransactionID: "reconcile-txn-01", AmountMinor: 500, Currency: "BDT", Status: "verified",
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/orders/reconcile",
+		strings.NewReader(`{"order_id":"`+order.ID+`"}`))
+	rec := httptest.NewRecorder()
+	adminRetryPaymentOrderHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reconcile status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	vouchers, err := getVouchers()
+	if err != nil || len(vouchers) != 1 || vouchers[0].PaymentOrderID != order.ID {
+		t.Fatalf("stored verified order not fulfilled exactly once: %#v %v", vouchers, err)
+	}
+	linked, err := loadPaymentOrder(order.ID)
+	if err != nil || linked.VoucherID != vouchers[0].ID {
+		t.Fatalf("reconciliation did not persist the voucher link: %#v %v", linked, err)
+	}
+}
+
+func TestAdminPaymentOrderReconcileCannotMarkPendingOrderPaid(t *testing.T) {
+	setupPaymentOrderTest(t)
+	order, err := createPaymentOrderWithVoucherSpec(
+		"sandbox", "plan-30m", 500, "reconcile-pending01",
+		PaymentVoucherSpec{DurationMinutes: 30, Reusable: false, MaxDevices: 1}, time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/orders/reconcile",
+		strings.NewReader(`{"order_id":"`+order.ID+`"}`))
+	rec := httptest.NewRecorder()
+	adminRetryPaymentOrderHandler(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("pending-order reconcile status=%d, want 409 body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err := loadPaymentOrder(order.ID)
+	if err != nil || updated.Status != "pending" || updated.VoucherID != 0 {
+		t.Fatalf("operator reconciliation changed payment state: %#v %v", updated, err)
+	}
+}
+
 func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T) {
 	setupPaymentOrderTest(t)
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)

@@ -141,6 +141,10 @@ type paymentNotificationRejectedError struct {
 func (e paymentNotificationRejectedError) Error() string { return e.err.Error() }
 func (e paymentNotificationRejectedError) Unwrap() error { return e.err }
 
+func rejectPaymentNotification(message string) error {
+	return paymentNotificationRejectedError{err: errors.New(message)}
+}
+
 func validPaymentToken(value string, min, max int) bool {
 	if len(value) < min || len(value) > max {
 		return false
@@ -338,12 +342,12 @@ func createPaymentOrderWithSpec(
 func applyPaymentNotification(notification PaymentNotification, now time.Time) (PaymentOrder, error) {
 	if !validPaymentProvider(notification.Provider) ||
 		!validPaymentToken(notification.EventID, 16, 128) ||
-		!validPaymentToken(notification.OrderID, 32, 32) ||
+		!validPaymentOrderID(notification.OrderID) ||
 		!validPaymentToken(notification.TransactionID, 1, 128) ||
 		notification.AmountMinor < 1 || notification.Currency != paymentOrderCurrency ||
 		!validPaymentOrderStatus(notification.Status) || notification.Status == "pending" ||
 		notification.Status == "expired" || now.IsZero() {
-		return PaymentOrder{}, errors.New("invalid verified payment notification")
+		return PaymentOrder{}, rejectPaymentNotification("invalid verified payment notification")
 	}
 	paymentOrdersMu.Lock()
 	defer paymentOrdersMu.Unlock()
@@ -359,14 +363,14 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 		}
 	}
 	if index < 0 {
-		return PaymentOrder{}, errors.New("payment order not found")
+		return PaymentOrder{}, rejectPaymentNotification("payment order not found")
 	}
 	order := orders[index]
 	if order.Provider != notification.Provider {
-		return PaymentOrder{}, errors.New("payment provider does not match the order")
+		return PaymentOrder{}, rejectPaymentNotification("payment provider does not match the order")
 	}
 	if order.AmountMinor != notification.AmountMinor || order.Currency != notification.Currency {
-		return PaymentOrder{}, errors.New("verified payment amount or currency does not match the order")
+		return PaymentOrder{}, rejectPaymentNotification("verified payment amount or currency does not match the order")
 	}
 	for _, eventID := range order.ProviderEventIDs {
 		if eventID == notification.EventID {
@@ -379,43 +383,43 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 		}
 		for _, eventID := range existing.ProviderEventIDs {
 			if existing.Provider == notification.Provider && eventID == notification.EventID {
-				return PaymentOrder{}, errors.New("provider event ID was already used")
+				return PaymentOrder{}, rejectPaymentNotification("provider event ID was already used")
 			}
 		}
 	}
 	switch notification.Status {
 	case "verified":
 		if order.Status != "pending" || order.ProviderTransactionID != "" {
-			return PaymentOrder{}, errors.New("only a pending order can become verified")
+			return PaymentOrder{}, rejectPaymentNotification("only a pending order can become verified")
 		}
 		for _, existing := range orders {
 			if existing.Provider == notification.Provider &&
 				existing.ProviderTransactionID == notification.TransactionID {
-				return PaymentOrder{}, errors.New("provider transaction ID was already used")
+				return PaymentOrder{}, rejectPaymentNotification("provider transaction ID was already used")
 			}
 		}
 		order.ProviderTransactionID = notification.TransactionID
 	case "failed":
 		if order.Status != "pending" || order.ProviderTransactionID != "" {
-			return PaymentOrder{}, errors.New("only a pending order can fail")
+			return PaymentOrder{}, rejectPaymentNotification("only a pending order can fail")
 		}
 		for _, existing := range orders {
 			if existing.Provider == notification.Provider &&
 				existing.ProviderTransactionID == notification.TransactionID {
-				return PaymentOrder{}, errors.New("provider transaction ID was already used")
+				return PaymentOrder{}, rejectPaymentNotification("provider transaction ID was already used")
 			}
 		}
 		order.ProviderTransactionID = notification.TransactionID
 	case "refunded", "reversed":
 		if (order.Status != "verified" && !(notification.Status == "reversed" && order.Status == "refunded")) ||
 			order.ProviderTransactionID == "" || order.ProviderTransactionID != notification.TransactionID {
-			return PaymentOrder{}, errors.New("refund or reversal must reference the verified original transaction")
+			return PaymentOrder{}, rejectPaymentNotification("refund or reversal must reference the verified original transaction")
 		}
 	default:
-		return PaymentOrder{}, errors.New("unsupported payment state transition")
+		return PaymentOrder{}, rejectPaymentNotification("unsupported payment state transition")
 	}
 	if len(order.ProviderEventIDs) >= 128 {
-		return PaymentOrder{}, errors.New("payment order has reached its provider event limit")
+		return PaymentOrder{}, rejectPaymentNotification("payment order has reached its provider event limit")
 	}
 	order.Status = notification.Status
 	order.ProviderEventIDs = append(order.ProviderEventIDs, notification.EventID)
@@ -446,12 +450,12 @@ func registerPaymentAdapter(provider string, adapter PaymentProviderAdapter) err
 func validatePendingPaymentNotification(notification PaymentNotification) error {
 	if !validPaymentProvider(notification.Provider) ||
 		!validPaymentToken(notification.EventID, 16, 128) ||
-		!validPaymentToken(notification.OrderID, 32, 32) ||
+		!validPaymentOrderID(notification.OrderID) ||
 		!validPaymentToken(notification.TransactionID, 1, 128) ||
 		notification.AmountMinor < 1 ||
 		notification.Currency != paymentOrderCurrency ||
 		notification.Status != "pending" {
-		return errors.New("invalid pending payment notification")
+		return rejectPaymentNotification("invalid pending payment notification")
 	}
 
 	paymentOrdersMu.Lock()
@@ -468,7 +472,7 @@ func validatePendingPaymentNotification(notification PaymentNotification) error 
 		}
 	}
 	if orderIndex < 0 {
-		return errors.New("payment order not found")
+		return rejectPaymentNotification("payment order not found")
 	}
 	order := orders[orderIndex]
 	if order.Provider != notification.Provider ||
@@ -476,12 +480,12 @@ func validatePendingPaymentNotification(notification PaymentNotification) error 
 		order.Currency != notification.Currency ||
 		order.Status != "pending" ||
 		order.ProviderTransactionID != "" {
-		return errors.New("pending notification does not match an outstanding order")
+		return rejectPaymentNotification("pending notification does not match an outstanding order")
 	}
 	for i := range orders {
 		if i != orderIndex && orders[i].Provider == notification.Provider &&
 			orders[i].ProviderTransactionID == notification.TransactionID {
-			return errors.New("provider transaction ID is already assigned to another order")
+			return rejectPaymentNotification("provider transaction ID is already assigned to another order")
 		}
 	}
 	return nil
@@ -553,7 +557,12 @@ func paymentWebhookHandlerWithDeps(
 	authoritative.EventID = callback.EventID
 	if authoritative.Status == "pending" {
 		if err := validatePendingPaymentNotification(authoritative); err != nil {
-			http.Error(w, `{"error":"Pending payment does not match an outstanding order"}`, http.StatusConflict)
+			var rejected paymentNotificationRejectedError
+			if errors.As(err, &rejected) {
+				http.Error(w, `{"error":"Pending payment does not match an outstanding order"}`, http.StatusConflict)
+			} else {
+				http.Error(w, `{"error":"Payment order storage is temporarily unavailable"}`, http.StatusServiceUnavailable)
+			}
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -596,20 +605,43 @@ func processPaymentNotificationWithDeps(
 
 	order, err := applyPaymentNotification(notification, now)
 	if err != nil {
-		return PaymentOrder{}, paymentNotificationRejectedError{err: err}
+		return PaymentOrder{}, err
 	}
+	return retryStoredPaymentOrderLocked(order, runtime, deauth)
+}
+
+// retryStoredPaymentOrderLocked resumes only effects allowed by an already
+// persisted authoritative order state. It never changes the payment status.
+func retryStoredPaymentOrderLocked(
+	order PaymentOrder,
+	runtime *nftRuntime,
+	deauth func(string) error,
+) (PaymentOrder, error) {
 	switch order.Status {
 	case "verified":
-		order, _, err = fulfillVerifiedPaymentOrderLocked(order, runtime)
-		if err != nil {
-			return order, err
-		}
+		updated, _, err := fulfillVerifiedPaymentOrderLocked(order, runtime)
+		return updated, err
 	case "refunded", "reversed":
 		if err := revokePaymentVoucherForOrder(order, runtime, deauth); err != nil {
 			return order, err
 		}
+		return order, nil
+	default:
+		return order, rejectPaymentNotification("payment order status is not eligible for voucher recovery")
 	}
-	return order, nil
+}
+
+// retryPaymentOrderProcessing serializes operator recovery with webhook-driven
+// fulfilment and refunds. It only resumes a stored verified/refunded/reversed
+// state; it cannot mark an order paid or accept a client-supplied status.
+func retryPaymentOrderProcessing(orderID string, runtime *nftRuntime, deauth func(string) error) (PaymentOrder, error) {
+	paymentFulfillmentMu.Lock()
+	defer paymentFulfillmentMu.Unlock()
+	order, err := loadPaymentOrder(orderID)
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	return retryStoredPaymentOrderLocked(order, runtime, deauth)
 }
 
 func loadPaymentOrder(orderID string) (PaymentOrder, error) {
@@ -785,6 +817,46 @@ func revokePaymentVoucherForOrder(order PaymentOrder, runtime *nftRuntime, deaut
 		return fmt.Errorf("revoke refunded payment voucher %d: %w", voucher.ID, err)
 	}
 	return nil
+}
+
+func adminRetryPaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"POST required"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	var payload struct {
+		OrderID string `json:"order_id"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&payload); err != nil || !validPaymentOrderID(payload.OrderID) {
+		http.Error(w, `{"error":"A valid payment order ID is required"}`, http.StatusBadRequest)
+		return
+	}
+	order, err := retryPaymentOrderProcessing(payload.OrderID, newNftRuntime(), deauthenticateVoucherSession)
+	if err != nil {
+		var rejected paymentNotificationRejectedError
+		if errors.As(err, &rejected) {
+			http.Error(w, `{"error":"Payment order is not eligible for reconciliation"}`, http.StatusConflict)
+		} else if strings.Contains(err.Error(), "payment order not found") {
+			http.Error(w, `{"error":"Payment order not found"}`, http.StatusNotFound)
+		} else {
+			log.Printf("OpenLink payment order reconciliation failed: order_id=%s error=%v", payload.OrderID, err)
+			http.Error(w, `{"error":"Payment voucher recovery is pending retry"}`, http.StatusServiceUnavailable)
+		}
+		return
+	}
+	response := map[string]interface{}{
+		"status": "reconciled", "order_id": order.ID, "payment_status": order.Status,
+	}
+	if order.VoucherID > 0 {
+		response["voucher_id"] = order.VoucherID
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 func adminCreatePaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
