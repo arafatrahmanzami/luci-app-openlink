@@ -325,6 +325,10 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 			}
 			return errors.New("order already has a different provider validation")
 		}
+		eventID, err := newOpaqueToken()
+		if err != nil {
+			return fmt.Errorf("generate provider event ID: %w", err)
+		}
 		switch v.Status {
 		case "VALID", "VALIDATED":
 			if order.Status != "pending" && order.Status != "initiating" &&
@@ -355,6 +359,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 		default:
 			return fmt.Errorf("unsupported provider status %q", v.Status)
 		}
+		order.EventID = eventID
 		return nil
 	})
 }
