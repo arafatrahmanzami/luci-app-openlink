@@ -115,3 +115,41 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"processing","order_id":order.ID,"refund_amount_minor":brokerOrder.RefundAmountMinor,"payment_status":brokerOrder.Status})
 }
+
+func adminPaymentOrderStatusHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, `{"error":"GET required"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	orderID := strings.TrimSpace(r.URL.Query().Get("order_id"))
+	if !validPaymentOrderID(orderID) {
+		http.Error(w, `{"error":"A valid payment order ID is required"}`, http.StatusBadRequest)
+		return
+	}
+	order, err := loadPaymentOrder(orderID)
+	if err != nil {
+		http.Error(w, `{"error":"Payment order not found"}`, http.StatusNotFound)
+		return
+	}
+	_, _, status, syncErr := syncBrokerPaymentOrder(order.ID)
+	updated, loadErr := loadPaymentOrder(order.ID)
+	if loadErr != nil {
+		http.Error(w, `{"error":"Payment order could not be reloaded"}`, http.StatusServiceUnavailable)
+		return
+	}
+	response := map[string]interface{}{
+		"order_id": updated.ID, "status": updated.Status, "provider_status": status,
+		"refund_status": updated.RefundStatus, "refund_amount_minor": updated.RefundAmountMinor,
+		"voucher_id": updated.VoucherID,
+	}
+	if syncErr != nil {
+		log.Printf("administrator payment status reconciliation: order=%s: %v", order.ID, syncErr)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(response)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(response)
+}
