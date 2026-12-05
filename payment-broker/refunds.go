@@ -63,7 +63,7 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Status == "failed" {
-		writeRefundOrderResponse(w, http.StatusConflict, updated)
+		writeRefundOrderResponse(w, http.StatusOK, updated)
 		return
 	}
 	writeRefundOrderResponse(w, http.StatusAccepted, updated)
