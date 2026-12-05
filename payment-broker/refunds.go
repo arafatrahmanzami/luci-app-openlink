@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -23,7 +23,7 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 	var request struct { Remarks string `json:"remarks"` }
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != nil {
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "invalid refund request", http.StatusBadRequest)
 		return
 	}
@@ -85,10 +85,3 @@ func writeRefundOrderResponse(w http.ResponseWriter, status int, order Order) {
 	})
 }
 
-func fullRefundRequestBody(remarks string) ([]byte, error) {
-	remarks = strings.TrimSpace(remarks)
-	if remarks == "" || len(remarks) > 255 {
-		return nil, fmt.Errorf("refund remarks must contain 1 to 255 characters")
-	}
-	return json.Marshal(struct { Remarks string `json:"remarks"` }{Remarks: remarks})
-}
