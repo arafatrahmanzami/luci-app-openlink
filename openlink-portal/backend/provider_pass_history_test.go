@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,6 +105,94 @@ func TestProviderPassHistoryAppendRecoversMissingFinalNewline(t *testing.T) {
 	}
 	if len(events) != 2 || events[0].Action != "renewed" || events[1].Action != "claimed" {
 		t.Fatalf("unterminated history record merged with next event: %#v", events)
+	}
+}
+
+func TestProviderPassHistoryReadsBoundedTail(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+	file, err := os.Create(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 900; i++ {
+		event := map[string]interface{}{
+			"schema_version": 1, "event_id": fmt.Sprintf("%032x", i),
+			"timestamp": time.Date(2026, 12, 4, 12, 0, i%60, 0, time.UTC),
+			"action": "renewed", "claim_number": i, "renewal_policy": "once",
+			"duration_minutes": 5, "data_limit_mb": 0, "padding": strings.Repeat("x", 360),
+		}
+		line, marshalErr := json.Marshal(event)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		if _, err := file.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() <= 256*1024 {
+		t.Fatalf("history is only %d bytes; expected >256 KiB", info.Size())
+	}
+	events, err := readProviderPassHistory(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 || events[0].ClaimNumber != 900 || events[1].ClaimNumber != 899 || events[2].ClaimNumber != 898 {
+		t.Fatalf("bounded history returned wrong newest records: %#v", events)
+	}
+}
+
+func TestProviderPassHistoryExportValidatesAndStreamsJSONL(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+	dataMutex.Lock()
+	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
+		ClaimedAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), ClaimCount: 1,
+	})
+	dataMutex.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history/export", nil)
+	rec := httptest.NewRecorder()
+	adminProviderPassHistoryExportHandler(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/x-ndjson" ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), "openlink-provider-pass-history.jsonl") ||
+		!strings.Contains(rec.Body.String(), "\"claim_number\":1") {
+		t.Fatalf("history export failed: status=%d headers=%v body=%s", rec.Code, rec.Header(), rec.Body.String())
+	}
+	if err := os.WriteFile(providerPassHistoryPath, []byte("{broken}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	badReq := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history/export", nil)
+	badRec := httptest.NewRecorder()
+	adminProviderPassHistoryExportHandler(badRec, badReq)
+	if badRec.Code != http.StatusConflict {
+		t.Fatalf("corrupt history export status = %d, want 409", badRec.Code)
+	}
+}
+
+func TestProviderPassHistoryExportRejectsOversizedFile(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+	if err := os.WriteFile(providerPassHistoryPath, make([]byte, 16*1024*1024+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history/export", nil)
+	rec := httptest.NewRecorder()
+	adminProviderPassHistoryExportHandler(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized export status = %d, want 413", rec.Code)
 	}
 }
 

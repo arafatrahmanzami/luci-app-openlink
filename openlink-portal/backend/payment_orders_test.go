@@ -17,13 +17,19 @@ type fakePaymentAdapter struct {
 	authoritative   PaymentNotification
 	callbackErr     error
 	statusLookupErr error
+	requireDeadline bool
 }
 
 func (f fakePaymentAdapter) VerifyCallback(context.Context, http.Header, []byte) (PaymentNotification, error) {
 	return f.callback, f.callbackErr
 }
 
-func (f fakePaymentAdapter) FetchTransactionStatus(context.Context, PaymentNotification) (PaymentNotification, error) {
+func (f fakePaymentAdapter) FetchTransactionStatus(ctx context.Context, _ PaymentNotification) (PaymentNotification, error) {
+	if f.requireDeadline {
+		if _, ok := ctx.Deadline(); !ok {
+			return PaymentNotification{}, errors.New("provider status lookup has no deadline")
+		}
+	}
 	return f.authoritative, f.statusLookupErr
 }
 
@@ -203,6 +209,77 @@ func TestPaymentWebhookRequiresAuthoritativeStatusAndMatchingDetails(t *testing.
 	paymentWebhookHandler(second, secondReq)
 	if second.Code != http.StatusServiceUnavailable {
 		t.Fatalf("provider API failure status = %d, want 503", second.Code)
+	}
+}
+
+type blockingPaymentAdapter struct {
+	notification PaymentNotification
+}
+
+func (a blockingPaymentAdapter) VerifyCallback(context.Context, http.Header, []byte) (PaymentNotification, error) {
+	return a.notification, nil
+}
+
+func (a blockingPaymentAdapter) FetchTransactionStatus(ctx context.Context, _ PaymentNotification) (PaymentNotification, error) {
+	<-ctx.Done()
+	return PaymentNotification{}, ctx.Err()
+}
+
+func TestPaymentWebhookBoundsProviderStatusLookup(t *testing.T) {
+	setupPaymentOrderTest(t)
+	oldTimeout := paymentProviderStatusTimeout
+	paymentProviderStatusTimeout = 5 * time.Millisecond
+	t.Cleanup(func() { paymentProviderStatusTimeout = oldTimeout })
+	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-timeout-01", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-timeout-0001", OrderID: order.ID,
+		TransactionID: "txn-timeout", AmountMinor: 100, Currency: "BDT", Status: "verified",
+	}
+	if err := registerPaymentAdapter("sandbox", blockingPaymentAdapter{notification: callback}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	paymentWebhookHandler(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("timeout status = %d, want 503", rec.Code)
+	}
+	orders, err := loadPaymentOrdersForTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 || orders[0].Status != "pending" {
+		t.Fatalf("timeout changed order state: %#v", orders)
+	}
+}
+
+func TestPaymentWebhookRequiresProviderLookupDeadline(t *testing.T) {
+	setupPaymentOrderTest(t)
+	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-deadline01", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-deadline-0001", OrderID: order.ID,
+		TransactionID: "txn-deadline", AmountMinor: 100, Currency: "BDT", Status: "pending",
+	}
+	authoritative := callback
+	authoritative.Status = "verified"
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{
+		callback: callback, authoritative: authoritative, requireDeadline: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	req.TLS = &tls.ConnectionState{}
+	rec := httptest.NewRecorder()
+	paymentWebhookHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deadline-aware lookup: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

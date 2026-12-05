@@ -24,7 +24,9 @@ The backend exposes authenticated admin routes on the configured admin listener:
 
 - GET /admin/audit/verify verifies the local SHA-256 event chain.
 - GET /admin/audit?limit=100 returns up to 200 recent parsed events.
-- GET /admin/audit/export downloads the full JSONL file after verifying the chain.
+- GET /admin/audit/export downloads the full voucher-audit JSONL file after verifying the chain.
+- GET /admin/provider-pass/history?limit=100 returns newest validated events from a bounded 256 KiB tail window (maximum 200).
+- GET /admin/provider-pass/history/export validates the complete Provider Pass JSONL file and downloads it for protected manual backup (maximum 16 MiB).
 
 Use an authenticated administrator session from a trusted management network. The optional separate HTTPS management listener is disabled by default and manually configured; when disabled, management is still HTTP. Do not expose admin cookies or session data in support material.
 
@@ -51,13 +53,13 @@ The initial administrator bootstrap file /data/admin-initial-password may exist 
 
 Take consistent backups using the controlled maintenance procedure for the specific firmware. Store them off-router in a private directory (0700) with files mode 0600 or stricter. Validate archive integrity and checksums privately. The credential key must be backed up separately if the configuration archive omits it. Never put backups, private keys, voucher databases, device hashes, session tokens or unredacted logs in GitHub.
 
-There is no automatic off-router replication or retention/pruning policy for the local audit and Provider Pass history files. Do not delete or rotate them ad hoc. Define and test a retention policy and external backup process before enabling any pruning.
+Provider Pass history page reads are bounded to the latest 256 KiB, but full export scans the complete file before streaming and is limited to 16 MiB. Use the authenticated export endpoint for protected manual off-router backup and verify the received file with a locally generated SHA-256 checksum. No automatic replication or retention/pruning is configured. Do not delete or rotate history ad hoc.
 
 ## Payment operation
 
 The payment order foundation is not a live payment integration. The provider adapter registry is empty by default, the callback route is not mounted on the captive HTTP listener, there is no dedicated public webhook listener, no customer checkout, and no automatic voucher fulfillment. Manual provider contact/payment details are display-only.
 
-Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. The adapter contract requires signed callback verification and a separate provider-authoritative status query, checking order ID, transaction ID, exact BDT amount and currency. Provider API outages leave orders pending. There is still no adapter, callback listener, checkout or fulfillment. Do not manually edit /data/payment_orders.json to force a paid state.
+Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. The adapter contract requires signed callback verification and a separate provider-authoritative status query, checking order ID, transaction ID, exact BDT amount and currency. Provider status lookups use a 10-second context deadline; provider API outages or timeouts leave orders pending. There is still no adapter, callback listener, checkout or fulfillment. Do not manually edit /data/payment_orders.json to force a paid state.
 
 ## Quota and session operation
 

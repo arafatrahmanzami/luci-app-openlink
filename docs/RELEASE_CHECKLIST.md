@@ -2,19 +2,21 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-This checkpoint applies to the next candidate source update on `release-candidate/mipsle-20261129`. Candidate package revisions are backend r33 / LuCI r39 / meta r16.
+This checkpoint records the verified r34/r40/r17 baseline and the pending r35/r41/r18 source follow-up.
 
-### Completed
+### Completed baseline
 
-- [x] Baseline r32/r38/r15 source validation run `47377416471` passed, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
-- [x] Baseline X-WRT 26.10 package build run `47377416573` passed. Artifact `15862597635` contains all three r32/r38/r15 APKs; the APK 3.0.2-r5 reader, dependency metadata, MIPS soft-float ELF/bounds and payload checksums passed.
-- [x] Current Makefiles align LuCI >=r33 backend and meta >=r39 LuCI / >=r33 backend.
-- [x] The r32/r38/r15 unsigned artifact is preserved as historical comparison material.
+- [x] Source validation run `47385396327` passed on commit `ee310904e5071cfa226dec1418fefa2a09e74939`, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
+- [x] X-WRT 26.10 package build run `47385396464` passed. Artifact `15869528777` contains backend r34, LuCI r40 and meta r17 APKs. APK 3.0.2-r5 compatibility-reader, dependency metadata, MIPS soft-float ELF/bounds and payload checksums passed.
+- [x] Makefiles align LuCI >=r34 backend and meta >=r40 LuCI / >=r34 backend.
+- [x] Artifact `15869528777` is preserved as unsigned historical baseline material; it is not an install candidate and is explicitly not certified against the older r33269 firmware.
 
-### Still blocking package approval, signing, device install and stable publication
+### Pending source follow-up
 
-- [ ] Complete fresh source validation and X-WRT 26.10 ramips/mt7620 APK build for r33/r39/r16. No current-head result or artifact is confirmed yet.
-- [ ] Preserve artifact `15862597635` as unsigned r32/r38/r15 baseline; it does not certify r33/r39/r16.
+- [ ] Validate the staged r35/r41/r18 source update: bounded Provider Pass history tail reads, authenticated full export (16 MiB cap), and 10-second provider-status timeout with pending-state preservation.
+- [ ] Build and inspect all three matching r35/r41/r18 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
+
+### Still blocking signing, device install and stable publication
 - [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
 - [ ] Capture a fresh read-only MIR3 inventory and confirm exact firmware/source, kernel, target/ABI/libc, APK variant/version, dependencies, trusted keys, services, conffiles and storage.
 - [ ] Sign separate copies of this exact package set on PVE and verify with normal host key verification.
@@ -23,7 +25,7 @@ This checkpoint applies to the next candidate source update on `release-candidat
 - [ ] Complete exact offline forward and reverse APK solver simulations with no unexpected removals.
 - [ ] Confirm conservative transaction peak-space headroom.
 - [ ] Resolve the broad guest-zone firewall policy and prove management-service isolation with OpenNDS/fw4/nftables active.
-- [ ] Design a separate management-only HTTPS path; application-level guest-subnet filtering is not encryption.
+- [x] Optional management-only HTTPS listener and LuCI TLS settings controls are implemented in source; [ ] certificate issuance/trust lifecycle, narrow firewall reachability and MIR3 runtime acceptance remain open.
 - [ ] Obtain separate explicit authorization for a single exact router package transaction.
 - [ ] Complete the full MIR3 runtime acceptance matrix: voucher lifecycle/device binding, Trial/Provider Pass save CPU and expiry, quotas/deauthentication, dashboard, all themes, DHCP/DNS/guest isolation/WAN/IPv6, reboot, rollback and 128 MB resource/concurrency tests.
 - [ ] Update final release notes and publish stable assets only after all release/security/runtime gates pass.
@@ -47,7 +49,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the current r33/r39/r16 revisions and verify dependency floors from the package Makefiles.
+- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the pending r35/r41/r18 revisions and verify dependency floors from the package Makefiles.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.

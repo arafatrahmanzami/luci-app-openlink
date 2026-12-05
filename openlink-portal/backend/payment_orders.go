@@ -18,6 +18,8 @@ import (
 const paymentOrderCurrency = "BDT"
 const maxPaymentOrders = 5000
 
+var paymentProviderStatusTimeout = 10 * time.Second
+
 var paymentOrderPath = "data/payment_orders.json"
 
 func init() {
@@ -399,7 +401,9 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Payment callback verification failed"}`, http.StatusUnauthorized)
 		return
 	}
-	authoritative, err := adapter.FetchTransactionStatus(r.Context(), callback)
+	statusContext, cancelStatusLookup := context.WithTimeout(r.Context(), paymentProviderStatusTimeout)
+	defer cancelStatusLookup()
+	authoritative, err := adapter.FetchTransactionStatus(statusContext, callback)
 	if err != nil {
 		// A provider API outage is not evidence of a failed or paid transaction.
 		http.Error(w, `{"error":"Authoritative payment status is temporarily unavailable"}`, http.StatusServiceUnavailable)
