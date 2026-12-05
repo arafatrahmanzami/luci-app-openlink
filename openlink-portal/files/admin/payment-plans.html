@@ -51,6 +51,13 @@
   </section>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
   <section id="plans" aria-label="Current payment plans"></section>
+  <section class="plan" aria-labelledby="orders-title">
+    <h2 id="orders-title">Payment orders and refunds</h2>
+    <p>Review recent transactions and initiate a full refund for an eligible verified SSLCOMMERZ order. The voucher remains active while a refund is processing; OpenLink revokes access only after SSLCOMMERZ confirms the refund.</p>
+    <div id="orders-status" class="status" role="status" aria-live="polite">Loading payment orders…</div>
+    <div class="actions"><button type="button" class="secondary" id="reload-orders">Refresh payment orders</button></div>
+    <section id="orders" aria-label="Recent payment orders"></section>
+  </section>
   <h2>Add a plan</h2>
   <form id="new-plan">
     <div class="grid">
@@ -78,6 +85,8 @@
   let plans = [];
   const api = '/admin/payments/plans';
   const brokerApi = '/admin/payments/broker-config';
+  const ordersApi = '/admin/payments/orders';
+  const refundApi = '/admin/payments/orders/refund';
   const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
   function setStatus(message, error=false) { status.textContent = message; status.style.color = error ? '#9d3434' : '#18794e'; }
   function moneyToPaisa(value) {
@@ -133,6 +142,42 @@
       event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
   });
+  function renderOrders(orders) {
+    const root=document.getElementById('orders'); root.replaceChildren();
+    if (!orders.length) { root.appendChild(el('p','No payment orders are recorded yet.')); return; }
+    orders.slice().reverse().slice(0,50).forEach(order=>{
+      const card=el('article'); card.className='plan';
+      card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
+      const details=el('p','Order '+order.id+' · '+order.provider+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
+      card.appendChild(details);
+      if (order.provider==='sslcommerz' && order.status==='verified' && !['processing','initiating','unknown','refunded'].includes(order.refund_status||'')) {
+        const reason=el('input'); reason.type='text'; reason.maxLength=255; reason.placeholder='Full refund reason (required)'; reason.setAttribute('aria-label','Full refund reason for order '+order.id);
+        const refund=el('button','Request full refund'); refund.type='button'; refund.className='danger';
+        refund.addEventListener('click',async()=>{
+          const remarks=reason.value.trim();
+          if (!remarks) { setOrdersStatus('Enter a reason before requesting the refund.',true); reason.focus(); return; }
+          if (!window.confirm('Request a full refund of ৳'+paisaToMoney(order.amount_minor)+' for order '+order.id+'? Voucher access will be revoked only after the provider confirms the refund.')) return;
+          refund.disabled=true;
+          try {
+            const result=await request('POST',{order_id:order.id,remarks},refundApi);
+            setOrdersStatus('Refund status for '+order.id+': '+(result.status||'processing')+'. Refresh to check for provider confirmation.');
+            await loadOrders();
+          } catch(error) { setOrdersStatus(error.message,true); refund.disabled=false; }
+        });
+        card.append(reason,refund);
+      }
+      root.appendChild(card);
+    });
+  }
+  function setOrdersStatus(message,error=false) { const node=document.getElementById('orders-status'); node.textContent=message; node.style.color=error?'#9d3434':'#18794e'; }
+  async function loadOrders() {
+    try {
+      const orders=await request('GET',null,ordersApi);
+      if (!Array.isArray(orders)) throw new Error('Server returned an invalid payment order list.');
+      renderOrders(orders);
+      setOrdersStatus('Loaded '+orders.length+' payment order(s); showing the latest '+Math.min(50,orders.length)+'.');
+    } catch(error) { setOrdersStatus(error.message,true); }
+  }
   async function loadBrokerConfig() {
     const state=document.getElementById('broker-state');
     try {
@@ -166,7 +211,9 @@
     } catch(error) { setStatus(error.message,true); }
   });
   document.getElementById('reload').addEventListener('click',load);
+  document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();
+  loadOrders();
   load();
 })();
 </script>
