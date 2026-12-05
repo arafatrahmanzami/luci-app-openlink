@@ -32,6 +32,8 @@ type PaymentGateway interface {
 	CreateSession(context.Context, Order, Customer, string) (ProviderSession, error)
 	ValidateTransaction(context.Context, string) (ProviderValidation, error)
 	QueryTransaction(context.Context, string) (ProviderValidation, bool, error)
+	StartRefund(context.Context, Order, string, int64, string) (RefundStartResult, error)
+	QueryRefund(context.Context, string) (RefundStatusResult, error)
 }
 
 type Config struct {
@@ -87,6 +89,11 @@ type Order struct {
 	GatewayURL       string      `json:"-"`
 	ValidationID     string      `json:"validation_id,omitempty"`
 	BankTransactionID string     `json:"bank_transaction_id,omitempty"`
+	RefundTransID string          `json:"refund_transaction_id,omitempty"`
+	RefundRefID string            `json:"refund_reference_id,omitempty"`
+	RefundAmountMinor int64       `json:"refund_amount_minor,omitempty"`
+	RefundRemarks string          `json:"refund_remarks,omitempty"`
+	RefundStatus string           `json:"refund_status,omitempty"`
 	RiskLevel        string      `json:"risk_level,omitempty"`
 	CreatedAt        time.Time   `json:"created_at"`
 	UpdatedAt        time.Time   `json:"updated_at"`
@@ -100,6 +107,8 @@ type SiteOrderResponse struct {
 	Status         string    `json:"status"`
 	TransactionID  string    `json:"transaction_id"`
 	EventID        string    `json:"event_id,omitempty"`
+	RefundStatus   string    `json:"refund_status,omitempty"`
+	RefundAmountMinor int64 `json:"refund_amount_minor,omitempty"`
 	CheckoutURL    string    `json:"checkout_url,omitempty"`
 	ValidationID   string    `json:"validation_id,omitempty"`
 	RiskLevel      string    `json:"risk_level,omitempty"`
@@ -140,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /v1/sites/{site}/orders", s.createOrder)
 	mux.HandleFunc("GET /v1/sites/{site}/orders/{id}", s.getOrder)
+	mux.HandleFunc("POST /v1/sites/{site}/orders/{id}/refund", s.refundOrder)
 	mux.HandleFunc("GET /checkout/{token}", s.checkoutPage)
 	mux.HandleFunc("POST /checkout/{token}/start", s.startCheckout)
 	mux.HandleFunc("GET /checkout/{token}/status", s.checkoutStatus)
@@ -310,6 +320,7 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	resp := SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
+		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		CheckoutURL: strings.TrimRight(s.config.PublicURL, "/") + "/checkout/" + token,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
@@ -366,6 +377,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
+		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
 	})
