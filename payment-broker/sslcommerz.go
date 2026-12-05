@@ -253,7 +253,7 @@ func parseBDTMinor(value string) (int64, error) {
 		return 0, errors.New("invalid BDT amount returned by provider")
 	}
 	parts := strings.Split(value, ".")
-	if len(parts) > 2 || parts[0] == "" {
+	if len(parts) > 2 || parts[0] == "" || (len(parts) == 2 && parts[1] == "") {
 		return 0, errors.New("invalid BDT amount returned by provider")
 	}
 	for _, c := range parts[0] {
