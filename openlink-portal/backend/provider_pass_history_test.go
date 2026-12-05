@@ -223,7 +223,6 @@ func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
 	}
 }
 
-
 func TestProviderPassHistoryHashChainDetectsTampering(t *testing.T) {
 	oldPath := providerPassHistoryPath
 	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
