@@ -78,6 +78,7 @@ type Order struct {
 	Currency         string      `json:"currency"`
 	VoucherSpec      VoucherSpec `json:"voucher_spec"`
 	TransactionID    string      `json:"transaction_id"`
+	EventID          string      `json:"event_id,omitempty"`
 	CheckoutTokenHash string     `json:"-"`
 	Status           string      `json:"status"`
 	SessionKey       string      `json:"-"`
@@ -118,6 +119,11 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 	}
 	if cfg.ListenAddr == "" || len(cfg.SiteKeys) == 0 {
 		return nil, errors.New("listen address and at least one site key are required")
+	}
+	for site := range cfg.SiteKeys {
+		if cfg.SiteReturnURLs[site] == "" {
+			return nil, fmt.Errorf("a return URL is required for site %q", site)
+		}
 	}
 	return &Server{config: cfg, store: store}, nil
 }
