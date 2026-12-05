@@ -259,7 +259,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 				processErr = refundErr
 			}
 		}
-		if processErr != nil { return updated, Voucher{}, status, processErr }
+		if processErr != nil {
+			return updated, Voucher{}, status, processErr
+		}
 		if status == "verified" {
 			voucher, found, findErr := findVoucherForPaymentOrder(updated)
 			if findErr != nil || !found {
@@ -269,7 +271,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		return updated, Voucher{}, status, nil
 	case "risk_review":
-		if order.Status == "verified" { return localVerifiedPaymentVoucher(order) }
+		if order.Status == "verified" {
+			return localVerifiedPaymentVoucher(order)
+		}
 		return order, Voucher{}, "risk_review", nil
 	case "pending", "initiating", "awaiting_payment", "initiation_unknown":
 		if order.Status == "verified" { return localVerifiedPaymentVoucher(order) }
@@ -281,7 +285,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 
 func localVerifiedPaymentVoucher(order PaymentOrder) (PaymentOrder, Voucher, string, error) {
 	updated, err := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
-	if err != nil { return updated, Voucher{}, "verified", err }
+	if err != nil {
+		return updated, Voucher{}, "verified", err
+	}
 	voucher, found, err := findVoucherForPaymentOrder(updated)
 	if err != nil || !found {
 		return updated, Voucher{}, "verified", errors.New("verified payment voucher is not available")
