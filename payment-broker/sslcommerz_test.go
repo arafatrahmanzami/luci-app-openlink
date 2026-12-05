@@ -128,3 +128,72 @@ func TestSSLCommerzRejectsForeignGatewayHostAndWrongCurrency(t *testing.T) {
 		t.Fatal("live provider host should be accepted when explicitly configured")
 	}
 }
+
+func TestSSLCommerzQueryTransactionRevalidatesSuccessfulResult(t *testing.T) {
+	queryCalls, validationCalls := 0, 0
+	tranID := "OL0123456789ABCDEF0123456789"
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/validator/api/merchantTransIDvalidationAPI.php":
+			queryCalls++
+			for key, expected := range map[string]string{"tran_id": tranID, "store_id": "store-01", "store_passwd": "server-only", "v": "1", "format": "json"} {
+				if r.URL.Query().Get(key) != expected { t.Errorf("query %s=%q want %q", key, r.URL.Query().Get(key), expected) }
+			}
+			_, _ = w.Write([]byte(`{"APIConnect":"DONE","no_of_trans_found":1,"element":[{"status":"VALID","tran_id":"`+tranID+`","val_id":"VAL-100","amount":"25.70","currency":"BDT","currency_type":"BDT","bank_tran_id":"BANK-100","risk_level":"0"}]}`))
+		case "/validator/api/validationserverAPI.php":
+			validationCalls++
+			if r.URL.Query().Get("val_id") != "VAL-100" { t.Errorf("validation val_id=%q", r.URL.Query().Get("val_id")) }
+			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"VALID","val_id":"VAL-100","tran_id":"`+tranID+`","amount":"25.70","currency":"BDT","currency_type":"BDT","bank_tran_id":"BANK-100","risk_level":"0","store_id":"store-01"}`))
+		default:
+			t.Errorf("unexpected provider endpoint %s", r.URL.Path)
+			http.NotFound(w,r)
+		}
+	}))
+	defer mock.Close()
+	c := &SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+	got, found, err := c.QueryTransaction(context.Background(),tranID)
+	if err != nil { t.Fatal(err) }
+	if !found || got.Status!="VALID" || got.TranID!=tranID || got.ValID!="VAL-100" || got.AmountMinor!=2570 || got.Currency!="BDT" || got.BankTransactionID!="BANK-100" {
+		t.Fatalf("unexpected reconciled validation: found=%v result=%#v",found,got)
+	}
+	if queryCalls!=1 || validationCalls!=1 { t.Fatalf("query calls=%d validation calls=%d",queryCalls,validationCalls) }
+}
+
+func TestSSLCommerzQueryTransactionLeavesPendingAndNotFoundUnpaid(t *testing.T) {
+	tranID := "OL0123456789ABCDEF0123456789"
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("Content-Type","application/json")
+		switch r.URL.Query().Get("tran_id") {
+		case tranID:
+			_,_=w.Write([]byte(`{"APIConnect":"DONE","no_of_trans_found":1,"element":[{"status":"PENDING","tran_id":"`+tranID+`","amount":"15.00","currency":"BDT","currency_type":"BDT","risk_level":"0"}]}`))
+		case "OL1123456789ABCDEF0123456789":
+			_,_=w.Write([]byte(`{"APIConnect":"DONE","no_of_trans_found":0,"element":[]}`))
+		default:
+			t.Errorf("unexpected transaction ID %q",r.URL.Query().Get("tran_id"))
+			http.NotFound(w,r)
+		}
+	}))
+	defer mock.Close()
+	c:=&SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+	pending,found,err:=c.QueryTransaction(context.Background(),tranID)
+	if err!=nil || !found || pending.Status!="PENDING" || pending.AmountMinor!=1500 { t.Fatalf("pending result=%#v found=%v err=%v",pending,found,err) }
+	_,found,err=c.QueryTransaction(context.Background(),"OL1123456789ABCDEF0123456789")
+	if err!=nil || found { t.Fatalf("not-found result found=%v err=%v",found,err) }
+}
+
+func TestSSLCommerzQueryTransactionRejectsAmbiguousAndUnauthenticatedResults(t *testing.T) {
+	for name, response := range map[string]string{
+		"merchant API not authenticated": `{"APIConnect":"FAILED","no_of_trans_found":0,"element":[]}`,
+		"multiple results": `{"APIConnect":"DONE","no_of_trans_found":2,"element":[{},{}]}`,
+		"wrong currency": `{"APIConnect":"DONE","no_of_trans_found":1,"element":[{"status":"PENDING","tran_id":"OL0123456789ABCDEF0123456789","amount":"10.00","currency":"USD","currency_type":"USD"}]}`,
+		"transaction mismatch": `{"APIConnect":"DONE","no_of_trans_found":1,"element":[{"status":"PENDING","tran_id":"OL99999999999999999999999999","amount":"10.00","currency":"BDT","currency_type":"BDT"}]}`,
+	} {
+		t.Run(name,func(t *testing.T){
+			mock:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=w.Write([]byte(response))}))
+			defer mock.Close()
+			c:=&SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
+			if _,_,err:=c.QueryTransaction(context.Background(),"OL0123456789ABCDEF0123456789");err==nil {t.Fatal("invalid transaction query response was accepted")}
+		})
+	}
+}
