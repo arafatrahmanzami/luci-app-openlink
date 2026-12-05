@@ -1260,7 +1260,10 @@ o.description = translate("Optional instructions for customers. Text is displaye
 local provider_copy_note = s:taboption("provider_info", DummyValue, "_provider_copy_note", "")
 provider_copy_note.rawhtml = true
 provider_copy_note.cfgvalue = function()
-    local admin_base = openlink_admin_management_base_url()
+    local admin_base = nil
+    if uci:get("openlink", "settings", "admin_https_enabled") == "1" then
+        admin_base = openlink_admin_management_base_url()
+    end
     local payment_url = admin_base and (admin_base .. "admin/payment-plans.html") or nil
     local note = '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
         openlink_html_escape(translate("Enabled provider and payment fields are displayed publicly on the customer portal with individual Copy buttons. Never enter payment PINs, passwords, private API credentials or one-time codes here.")) ..
