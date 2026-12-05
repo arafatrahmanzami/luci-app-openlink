@@ -374,6 +374,18 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if order.RefundStatus == "processing" && order.RefundRefID != "" && s.shouldReconcileOrder("refund:"+order.ID, time.Now()) {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		refundStatus, queryErr := s.config.Provider.QueryRefund(ctx, order.RefundRefID)
+		cancel()
+		if queryErr != nil {
+			log.Printf("SSLCOMMERZ refund reconciliation unavailable: order=%s: %v", order.ID, queryErr)
+		} else if applyErr := s.store.ApplyRefundStatus(site, id, refundStatus); applyErr != nil {
+			log.Printf("SSLCOMMERZ refund reconciliation rejected: order=%s: %v", order.ID, applyErr)
+		} else {
+			order, _ = s.store.GetOrder(site, id)
+		}
+	}
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
