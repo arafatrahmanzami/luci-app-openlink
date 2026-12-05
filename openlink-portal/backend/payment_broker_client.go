@@ -43,18 +43,18 @@ type brokerOrderRequest struct {
 }
 
 type brokerOrderResponse struct {
-	OrderID       string    `json:"order_id"`
-	Plan          string    `json:"plan"`
-	AmountMinor   int64     `json:"amount_minor"`
-	Currency      string    `json:"currency"`
-	Status        string    `json:"status"`
-	TransactionID string    `json:"transaction_id"`
-	EventID       string    `json:"event_id,omitempty"`
-	RefundStatus string     `json:"refund_status,omitempty"`
-	RefundAmountMinor int64 `json:"refund_amount_minor,omitempty"`
-	CheckoutURL   string    `json:"checkout_url,omitempty"`
-	ValidationID  string    `json:"validation_id,omitempty"`
-	RiskLevel     string    `json:"risk_level,omitempty"`
+	OrderID           string    `json:"order_id"`
+	Plan              string    `json:"plan"`
+	AmountMinor       int64     `json:"amount_minor"`
+	Currency          string    `json:"currency"`
+	Status            string    `json:"status"`
+	TransactionID     string    `json:"transaction_id"`
+	EventID           string    `json:"event_id,omitempty"`
+	RefundStatus      string    `json:"refund_status,omitempty"`
+	RefundAmountMinor int64     `json:"refund_amount_minor,omitempty"`
+	CheckoutURL       string    `json:"checkout_url,omitempty"`
+	ValidationID      string    `json:"validation_id,omitempty"`
+	RiskLevel         string    `json:"risk_level,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -329,8 +329,12 @@ func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrde
 	if !validPaymentOrderID(order.ID) || order.Provider != "sslcommerz" || order.Status != "verified" {
 		return brokerOrderResponse{}, errors.New("only a verified SSLCOMMERZ order can be refunded")
 	}
-	body, err := json.Marshal(struct { Remarks string `json:"remarks"` }{Remarks: strings.TrimSpace(remarks)})
-	if err != nil { return brokerOrderResponse{}, err }
+	body, err := json.Marshal(struct {
+		Remarks string `json:"remarks"`
+	}{Remarks: strings.TrimSpace(remarks)})
+	if err != nil {
+		return brokerOrderResponse{}, err
+	}
 	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID) + "/refund"
 	var response brokerOrderResponse
 	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
