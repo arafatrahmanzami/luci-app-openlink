@@ -19,8 +19,11 @@ import (
 type fakeProvider struct {
 	session ProviderSession
 	validation ProviderValidation
+	queryValidation ProviderValidation
+	queryFound bool
 	createErr error
 	validateErr error
+	queryErr error
 }
 
 func (f *fakeProvider) CreateSession(context.Context, Order, Customer, string) (ProviderSession, error) {
@@ -28,6 +31,10 @@ func (f *fakeProvider) CreateSession(context.Context, Order, Customer, string) (
 }
 func (f *fakeProvider) ValidateTransaction(context.Context, string) (ProviderValidation, error) {
 	return f.validation, f.validateErr
+}
+
+func (f *fakeProvider) QueryTransaction(context.Context, string) (ProviderValidation, bool, error) {
+	return f.queryValidation, f.queryFound, f.queryErr
 }
 
 func testServer(t *testing.T) (*Server, *Store, []byte, *fakeProvider) {
@@ -373,4 +380,63 @@ func TestSignedSiteRequestNonceCannotBeReplayed(t *testing.T) {
 	if len(store.state.Orders) != 1 {
 		t.Fatalf("replayed request changed order count to %d", len(store.state.Orders))
 	}
+}
+
+func TestSignedOrderStatusRecoversSuccessfulPaymentWhenIPNIsMissed(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated { t.Fatalf("create order: %d %s", create.Code, create.Body.String()) }
+	order, err := store.GetOrder("site-a", validCreateRequest().OrderID)
+	if err != nil { t.Fatal(err) }
+	if _, err := store.BeginCheckout(order.ID); err != nil { t.Fatal(err) }
+	if err := store.MarkAwaitingPayment(order.ID, "session-123", provider.session.GatewayURL); err != nil { t.Fatal(err) }
+	provider.queryFound = true
+	provider.queryValidation = ProviderValidation{
+		ValID: "recovered-validation", TranID: order.TransactionID, BankTransactionID: "BANK-TXN-123",
+		AmountMinor: order.AmountMinor, Currency: "BDT", Status: "VALID", RiskLevel: "0",
+	}
+	path := "/v1/sites/site-a/orders/" + order.ID
+	response := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(response, signedRequest(t, key, http.MethodGet, path, nil))
+	if response.Code != http.StatusOK { t.Fatalf("status lookup: %d %s", response.Code, response.Body.String()) }
+	var result SiteOrderResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+	if result.Status != "verified" || result.EventID == "" { t.Fatalf("missed IPN was not reconciled: %#v", result) }
+	stored, err := store.GetOrder("site-a", order.ID)
+	if err != nil { t.Fatal(err) }
+	if stored.BankTransactionID != "BANK-TXN-123" || stored.ValidationID != "recovered-validation" {
+		t.Fatalf("provider transaction details were not retained: %#v", stored)
+	}
+}
+
+func TestSignedOrderStatusDoesNotPromotePendingOrProviderOutage(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated { t.Fatalf("create order: %d %s", create.Code, create.Body.String()) }
+	order, err := store.GetOrder("site-a", validCreateRequest().OrderID)
+	if err != nil { t.Fatal(err) }
+	if _, err := store.BeginCheckout(order.ID); err != nil { t.Fatal(err) }
+	if err := store.MarkAwaitingPayment(order.ID, "session-123", provider.session.GatewayURL); err != nil { t.Fatal(err) }
+	path := "/v1/sites/site-a/orders/" + order.ID
+	provider.queryFound = true
+	provider.queryValidation = ProviderValidation{TranID: order.TransactionID, AmountMinor: order.AmountMinor, Currency: "BDT", Status: "PENDING"}
+	first := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(first, signedRequest(t, key, http.MethodGet, path, nil))
+	stored, err := store.GetOrder("site-a", order.ID)
+	if err != nil { t.Fatal(err) }
+	if stored.Status != "awaiting_payment" { t.Fatalf("pending transaction changed status to %q", stored.Status) }
+	provider.queryErr = context.DeadlineExceeded
+	// Bypass the 15-second per-order recovery throttle to exercise the outage branch.
+	srv.reconcileMu.Lock()
+	srv.reconcileAt[order.ID] = time.Now().Add(-time.Minute)
+	srv.reconcileMu.Unlock()
+	second := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(second, signedRequest(t, key, http.MethodGet, path, nil))
+	stored, err = store.GetOrder("site-a", order.ID)
+	if err != nil { t.Fatal(err) }
+	if stored.Status != "awaiting_payment" { t.Fatalf("provider outage changed status to %q", stored.Status) }
 }
