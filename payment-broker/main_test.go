@@ -1,0 +1,285 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeProvider struct {
+	session ProviderSession
+	validation ProviderValidation
+	createErr error
+	validateErr error
+}
+
+func (f *fakeProvider) CreateSession(context.Context, Order, Customer, string) (ProviderSession, error) {
+	return f.session, f.createErr
+}
+func (f *fakeProvider) ValidateTransaction(context.Context, string) (ProviderValidation, error) {
+	return f.validation, f.validateErr
+}
+
+func testServer(t *testing.T) (*Server, *Store, []byte, *fakeProvider) {
+	t.Helper()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "payment.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	key := bytes.Repeat([]byte{0x42}, 32)
+	provider := &fakeProvider{session: ProviderSession{
+		SessionKey: "session-123", GatewayURL: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY",
+	}}
+	cfg := Config{
+		ListenAddr: "127.0.0.1:0", PublicURL: "https://pay.example.test",
+		SiteKeys: map[string][]byte{"site-a": key}, Provider: provider,
+	}
+	srv, err := NewServer(cfg, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, store, key, provider
+}
+
+func validCreateRequest() CreateOrderRequest {
+	return CreateOrderRequest{
+		OrderID: strings.Repeat("a", 32), Plan: "wifi-30m", AmountMinor: 1500, Currency: "BDT",
+		VoucherSpec: VoucherSpec{DurationMinutes: 30, DataLimitMB: 1024, MaxDevices: 1},
+	}
+}
+
+func signedRequest(t *testing.T, key []byte, method, path string, body []byte) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	ts := time.Now().Unix()
+	timestamp := fmtInt64(ts)
+	nonce := "0123456789abcdefghijklmnop"
+	req.Header.Set("X-OpenLink-Timestamp", timestamp)
+	req.Header.Set("X-OpenLink-Nonce", nonce)
+	req.Header.Set("X-OpenLink-Signature", SignSiteRequest(key, timestamp, nonce, method, req.URL.EscapedPath(), body))
+	return req
+}
+
+func fmtInt64(v int64) string {
+	return strconv.FormatInt(v, 10)
+}
+
+func TestCreateOrderRequiresSiteSignatureAndIsIdempotent(t *testing.T) {
+	srv, store, key, _ := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	path := "/v1/sites/site-a/orders"
+	bad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(bad, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body)))
+	if bad.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned request status=%d want 401", bad.Code)
+	}
+	first := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(first, signedRequest(t, key, http.MethodPost, path, body))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("signed request status=%d body=%s", first.Code, first.Body.String())
+	}
+	var response SiteOrderResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.CheckoutURL == "" || response.Status != "pending" {
+		t.Fatalf("incomplete create response: %#v", response)
+	}
+	second := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(second, signedRequest(t, key, http.MethodPost, path, body))
+	if second.Code != http.StatusCreated {
+		t.Fatalf("idempotent retry status=%d body=%s", second.Code, second.Body.String())
+	}
+	var again SiteOrderResponse
+	if err := json.Unmarshal(second.Body.Bytes(), &again); err != nil {
+		t.Fatal(err)
+	}
+	if response.CheckoutURL != again.CheckoutURL || response.TransactionID != again.TransactionID {
+		t.Fatal("idempotent retry created a different checkout capability or transaction")
+	}
+	if len(store.state.Orders) != 1 {
+		t.Fatalf("order count=%d want 1", len(store.state.Orders))
+	}
+}
+
+func TestSiteStatusIsBoundToSiteAndRequiresSignature(t *testing.T) {
+	srv, _, key, _ := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	path := "/v1/sites/site-a/orders/" + validCreateRequest().OrderID
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, signedRequest(t, key, http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status lookup: %d %s", rec.Code, rec.Body.String())
+	}
+	wrongSite := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wrongSite, signedRequest(t, key, http.MethodGet, "/v1/sites/other/orders/"+validCreateRequest().OrderID, nil))
+	if wrongSite.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong site status=%d want 401", wrongSite.Code)
+	}
+}
+
+func TestIPNUsesProviderValidationAndIsIdempotent(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", validCreateRequest().OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingPayment(order.ID, "session-123", provider.session.GatewayURL); err != nil {
+		t.Fatal(err)
+	}
+	provider.validation = ProviderValidation{
+		ValID: "validation-1", TranID: order.TransactionID, AmountMinor: order.AmountMinor,
+		Currency: "BDT", Status: "VALID", RiskLevel: "0",
+	}
+	form := url.Values{"val_id": {"validation-1"}, "tran_id": {order.TransactionID}, "status": {"FAILED"}}
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("IPN attempt %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	updated, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != "verified" {
+		t.Fatalf("status=%q want verified", updated.Status)
+	}
+}
+
+func TestIPNRejectsMismatchAndProviderOutage(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", validCreateRequest().OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.validation = ProviderValidation{
+		ValID: "validation-bad", TranID: order.TransactionID, AmountMinor: order.AmountMinor + 1,
+		Currency: "BDT", Status: "VALID", RiskLevel: "0",
+	}
+	form := url.Values{"val_id": {"validation-bad"}, "tran_id": {order.TransactionID}}
+	req := httptest.NewRequest(http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("mismatched validation status=%d want 409", rec.Code)
+	}
+	unchanged, _ := store.GetOrder("site-a", order.ID)
+	if unchanged.Status != "pending" {
+		t.Fatalf("mismatched validation changed order status to %q", unchanged.Status)
+	}
+	provider.validateErr = os.ErrDeadlineExceeded
+	form.Set("val_id", "validation-outage")
+	req = httptest.NewRequest(http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("provider outage status=%d want 503", rec.Code)
+	}
+}
+
+func TestRiskFlagDoesNotBecomeVerified(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	order, _ := store.GetOrder("site-a", validCreateRequest().OrderID)
+	provider.validation = ProviderValidation{
+		ValID: "risk-1", TranID: order.TransactionID, AmountMinor: order.AmountMinor,
+		Currency: "BDT", Status: "VALID", RiskLevel: "1",
+	}
+	form := url.Values{"val_id": {"risk-1"}, "tran_id": {order.TransactionID}}
+	req := httptest.NewRequest(http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("risk IPN: %d %s", rec.Code, rec.Body.String())
+	}
+	updated, _ := store.GetOrder("site-a", order.ID)
+	if updated.Status != "risk_review" {
+		t.Fatalf("risk status=%q want risk_review", updated.Status)
+	}
+}
+
+func TestStoreLocksAgainstSecondProcessAndPersistsPrivateFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private", "payment.json")
+	first, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenStore(path); err == nil {
+		t.Fatal("second process store lock unexpectedly succeeded")
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("database mode=%o want 600", info.Mode().Perm())
+	}
+	reopened, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reopened.Close()
+}
+
+func TestAmountFormattingAndProviderGatewayURLValidation(t *testing.T) {
+	if got := amountString(1005); got != "10.05" {
+		t.Fatalf("amountString=%q", got)
+	}
+	if !validGatewayURL("https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY", "sandbox.sslcommerz.com") {
+		t.Fatal("expected sandbox gateway URL to be accepted")
+	}
+	for _, bad := range []string{
+		"http://sandbox.sslcommerz.com/gateway",
+		"https://evil.example/gateway",
+		"https://user@sandbox.sslcommerz.com/gateway",
+		"https://sandbox.sslcommerz.com:444/gateway",
+	} {
+		if validGatewayURL(bad, "sandbox.sslcommerz.com") {
+			t.Fatalf("unsafe gateway URL accepted: %s", bad)
+		}
+	}
+}
