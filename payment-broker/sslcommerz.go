@@ -29,12 +29,13 @@ type ProviderSession struct {
 }
 
 type ProviderValidation struct {
-	ValID       string
-	TranID      string
-	AmountMinor int64
-	Currency    string
-	Status      string
-	RiskLevel   string
+	ValID             string
+	TranID            string
+	BankTransactionID string
+	AmountMinor       int64
+	Currency          string
+	Status            string
+	RiskLevel          string
 }
 
 type sessionResponse struct {
@@ -52,6 +53,7 @@ type validationResponse struct {
 	CurrencyType string `json:"currency_type"`
 	Currency     string `json:"currency"`
 	RiskLevel    string `json:"risk_level"`
+	BankTranID   string `json:"bank_tran_id"`
 	StoreID      string `json:"store_id"`
 	APIConnect   string `json:"APIConnect"`
 }
@@ -213,7 +215,7 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 	if err := decoder.Decode(&result); err != nil {
 		return ProviderValidation{}, fmt.Errorf("decode SSLCOMMERZ validation response: %w", err)
 	}
-	if result.APIConnect != "" && result.APIConnect != "DONE" {
+	if result.APIConnect != "DONE" {
 		return ProviderValidation{}, errors.New("SSLCOMMERZ validation API did not authenticate the merchant")
 	}
 	if result.ValID != valID || result.TranID == "" || len(result.TranID) > 30 {
@@ -226,7 +228,7 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 	if currency == "" {
 		currency = result.Currency
 	}
-	if currency != "BDT" {
+	if currency != "BDT" || (result.Currency != "" && result.Currency != "BDT") {
 		return ProviderValidation{}, errors.New("SSLCOMMERZ validation response currency is not BDT")
 	}
 	if result.RiskLevel != "0" && result.RiskLevel != "1" {
@@ -242,8 +244,8 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 		return ProviderValidation{}, fmt.Errorf("SSLCOMMERZ validation returned non-final status %q", result.Status)
 	}
 	return ProviderValidation{
-		ValID: result.ValID, TranID: result.TranID, AmountMinor: amount,
-		Currency: currency, Status: result.Status, RiskLevel: result.RiskLevel,
+		ValID: result.ValID, TranID: result.TranID, BankTransactionID: result.BankTranID,
+		AmountMinor: amount, Currency: currency, Status: result.Status, RiskLevel: result.RiskLevel,
 	}, nil
 }
 
@@ -292,4 +294,108 @@ func parseBDTMinor(value string) (int64, error) {
 
 func mathIsOverflow(whole, cents int64) bool {
 	return whole > (maxAmountMinor-cents)/100
+}
+
+type transactionQueryElement struct {
+	Status       string `json:"status"`
+	TranID       string `json:"tran_id"`
+	ValID        string `json:"val_id"`
+	Amount       string `json:"amount"`
+	Currency     string `json:"currency"`
+	CurrencyType string `json:"currency_type"`
+	BankTranID   string `json:"bank_tran_id"`
+	RiskLevel    string `json:"risk_level"`
+}
+
+type transactionQueryResponse struct {
+	APIConnect     string                    `json:"APIConnect"`
+	NoOfTransFound int                       `json:"no_of_trans_found"`
+	Element        []transactionQueryElement `json:"element"`
+}
+
+// QueryTransaction recovers provider status by merchant transaction ID.
+// Any success result is independently verified through validationserverAPI.
+func (c *SSLCommerz) QueryTransaction(ctx context.Context, tranID string) (ProviderValidation, bool, error) {
+	if tranID == "" || len(tranID) > 30 || !isToken(tranID) {
+		return ProviderValidation{}, false, errors.New("invalid SSLCOMMERZ transaction ID")
+	}
+	query := url.Values{}
+	query.Set("tran_id", tranID)
+	query.Set("store_id", c.storeID)
+	query.Set("store_passwd", c.password)
+	query.Set("v", "1")
+	query.Set("format", "json")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/validator/api/merchantTransIDvalidationAPI.php?"+query.Encode(), nil)
+	if err != nil {
+		return ProviderValidation{}, false, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return ProviderValidation{}, false, fmt.Errorf("query SSLCOMMERZ transaction API: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return ProviderValidation{}, false, fmt.Errorf("SSLCOMMERZ transaction query returned HTTP %d", resp.StatusCode)
+	}
+	var result transactionQueryResponse
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 64*1024))
+	if err := decoder.Decode(&result); err != nil {
+		return ProviderValidation{}, false, fmt.Errorf("decode SSLCOMMERZ transaction query: %w", err)
+	}
+	if result.APIConnect != "DONE" {
+		return ProviderValidation{}, false, errors.New("SSLCOMMERZ transaction query did not authenticate the merchant")
+	}
+	if result.NoOfTransFound == 0 {
+		return ProviderValidation{}, false, nil
+	}
+	if result.NoOfTransFound != 1 || len(result.Element) != 1 {
+		return ProviderValidation{}, false, errors.New("SSLCOMMERZ returned an ambiguous transaction query result")
+	}
+	item := result.Element[0]
+	if item.TranID != tranID {
+		return ProviderValidation{}, false, errors.New("SSLCOMMERZ transaction query ID mismatch")
+	}
+	currency := item.CurrencyType
+	if currency == "" {
+		currency = item.Currency
+	}
+	if currency != "BDT" || (item.Currency != "" && item.Currency != "BDT") {
+		return ProviderValidation{}, false, errors.New("SSLCOMMERZ transaction query currency is not BDT")
+	}
+	amount, err := parseBDTMinor(item.Amount)
+	if err != nil {
+		return ProviderValidation{}, false, err
+	}
+	base := ProviderValidation{
+		ValID: item.ValID, TranID: item.TranID, BankTransactionID: item.BankTranID,
+		AmountMinor: amount, Currency: currency, Status: item.Status, RiskLevel: item.RiskLevel,
+	}
+	switch item.Status {
+	case "PENDING":
+		return base, true, nil
+	case "FAILED":
+		return base, true, nil
+	case "VALID", "VALIDATED":
+		if item.ValID == "" {
+			return ProviderValidation{}, false, errors.New("SSLCOMMERZ successful query omitted validation ID")
+		}
+		validated, err := c.ValidateTransaction(ctx, item.ValID)
+		if err != nil {
+			return ProviderValidation{}, false, err
+		}
+		if validated.TranID != tranID || validated.AmountMinor != amount || validated.Currency != currency {
+			return ProviderValidation{}, false, errors.New("SSLCOMMERZ validation does not match transaction query")
+		}
+		if item.BankTranID != "" && validated.BankTransactionID != "" && item.BankTranID != validated.BankTransactionID {
+			return ProviderValidation{}, false, errors.New("SSLCOMMERZ bank transaction ID mismatch")
+		}
+		if validated.BankTransactionID == "" {
+			validated.BankTransactionID = item.BankTranID
+		}
+		return validated, true, nil
+	default:
+		return ProviderValidation{}, false, fmt.Errorf("SSLCOMMERZ transaction query returned unsupported status %q", item.Status)
+	}
 }
