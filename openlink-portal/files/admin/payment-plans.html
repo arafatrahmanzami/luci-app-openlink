@@ -163,9 +163,9 @@
         });
         card.appendChild(check);
       }
-      if (order.provider==='sslcommerz' && order.status==='verified' && !['processing','initiating','unknown','refunded'].includes(order.refund_status||'')) {
+      if (order.provider==='sslcommerz' && order.status==='verified' && !['processing','cancelled','refunded'].includes(order.refund_status||'')) {
         const reason=el('input'); reason.type='text'; reason.maxLength=255; reason.placeholder='Full refund reason (required)'; reason.setAttribute('aria-label','Full refund reason for order '+order.id);
-        const refund=el('button','Request full refund'); refund.type='button'; refund.className='danger';
+        const refund=el('button',['initiating','unknown','failed'].includes(order.refund_status||'')?'Retry full refund':'Request full refund'); refund.type='button'; refund.className='danger';
         refund.addEventListener('click',async()=>{
           const remarks=reason.value.trim();
           if (!remarks) { setOrdersStatus('Enter a reason before requesting the refund.',true); reason.focus(); return; }
