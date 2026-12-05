@@ -42,7 +42,9 @@ func testServer(t *testing.T) (*Server, *Store, []byte, *fakeProvider) {
 	}}
 	cfg := Config{
 		ListenAddr: "127.0.0.1:0", PublicURL: "https://pay.example.test",
-		SiteKeys: map[string][]byte{"site-a": key}, Provider: provider,
+		SiteKeys: map[string][]byte{"site-a": key},
+		SiteReturnURLs: map[string]string{"site-a": "http://192.168.254.1/payment/return"},
+		Provider: provider,
 	}
 	srv, err := NewServer(cfg, store)
 	if err != nil {
@@ -172,6 +174,14 @@ func TestIPNUsesProviderValidationAndIsIdempotent(t *testing.T) {
 	if updated.Status != "verified" {
 		t.Fatalf("status=%q want verified", updated.Status)
 	}
+	if updated.EventID == "" {
+		t.Fatal("verified provider event ID was not persisted")
+	}
+	eventID := updated.EventID
+	again, err := store.GetOrder("site-a", order.ID)
+	if err != nil || again.EventID != eventID {
+		t.Fatalf("provider event ID changed on duplicate IPN: %#v, %v", again, err)
+	}
 }
 
 func TestIPNRejectsMismatchAndProviderOutage(t *testing.T) {
@@ -281,6 +291,60 @@ func TestAmountFormattingAndProviderGatewayURLValidation(t *testing.T) {
 	} {
 		if validGatewayURL(bad, "sandbox.sslcommerz.com") {
 			t.Fatalf("unsafe gateway URL accepted: %s", bad)
+		}
+	}
+}
+
+func TestReturnRedirectsToTheConfiguredPortalAndNeverSetsPaymentState(t *testing.T) {
+	srv, store, key, _ := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	var response SiteOrderResponse
+	if err := json.Unmarshal(create.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.TrimPrefix(response.CheckoutURL, "https://pay.example.test/checkout/")
+	req := httptest.NewRequest(http.MethodGet, "/return/"+token, nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("return status=%d want 303", rec.Code)
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.Scheme != "http" || location.Host != "192.168.254.1" ||
+		location.Path != "/payment/return" || location.Query().Get("order_id") != response.OrderID {
+		t.Fatalf("unexpected return destination: %s", location)
+	}
+	order, err := store.GetOrder("site-a", response.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Status != "pending" {
+		t.Fatalf("browser return changed payment state to %q", order.Status)
+	}
+}
+
+func TestParseSiteReturnURLsRejectsOpenRedirectsAndAmbiguousURLs(t *testing.T) {
+	valid, err := parseSiteReturnURLs("site-a=http://192.168.254.1/payment/return")
+	if err != nil || valid["site-a"] == "" {
+		t.Fatalf("valid site URL rejected: %#v %v", valid, err)
+	}
+	for _, raw := range []string{
+		"site-a=javascript:alert(1)",
+		"site-a=https://user@example.com/return",
+		"site-a=https://example.com/return?next=https://evil.example",
+		"site-a=https://example.com/return#fragment",
+		"site-a=https://example.com/return,site-a=https://example.org/return",
+	} {
+		if _, err := parseSiteReturnURLs(raw); err == nil {
+			t.Fatalf("unsafe return URL accepted: %q", raw)
 		}
 	}
 }
