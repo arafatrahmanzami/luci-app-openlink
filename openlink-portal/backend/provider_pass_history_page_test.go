@@ -21,7 +21,7 @@ func TestProviderPassHistoryAdminPageIsPackagedAndUsesSafeRendering(t *testing.T
 		"/admin/provider-pass/history/export",
 		"credentials: \"same-origin\"",
 		"textContent",
-		"legacy version-1 records remain an unverified prefix",
+		"unverified legacy prefix",
 	} {
 		if !strings.Contains(page, required) {
 			t.Errorf("Provider Pass admin page is missing %q", required)
