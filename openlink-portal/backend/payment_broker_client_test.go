@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,13 +39,11 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		body := make([]byte, r.ContentLength)
-		if len(body) > 0 {
-			if _, err := r.Body.Read(body); err != nil && len(body) > 0 {
-				t.Errorf("read signed body: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read signed body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
 		bodyHash := sha256.Sum256(body)
 		canonical := strings.Join([]string{timestamp, nonce, r.Method, r.URL.EscapedPath(), hex.EncodeToString(bodyHash[:])}, "\n")
