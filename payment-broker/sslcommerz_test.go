@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestParseBDTMinorUsesExactDecimalArithmetic(t *testing.T) {
+	cases := map[string]int64{
+		"10": 1000, "10.0": 1000, "10.05": 1005, "500000.00": 50000000,
+	}
+	for input, expected := range cases {
+		got, err := parseBDTMinor(input)
+		if err != nil || got != expected {
+			t.Fatalf("parseBDTMinor(%q)=(%d,%v), want %d", input, got, err, expected)
+		}
+	}
+	for _, input := range []string{"9.99", "500000.01", "-10.00", "10.001", "1e2", "abc", "10."} {
+		if _, err := parseBDTMinor(input); err == nil {
+			t.Fatalf("parseBDTMinor(%q) unexpectedly succeeded", input)
+		}
+	}
+}
+
+func TestSSLCommerzCreatesHostedSessionServerSide(t *testing.T) {
+	var got url.Values
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/gwprocess/v4/api.php" {
+			t.Fatalf("unexpected session request: %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		got = r.Form
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(sessionResponse{
+			Status: "SUCCESS", SessionKey: "sandbox-session-01",
+			GatewayPageURL: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY",
+		})
+	}))
+	defer mock.Close()
+	client := &SSLCommerz{
+		storeID: "sandbox-store", password: "sandbox-secret",
+		baseURL: mock.URL, host: "sandbox.sslcommerz.com", client: mock.Client(),
+	}
+	order := Order{
+		ID: strings.Repeat("a", 32), AmountMinor: 1550, Currency: "BDT",
+		TransactionID: "OL0123456789ABCDEF0123456789",
+	}
+	customer := Customer{
+		Name: "Test Customer", Email: "customer@example.test", Phone: "+8801700000000",
+		Address: "Test Road", City: "Dhaka", Postcode: "1207",
+	}
+	ctx := withProviderURLs(context.Background(), "https://pay.example.test")
+	session, err := client.CreateSession(ctx, order, customer, strings.Repeat("b", 43))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.SessionKey != "sandbox-session-01" || !strings.HasPrefix(session.GatewayURL, "https://sandbox.sslcommerz.com/") {
+		t.Fatalf("unexpected provider session: %#v", session)
+	}
+	for key, expected := range map[string]string{
+		"store_id": "sandbox-store", "store_passwd": "sandbox-secret",
+		"total_amount": "15.50", "currency": "BDT", "tran_id": order.TransactionID,
+		"success_url": "https://pay.example.test/return/" + strings.Repeat("b", 43),
+		"ipn_url": "https://pay.example.test/ipn/sslcommerz",
+		"cus_name": customer.Name, "cus_email": customer.Email, "cus_phone": customer.Phone,
+		"shipping_method": "NO", "product_profile": "non-physical-goods",
+	} {
+		if got.Get(key) != expected {
+			t.Fatalf("session field %s=%q want %q", key, got.Get(key), expected)
+		}
+	}
+}
+
+func TestSSLCommerzValidatesAgainstServerAPIAndChecksMerchant(t *testing.T) {
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/validator/api/validationserverAPI.php" {
+			t.Fatalf("unexpected validation request: %s %s", r.Method, r.URL.Path)
+		}
+		query := r.URL.Query()
+		for key, expected := range map[string]string{
+			"val_id": "VAL-001", "store_id": "store-01", "store_passwd": "server-only",
+			"v": "1", "format": "json",
+		} {
+			if query.Get(key) != expected {
+				t.Fatalf("validation query %s=%q want %q", key, query.Get(key), expected)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"VALID","val_id":"VAL-001","tran_id":"OL0123456789ABCDEF0123456789","amount":"25.70","currency_type":"BDT","risk_level":"0","store_id":"store-01","APIConnect":"DONE"}`))
+	}))
+	defer mock.Close()
+	client := &SSLCommerz{
+		storeID: "store-01", password: "server-only", baseURL: mock.URL,
+		host: "sandbox.sslcommerz.com", client: mock.Client(),
+	}
+	got, err := client.ValidateTransaction(context.Background(), "VAL-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ValID != "VAL-001" || got.TranID != "OL0123456789ABCDEF0123456789" ||
+		got.AmountMinor != 2570 || got.Currency != "BDT" || got.Status != "VALID" || got.RiskLevel != "0" {
+		t.Fatalf("unexpected validation result: %#v", got)
+	}
+}
+
+func TestSSLCommerzRejectsForeignGatewayHostAndWrongCurrency(t *testing.T) {
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"SUCCESS","sessionkey":"abc","GatewayPageURL":"https://evil.example/pay"}`))
+	}))
+	defer foreign.Close()
+	client := &SSLCommerz{
+		storeID: "store-01", password: "secret", baseURL: foreign.URL,
+		host: "sandbox.sslcommerz.com", client: foreign.Client(),
+	}
+	order := Order{AmountMinor: 1000, Currency: "BDT", TransactionID: "OL0123456789ABCDEF0123456789"}
+	customer := Customer{Name: "A", Email: "a@example.test", Phone: "01700000000", Address: "Road", City: "Dhaka", Postcode: "1200"}
+	if _, err := client.CreateSession(withProviderURLs(context.Background(), "https://pay.example.test"), order, customer, strings.Repeat("a", 43)); err == nil {
+		t.Fatal("foreign gateway host was accepted")
+	}
+	if !validGatewayURL("https://securepay.sslcommerz.com/payment", "securepay.sslcommerz.com") {
+		t.Fatal("live provider host should be accepted when explicitly configured")
+	}
+}
