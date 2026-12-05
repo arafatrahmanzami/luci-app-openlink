@@ -505,7 +505,8 @@ func applyPaymentNotification(notification PaymentNotification, now time.Time) (
 		if (order.Status != "verified" && !(notification.Status == "reversed" && order.Status == "refunded")) ||
 			order.ProviderTransactionID == "" || order.ProviderTransactionID != notification.TransactionID {
 			return PaymentOrder{}, rejectPaymentNotification("refund or reversal must reference the verified original transaction")
-		}		if notification.Status == "refunded" {
+		}
+		if notification.Status == "refunded" {
 			order.RefundStatus = "refunded"
 			order.RefundAmountMinor = order.AmountMinor
 		}
