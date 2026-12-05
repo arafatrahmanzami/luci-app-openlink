@@ -312,8 +312,14 @@ func (s *Store) MarkInitiationUnknown(id string) error {
 }
 
 func (s *Store) ApplyValidation(v ProviderValidation) error {
-	if v.TranID == "" || v.ValID == "" || v.AmountMinor < minAmountMinor || v.Currency != "BDT" {
+	if v.TranID == "" || v.AmountMinor < minAmountMinor || v.AmountMinor > maxAmountMinor || v.Currency != "BDT" {
 		return errors.New("invalid provider validation result")
+	}
+	if (v.Status == "VALID" || v.Status == "VALIDATED") && v.ValID == "" {
+		return errors.New("successful provider validation is missing its validation ID")
+	}
+	if v.BankTransactionID != "" && (len(v.BankTransactionID) > 80 || !isToken(v.BankTransactionID)) {
+		return errors.New("invalid provider bank transaction ID")
 	}
 	return s.mutateByTransaction(v.TranID, func(order *Order) error {
 		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
@@ -336,6 +342,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 				return errors.New("order is not eligible for successful validation")
 			}
 			order.ValidationID = v.ValID
+			order.BankTransactionID = v.BankTransactionID
 			order.RiskLevel = v.RiskLevel
 			if v.RiskLevel == "1" {
 				order.Status = "risk_review"
@@ -348,6 +355,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 				return errors.New("order is not eligible for failed validation")
 			}
 			order.ValidationID = v.ValID
+			order.BankTransactionID = v.BankTransactionID
 			order.Status = "failed"
 		case "CANCELLED":
 			if order.Status != "pending" && order.Status != "initiating" &&
@@ -355,6 +363,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 				return errors.New("order is not eligible for cancelled validation")
 			}
 			order.ValidationID = v.ValID
+			order.BankTransactionID = v.BankTransactionID
 			order.Status = "cancelled"
 		default:
 			return fmt.Errorf("unsupported provider status %q", v.Status)
