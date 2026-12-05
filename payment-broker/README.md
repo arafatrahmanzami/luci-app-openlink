@@ -39,7 +39,7 @@ All values are environment variables. Do not commit a real .env file or merchant
     SSLCOMMERZ_STORE_PASSWORD=your-sandbox-store-password
 
     OPENLINK_SITE_KEYS=mir3-lab=REPLACE_WITH_64_OR_MORE_HEX_CHARACTERS
-    OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1/payment/return
+    OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1:7891/payment/return
 
 Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates the router; it is not a payment-provider credential.
 
@@ -68,7 +68,7 @@ Headers:
 - X-OpenLink-Nonce: random URL-safe nonce, 24–96 characters.
 - X-OpenLink-Signature: lowercase hex HMAC-SHA256 digest.
 
-The site return URL is an operator-configured portal URL. Example for the MIR3 voucher network: `mir3-lab=http://192.168.254.1/payment/return`. The browser redirect is only a navigation aid; it never proves payment. The router independently checks the signed broker order status.
+The site return URL is an operator-configured portal URL. Example for the MIR3 voucher network: `mir3-lab=http://192.168.254.1:7891/payment/return`. The browser redirect is only a navigation aid; it never proves payment. The router independently checks the signed broker order status.
 
 Endpoints:
 
@@ -76,10 +76,10 @@ Endpoints:
 - GET /v1/sites/{site}/orders/{order-id}: return site-scoped broker status, transaction ID and validation/risk details. It never accepts a payment status from the router.
 - GET /healthz: liveness only; it does not disclose merchant or order data.
 - GET /checkout/{opaque-token} and POST /checkout/{opaque-token}/start: customer checkout.
-- POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.
+- POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`.
 - GET or POST /return/{opaque-token}: customer-facing return page; the redirect itself is never proof of payment.
 
-The router's client configuration is stored separately at `/etc/openlink/payment-broker.json` with mode `0600`; it contains only the broker HTTPS origin, site ID and site-specific HMAC key. It does not contain SSLCOMMERZ credentials. Use the same site ID/key pair in `OPENLINK_SITE_KEYS` on the broker. The portal plan catalogue is managed through the authenticated `/admin/payments/plans` GET/POST API. It is stored at `/data/payment_plans.json` (mode `0600`).
+The broker's SSLCOMMERZ IPN URL must be entered in the merchant portal and point to the public HTTPS broker endpoint (`https://pay.example.com/ipn/sslcommerz`); the router itself is not an IPN listener. For live refunds, SSLCOMMERZ requires the broker's public IP to be registered in the merchant account. Sandbox and production must use their respective credentials and endpoints.\n\nThe router's client configuration is stored separately at `/etc/openlink/payment-broker.json` with mode `0600`; it contains only the broker HTTPS origin, site ID and site-specific HMAC key. It does not contain SSLCOMMERZ credentials. Use the same site ID/key pair in `OPENLINK_SITE_KEYS` on the broker. The portal plan catalogue is managed through the authenticated `/admin/payments/plans` GET/POST API. It is stored at `/data/payment_plans.json` (mode `0600`).
 
 ## Router setup (operator-managed)
 
@@ -100,7 +100,7 @@ The example creates a BDT 50.00 plan for a 60-minute voucher. A zero data or rat
 - pending, initiating, awaiting_payment, initiation_unknown: do not issue a voucher.
 - verified: provider validation matched the stored order and risk level was not flagged; eligible for router-side fulfillment.
 - risk_review: do not issue automatically; manual merchant review is required.
-- failed or cancelled: no voucher.
+- failed or cancelled: no voucher.\n- refund processing or an ambiguous/cancelled refund query: existing voucher access remains; an operator must recheck status. Only provider `refunded` transitions to refund fulfillment and voucher revocation.
 - Provider validation outage or mismatched data: IPN returns an error; retry after reconciliation. Never treat an API timeout as payment success or failure.
 
 ## Test
