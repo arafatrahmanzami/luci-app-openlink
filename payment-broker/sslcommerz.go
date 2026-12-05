@@ -399,3 +399,113 @@ func (c *SSLCommerz) QueryTransaction(ctx context.Context, tranID string) (Provi
 		return ProviderValidation{}, false, fmt.Errorf("SSLCOMMERZ transaction query returned unsupported status %q", item.Status)
 	}
 }
+
+type RefundStartResult struct {
+	Status string
+	RefundRefID string
+	BankTransactionID string
+}
+
+type RefundStatusResult struct {
+	Status string
+	RefundRefID string
+	TransactionID string
+	BankTransactionID string
+}
+
+type refundStartResponse struct {
+	APIConnect string `json:"APIConnect"`
+	BankTranID string `json:"bank_tran_id"`
+	TranID string `json:"trans_id"`
+	RefundRefID string `json:"refund_ref_id"`
+	Status string `json:"status"`
+	ErrorReason string `json:"errorReason"`
+}
+
+type refundStatusResponse struct {
+	APIConnect string `json:"APIConnect"`
+	BankTranID string `json:"bank_tran_id"`
+	TranID string `json:"tran_id"`
+	RefundRefID string `json:"refund_ref_id"`
+	Status string `json:"status"`
+	ErrorReason string `json:"errorReason"`
+}
+
+func (c *SSLCommerz) StartRefund(ctx context.Context, order Order, refundTransID string, amountMinor int64, remarks string) (RefundStartResult, error) {
+	if order.Status != "verified" || order.BankTransactionID == "" ||
+		!isToken(refundTransID) || len(refundTransID) > 30 ||
+		amountMinor != order.AmountMinor || strings.TrimSpace(remarks) == "" || len(remarks) > 255 {
+		return RefundStartResult{}, errors.New("invalid or non-full refund request")
+	}
+	query := url.Values{}
+	query.Set("bank_tran_id", order.BankTransactionID)
+	query.Set("refund_trans_id", refundTransID)
+	query.Set("refund_amount", amountString(amountMinor))
+	query.Set("refund_remarks", strings.TrimSpace(remarks))
+	query.Set("refe_id", order.ID)
+	query.Set("store_id", c.storeID)
+	query.Set("store_passwd", c.password)
+	query.Set("v", "1")
+	query.Set("format", "json")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/validator/api/merchantTransIDvalidationAPI.php?"+query.Encode(), nil)
+	if err != nil { return RefundStartResult{}, err }
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil { return RefundStartResult{}, fmt.Errorf("initiate SSLCOMMERZ refund: %w", err) }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return RefundStartResult{}, fmt.Errorf("SSLCOMMERZ refund initiation returned HTTP %d", resp.StatusCode)
+	}
+	var result refundStartResponse
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 32*1024))
+	if err := decoder.Decode(&result); err != nil { return RefundStartResult{}, fmt.Errorf("decode SSLCOMMERZ refund response: %w", err) }
+	if result.APIConnect != "DONE" { return RefundStartResult{}, errors.New("SSLCOMMERZ refund API did not authenticate the merchant") }
+	if result.BankTranID != "" && result.BankTranID != order.BankTransactionID {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund bank transaction ID mismatch")
+	}
+	switch result.Status {
+	case "success", "processing":
+		if result.RefundRefID == "" || len(result.RefundRefID) > 50 || !isToken(result.RefundRefID) {
+			return RefundStartResult{}, errors.New("SSLCOMMERZ refund initiation omitted a valid refund reference")
+		}
+		return RefundStartResult{Status: result.Status, RefundRefID: result.RefundRefID, BankTransactionID: order.BankTransactionID}, nil
+	case "failed":
+		return RefundStartResult{Status: "failed", BankTransactionID: order.BankTransactionID}, nil
+	default:
+		return RefundStartResult{}, fmt.Errorf("SSLCOMMERZ returned unsupported refund initiation status %q", result.Status)
+	}
+}
+
+func (c *SSLCommerz) QueryRefund(ctx context.Context, refundRefID string) (RefundStatusResult, error) {
+	if refundRefID == "" || len(refundRefID) > 50 || !isToken(refundRefID) {
+		return RefundStatusResult{}, errors.New("invalid SSLCOMMERZ refund reference ID")
+	}
+	query := url.Values{}
+	query.Set("refund_ref_id", refundRefID)
+	query.Set("store_id", c.storeID)
+	query.Set("store_passwd", c.password)
+	query.Set("v", "1")
+	query.Set("format", "json")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/validator/api/merchantTransIDvalidationAPI.php?"+query.Encode(), nil)
+	if err != nil { return RefundStatusResult{}, err }
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil { return RefundStatusResult{}, fmt.Errorf("query SSLCOMMERZ refund status: %w", err) }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return RefundStatusResult{}, fmt.Errorf("SSLCOMMERZ refund status returned HTTP %d", resp.StatusCode)
+	}
+	var result refundStatusResponse
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 32*1024))
+	if err := decoder.Decode(&result); err != nil { return RefundStatusResult{}, fmt.Errorf("decode SSLCOMMERZ refund status: %w", err) }
+	if result.APIConnect != "DONE" { return RefundStatusResult{}, errors.New("SSLCOMMERZ refund query did not authenticate the merchant") }
+	if result.RefundRefID != refundRefID || result.TranID == "" || result.BankTranID == "" {
+		return RefundStatusResult{}, errors.New("SSLCOMMERZ refund query reference data is incomplete or mismatched")
+	}
+	if result.Status != "refunded" && result.Status != "processing" && result.Status != "cancelled" {
+		return RefundStatusResult{}, fmt.Errorf("SSLCOMMERZ returned unsupported refund status %q", result.Status)
+	}
+	return RefundStatusResult{Status: result.Status, RefundRefID: result.RefundRefID, TransactionID: result.TranID, BankTransactionID: result.BankTranID}, nil
+}
