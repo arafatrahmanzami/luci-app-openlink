@@ -733,7 +733,7 @@ func TestPaymentOrderRefundLedgerCompletesOnlyAfterRefundedPaymentState(t *testi
 	if _, err := updatePaymentOrderRefundStatus(order.ID, "processing", order.AmountMinor); err != nil {
 		t.Fatal(err)
 	}
-	refunded := PaymentNotification{Provider: "sslcommerz", EventID: "payment-event-refunded-02", OrderID: order.ID, TransactionID: order.ProviderTransactionID, AmountMinor: order.AmountMinor, Currency: "BDT", Status: "refunded"}
+	refunded := PaymentNotification{Provider: "sslcommerz", EventID: "payment-event-refunded-02", OrderID: order.ID, TransactionID: verified.TransactionID, AmountMinor: order.AmountMinor, Currency: "BDT", Status: "refunded"}
 	updated, err := applyPaymentNotification(refunded, now.Add(2*time.Second))
 	if err != nil {
 		t.Fatal(err)
