@@ -139,7 +139,7 @@ func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 			return 1
 		}(),
 		PaymentOrderID: v.PaymentOrderID,
-		Used: v.IsUsed, DataUsedBytes: v.DataUsedBytes,
+		Used:           v.IsUsed, DataUsedBytes: v.DataUsedBytes,
 		DeviceCount: len(v.DeviceHashes),
 	}
 }

@@ -19,6 +19,7 @@ import (
 
 const paymentOrderCurrency = "BDT"
 const maxPaymentOrders = 5000
+
 // Amounts are integer paisa. Bound conversion to the existing float64 voucher
 // price representation to integers that float64 can represent exactly.
 const maxPaymentAmountMinor int64 = 1<<53 - 1
@@ -56,7 +57,7 @@ func normalizePaymentVoucherSpec(spec PaymentVoucherSpec) (PaymentVoucherSpec, e
 		return PaymentVoucherSpec{}, err
 	}
 	if err := validateVoucherSpeedLimits(Voucher{
-		UploadLimit: spec.UploadLimitKbit,
+		UploadLimit:   spec.UploadLimitKbit,
 		DownloadLimit: spec.DownloadLimitKbit,
 	}); err != nil {
 		return PaymentVoucherSpec{}, err
@@ -128,6 +129,7 @@ type PaymentProviderAdapter interface {
 }
 
 var paymentOrdersMu sync.Mutex
+
 // Serializes verified-order fulfilment and refund/reversal revocation,
 // independently from the payment-order and voucher database locks.
 var paymentFulfillmentMu sync.Mutex
@@ -592,7 +594,6 @@ func paymentWebhookHandlerWithDeps(
 	}
 	_ = json.NewEncoder(w).Encode(response)
 }
-
 
 func processPaymentNotificationWithDeps(
 	notification PaymentNotification,
