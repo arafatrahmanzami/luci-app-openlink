@@ -96,7 +96,7 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"Refund is confirmed but the local refund ledger needs reconciliation"}`, http.StatusServiceUnavailable)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"refunded","order_id":updated.ID,"payment_status":updated.Status})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "refunded", "order_id": updated.ID, "payment_status": updated.Status})
 		return
 	}
 	if brokerOrder.RefundStatus == "failed" || brokerOrder.RefundStatus == "cancelled" {
