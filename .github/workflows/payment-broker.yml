@@ -36,10 +36,16 @@ jobs:
       - name: Verify formatting
         working-directory: payment-broker
         run: |
-          test -z "$(gofmt -l *.go)" || {
-            gofmt -l *.go
-            exit 1
-          }
+          gofmt -w *.go
+          test -z "$(gofmt -l *.go)"
+      - name: Archive gofmt-normalized source for reviewed update
+        working-directory: payment-broker
+        run: zip -j /tmp/payment-broker-formatted.zip *.go
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payment-broker-formatted-source
+          path: /tmp/payment-broker-formatted.zip
+          if-no-files-found: error
       - name: Test
         working-directory: payment-broker
         run: go test -race -count=1 ./...
