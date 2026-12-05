@@ -234,8 +234,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		return order, Voucher{}, "unavailable", err
 	}
 	if providerOrder.RefundStatus != "" && providerOrder.RefundStatus != "refunded" {
-		if _, refundErr := updatePaymentOrderRefundStatus(order.ID, providerOrder.RefundStatus, providerOrder.RefundAmountMinor); refundErr != nil {
-			return order, Voucher{}, "unavailable", refundErr
+		order, err = updatePaymentOrderRefundStatus(order.ID, providerOrder.RefundStatus, providerOrder.RefundAmountMinor)
+		if err != nil {
+			return order, Voucher{}, "unavailable", err
 		}
 	}
 	switch providerOrder.Status {
@@ -375,7 +376,12 @@ func paymentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Payment status is temporarily unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
-	response := map[string]interface{}{"order_id": order.ID, "status": status}
+	response := map[string]interface{}{
+		"order_id": order.ID,
+		"status": status,
+		"refund_status": order.RefundStatus,
+		"refund_amount_minor": order.RefundAmountMinor,
+	}
 	if voucher.Code != "" {
 		response["voucher_code"] = voucher.Code
 	}
