@@ -739,7 +739,9 @@ func TestPaymentOrderRefundLedgerCompletesOnlyAfterRefundedPaymentState(t *testi
 		t.Fatal(err)
 	}
 	completed, err := updatePaymentOrderRefundStatus(order.ID, "refunded", order.AmountMinor)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if updated.Status != "refunded" || completed.Status != "refunded" || completed.RefundStatus != "refunded" {
 		t.Fatalf("refund completion was not persisted: updated=%#v completed=%#v", updated, completed)
 	}
