@@ -224,6 +224,9 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 		if order.RefundStatus == "refunded" && order.Status != "refunded" {
 			return nil, fmt.Errorf("payment order %d has a refund state without a refunded payment state", i)
 		}
+		if order.Status == "refunded" && order.RefundStatus != "refunded" {
+			return nil, fmt.Errorf("payment order %d has a refunded payment without a completed refund state", i)
+	}
 
 		if order.VoucherSpec != nil {
 			normalized, specErr := normalizePaymentVoucherSpec(*order.VoucherSpec)
