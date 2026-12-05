@@ -210,6 +210,11 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 	}
 	if order.Status == "refunded" || order.Status == "reversed" {
 		updated, retryErr := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
+		if order.Status == "refunded" {
+			if _, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", order.AmountMinor); refundErr != nil && retryErr == nil {
+				retryErr = refundErr
+			}
+		}
 		return updated, Voucher{}, order.Status, retryErr
 	}
 	client, err := loadPaymentBrokerClient()
@@ -228,8 +233,16 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		return order, Voucher{}, "unavailable", err
 	}
+	if providerOrder.RefundStatus != "" && providerOrder.RefundStatus != "refunded" {
+		if _, refundErr := updatePaymentOrderRefundStatus(order.ID, providerOrder.RefundStatus, providerOrder.RefundAmountMinor); refundErr != nil {
+			return order, Voucher{}, "unavailable", refundErr
+		}
+	}
 	switch providerOrder.Status {
 	case "verified", "failed", "cancelled", "refunded", "reversed":
+		if providerOrder.Status == "refunded" && (providerOrder.RefundStatus != "refunded" || providerOrder.RefundAmountMinor != order.AmountMinor) {
+			return order, Voucher{}, "unavailable", errors.New("provider refund state or amount does not match the payment order")
+		}
 		if !validPaymentToken(providerOrder.EventID, 16, 128) {
 			return order, Voucher{}, "unavailable", errors.New("provider event ID is missing from a final broker status")
 		}
@@ -241,6 +254,11 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 			Currency: providerOrder.Currency, Status: status,
 		}
 		updated, processErr := processPaymentNotificationWithDeps(notification, time.Now(), newNftRuntime(), deauthenticateVoucherSession)
+		if status == "refunded" && updated.Status == "refunded" {
+			if _, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", providerOrder.RefundAmountMinor); refundErr != nil && processErr == nil {
+				processErr = refundErr
+			}
+		}
 		if processErr != nil { return updated, Voucher{}, status, processErr }
 		if status == "verified" {
 			voucher, found, findErr := findVoucherForPaymentOrder(updated)
