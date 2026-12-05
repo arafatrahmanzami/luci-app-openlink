@@ -299,6 +299,7 @@ func localVerifiedPaymentVoucher(order PaymentOrder) (PaymentOrder, Voucher, str
 	}
 	return updated, voucher, "verified", nil
 }
+
 var paymentReturnTemplate = template.Must(template.New("payment-return").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Payment result</title>{{if .Refresh}}<meta http-equiv="refresh" content="5;url={{.RefreshURL}}">{{end}}
@@ -377,9 +378,9 @@ func paymentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := map[string]interface{}{
-		"order_id": order.ID,
-		"status": status,
-		"refund_status": order.RefundStatus,
+		"order_id":            order.ID,
+		"status":              status,
+		"refund_status":       order.RefundStatus,
 		"refund_amount_minor": order.RefundAmountMinor,
 	}
 	if voucher.Code != "" {
