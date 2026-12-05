@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const paymentBrokerConfigPath = "/etc/openlink/payment-broker.json"
+var paymentBrokerConfigPath = "/etc/openlink/payment-broker.json"
 
 type paymentBrokerConfig struct {
 	URL        string `json:"url"`
