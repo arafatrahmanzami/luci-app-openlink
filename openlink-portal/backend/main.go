@@ -111,7 +111,10 @@ func main() {
 	}
 
 	if err := initializeVoucherQuotaRuntime(); err != nil {
-		log.Printf("OpenLink nft quota initialization failed: %v", err)
+		setVoucherQuotaRecoveryError(err)
+		log.Printf("OpenLink nft quota initialization failed; limited voucher authorization will remain blocked until recovery succeeds: %v", err)
+	} else {
+		setVoucherQuotaRecoveryError(nil)
 	}
 	if err := initializeAccessQuotaRuntime(); err != nil {
 		log.Printf("OpenLink Trial/Provider Pass quota initialization failed: %v", err)
@@ -761,6 +764,9 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Install quota enforcement before granting Internet access.
 		if voucher.DataLimit > 0 {
+			if recoveryErr := voucherQuotaRecoveryError(); recoveryErr != nil {
+				return fmt.Errorf("voucher quota runtime has not completed safe startup recovery: %w", recoveryErr)
+			}
 			rollback, mapErr := prepareVoucherQuotaMapping(
 				voucher, deviceHash, clientIP,
 			)

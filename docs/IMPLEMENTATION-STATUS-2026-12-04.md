@@ -1,4 +1,28 @@
-# OpenLink implementation status — 2026-12-04
+# OpenLink implementation status — 2026-12-05
+
+## Current candidate checkpoint
+
+- Verified baseline head: `f7f57dac7737a8886ae000363f713898110ea50c`.
+- Source validation run `47479423140` and X-WRT 26.10 APK build run `47479423192` passed for that baseline.
+- Artifact `15915743007` contains backend r37, LuCI r43 and meta r20; APK 3.0.2-r5 compatibility, metadata/dependency, MIPS32 soft-float ELF/bounds and payload checksum checks passed. It remains unsigned experimental output, not router-certified.
+- Startup voucher-quota session reconciliation is now implemented in source. Candidate revisions advance to backend r38, LuCI r44 and meta r21; these require fresh source validation and a matching APK build.
+- PR #1 remains open, draft and unmerged. `main` and the MIR3 router remain untouched.
+
+## Startup voucher-quota recovery follow-up — awaiting CI
+
+- Startup now reconciles active voucher sessions even when the nftables table and named lifetime-quota object survive.
+- Missing IP-to-quota map/set entries are restored only after resolving the exact OpenNDS session token and confirming authenticated state.
+- DHCP address changes are handled by mapping the new IP first, persisting the token-bound address, then removing the old quota-owned mapping.
+- Already-exhausted sessions remain mapped to their exhausted counter and are deauthenticated; bindings are finalized only after confirmed deauthentication.
+- Ambiguous lookup/deauthentication retains the durable binding and saved-IP map where possible; startup records a recovery error and new limited-voucher authorization is blocked until a backend restart retries recovery.
+- This does not implement daily/monthly limits, add polling, or provide a runtime exhaustion callback while the backend is already running.
+
+## Baseline CI evidence
+
+- Source validation run `47479423140`: passed.
+- X-WRT 26.10 package build run `47479423192`: passed.
+- Artifact `15915743007`: backend r37 / LuCI r43 / meta r20, unsigned experimental.
+- Current source follow-up: r38/r44/r21, awaiting validation/build.
 
 ## Candidate
 
