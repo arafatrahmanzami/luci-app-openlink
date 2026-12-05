@@ -50,6 +50,8 @@ type brokerOrderResponse struct {
 	Status        string    `json:"status"`
 	TransactionID string    `json:"transaction_id"`
 	EventID       string    `json:"event_id,omitempty"`
+	RefundStatus string     `json:"refund_status,omitempty"`
+	RefundAmountMinor int64 `json:"refund_amount_minor,omitempty"`
 	CheckoutURL   string    `json:"checkout_url,omitempty"`
 	ValidationID  string    `json:"validation_id,omitempty"`
 	RiskLevel     string    `json:"risk_level,omitempty"`
@@ -321,4 +323,29 @@ func adminPaymentBrokerConfigHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 	}
+}
+
+func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrder, remarks string) (brokerOrderResponse, error) {
+	if !validPaymentOrderID(order.ID) || order.Provider != "sslcommerz" || order.Status != "verified" {
+		return brokerOrderResponse{}, errors.New("only a verified SSLCOMMERZ order can be refunded")
+	}
+	body, err := json.Marshal(struct { Remarks string `json:"remarks"` }{Remarks: strings.TrimSpace(remarks)})
+	if err != nil { return brokerOrderResponse{}, err }
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID) + "/refund"
+	var response brokerOrderResponse
+	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
+		return brokerOrderResponse{}, err
+	}
+	if response.OrderID != order.ID || response.Plan != order.Plan || response.AmountMinor != order.AmountMinor ||
+		response.Currency != order.Currency || !validPaymentToken(response.TransactionID, 1, 128) ||
+		(response.RefundStatus != "processing" && response.RefundStatus != "refunded" && response.RefundStatus != "failed" && response.RefundStatus != "cancelled") {
+		return brokerOrderResponse{}, errors.New("payment broker refund response does not match the local order")
+	}
+	if response.RefundAmountMinor != order.AmountMinor {
+		return brokerOrderResponse{}, errors.New("payment broker returned a non-full refund amount")
+	}
+	if response.Status == "refunded" && !validPaymentToken(response.EventID, 16, 128) {
+		return brokerOrderResponse{}, errors.New("refunded broker order is missing its event ID")
+	}
+	return response, nil
 }
