@@ -203,7 +203,7 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return ProviderValidation{}, fmt.Errorf("query SSLCOMMERZ validation API: %w", err)
+		return ProviderValidation{}, errors.New("SSLCOMMERZ validation API request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -332,7 +332,7 @@ func (c *SSLCommerz) QueryTransaction(ctx context.Context, tranID string) (Provi
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return ProviderValidation{}, false, fmt.Errorf("query SSLCOMMERZ transaction API: %w", err)
+		return ProviderValidation{}, false, errors.New("SSLCOMMERZ transaction query request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -451,7 +451,7 @@ func (c *SSLCommerz) StartRefund(ctx context.Context, order Order, refundTransID
 	if err != nil { return RefundStartResult{}, err }
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
-	if err != nil { return RefundStartResult{}, fmt.Errorf("initiate SSLCOMMERZ refund: %w", err) }
+	if err != nil { return RefundStartResult{}, errors.New("SSLCOMMERZ refund initiation request failed") }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -463,6 +463,9 @@ func (c *SSLCommerz) StartRefund(ctx context.Context, order Order, refundTransID
 	if result.APIConnect != "DONE" { return RefundStartResult{}, errors.New("SSLCOMMERZ refund API did not authenticate the merchant") }
 	if result.BankTranID != "" && result.BankTranID != order.BankTransactionID {
 		return RefundStartResult{}, errors.New("SSLCOMMERZ refund bank transaction ID mismatch")
+	}
+	if result.TranID != "" && result.TranID != order.TransactionID {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund merchant transaction ID mismatch")
 	}
 	switch result.Status {
 	case "success", "processing":
@@ -491,7 +494,7 @@ func (c *SSLCommerz) QueryRefund(ctx context.Context, refundRefID string) (Refun
 	if err != nil { return RefundStatusResult{}, err }
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
-	if err != nil { return RefundStatusResult{}, fmt.Errorf("query SSLCOMMERZ refund status: %w", err) }
+	if err != nil { return RefundStatusResult{}, errors.New("SSLCOMMERZ refund status request failed") }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
