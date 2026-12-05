@@ -207,6 +207,8 @@ jobs:
             exit 1
           }
 
+          # Preserve this X-WRT 3.0.5-r4 reader for target-era package inspection.
+          cp "$apk_bin" "$RUNNER_TEMP/apk-xwrt-3.0.5-r4-reader"
           # Build the X-WRT-staged Go compiler used by openlink-portal.
           make package/feeds/packages/golang/host/compile V=s -j2
           go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
@@ -332,37 +334,50 @@ jobs:
             exit 1
           }
 
-          # The 3.0.5 X-WRT packager created these archives. Read and extract
-          # them with a separately built 3.0.2-r5 reader reconstructed from the
-          # exact APK package recipe and patch set in the reported firmware tree.
-          apk_bin="$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
-          test -x "$apk_bin" || {
-            echo "Firmware-matched APK 3.0.2-r5 compatibility reader is missing."
+          # Verify every package with the X-WRT APK 3.0.5-r4 reader, matching
+          # the reported MIR3 package-manager version. Keep the separately built
+          # 3.0.2-r5 reader as an additional backward-compatibility check.
+          current_apk="$RUNNER_TEMP/apk-xwrt-3.0.5-r4-reader"
+          compat_apk="$RUNNER_TEMP/apk-3.0.2-r5-firmware-reader"
+          test -x "$current_apk" || {
+            echo "X-WRT APK 3.0.5-r4 reader is missing."
             exit 1
           }
-          "$apk_bin" --version | grep -q '3\.0\.2'
+          test -x "$compat_apk" || {
+            echo "Additional APK 3.0.2-r5 compatibility reader is missing."
+            exit 1
+          }
+          "$current_apk" --version | grep -q '3\\.0\\.5'
+          "$compat_apk" --version | grep -q '3\\.0\\.2'
           for package in "${packages[@]}"; do
             package_name="$(basename "$package")"
             extract_dir="$RUNNER_TEMP/openlink-apk-check/${package_name%.apk}"
-            dump_file="$RUNNER_TEMP/${package_name}.adbdump-apk-3.0.2-r5.txt"
-            mkdir -p "$extract_dir"
+            compat_extract_dir="$RUNNER_TEMP/openlink-apk-check-3.0.2/${package_name%.apk}"
+            dump_file="$RUNNER_TEMP/${package_name}.adbdump-apk-3.0.5-r4.txt"
+            compat_dump_file="$RUNNER_TEMP/${package_name}.adbdump-apk-3.0.2-r5.txt"
+            mkdir -p "$extract_dir" "$compat_extract_dir"
 
-            "$apk_bin" adbdump "$package" > "$dump_file"
+            "$current_apk" adbdump "$package" > "$dump_file"
             test -s "$dump_file"
+            "$compat_apk" adbdump "$package" > "$compat_dump_file"
+            test -s "$compat_dump_file"
 
             # Public CI intentionally has no trusted release-signing key.
             # Permit the SDK's untrusted signature only for local payload
             # extraction; this is NOT signature verification or install approval.
-            "$apk_bin" --allow-untrusted extract --no-chown --destination "$extract_dir" "$package"
+            "$current_apk" --allow-untrusted extract --no-chown --destination "$extract_dir" "$package"
+            "$compat_apk" --allow-untrusted extract --no-chown --destination "$compat_extract_dir" "$package"
             test -n "$(find "$extract_dir" -mindepth 1 -print -quit)"
+            test -n "$(find "$compat_extract_dir" -mindepth 1 -print -quit)"
 
             cp "$package" "$output/packages/"
-            # Preserve raw control metadata and extracted payload inventory
-            # so reviewers can audit fields, installed paths, and file modes.
+            # The primary metadata and payload inventory use APK 3.0.5-r4.
+            # Keep the older-reader metadata separately for backward-compatibility review.
             cp "$dump_file" "$output/${package_name}.adbdump.txt"
+            cp "$compat_dump_file" "$output/${package_name}.adbdump-apk-3.0.2-r5.txt"
             (
               cd "$extract_dir"
-              find . -mindepth 1 -printf '%m %y %p -> %l\n' | LC_ALL=C sort
+              find . -mindepth 1 -printf '%m %y %p -> %l\\n' | LC_ALL=C sort
             ) > "$output/${package_name}.files-modes.txt"
             (
               cd "$extract_dir"
@@ -494,6 +509,7 @@ jobs:
           grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
 
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          cp "$RUNNER_TEMP/apk-host-version.txt" "$output/"
           cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
           {
             echo "Build: Experimental X-WRT 26.10 APK package build"
@@ -504,18 +520,20 @@ jobs:
             echo "Compiler: GCC 15.3.0"
             echo "Package manager: APK"
             echo "Host APK packager: X-WRT APK 3.0.5-r4 (OpenSSL)"
-            echo "Compatibility reader: APK 3.0.2-r5 rebuilt from X-WRT source 89f57d48f945579fd45566240113be04f9431467"
+            echo "Primary package reader: X-WRT APK 3.0.5-r4 (OpenSSL), matching the reported MIR3 package-manager version"
+            echo "Additional backward-compatibility reader: APK 3.0.2-r5 rebuilt from older X-WRT source 89f57d48f945579fd45566240113be04f9431467"
             echo "Package signing: disabled in public CI"
             echo "Backend ELF: readelf + MIPS soft-float + program/section bounds checks passed"
-            echo "Compatibility check: 3.0.2-r5 adbdump/extract; allow-untrusted used only for local inspection"
+            echo "Package inspection: APK 3.0.5-r4 adbdump/extract and APK 3.0.2-r5 backward-compatibility adbdump/extract; allow-untrusted used only for local inspection"
+            echo "Last supplied MIR3 inventory (2026-11-30): X-WRT SNAPSHOT r0-d4ebb18, kernel 6.18.55, mipsel_24kc, musl, apk-openssl 3.0.5-r4, openNDS 11.2.0-r1"
             echo "Candidate source commit: $GITHUB_SHA"
             echo "X-WRT packages feed commit: 8d42ff917a63640c9310083c504c94b58455b031"
             echo "Backend package revision: $backend_revision"
             echo "LuCI package revision: $luci_revision"
             echo "Meta-package revision: $meta_revision"
             echo "Version constraints: LuCI requires backend >=${backend_revision}; meta requires LuCI >=${luci_revision} and backend >=${backend_revision}"
-            echo "IMPORTANT: This SDK build is not certified against the maintainer's older r33269 firmware build."
-            echo "Do not install on a different firmware/package ABI without matching validation."
+            echo "IMPORTANT: This artifact is not installation approval. The supplied router inventory is dated 2026-11-30 and must be refreshed."
+            echo "Still required: current firmware/kernel/package inventory, trusted package-signing key checks, offline dependency/upgrade/rollback solver simulation, storage headroom and controlled MIR3 runtime acceptance."
             echo "This is an experimental package-build artifact, not a stable release."
           } > "$output/BUILD-INFO.txt"
 

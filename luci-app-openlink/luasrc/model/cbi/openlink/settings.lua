@@ -4,6 +4,7 @@ local json = require "luci.jsonc"
 local util = require "luci.util"
 local dispatcher = require "luci.dispatcher"
 local openlink_transaction = require "luci.openlink.transaction"
+local openlink_voucher_list = require "luci.openlink.voucher_list"
 
 -- Cache one voucher database snapshot for this LuCI request. The status panel,
 -- list, and optional edit summary all render during the same CBI page render;
@@ -1282,6 +1283,7 @@ o = s:taboption("vouchers_list", DummyValue, "_table", "")
 o.rawhtml = true
 o.cfgvalue = function()
     local vouchers = openlink_voucher_snapshot()
+    local voucher_rows = openlink_voucher_list.with_serials(vouchers)
     local vouchers_json = openlink_json_for_script(vouchers)
     local portal_ip = uci:get("openlink", "settings", "portal_ip") or "192.168.254.1"
     local portal_port = uci:get("openlink", "settings", "port") or "7891"
@@ -1718,7 +1720,8 @@ o.cfgvalue = function()
                  '<table class="table cbi-section-table" style="width:100%; border-collapse:collapse; text-align:left;">' ..
                  '<tr class="tr cbi-rowstyle-1">' ..
                  '<th class="th" style="padding:10px; width:30px;"><input type="checkbox" onclick="toggleAll(this)"/></th>' ..
-                 '<th class="th" style="padding:10px;">' .. translate("ID") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("No.") .. '</th>' ..
+                 '<th class="th" style="padding:10px;">' .. translate("Voucher ID") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Code") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Name") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Price (BDT)") .. '</th>' ..
@@ -1733,7 +1736,9 @@ o.cfgvalue = function()
     local html_parts = { html }
 
     if #vouchers > 0 then
-        for _, v in ipairs(vouchers) do
+        for _, row in ipairs(voucher_rows) do
+            local serial = row.serial
+            local v = row.voucher
             local dur = v.duration or 0
             local dur_str
             if dur >= 525600 then dur_str = string.format("%.1f years", dur/525600)
@@ -1794,6 +1799,7 @@ o.cfgvalue = function()
 
             html_parts[#html_parts + 1] = '<tr class="tr">' ..
                    '<td class="td" style="padding:10px;"><input type="checkbox" class="vchk" value="' .. voucher_id .. '"/></td>' ..
+                   '<td class="td" style="padding:10px;">' .. tostring(serial) .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. voucher_id .. '</td>' ..
                    '<td class="td" style="padding:10px; font-family:monospace;">' .. code_text .. '</td>' ..
                    '<td class="td" style="padding:10px;">' .. name_text .. '</td>' ..
@@ -1812,7 +1818,7 @@ o.cfgvalue = function()
         end
     else
         html_parts[#html_parts + 1] =
-            '<tr><td colspan="12" style="text-align:center; padding:20px;">' ..
+            '<tr><td colspan="13" style="text-align:center; padding:20px;">' ..
             translate("No vouchers found.") .. '</td></tr>'
     end
     html_parts[#html_parts + 1] = '</table></div></div>'

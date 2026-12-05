@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=47
+PKG_RELEASE:=48
 PKG_LICENSE:=GPL-3.0-only AND MIT
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
@@ -32,6 +32,7 @@ define Package/luci-app-openlink/install
 	$(INSTALL_DATA) ./luasrc/controller/openlink.lua $(1)/usr/lib/lua/luci/controller/openlink.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/openlink
 	$(INSTALL_DATA) ./luasrc/openlink/transaction.lua $(1)/usr/lib/lua/luci/openlink/transaction.lua
+	$(INSTALL_DATA) ./luasrc/openlink/voucher_list.lua $(1)/usr/lib/lua/luci/openlink/voucher_list.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/openlink
 	$(INSTALL_DATA) ./luasrc/view/openlink/confirm.htm $(1)/usr/lib/lua/luci/view/openlink/confirm.htm
 

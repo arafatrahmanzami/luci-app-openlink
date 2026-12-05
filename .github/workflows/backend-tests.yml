@@ -166,6 +166,9 @@ jobs:
       - name: Run LuCI UCI transaction tests
         run: lua5.1 luci-app-openlink/tests/transaction.lua
 
+      - name: Run voucher list serial regression tests
+        run: lua5.1 luci-app-openlink/tests/voucher-list-serial.lua
+
       - name: Validate tracked JSON files
         run: |
           python3 - <<'PY'
