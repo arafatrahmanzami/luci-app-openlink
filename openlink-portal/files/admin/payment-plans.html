@@ -32,6 +32,23 @@
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
   <div class="notice"><strong>Payment connection:</strong> this page manages the plan catalogue only. The hosted broker, HTTPS certificate and authorized SSLCOMMERZ merchant sandbox account must be configured separately. Do not enter merchant credentials here.</div>
+  <section class="plan" aria-labelledby="broker-title">
+    <h2 id="broker-title">Hosted payment broker connection</h2>
+    <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>
+    <div id="broker-state" class="status" role="status">Checking broker configuration…</div>
+    <form id="broker-form">
+      <div class="grid">
+        <div><label for="broker-url">Broker HTTPS origin</label><input id="broker-url" type="url" required placeholder="https://pay.example.com"></div>
+        <div><label for="broker-site">Site ID</label><input id="broker-site" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="mir3-lab"></div>
+        <div><label for="broker-key">Site key (hex; at least 64 characters)</label><input id="broker-key" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Generate or paste a new 32-byte-or-longer random key"></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="secondary" id="generate-key">Generate 32-byte site key</button>
+        <button type="submit">Save broker connection</button>
+      </div>
+    </form>
+    <p><small>Save the same site ID and site key in the broker server’s OPENLINK_SITE_KEYS and OPENLINK_SITE_RETURN_URLS settings. This page requires an active administrator session over HTTPS. Never send the key in chat or commit it to Git.</small></p>
+  </section>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
   <section id="plans" aria-label="Current payment plans"></section>
   <h2>Add a plan</h2>
@@ -60,6 +77,7 @@
   const plansRoot = document.getElementById('plans');
   let plans = [];
   const api = '/admin/payments/plans';
+  const brokerApi = '/admin/payments/broker-config';
   const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
   function setStatus(message, error=false) { status.textContent = message; status.style.color = error ? '#9d3434' : '#18794e'; }
   function moneyToPaisa(value) {
@@ -72,8 +90,8 @@
     return amount;
   }
   function paisaToMoney(value) { return (value / 100).toFixed(2); }
-  async function request(method, body) {
-    const response = await fetch(api, {method, credentials:'same-origin', headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+  async function request(method, body, endpoint=api) {
+    const response = await fetch(endpoint, {method, credentials:'same-origin', headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
     if (response.status === 401 || response.status === 403) throw new Error('Administrator session required. Sign in to the OpenLink admin panel and reopen this page.');
     if (!response.ok) throw new Error('Payment plan API returned HTTP ' + response.status + '.');
     return response.status === 204 ? null : response.json();
@@ -115,7 +133,40 @@
       event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
   });
+  async function loadBrokerConfig() {
+    const state=document.getElementById('broker-state');
+    try {
+      const cfg=await request('GET',null,brokerApi);
+      document.getElementById('broker-url').value=cfg.url||'';
+      document.getElementById('broker-site').value=cfg.site_id||'';
+      state.textContent=cfg.configured ? 'A broker connection is saved. The existing secret is hidden; enter a new key only when rotating it.' : 'No broker connection is configured yet.';
+      state.style.color=cfg.configured ? '#18794e' : '#9a6700';
+    } catch(error) { state.textContent=error.message; state.style.color='#9d3434'; }
+  }
+  document.getElementById('generate-key').addEventListener('click',()=>{
+    if (!window.crypto || !window.crypto.getRandomValues) { setStatus('Secure random generation is unavailable in this browser.',true); return; }
+    const bytes=new Uint8Array(32); window.crypto.getRandomValues(bytes);
+    document.getElementById('broker-key').value=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  });
+  document.getElementById('broker-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const url=document.getElementById('broker-url').value.trim();
+    const site=document.getElementById('broker-site').value.trim();
+    const key=document.getElementById('broker-key').value.trim();
+    try {
+      const parsed=new URL(url);
+      if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.search || parsed.hash || (parsed.pathname!=='' && parsed.pathname!=='/')) throw new Error('Broker URL must be an HTTPS origin without a path, query or credentials.');
+      if (!/^[A-Za-z0-9_.-]{2,64}$/.test(site)) throw new Error('Invalid site ID.');
+      if (!/^(?:[0-9a-fA-F]{2}){32,128}$/.test(key)) throw new Error('Site key must be 32 to 128 random bytes encoded as hex.');
+      await request('POST',{url:parsed.origin,site_id:site,site_key_hex:key},brokerApi);
+      document.getElementById('broker-key').value='';
+      document.getElementById('broker-state').textContent='Router broker settings saved. Configure the exact same site ID and key on the hosted broker.';
+      document.getElementById('broker-state').style.color='#18794e';
+      setStatus('Broker connection settings saved on the router.');
+    } catch(error) { setStatus(error.message,true); }
+  });
   document.getElementById('reload').addEventListener('click',load);
+  loadBrokerConfig();
   load();
 })();
 </script>
