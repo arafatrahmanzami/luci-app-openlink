@@ -14,7 +14,7 @@ This is a separate HTTPS service. It keeps SSLCOMMERZ merchant credentials and t
 - Risk-level 1 transactions are held for manual review and are not eligible for automatic voucher issuance.
 - Atomic private JSON persistence and a single-instance file lock.
 
-This broker does not itself create an OpenLink voucher. The router-side client must fetch the broker's authenticated order status and pass only a verified result into the existing payment-order fulfillment code. That router integration is a separate acceptance gate.
+The OpenLink router integration now includes an outbound signed HTTPS client, administrator-controlled voucher plans, a customer checkout page at `/payment`, a hosted-checkout redirect, and a return/status flow. After return, the router fetches the authenticated broker status and invokes the existing one-time voucher fulfilment path only for a provider-verified order. The broker itself never connects to the router or issues the voucher.
 
 ## Requirements
 
@@ -39,6 +39,7 @@ All values are environment variables. Do not commit a real .env file or merchant
     SSLCOMMERZ_STORE_PASSWORD=your-sandbox-store-password
 
     OPENLINK_SITE_KEYS=mir3-lab=REPLACE_WITH_64_OR_MORE_HEX_CHARACTERS
+    OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1/payment/return
 
 Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates the router; it is not a payment-provider credential.
 
@@ -67,6 +68,8 @@ Headers:
 - X-OpenLink-Nonce: random URL-safe nonce, 24–96 characters.
 - X-OpenLink-Signature: lowercase hex HMAC-SHA256 digest.
 
+The site return URL is an operator-configured portal URL. Example for the MIR3 voucher network: `mir3-lab=http://192.168.254.1/payment/return`. The browser redirect is only a navigation aid; it never proves payment. The router independently checks the signed broker order status.
+
 Endpoints:
 
 - POST /v1/sites/{site}/orders: create or retrieve an idempotent hosted checkout order. JSON contains the exact local order ID, server-selected plan, amount in paisa, BDT currency and immutable voucher terms. Returns an opaque checkout URL.
@@ -76,7 +79,21 @@ Endpoints:
 - POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.
 - GET or POST /return/{opaque-token}: customer-facing return page; the redirect itself is never proof of payment.
 
-The router integration must use HTTPS certificate verification, bounded request timeouts, unique request nonces, a site-specific secret, and the existing voucher fulfillment path. Do not store provider credentials on the router.
+The router's client configuration is stored separately at `/etc/openlink/payment-broker.json` with mode `0600`; it contains only the broker HTTPS origin, site ID and site-specific HMAC key. It does not contain SSLCOMMERZ credentials. Use the same site ID/key pair in `OPENLINK_SITE_KEYS` on the broker. The portal plan catalogue is managed through the authenticated `/admin/payments/plans` GET/POST API. It is stored at `/data/payment_plans.json` (mode `0600`).
+
+## Router setup (operator-managed)
+
+Create `/etc/openlink/payment-broker.json` on the router with restrictive permissions (`0600`):
+
+    {"url":"https://pay.example.com","site_id":"mir3-lab","site_key_hex":"<the same site key configured on the broker>"}
+
+Set the broker's `OPENLINK_SITE_RETURN_URLS` to the router's reachable captive-portal address. The router makes only outbound HTTPS requests; do not forward public broker or provider callback traffic to the router.
+
+Configure a plan using the authenticated `/admin/payments/plans` API. Example request body (amounts are paisa, not taka):
+
+    [{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"name":"1 Hour","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]
+
+The example creates a BDT 50.00 plan for a 60-minute voucher. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
 
 ## Status handling
 
