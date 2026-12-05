@@ -3,3 +3,4 @@
 # sysupgrade excludes package-owned files by default, so list runtime state.
 /data
 /etc/openlink/credential.key
+/etc/openlink/payment-broker.json
