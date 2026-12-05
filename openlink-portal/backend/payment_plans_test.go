@@ -39,10 +39,10 @@ func TestPaymentPlanCataloguePersistsPrivateAndCanonicalPlans(t *testing.T) {
 func TestPaymentPlanCatalogueRejectsInvalidAndDuplicatePlans(t *testing.T) {
 	valid := paymentPlan{ID: "wifi-1h", Name: "1 hour", AmountMinor: 5000, Enabled: true, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1}}
 	for name, plans := range map[string][]paymentPlan{
-		"duplicate IDs": {valid, valid},
+		"duplicate IDs":         {valid, valid},
 		"below gateway minimum": {{ID: "tiny", Name: "Tiny", AmountMinor: 999, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 1}}},
-		"invalid duration": {{ID: "zero", Name: "Zero", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 0}}},
-		"invalid ID": {{ID: "bad id", Name: "Bad", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 1}}},
+		"invalid duration":      {{ID: "zero", Name: "Zero", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 0}}},
+		"invalid ID":            {{ID: "bad id", Name: "Bad", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := validatePaymentPlans(plans); err == nil {
