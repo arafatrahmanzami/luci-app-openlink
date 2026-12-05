@@ -604,3 +604,25 @@ func TestFullRefundIntentSurvivesRestartAndProviderConfirmation(t *testing.T) {
 		t.Fatalf("provider-confirmed refund did not persist after restart: %#v",completed)
 	}
 }
+
+func TestCancelledRefundRequiresManualReviewAndCannotStartAnotherRefund(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "payment.json")
+	store, err := OpenStore(path)
+	if err != nil { t.Fatal(err) }
+	order := createVerifiedStoreOrder(t, store)
+	prepared, shouldStart, err := store.PrepareFullRefund("site-a", order.ID, "Customer request")
+	if err != nil || !shouldStart { t.Fatalf("prepare refund: shouldStart=%v err=%v",shouldStart,err) }
+	if err := store.RecordRefundStart("site-a",order.ID,"success","REF-CANCEL-1"); err != nil { t.Fatal(err) }
+	if err := store.ApplyRefundStatus("site-a",order.ID,RefundStatusResult{
+		Status:"cancelled",RefundRefID:"REF-CANCEL-1",TransactionID:order.TransactionID,BankTransactionID:order.BankTransactionID,
+	}); err != nil { t.Fatal(err) }
+	cancelled, err := store.GetOrder("site-a",order.ID)
+	if err != nil { t.Fatal(err) }
+	if cancelled.Status != "verified" || cancelled.RefundStatus != "cancelled" {
+		t.Fatalf("cancelled refund was incorrectly treated as completed: %#v",cancelled)
+	}
+	if _,shouldStart,err:=store.PrepareFullRefund("site-a",order.ID,"Another attempt");err==nil || shouldStart {
+		t.Fatalf("cancelled refund was automatically retried: shouldStart=%v err=%v",shouldStart,err)
+	}
+	_ = store.Close()
+}
