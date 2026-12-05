@@ -386,4 +386,3 @@ func sPublicHost(raw string) string {
 	return ""
 }
 
-var _ = math.MaxInt64
