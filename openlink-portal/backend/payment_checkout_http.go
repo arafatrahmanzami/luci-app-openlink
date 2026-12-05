@@ -309,9 +309,15 @@ func paymentReturnHandler(w http.ResponseWriter, r *http.Request) {
 			view.Title = "Payment under review"
 			view.Message = "The payment provider flagged this transaction for review."
 			view.RiskReview = true
-		case "failed", "refunded", "reversed":
+		case "refunded":
+			view.Title = "Payment refunded"
+			view.Message = "SSLCOMMERZ confirmed the refund. OpenLink is revoking the linked voucher and active access."
+		case "reversed":
+			view.Title = "Payment reversed"
+			view.Message = "The provider reversed this transaction. OpenLink is reconciling the linked voucher access."
+		case "failed":
 			view.Title = "Payment not completed"
-			view.Message = "This payment is not eligible for automatic voucher issuance. Contact the network operator if money was debited."
+			view.Message = "This payment was not confirmed. Contact the network operator if money was debited."
 		default:
 			view.Title = "Confirming payment"
 			view.Message = "Your payment is awaiting confirmation from the payment provider."
