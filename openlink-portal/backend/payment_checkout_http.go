@@ -205,48 +205,43 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 	if err != nil {
 		return PaymentOrder{}, Voucher{}, "", err
 	}
-	if order.Status == "verified" {
-		updated, err := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
-		if err != nil {
-			return updated, Voucher{}, "verified", err
-		}
-		voucher, found, err := findVoucherForPaymentOrder(updated)
-		if err != nil || !found {
-			return updated, Voucher{}, "verified", errors.New("verified payment voucher is not available")
-		}
-		return updated, voucher, "verified", nil
+	if order.Status == "failed" {
+		return order, Voucher{}, "failed", nil
 	}
-	if order.Status == "failed" || order.Status == "refunded" || order.Status == "reversed" {
-		return order, Voucher{}, order.Status, nil
+	if order.Status == "refunded" || order.Status == "reversed" {
+		updated, retryErr := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
+		return updated, Voucher{}, order.Status, retryErr
 	}
 	client, err := loadPaymentBrokerClient()
 	if err != nil {
+		if order.Status == "verified" {
+			return localVerifiedPaymentVoucher(order)
+		}
 		return order, Voucher{}, "unavailable", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	providerOrder, err := client.getOrder(ctx, order)
+	cancel()
 	if err != nil {
+		if order.Status == "verified" {
+			return localVerifiedPaymentVoucher(order)
+		}
 		return order, Voucher{}, "unavailable", err
 	}
 	switch providerOrder.Status {
-	case "verified", "failed", "cancelled":
+	case "verified", "failed", "cancelled", "refunded", "reversed":
 		if !validPaymentToken(providerOrder.EventID, 16, 128) {
 			return order, Voucher{}, "unavailable", errors.New("provider event ID is missing from a final broker status")
 		}
 		status := providerOrder.Status
-		if status == "cancelled" {
-			status = "failed"
-		}
+		if status == "cancelled" { status = "failed" }
 		notification := PaymentNotification{
 			Provider: order.Provider, EventID: providerOrder.EventID, OrderID: order.ID,
 			TransactionID: providerOrder.TransactionID, AmountMinor: providerOrder.AmountMinor,
 			Currency: providerOrder.Currency, Status: status,
 		}
 		updated, processErr := processPaymentNotificationWithDeps(notification, time.Now(), newNftRuntime(), deauthenticateVoucherSession)
-		if processErr != nil {
-			return updated, Voucher{}, status, processErr
-		}
+		if processErr != nil { return updated, Voucher{}, status, processErr }
 		if status == "verified" {
 			voucher, found, findErr := findVoucherForPaymentOrder(updated)
 			if findErr != nil || !found {
@@ -256,14 +251,25 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		return updated, Voucher{}, status, nil
 	case "risk_review":
+		if order.Status == "verified" { return localVerifiedPaymentVoucher(order) }
 		return order, Voucher{}, "risk_review", nil
 	case "pending", "initiating", "awaiting_payment", "initiation_unknown":
+		if order.Status == "verified" { return localVerifiedPaymentVoucher(order) }
 		return order, Voucher{}, providerOrder.Status, nil
 	default:
 		return order, Voucher{}, "unavailable", fmt.Errorf("unsupported payment broker status %q", providerOrder.Status)
 	}
 }
 
+func localVerifiedPaymentVoucher(order PaymentOrder) (PaymentOrder, Voucher, string, error) {
+	updated, err := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
+	if err != nil { return updated, Voucher{}, "verified", err }
+	voucher, found, err := findVoucherForPaymentOrder(updated)
+	if err != nil || !found {
+		return updated, Voucher{}, "verified", errors.New("verified payment voucher is not available")
+	}
+	return updated, voucher, "verified", nil
+}
 var paymentReturnTemplate = template.Must(template.New("payment-return").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Payment result</title>{{if .Refresh}}<meta http-equiv="refresh" content="5;url={{.RefreshURL}}">{{end}}
