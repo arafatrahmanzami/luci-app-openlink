@@ -2,10 +2,10 @@ package main
 
 import (
 	"encoding/json"
-	"os"
-	"strings"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -98,10 +98,10 @@ func TestAdminUpdateSettingsRequiresPost(t *testing.T) {
 
 func TestAdminUpdateSettingsBatchesAndPersistsSupportedFields(t *testing.T) {
 	setupMigrationTest(t, map[string]string{
-		"brand_name":     "Old name",
-		"active_theme":   "default",
+		"brand_name":      "Old name",
+		"active_theme":    "default",
 		"currency_symbol": "USD",
-		"unrelated":      "keep",
+		"unrelated":       "keep",
 	})
 
 	body := `{"brand_name":"New name","active_theme":"modern","currency_symbol":"USD","ignored":"value"}`

@@ -707,4 +707,3 @@ func setSettings(updates map[string]string) error {
 	}
 	return nil
 }
-
