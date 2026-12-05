@@ -350,7 +350,7 @@ func TestFailedPaymentWebhookAcknowledgesWithoutVoucherFulfillment(t *testing.T)
 	}
 }
 
-func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T)
+func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T) {
 	setupPaymentOrderTest(t)
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	first, err := createPaymentOrder("sandbox", "plan-30m", 12500, "order-key-00000001", now)
