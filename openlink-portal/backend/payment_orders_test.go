@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,206 @@ func setupPaymentOrderTest(t *testing.T) {
 		paymentAdapters = oldAdapters
 		paymentAdaptersMu.Unlock()
 	})
+}
+
+func TestPaymentVoucherSpecIsSnapshottedAndIncludedInIdempotency(t *testing.T) {
+	setupPaymentOrderTest(t)
+	now := time.Now().UTC()
+	spec := PaymentVoucherSpec{
+		Name: "Business access", DurationMinutes: 45, DataLimitMB: 500,
+		UploadLimitKbit: 1024, DownloadLimitKbit: 2048,
+		Reusable: true, MaxDevices: 3,
+	}
+	first, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-45m", 1299, "spec-order-key-0001", spec, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-45m", 1299, "spec-order-key-0001", spec, now.Add(time.Minute))
+	if err != nil || retry.ID != first.ID {
+		t.Fatalf("idempotent voucher order retry failed: %#v %v", retry, err)
+	}
+	if first.VoucherSpec == nil || *first.VoucherSpec != spec {
+		t.Fatalf("voucher terms were not snapshotted: %#v", first.VoucherSpec)
+	}
+	changed := spec
+	changed.MaxDevices = 4
+	if _, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-45m", 1299, "spec-order-key-0001", changed, now); err == nil {
+		t.Fatal("idempotency key reused with different voucher terms")
+	}
+	if _, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-45m", 1299, "spec-order-key-0002", PaymentVoucherSpec{DurationMinutes: 30, Reusable: false, MaxDevices: 2}, now); err == nil {
+		t.Fatal("single-use voucher accepted a concurrent-device limit greater than one")
+	}
+}
+
+func TestPaymentOrderAdminCreationRequiresVoucherTerms(t *testing.T) {
+	setupPaymentOrderTest(t)
+	body := `{"provider":"sandbox","plan":"plan-30m","amount_minor":1250,"idempotency_key":"admin-order-key-001","voucher_spec":{"name":"Admin plan","duration_minutes":30,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/orders/create", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	adminCreatePaymentOrderHandler(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create order status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var order PaymentOrder
+	if err := json.Unmarshal(rec.Body.Bytes(), &order); err != nil {
+		t.Fatal(err)
+	}
+	if order.VoucherSpec == nil || order.VoucherSpec.DurationMinutes != 30 || order.Status != "pending" {
+		t.Fatalf("order did not preserve voucher terms: %#v", order)
+	}
+	missing := httptest.NewRequest(http.MethodPost, "/admin/payments/orders/create",
+		strings.NewReader(`{"provider":"sandbox","plan":"plan-30m","amount_minor":1250,"idempotency_key":"admin-order-key-002"}`))
+	missingRec := httptest.NewRecorder()
+	adminCreatePaymentOrderHandler(missingRec, missing)
+	if missingRec.Code != http.StatusBadRequest {
+		t.Fatalf("missing voucher terms status=%d, want 400", missingRec.Code)
+	}
+}
+
+func TestVerifiedPaymentWebhookFulfillsOnceAndRetriesRefundRevocation(t *testing.T) {
+	setupPaymentOrderTest(t)
+	isolateVoucherDatabase(t)
+	spec := PaymentVoucherSpec{
+		Name: "Paid customer", DurationMinutes: 60, DataLimitMB: 0,
+		Reusable: true, MaxDevices: 2,
+	}
+	order, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-60m", 2500, "fulfil-order-key-001", spec, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifiedCallback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-paid-0000001", OrderID: order.ID,
+		TransactionID: "txn-paid-0001", AmountMinor: 2500, Currency: "BDT", Status: "pending",
+	}
+	authoritative := verifiedCallback
+	authoritative.Status = "verified"
+	if err := registerPaymentAdapter("sandbox", fakePaymentAdapter{callback: verifiedCallback, authoritative: authoritative}); err != nil {
+		t.Fatal(err)
+	}
+	call := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+		req.TLS = &tls.ConnectionState{}
+		rec := httptest.NewRecorder()
+		paymentWebhookHandlerWithDeps(rec, req, newNftRuntimeWithRunner(&nftFakeRunner{}), func(string) error { return nil })
+		return rec
+	}
+	first := call()
+	if first.Code != http.StatusOK {
+		t.Fatalf("verified webhook status=%d body=%s", first.Code, first.Body.String())
+	}
+	var firstReply map[string]interface{}
+	if err := json.Unmarshal(first.Body.Bytes(), &firstReply); err != nil {
+		t.Fatal(err)
+	}
+	if firstReply["voucher_id"] == nil {
+		t.Fatalf("verified response omitted voucher ID: %#v", firstReply)
+	}
+	vouchers, err := getVouchers()
+	if err != nil || len(vouchers) != 1 {
+		t.Fatalf("expected exactly one issued voucher; vouchers=%#v err=%v", vouchers, err)
+	}
+	issued := vouchers[0]
+	if issued.PaymentOrderID != order.ID || issued.Duration != 60 || issued.Price != 25 ||
+		issued.MaxDevices != 2 || issued.DataLimit != 0 {
+		t.Fatalf("issued voucher does not match verified order: %#v", issued)
+	}
+	linked, err := loadPaymentOrder(order.ID)
+	if err != nil || linked.VoucherID != issued.ID {
+		t.Fatalf("payment order voucher link missing: %#v %v", linked, err)
+	}
+	if duplicate := call(); duplicate.Code != http.StatusOK {
+		t.Fatalf("duplicate verified callback status=%d body=%s", duplicate.Code, duplicate.Body.String())
+	}
+	vouchers, err = getVouchers()
+	if err != nil || len(vouchers) != 1 || vouchers[0].ID != issued.ID {
+		t.Fatalf("duplicate callback created another voucher: %#v %v", vouchers, err)
+	}
+
+	dataMutex.Lock()
+	vouchersCache[0].DeviceBindings = []DeviceBinding{{
+		DeviceHash: strings.Repeat("a", 64), IP: "192.0.2.90", MAC: "02:00:00:00:00:90",
+		SessionToken: "paid-session-token-90",
+	}}
+	if err := saveVouchersLocked(); err != nil {
+		dataMutex.Unlock()
+		t.Fatal(err)
+	}
+	dataMutex.Unlock()
+
+	refundCallback := PaymentNotification{
+		Provider: "sandbox", EventID: "event-refund-000001", OrderID: order.ID,
+		TransactionID: "txn-paid-0001", AmountMinor: 2500, Currency: "BDT", Status: "pending",
+	}
+	refundAuthoritative := refundCallback
+	refundAuthoritative.Status = "refunded"
+	paymentAdaptersMu.Lock()
+	paymentAdapters["sandbox"] = fakePaymentAdapter{callback: refundCallback, authoritative: refundAuthoritative}
+	paymentAdaptersMu.Unlock()
+
+	fail := errors.New("OpenNDS is unavailable")
+	refundReq := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	refundReq.TLS = &tls.ConnectionState{}
+	refundRec := httptest.NewRecorder()
+	paymentWebhookHandlerWithDeps(refundRec, refundReq, newNftRuntimeWithRunner(&nftFakeRunner{}), func(string) error { return fail })
+	if refundRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("refund with unconfirmed deauth status=%d body=%s", refundRec.Code, refundRec.Body.String())
+	}
+	vouchers, err = getVouchers()
+	if err != nil || len(vouchers) != 1 || vouchers[0].DeviceBindings[0].SessionToken == "" {
+		t.Fatalf("voucher removed despite failed deauthentication: %#v %v", vouchers, err)
+	}
+
+	refundRetryReq := httptest.NewRequest(http.MethodPost, "/payment/webhook/sandbox", nil)
+	refundRetryReq.TLS = &tls.ConnectionState{}
+	refundRetryRec := httptest.NewRecorder()
+	fakeNft := &nftFakeRunner{responses: []nftFakeResponse{tableListResponse(false)}}
+	paymentWebhookHandlerWithDeps(refundRetryRec, refundRetryReq, newNftRuntimeWithRunner(fakeNft), func(string) error { return nil })
+	if refundRetryRec.Code != http.StatusOK {
+		t.Fatalf("refund retry status=%d body=%s", refundRetryRec.Code, refundRetryRec.Body.String())
+	}
+	vouchers, err = getVouchers()
+	if err != nil || len(vouchers) != 0 {
+		t.Fatalf("voucher remains after confirmed deauthentication: %#v %v", vouchers, err)
+	}
+	finalOrder, err := loadPaymentOrder(order.ID)
+	if err != nil || finalOrder.Status != "refunded" || finalOrder.VoucherID != issued.ID {
+		t.Fatalf("refunded order lost its durable voucher link: %#v %v", finalOrder, err)
+	}
+}
+
+func TestVerifiedPaymentVoucherLinkRecoversAfterVoucherCommitBeforeOrderLink(t *testing.T) {
+	setupPaymentOrderTest(t)
+	isolateVoucherDatabase(t)
+	spec := PaymentVoucherSpec{DurationMinutes: 30, Reusable: false, MaxDevices: 1}
+	order, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-30m", 500, "recover-link-order-01", spec, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = applyPaymentNotification(PaymentNotification{
+		Provider: "sandbox", EventID: "event-recover-paid-01", OrderID: order.ID,
+		TransactionID: "txn-recover-001", AmountMinor: 500, Currency: "BDT", Status: "verified",
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := addVoucherWithQuota(Voucher{
+		Code: "RECOVER-ORDER-VOUCHER", Duration: 30, Price: 5,
+		IsReusable: false, MaxDevices: 1, PaymentOrderID: order.ID,
+	}, newNftRuntimeWithRunner(&nftFakeRunner{}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, recovered, err := fulfillVerifiedPaymentOrder(order.ID, newNftRuntimeWithRunner(&nftFakeRunner{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linked.VoucherID != created.ID || recovered.ID != created.ID {
+		t.Fatalf("recovery linked a different voucher: order=%#v recovered=%#v", linked, recovered)
+	}
+	vouchers, err := getVouchers()
+	if err != nil || len(vouchers) != 1 {
+		t.Fatalf("recovery created a duplicate voucher: %#v %v", vouchers, err)
+	}
 }
 
 func TestPaymentOrderCreationIsIdempotentAndBDTOnly(t *testing.T) {
@@ -259,7 +460,8 @@ func TestPaymentWebhookBoundsProviderStatusLookup(t *testing.T) {
 
 func TestPaymentWebhookRequiresProviderLookupDeadline(t *testing.T) {
 	setupPaymentOrderTest(t)
-	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-deadline01", time.Now())
+	isolateVoucherDatabase(t)
+	order, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-a", 100, "order-key-deadline01", PaymentVoucherSpec{DurationMinutes: 30}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,8 +564,9 @@ func TestPaymentWebhookFailsClosedWithoutConfiguredProvider(t *testing.T) {
 
 func TestPaymentWebhookUsesAdapterVerificationBeforeUpdatingOrder(t *testing.T) {
 	setupPaymentOrderTest(t)
+	isolateVoucherDatabase(t)
 	now := time.Now().UTC()
-	order, err := createPaymentOrder("sandbox", "plan-a", 100, "order-key-00000001", now)
+	order, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-a", 100, "order-key-00000001", PaymentVoucherSpec{DurationMinutes: 30}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

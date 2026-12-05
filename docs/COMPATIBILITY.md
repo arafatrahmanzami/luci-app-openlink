@@ -6,16 +6,16 @@
 
 - Repository: `arafatrahmanzami/luci-app-openlink`
 - Branch: `release-candidate/mipsle-20261129`
-- Baseline source commit `e0bc478b76cf1d046273327557c3e91cfbbe5126` passed source validation run `47377416471` and X-WRT 26.10 package build run `47377416573`.
-- Built revisions: backend `1.0-r32` (`mipsel_24kc`), LuCI `1.0-r38` (`mipsel_24kc`), meta `1.0-r15` (`noarch`).
-- Baseline artifact `15862597635`, 3,324,113 bytes; bundle SHA-256 `3d5835ecc0689cda74f53090e0c702442a2078713756474113d2c937b0f72b33`. Unsigned experimental output, not approved for installation.
-- Next candidate source/package revisions: backend r33, LuCI r39, meta r16. Its current-head source validation and APK build are pending.
+- Code checkpoint `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612` and X-WRT 26.10 package build run `47469937562`.
+- Built revisions at that checkpoint: backend `1.0-r35` (`mipsel_24kc`), LuCI `1.0-r41` (`mipsel_24kc`), meta `1.0-r18` (`noarch`).
+- Artifact `15912355021`, 3,326,097 bytes; bundle SHA-256 `2adb5bae3eaed779875339a9851ce835acccb68220af3a36f2131b9b08be7a9a`. Unsigned experimental output, not approved for installation.
+- Current candidate source/package revisions: backend r36, LuCI r42, meta r19. Fresh CI on the payment fulfilment/revocation update is pending.
 - PR #1 remains open, draft and unmerged; base `main`.
 - The current build uses the pinned X-WRT 26.10 `ramips/mt7620` SDK, MIPSLE soft-float, musl and APK packaging. The public workflow does not sign packages.
 
 ## Current package status
 
-The r33/r39/r16 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not declare the new package set built until its current-head workflow finishes and its artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
+The r36/r42/r19 APK names and dependency floors are controlled by the package Makefiles and collector checks. Do not declare this package set built until current-head source validation and package workflow finish and the artifact, extraction report, APK metadata, firmware-era APK 3.0.2-r5 compatibility reader and MIPS soft-float ELF inspection have been checked.
 
 
 ## Signing status
@@ -35,7 +35,7 @@ Before any package operation: refresh the device inventory, verify current rollb
 - Broad ACCEPT policies in the current OpenLink zone and the explicit router service ports must be reviewed against the live OpenNDS users-to-router policy and fw4/nftables state. Do not blindly enable OpenNDS passthrough or replace rules before confirming the portal's DNS/DHCP/FAS requirements.
 - Admin routes are filtered against the configured guest subnet. An optional separate management-only HTTPS listener is implemented but disabled by default and configured manually through UCI; the shared HTTP FAS listener remains for captive portal traffic. When the TLS listener is disabled, HTTP management exposure remains; certificate trust/lifecycle and device acceptance are still open.
 - Voucher/device binding, Trial/Provider Pass duration and quota lifecycle, save latency/CPU, duplicate firewall idempotency, dashboard counts, mobile themes, guest isolation, reboot recovery and 128 MB MIR3 resource measurements require controlled live tests.
-- Manual provider details remain display-only. The candidate order layer requires signed callback verification and separate server-to-server provider-authoritative status lookup before changing order state. No provider adapter, credentials, public HTTPS callback listener, customer checkout or automatic voucher fulfillment is enabled.
+- Manual provider details remain display-only. Source now implements voucher issuance from immutable order terms after signed-callback plus provider-authoritative verification, and refund/reversal revocation after confirmed deauthentication. No provider adapter, credentials, public HTTPS callback listener, customer checkout or plan catalogue is enabled; this is not a live payment service.
 - Browser-profile identity is not hardware-secure. Quota exhaustion can block traffic without guaranteeing immediate OpenNDS deauthentication/re-prompt.
 
 See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md, docs/MIR3-UPGRADE-RECOVERY.md and docs/QUOTA-ARCHITECTURE.md for the current acceptance matrix and next gates.

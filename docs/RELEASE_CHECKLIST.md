@@ -2,19 +2,19 @@
 
 ## Current candidate checkpoint — 2026-12-04
 
-This checkpoint records the verified r34/r40/r17 baseline and the pending r35/r41/r18 source follow-up.
+This checkpoint records the verified r35/r41/r18 baseline and the pending r36/r42/r19 payment voucher fulfilment/revocation source update.
 
 ### Completed baseline
 
-- [x] Source validation run `47385396327` passed on commit `ee310904e5071cfa226dec1418fefa2a09e74939`, including Go tests/vet, govulncheck, shell/BinAuth/theme/sysupgrade, Lua 5.1 syntax, LuCI transaction tests, JSON validation and MIPSLE soft-float smoke compilation.
-- [x] X-WRT 26.10 package build run `47385396464` passed. Artifact `15869528777` contains backend r34, LuCI r40 and meta r17 APKs. APK 3.0.2-r5 compatibility-reader, dependency metadata, MIPS soft-float ELF/bounds and payload checksums passed.
-- [x] Makefiles align LuCI >=r34 backend and meta >=r40 LuCI / >=r34 backend.
-- [x] Artifact `15869528777` is preserved as unsigned historical baseline material; it is not an install candidate and is explicitly not certified against the older r33269 firmware.
+- [x] Baseline source commit `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612`.
+- [x] Baseline X-WRT 26.10 package build run `47469937562` produced artifact `15912355021` with backend r35, LuCI r41 and meta r18 APKs; APK 3.0.2-r5 compatibility, dependency, MIPS ELF/bounds and payload checksum checks passed.
+- [x] Provider Pass bounded history and export, payment provider status timeout, and management HTTPS LuCI/fail-closed follow-up are included in that verified baseline.
+- [x] Artifact `15912355021` is retained as unsigned historical baseline material and is superseded by r36/r42/r19.
 
-### Pending source follow-up
+### Current source follow-up — pending CI
 
-- [ ] Validate the staged r35/r41/r18 source update: bounded Provider Pass history tail reads, authenticated full export (16 MiB cap), and 10-second provider-status timeout with pending-state preservation.
-- [ ] Build and inspect all three matching r35/r41/r18 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
+- [ ] Validate r36/r42/r19 payment order voucher-term snapshots, idempotent verified-payment issuance, crash recovery between voucher/order commits, and refund/reversal revocation retry after deauthentication failure.
+- [ ] Build and inspect all three matching r36/r42/r19 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
 
 ### Still blocking signing, device install and stable publication
 - [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
@@ -49,7 +49,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at the pending r35/r41/r18 revisions and verify dependency floors from the package Makefiles.
+- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at r36/r42/r19 and verify dependency floors from the package Makefiles.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.
@@ -76,7 +76,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Custom Provider Pass interval settings work for minutes/hours/days/weeks/months/years, including month-end and leap-year boundaries.
 - [ ] Bangla Business theme is visually checked on mobile and desktop browser clients; provider/business values are escaped and existing voucher/Trial/Pass forms work.
 - [ ] Dashboard live-client statistic is checked against `ndsctl json` and reflects actual OpenNDS sessions, not voucher records alone ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
-- [ ] MFS payment verification remains disabled until a plan catalogue, official merchant/aggregator APIs, server-authoritative status checks and signed sandbox callbacks are validated; no unverified payment may issue a voucher ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
+- [ ] MFS payment verification remains disabled until a server-owned plan catalogue, official merchant/aggregator API contract, real signature/replay validation, authoritative status lookup, public HTTPS callback listener and signed sandbox callbacks are validated. Source-level voucher fulfilment/revocation is not proof of a live provider integration ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
 - [ ] Free Trial setting saves do not trigger unrelated network restarts; trial duration/expiry and re-prompt behavior are verified with timestamps and OpenNDS state.
 - [ ] Provider Contact Pass renewal and rate limits are verified.
 - [ ] Guest network isolation, DHCP, DNS, firewall forwarding, captive interception, and recovery after network/firewall reload are verified.

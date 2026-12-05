@@ -309,6 +309,9 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return Voucher{}, err
 	}
+	if voucher.PaymentOrderID != "" && !validPaymentOrderID(voucher.PaymentOrderID) {
+		return Voucher{}, errors.New("invalid payment order link")
+	}
 
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
@@ -323,6 +326,13 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	}
 	if voucherCodeExistsLocked(voucher.Code) {
 		return Voucher{}, errVoucherCodeExists
+	}
+	if voucher.PaymentOrderID != "" {
+		for _, existing := range vouchersCache {
+			if existing.PaymentOrderID == voucher.PaymentOrderID {
+				return Voucher{}, errors.New("payment order already has a voucher")
+			}
+		}
 	}
 	if voucher.Name == "" {
 		voucher.Name = voucher.Code

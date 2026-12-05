@@ -59,6 +59,7 @@ type Voucher struct {
 	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
 	IsReusable     bool            `json:"is_reusable"`
 	MaxDevices     int             `json:"max_devices,omitempty"`
+	PaymentOrderID string          `json:"payment_order_id,omitempty"`
 	IsUsed         bool            `json:"is_used"`
 	StartTime      time.Time       `json:"start_time,omitempty"`
 	UserIP         string          `json:"user_ip,omitempty"`
@@ -425,6 +426,20 @@ func loadData() error {
 	loadedProviderPassClaims, err := loadProviderPassClaims(providerPassClaimsPath)
 	if err != nil {
 		return fmt.Errorf("load provider-pass claims: %w", err)
+	}
+
+	seenPaymentOrders := make(map[string]struct{})
+	for i, voucher := range loadedVouchers {
+		if voucher.PaymentOrderID == "" {
+			continue
+		}
+		if !validPaymentOrderID(voucher.PaymentOrderID) {
+			return fmt.Errorf("voucher %d has an invalid payment order link", i)
+		}
+		if _, exists := seenPaymentOrders[voucher.PaymentOrderID]; exists {
+			return errors.New("multiple vouchers reference the same payment order")
+		}
+		seenPaymentOrders[voucher.PaymentOrderID] = struct{}{}
 	}
 
 	// Publish caches only after every database file has parsed successfully.

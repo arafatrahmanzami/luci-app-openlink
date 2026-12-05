@@ -57,9 +57,9 @@ Provider Pass history page reads are bounded to the latest 256 KiB, but full exp
 
 ## Payment operation
 
-The payment order foundation is not a live payment integration. The provider adapter registry is empty by default, the callback route is not mounted on the captive HTTP listener, there is no dedicated public webhook listener, no customer checkout, and no automatic voucher fulfillment. Manual provider contact/payment details are display-only.
+The payment order foundation now contains source-level voucher fulfilment and refund revocation from an immutable order snapshot. It is not a live payment integration: the provider adapter registry is empty by default, the callback route is not mounted on the captive HTTP listener, there is no dedicated public webhook listener or customer checkout, and manual provider contact/payment details remain display-only.
 
-Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. The adapter contract requires signed callback verification and a separate provider-authoritative status query, checking order ID, transaction ID, exact BDT amount and currency. Provider status lookups use a 10-second context deadline; provider API outages or timeouts leave orders pending. There is still no adapter, callback listener, checkout or fulfillment. Do not manually edit /data/payment_orders.json to force a paid state.
+Never mark an order paid based on a screenshot, customer message, callback body, or unverified webhook. The adapter contract requires signed callback verification and a separate provider-authoritative status query, checking order ID, transaction ID, exact BDT amount and currency. Provider status lookups use a 10-second context deadline; provider API outages or timeouts leave orders pending. Once a real adapter/listener is enabled, a verified order creates exactly one voucher from its immutable voucher_spec; refunds/reversals revoke that voucher only after confirmed OpenNDS deauthentication. A failed issuance or revocation is returned as retryable 503 and must be reconciled by provider callback retry or a future operator recovery tool. No adapter, public callback listener, checkout or provider credentials are configured. Do not manually edit /data/payment_orders.json to force a paid state.
 
 ## Quota and session operation
 

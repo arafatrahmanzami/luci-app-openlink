@@ -50,6 +50,7 @@ type voucherAuditSnapshot struct {
 	DownloadKbit    int     `json:"download_kbit_s"`
 	Reusable        bool    `json:"reusable"`
 	MaxDevices      int     `json:"max_devices,omitempty"`
+	PaymentOrderID  string  `json:"payment_order_id,omitempty"`
 	Used            bool    `json:"used"`
 	DataUsedBytes   uint64  `json:"data_used_bytes"`
 	DeviceCount     int     `json:"device_count"`
@@ -137,6 +138,7 @@ func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 			}
 			return 1
 		}(),
+		PaymentOrderID: v.PaymentOrderID,
 		Used: v.IsUsed, DataUsedBytes: v.DataUsedBytes,
 		DeviceCount: len(v.DeviceHashes),
 	}

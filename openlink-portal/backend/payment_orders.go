@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -17,6 +19,65 @@ import (
 
 const paymentOrderCurrency = "BDT"
 const maxPaymentOrders = 5000
+// Amounts are integer paisa. Bound conversion to the existing float64 voucher
+// price representation to integers that float64 can represent exactly.
+const maxPaymentAmountMinor int64 = 1<<53 - 1
+
+type PaymentVoucherSpec struct {
+	Name              string `json:"name,omitempty"`
+	DurationMinutes   int    `json:"duration_minutes"`
+	DataLimitMB       int    `json:"data_limit_mb"`
+	UploadLimitKbit   int    `json:"upload_limit_kbit"`
+	DownloadLimitKbit int    `json:"download_limit_kbit"`
+	Reusable          bool   `json:"reusable"`
+	MaxDevices        int    `json:"max_devices"`
+}
+
+func normalizePaymentVoucherSpec(spec PaymentVoucherSpec) (PaymentVoucherSpec, error) {
+	spec.Name = strings.TrimSpace(spec.Name)
+	if len(spec.Name) > 128 {
+		return PaymentVoucherSpec{}, errors.New("voucher name must not exceed 128 bytes")
+	}
+	for _, r := range spec.Name {
+		if r < 0x20 || r == 0x7f {
+			return PaymentVoucherSpec{}, errors.New("voucher name contains a control character")
+		}
+	}
+	if spec.DurationMinutes < 1 || spec.DurationMinutes > 2147483647 {
+		return PaymentVoucherSpec{}, errors.New("voucher duration must be between 1 and 2147483647 minutes")
+	}
+	if spec.DataLimitMB < 0 || spec.DataLimitMB > 2147483647 {
+		return PaymentVoucherSpec{}, errors.New("voucher data limit must be between 0 and 2147483647 MB")
+	}
+	if spec.MaxDevices == 0 {
+		spec.MaxDevices = 1
+	}
+	if err := validateVoucherDevicePolicy(spec.Reusable, spec.MaxDevices); err != nil {
+		return PaymentVoucherSpec{}, err
+	}
+	if err := validateVoucherSpeedLimits(Voucher{
+		UploadLimit: spec.UploadLimitKbit,
+		DownloadLimit: spec.DownloadLimitKbit,
+	}); err != nil {
+		return PaymentVoucherSpec{}, err
+	}
+	return spec, nil
+}
+
+func validPaymentOrderID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
+func samePaymentVoucherSpec(a, b *PaymentVoucherSpec) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
 
 var paymentProviderStatusTimeout = 10 * time.Second
 
@@ -29,18 +90,19 @@ func init() {
 }
 
 type PaymentOrder struct {
-	ID                    string    `json:"id"`
-	Provider              string    `json:"provider"`
-	Plan                  string    `json:"plan"`
-	AmountMinor           int64     `json:"amount_minor"`
-	Currency              string    `json:"currency"`
-	IdempotencyKey        string    `json:"idempotency_key"`
-	Status                string    `json:"status"`
-	ProviderTransactionID string    `json:"provider_transaction_id,omitempty"`
-	ProviderEventIDs      []string  `json:"provider_event_ids,omitempty"`
-	VoucherID             int       `json:"voucher_id,omitempty"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	ID                    string              `json:"id"`
+	Provider              string              `json:"provider"`
+	Plan                  string              `json:"plan"`
+	AmountMinor           int64               `json:"amount_minor"`
+	Currency              string              `json:"currency"`
+	IdempotencyKey        string              `json:"idempotency_key"`
+	Status                string              `json:"status"`
+	ProviderTransactionID string              `json:"provider_transaction_id,omitempty"`
+	ProviderEventIDs      []string            `json:"provider_event_ids,omitempty"`
+	VoucherSpec           *PaymentVoucherSpec `json:"voucher_spec,omitempty"`
+	VoucherID             int                 `json:"voucher_id,omitempty"`
+	CreatedAt             time.Time           `json:"created_at"`
+	UpdatedAt             time.Time           `json:"updated_at"`
 }
 
 type PaymentNotification struct {
@@ -66,8 +128,18 @@ type PaymentProviderAdapter interface {
 }
 
 var paymentOrdersMu sync.Mutex
+// Serializes verified-order fulfilment and refund/reversal revocation,
+// independently from the payment-order and voucher database locks.
+var paymentFulfillmentMu sync.Mutex
 var paymentAdaptersMu sync.RWMutex
 var paymentAdapters = make(map[string]PaymentProviderAdapter)
+
+type paymentNotificationRejectedError struct {
+	err error
+}
+
+func (e paymentNotificationRejectedError) Error() string { return e.err.Error() }
+func (e paymentNotificationRejectedError) Unwrap() error { return e.err }
 
 func validPaymentToken(value string, min, max int) bool {
 	if len(value) < min || len(value) > max {
@@ -112,19 +184,36 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 	ids := make(map[string]struct{}, len(orders))
 	idempotency := make(map[string]struct{}, len(orders))
 	transactions := make(map[string]struct{}, len(orders))
+	voucherIDs := make(map[int]struct{}, len(orders))
 	for i, order := range orders {
-		if !validPaymentToken(order.ID, 32, 32) ||
+		if !validPaymentOrderID(order.ID) ||
 			!validPaymentProvider(order.Provider) ||
 			!validPaymentToken(order.Plan, 1, 64) ||
-			order.AmountMinor < 1 || order.Currency != paymentOrderCurrency ||
+			order.AmountMinor < 1 || order.AmountMinor > maxPaymentAmountMinor || order.Currency != paymentOrderCurrency ||
 			!validPaymentToken(order.IdempotencyKey, 16, 128) ||
 			!validPaymentOrderStatus(order.Status) ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() ||
-			len(order.ProviderEventIDs) > 128 {
+			order.VoucherID < 0 || len(order.ProviderEventIDs) > 128 {
 			return nil, fmt.Errorf("payment order %d is invalid", i)
 		}
 		if _, exists := ids[order.ID]; exists {
 			return nil, errors.New("duplicate payment order ID")
+		}
+		if order.VoucherSpec != nil {
+			normalized, specErr := normalizePaymentVoucherSpec(*order.VoucherSpec)
+			if specErr != nil || normalized != *order.VoucherSpec {
+				return nil, fmt.Errorf("payment order %d has an invalid or non-canonical voucher specification", i)
+			}
+		}
+		if order.VoucherID > 0 {
+			if order.VoucherSpec == nil ||
+				(order.Status != "verified" && order.Status != "refunded" && order.Status != "reversed") {
+				return nil, fmt.Errorf("payment order %d has an invalid voucher linkage", i)
+			}
+			if _, exists := voucherIDs[order.VoucherID]; exists {
+				return nil, errors.New("multiple payment orders reference the same voucher ID")
+			}
+			voucherIDs[order.VoucherID] = struct{}{}
 		}
 		if _, exists := idempotency[order.Provider+":"+order.IdempotencyKey]; exists {
 			return nil, errors.New("duplicate payment idempotency key")
@@ -174,9 +263,40 @@ func savePaymentOrdersLocked(orders []PaymentOrder) error {
 }
 
 func createPaymentOrder(provider, plan string, amountMinor int64, idempotencyKey string, now time.Time) (PaymentOrder, error) {
+	return createPaymentOrderWithSpec(provider, plan, amountMinor, idempotencyKey, nil, now)
+}
+
+func createPaymentOrderWithVoucherSpec(
+	provider, plan string,
+	amountMinor int64,
+	idempotencyKey string,
+	spec PaymentVoucherSpec,
+	now time.Time,
+) (PaymentOrder, error) {
+	normalized, err := normalizePaymentVoucherSpec(spec)
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	return createPaymentOrderWithSpec(provider, plan, amountMinor, idempotencyKey, &normalized, now)
+}
+
+func createPaymentOrderWithSpec(
+	provider, plan string,
+	amountMinor int64,
+	idempotencyKey string,
+	spec *PaymentVoucherSpec,
+	now time.Time,
+) (PaymentOrder, error) {
 	if !validPaymentProvider(provider) || !validPaymentToken(plan, 1, 64) ||
-		amountMinor < 1 || !validPaymentToken(idempotencyKey, 16, 128) || now.IsZero() {
+		amountMinor < 1 || amountMinor > maxPaymentAmountMinor ||
+		!validPaymentToken(idempotencyKey, 16, 128) || now.IsZero() {
 		return PaymentOrder{}, errors.New("invalid payment order request")
+	}
+	if spec != nil {
+		normalized, err := normalizePaymentVoucherSpec(*spec)
+		if err != nil || normalized != *spec {
+			return PaymentOrder{}, errors.New("invalid payment voucher specification")
+		}
 	}
 	paymentOrdersMu.Lock()
 	defer paymentOrdersMu.Unlock()
@@ -188,8 +308,10 @@ func createPaymentOrder(provider, plan string, amountMinor int64, idempotencyKey
 		if existing.Provider != provider || existing.IdempotencyKey != idempotencyKey {
 			continue
 		}
-		if existing.Plan != plan || existing.AmountMinor != amountMinor || existing.Currency != paymentOrderCurrency {
-			return PaymentOrder{}, errors.New("idempotency key was already used for a different order")
+		if existing.Plan != plan || existing.AmountMinor != amountMinor ||
+			existing.Currency != paymentOrderCurrency ||
+			!samePaymentVoucherSpec(existing.VoucherSpec, spec) {
+			return PaymentOrder{}, errors.New("idempotency key was already used for different order or voucher terms")
 		}
 		return existing, nil
 	}
@@ -203,7 +325,7 @@ func createPaymentOrder(provider, plan string, amountMinor int64, idempotencyKey
 	order := PaymentOrder{
 		ID: hex.EncodeToString(raw[:]), Provider: provider, Plan: plan,
 		AmountMinor: amountMinor, Currency: paymentOrderCurrency,
-		IdempotencyKey: idempotencyKey, Status: "pending",
+		IdempotencyKey: idempotencyKey, Status: "pending", VoucherSpec: spec,
 		CreatedAt: now.UTC(), UpdatedAt: now.UTC(),
 	}
 	orders = append(orders, order)
@@ -366,6 +488,15 @@ func validatePendingPaymentNotification(notification PaymentNotification) error 
 }
 
 func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
+	paymentWebhookHandlerWithDeps(w, r, newNftRuntime(), deauthenticateVoucherSession)
+}
+
+func paymentWebhookHandlerWithDeps(
+	w http.ResponseWriter,
+	r *http.Request,
+	runtime *nftRuntime,
+	deauth func(string) error,
+) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
@@ -432,16 +563,228 @@ func paymentWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	order, err := applyPaymentNotification(authoritative, time.Now())
+	order, err := processPaymentNotificationWithDeps(authoritative, time.Now(), runtime, deauth)
 	if err != nil {
-		http.Error(w, `{"error":"Payment notification was rejected"}`, http.StatusConflict)
+		log.Printf("OpenLink payment order processing failed: order_id=%s status=%s error=%v",
+			authoritative.OrderID, authoritative.Status, err)
+		var rejected paymentNotificationRejectedError
+		if errors.As(err, &rejected) {
+			http.Error(w, `{"error":"Payment notification was rejected"}`, http.StatusConflict)
+		} else {
+			http.Error(w, `{"error":"Payment order was updated but voucher fulfilment or revocation is pending retry"}`, http.StatusServiceUnavailable)
+		}
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":         "accepted",
-		"order_id":       order.ID,
-		"payment_status": order.Status,
-	})
+	response := map[string]interface{}{
+		"status": "accepted", "order_id": order.ID, "payment_status": order.Status,
+	}
+	if order.VoucherID > 0 {
+		response["voucher_id"] = order.VoucherID
+	}
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+
+func processPaymentNotificationWithDeps(
+	notification PaymentNotification,
+	now time.Time,
+	runtime *nftRuntime,
+	deauth func(string) error,
+) (PaymentOrder, error) {
+	paymentFulfillmentMu.Lock()
+	defer paymentFulfillmentMu.Unlock()
+
+	order, err := applyPaymentNotification(notification, now)
+	if err != nil {
+		return PaymentOrder{}, paymentNotificationRejectedError{err: err}
+	}
+	switch order.Status {
+	case "verified":
+		order, _, err = fulfillVerifiedPaymentOrderLocked(order, runtime)
+		if err != nil {
+			return order, err
+		}
+	case "refunded", "reversed":
+		if err := revokePaymentVoucherForOrder(order, runtime, deauth); err != nil {
+			return order, err
+		}
+	}
+	return order, nil
+}
+
+func loadPaymentOrder(orderID string) (PaymentOrder, error) {
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	for _, order := range orders {
+		if order.ID == orderID {
+			return order, nil
+		}
+	}
+	return PaymentOrder{}, errors.New("payment order not found")
+}
+
+func findVoucherForPaymentOrder(order PaymentOrder) (Voucher, bool, error) {
+	vouchers, err := getVouchers()
+	if err != nil {
+		return Voucher{}, false, err
+	}
+	var linked *Voucher
+	var byID *Voucher
+	for i := range vouchers {
+		voucher := vouchers[i]
+		if voucher.PaymentOrderID == order.ID {
+			if linked != nil {
+				return Voucher{}, false, errors.New("multiple vouchers reference the same payment order")
+			}
+			copyVoucher := voucher
+			linked = &copyVoucher
+		}
+		if order.VoucherID > 0 && voucher.ID == order.VoucherID {
+			copyVoucher := voucher
+			byID = &copyVoucher
+		}
+	}
+	if order.VoucherID > 0 {
+		if byID == nil {
+			if linked != nil {
+				return Voucher{}, false, errors.New("payment order voucher ID does not match its voucher record")
+			}
+			return Voucher{}, false, nil
+		}
+		if byID.PaymentOrderID != order.ID {
+			return Voucher{}, false, errors.New("payment order points to a voucher owned by another order")
+		}
+		if linked != nil && linked.ID != byID.ID {
+			return Voucher{}, false, errors.New("payment order has conflicting voucher links")
+		}
+		return *byID, true, nil
+	}
+	if linked != nil {
+		return *linked, true, nil
+	}
+	return Voucher{}, false, nil
+}
+
+func savePaymentOrderVoucherLink(orderID string, voucherID int) (PaymentOrder, error) {
+	if !validPaymentOrderID(orderID) || voucherID <= 0 {
+		return PaymentOrder{}, errors.New("invalid payment voucher link")
+	}
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	index := -1
+	for i := range orders {
+		if orders[i].ID == orderID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return PaymentOrder{}, errors.New("payment order disappeared before voucher linkage")
+	}
+	order := orders[index]
+	if order.Status != "verified" || order.VoucherSpec == nil {
+		return PaymentOrder{}, errors.New("only a verified order with voucher terms can be linked")
+	}
+	if order.VoucherID != 0 && order.VoucherID != voucherID {
+		return PaymentOrder{}, errors.New("payment order is already linked to a different voucher")
+	}
+	if order.VoucherID == voucherID {
+		return order, nil
+	}
+	order.VoucherID = voucherID
+	order.UpdatedAt = time.Now().UTC()
+	orders[index] = order
+	if err := savePaymentOrdersLocked(orders); err != nil {
+		return PaymentOrder{}, err
+	}
+	return order, nil
+}
+
+// Persist the voucher first with PaymentOrderID, then the order's VoucherID.
+// A provider retry after a crash between these writes repairs the link.
+func fulfillVerifiedPaymentOrderLocked(order PaymentOrder, runtime *nftRuntime) (PaymentOrder, Voucher, error) {
+	if order.Status != "verified" {
+		return order, Voucher{}, errors.New("payment order is not verified")
+	}
+	if order.VoucherSpec == nil {
+		return order, Voucher{}, errors.New("verified legacy order has no snapshotted voucher terms; manual review is required")
+	}
+	if runtime == nil || !validPaymentOrderID(order.ID) {
+		return order, Voucher{}, errors.New("missing runtime or invalid payment order ID")
+	}
+	if existing, found, err := findVoucherForPaymentOrder(order); err != nil {
+		return order, Voucher{}, err
+	} else if found {
+		linked, linkErr := savePaymentOrderVoucherLink(order.ID, existing.ID)
+		return linked, existing, linkErr
+	} else if order.VoucherID > 0 {
+		return order, Voucher{}, errors.New("previously issued payment voucher is missing; refusing automatic re-issuance")
+	}
+	spec, err := normalizePaymentVoucherSpec(*order.VoucherSpec)
+	if err != nil {
+		return order, Voucher{}, fmt.Errorf("validate stored payment voucher terms: %w", err)
+	}
+	price := float64(order.AmountMinor) / 100
+	if validateVoucherBDTPrice(price) != nil || int64(math.Round(price*100)) != order.AmountMinor {
+		return order, Voucher{}, errors.New("payment amount cannot be represented exactly as a voucher price")
+	}
+	created, err := addVoucherWithQuota(Voucher{
+		Name: spec.Name, Duration: spec.DurationMinutes, Price: price,
+		DataLimit: spec.DataLimitMB, UploadLimit: spec.UploadLimitKbit,
+		DownloadLimit: spec.DownloadLimitKbit, IsReusable: spec.Reusable,
+		MaxDevices: spec.MaxDevices, PaymentOrderID: order.ID,
+	}, runtime, "")
+	if err != nil {
+		return order, Voucher{}, fmt.Errorf("create paid voucher: %w", err)
+	}
+	linked, err := savePaymentOrderVoucherLink(order.ID, created.ID)
+	if err != nil {
+		return order, created, fmt.Errorf("persist payment order voucher link: %w", err)
+	}
+	return linked, created, nil
+}
+
+func fulfillVerifiedPaymentOrder(orderID string, runtime *nftRuntime) (PaymentOrder, Voucher, error) {
+	paymentFulfillmentMu.Lock()
+	defer paymentFulfillmentMu.Unlock()
+	order, err := loadPaymentOrder(orderID)
+	if err != nil {
+		return PaymentOrder{}, Voucher{}, err
+	}
+	return fulfillVerifiedPaymentOrderLocked(order, runtime)
+}
+
+// Refund/reversal cleanup is retryable. A failed deauthentication leaves the
+// durable voucher record intact; an already deleted voucher is idempotently done.
+func revokePaymentVoucherForOrder(order PaymentOrder, runtime *nftRuntime, deauth func(string) error) error {
+	if order.Status != "refunded" && order.Status != "reversed" {
+		return errors.New("payment order is not refunded or reversed")
+	}
+	if runtime == nil || deauth == nil {
+		return errors.New("missing voucher revocation dependency")
+	}
+	voucher, found, err := findVoucherForPaymentOrder(order)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	if order.VoucherID > 0 && voucher.ID != order.VoucherID {
+		return errors.New("refusing to revoke a voucher different from the order link")
+	}
+	if err := deleteVoucherWithCleanup(voucher.ID, runtime, deauth); err != nil {
+		return fmt.Errorf("revoke refunded payment voucher %d: %w", voucher.ID, err)
+	}
+	return nil
 }
 
 func adminCreatePaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
@@ -454,10 +797,11 @@ func adminCreatePaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var payload struct {
-		Provider       string `json:"provider"`
-		Plan           string `json:"plan"`
-		AmountMinor    int64  `json:"amount_minor"`
-		IdempotencyKey string `json:"idempotency_key"`
+		Provider       string              `json:"provider"`
+		Plan           string              `json:"plan"`
+		AmountMinor    int64               `json:"amount_minor"`
+		IdempotencyKey string              `json:"idempotency_key"`
+		VoucherSpec    *PaymentVoucherSpec `json:"voucher_spec"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -465,7 +809,14 @@ func adminCreatePaymentOrderHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Invalid payment order request"}`, http.StatusBadRequest)
 		return
 	}
-	order, err := createPaymentOrder(payload.Provider, payload.Plan, payload.AmountMinor, payload.IdempotencyKey, time.Now())
+	if payload.VoucherSpec == nil {
+		http.Error(w, `{"error":"A voucher specification is required"}`, http.StatusBadRequest)
+		return
+	}
+	order, err := createPaymentOrderWithVoucherSpec(
+		payload.Provider, payload.Plan, payload.AmountMinor, payload.IdempotencyKey,
+		*payload.VoucherSpec, time.Now(),
+	)
 	if err != nil {
 		http.Error(w, `{"error":"Payment order could not be created"}`, http.StatusBadRequest)
 		return

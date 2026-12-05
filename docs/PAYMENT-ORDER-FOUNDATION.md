@@ -6,11 +6,13 @@ This document describes the experimental provider-neutral payment-order layer. I
 
 - Orders are stored in `/data/payment_orders.json` using atomic JSON replacement and mode 0600.
 - Currency is fixed to BDT. `amount_minor` is an integer number of paisa; floating-point amounts are not accepted.
-- An order contains a provider slug, plan key, amount, currency, idempotency key, status, provider transaction ID, provider event IDs, and timestamps.
-- The authenticated admin API can create and list orders. Creation is idempotent for the same provider/key and rejects reuse of that key with a different plan or amount.
+- An order contains a provider slug, plan key, BDT integer-paisa amount, idempotency key, status, provider transaction/event IDs, immutable voucher-term snapshot and optional voucher ID. New admin-created orders require the voucher-term snapshot.
+- The authenticated admin API can create and list orders. Creation is idempotent for the same provider/key and rejects reuse with different plan, amount or voucher terms. The server validates duration, data/rate caps and reusable-voucher device policy before persisting the snapshot.
 - The adapter contract has two trust stages: `VerifyCallback` authenticates and parses the signed callback, then `FetchTransactionStatus` queries the provider's authenticated server API. The server compares provider, order ID, transaction ID, amount and currency before accepting the API-reported status. No adapter is registered by default.
 - The callback handler rejects plaintext HTTP. It is deliberately not mounted on the captive portal HTTP mux; a dedicated public HTTPS callback listener and provider-specific adapter are prerequisites.
-- No customer checkout page, provider API client, merchant credential, provider reconciliation job, or automatic voucher issuance is enabled.
+- After a provider-authoritative `verified` result, the backend creates one voucher from the immutable order snapshot and records an order-to-voucher link. The voucher stores the payment order ID, so a retry after a crash between the voucher write and order-link write finds the existing voucher instead of issuing a duplicate. A verified legacy order without a voucher snapshot fails closed for manual review.
+- A confirmed `refunded` or `reversed` state triggers voucher revocation through the normal deletion path. If OpenNDS deauthentication fails, the voucher record is retained and the webhook returns a retryable 503; a repeated provider event retries the revocation. The historical payment order and voucher ID link remain after deletion.
+- There is still no customer checkout UI, provider API client, merchant credential, provider adapter, public webhook listener or enabled online payment channel. The adapter registry remains empty.
 
 ## Current state transitions
 
@@ -28,7 +30,7 @@ This document describes the experimental provider-neutral payment-order layer. I
 4. Verify merchant account identity, exact order reference, BDT amount, and transaction status.
 5. Handle duplicate, delayed, out-of-order, failed, refunded, and reversed notifications.
 6. Provide a dedicated TLS listener reachable at the provider's required public callback URL. Do not expose callbacks over captive-portal HTTP or bind the public callback to the LAN-only management listener.
-7. Implement idempotent voucher fulfillment with durable order-to-voucher linkage and crash recovery before enabling automatic issuance.
-8. Complete sandbox tests and merchant acceptance using real provider credentials before enabling the adapter.
+7. Complete the code-level fulfillment path using the persisted voucher spec, durable payment-order linkage, duplicate callback handling and crash-recovery tests. This source foundation is implemented; it remains disabled operationally until an actual provider adapter and public TLS callback endpoint are reviewed and accepted.
+8. Complete provider sandbox tests and merchant acceptance using real provider credentials before registering any adapter or exposing a callback URL.
 
 Until those requirements are met, leave the adapter registry empty. An unconfigured provider returns HTTP 503; this is intentional fail-closed behavior.
