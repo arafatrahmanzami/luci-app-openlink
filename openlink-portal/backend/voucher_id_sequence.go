@@ -8,10 +8,6 @@ import (
 	"os"
 )
 
-// voucherIDSequencePath stores the last reserved voucher ID. It is kept under
-// /data, which is already preserved by OpenLink's sysupgrade keep rules.
-var voucherIDSequencePath = "data/voucher_id_sequence.json"
-
 type voucherIDSequenceState struct {
 	LastID *int `json:"last_id"`
 }
