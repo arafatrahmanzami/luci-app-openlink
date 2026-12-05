@@ -22,7 +22,7 @@ Voucher records include voucher ID/code/name, plan duration and price, expiratio
 
 /data/free_trials.json and /data/provider_pass_claims.json contain hashed browser identifiers and claim times; their access-claim objects may also contain current IP, MAC, OpenNDS session token and quota identifiers. A browser-profile hash is not a hardware identity and can be reset by clearing browser storage.
 
-The append-only Provider Pass history /data/provider_pass_history.jsonl is designed to omit browser IDs/hashes, IP/MAC addresses and session tokens. It records claim/renewal sequence, action, time and relevant policy/allowance metadata. Treat it as operational business data nonetheless.
+The append-only Provider Pass history /data/provider_pass_history.jsonl is designed to omit browser IDs/hashes, IP/MAC addresses and session tokens. It records claim/renewal sequence, action, time and relevant policy/allowance metadata. New v2 records use a local SHA-256 event chain; existing v1 records remain an unverified legacy prefix. The chain is tamper-evident, not tamper-proof against a privileged local attacker who can rewrite the whole file. Treat it as operational business data nonetheless.
 
 ### Voucher audit history
 

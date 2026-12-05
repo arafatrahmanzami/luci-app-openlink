@@ -222,3 +222,116 @@ func TestProviderPassHistoryHandlerIsReadOnlyAndBounded(t *testing.T) {
 		t.Fatalf("invalid limit status = %d, want 400", badRec.Code)
 	}
 }
+
+
+func TestProviderPassHistoryHashChainDetectsTampering(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+
+	for i, action := range []string{"claimed", "renewed"} {
+		dataMutex.Lock()
+		err := appendProviderPassHistoryLocked(action, "once", ProviderPassClaim{
+			ClaimedAt: time.Date(2026, 12, 4, 12, i, 0, 0, time.UTC), ClaimCount: i + 1,
+		})
+		dataMutex.Unlock()
+		if err != nil {
+			t.Fatalf("append %s: %v", action, err)
+		}
+	}
+	if err := verifyProviderPassHistoryLedger(); err != nil {
+		t.Fatalf("valid Provider Pass hash chain failed verification: %v", err)
+	}
+
+	raw, err := os.ReadFile(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d history lines, want 2", len(lines))
+	}
+	var second map[string]interface{}
+	if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+		t.Fatal(err)
+	}
+	second["data_limit_mb"] = float64(99)
+	tampered, err := json.Marshal(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(providerPassHistoryPath, append(append([]byte(lines[0]+"\n"), tampered...), '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyProviderPassHistoryLedger(); err == nil {
+		t.Fatal("tampered Provider Pass history unexpectedly verified")
+	}
+}
+
+func TestProviderPassHistoryLegacyPrefixCanBeExtended(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+
+	legacy := "{\"schema_version\":1,\"event_id\":\"11111111111111111111111111111111\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"action\":\"claimed\",\"claim_number\":1,\"renewal_policy\":\"once\",\"duration_minutes\":5,\"data_limit_mb\":0}"
+	if err := os.WriteFile(providerPassHistoryPath, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dataMutex.Lock()
+	err := appendProviderPassHistoryLocked("renewed", "once", ProviderPassClaim{
+		ClaimedAt: time.Date(2026, 1, 1, 0, 2, 0, 0, time.UTC), ClaimCount: 2,
+	})
+	dataMutex.Unlock()
+	if err != nil {
+		t.Fatalf("append after legacy prefix: %v", err)
+	}
+	if err := verifyProviderPassHistoryLedger(); err != nil {
+		t.Fatalf("legacy prefix plus v2 chain failed verification: %v", err)
+	}
+	raw, err := os.ReadFile(providerPassHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(raw), legacy+"\n") {
+		t.Fatal("append did not delimit the unterminated legacy JSON record")
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var event providerPassHistoryEvent
+	if err := json.Unmarshal([]byte(lines[1]), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.SchemaVersion != providerPassHistorySchemaVersion ||
+		event.PreviousHash != providerPassHistoryLineHash([]byte(lines[0])) {
+		t.Fatal("new Provider Pass event did not anchor to the exact legacy record")
+	}
+}
+
+func TestProviderPassHistoryVerifyHandlerIsReadOnly(t *testing.T) {
+	oldPath := providerPassHistoryPath
+	providerPassHistoryPath = filepath.Join(t.TempDir(), "history.jsonl")
+	t.Cleanup(func() { providerPassHistoryPath = oldPath })
+	dataMutex.Lock()
+	err := appendProviderPassHistoryLocked("claimed", "once", ProviderPassClaim{
+		ClaimedAt: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), ClaimCount: 1,
+	})
+	dataMutex.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history/verify", nil)
+	rec := httptest.NewRecorder()
+	adminProviderPassHistoryVerifyHandler(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "verified") {
+		t.Fatalf("verify response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	if err := os.WriteFile(providerPassHistoryPath, []byte("{broken}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	badReq := httptest.NewRequest(http.MethodGet, "/admin/provider-pass/history/verify", nil)
+	badRec := httptest.NewRecorder()
+	adminProviderPassHistoryVerifyHandler(badRec, badReq)
+	if badRec.Code != http.StatusConflict {
+		t.Fatalf("corrupt verify status = %d, want 409", badRec.Code)
+	}
+}

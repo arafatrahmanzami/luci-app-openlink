@@ -25,8 +25,9 @@ The backend exposes authenticated admin routes on the configured admin listener:
 - GET /admin/audit/verify verifies the local SHA-256 event chain.
 - GET /admin/audit?limit=100 returns up to 200 recent parsed events.
 - GET /admin/audit/export downloads the full voucher-audit JSONL file after verifying the chain.
-- GET /admin/provider-pass/history?limit=100 returns newest validated events from a bounded 256 KiB tail window (maximum 200).
-- GET /admin/provider-pass/history/export validates the complete Provider Pass JSONL file and downloads it for protected manual backup (maximum 16 MiB).
+- GET /admin/provider-pass/history/verify verifies the complete local SHA-256 chain, including the v2 chain anchored to any legacy v1 prefix.
+- GET /admin/provider-pass/history?limit=100 returns newest events from a bounded 256 KiB tail window (maximum 200); it validates event hashes and links within the returned window.
+- GET /admin/provider-pass/history/export verifies the complete Provider Pass JSONL chain and downloads it for protected manual backup (maximum 16 MiB).
 
 Use an authenticated administrator session from a trusted management network. The optional separate HTTPS management listener is disabled by default and manually configured; when disabled, management is still HTTP. Do not expose admin cookies or session data in support material.
 
@@ -53,7 +54,7 @@ The initial administrator bootstrap file /data/admin-initial-password may exist 
 
 Take consistent backups using the controlled maintenance procedure for the specific firmware. Store them off-router in a private directory (0700) with files mode 0600 or stricter. Validate archive integrity and checksums privately. The credential key must be backed up separately if the configuration archive omits it. Never put backups, private keys, voucher databases, device hashes, session tokens or unredacted logs in GitHub.
 
-Provider Pass history page reads are bounded to the latest 256 KiB, but full export scans the complete file before streaming and is limited to 16 MiB. Use the authenticated export endpoint for protected manual off-router backup and verify the received file with a locally generated SHA-256 checksum. No automatic replication or retention/pruning is configured. Do not delete or rotate history ad hoc.
+New Provider Pass history events are linked with a local SHA-256 chain. Legacy v1 records are retained as an unverified prefix; the first v2 event anchors to the exact preceding legacy record bytes. The chain is tamper-evident, not tamper-proof against a privileged local attacker who can rewrite the whole file. Page reads are bounded to the latest 256 KiB; full verification/export scans the complete file and export is limited to 16 MiB. Use the authenticated verify endpoint before export, then verify the received file with a locally generated SHA-256 checksum. No automatic replication or retention/pruning is configured. Do not delete or rotate history ad hoc.
 
 ## Payment operation
 
