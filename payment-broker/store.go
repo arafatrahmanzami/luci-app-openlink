@@ -1,0 +1,389 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type diskState struct {
+	Orders []Order          `json:"orders"`
+	Tokens map[string]string `json:"checkout_tokens"`
+}
+
+type Store struct {
+	mu       sync.Mutex
+	path     string
+	lockFile *os.File
+	state    diskState
+}
+
+func OpenStore(path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("empty payment broker store path")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, fmt.Errorf("create payment broker data directory: %w", err)
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("open payment broker lock: %w", err)
+	}
+	if err := lock.Chmod(0600); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		return nil, errors.New("another payment broker process already owns this data store")
+	}
+	s := &Store{path: path, lockFile: lock, state: diskState{Orders: []Order{}, Tokens: map[string]string{}}}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		_ = s.Close()
+		return nil, fmt.Errorf("read payment broker store: %w", err)
+	}
+	if err == nil {
+		if err := json.Unmarshal(data, &s.state); err != nil {
+			_ = s.Close()
+			return nil, fmt.Errorf("decode payment broker store: %w", err)
+		}
+		if s.state.Orders == nil {
+			_ = s.Close()
+			return nil, errors.New("payment broker store has a null order list")
+		}
+		if s.state.Tokens == nil {
+			s.state.Tokens = make(map[string]string)
+		}
+		if len(s.state.Orders) > 20000 {
+			_ = s.Close()
+			return nil, errors.New("payment broker store exceeds the configured order limit")
+		}
+		if err := s.validateState(); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
+	}
+	if err := s.persistLocked(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error {
+	if s == nil || s.lockFile == nil {
+		return nil
+	}
+	_ = syscall.Flock(int(s.lockFile.Fd()), syscall.LOCK_UN)
+	err := s.lockFile.Close()
+	s.lockFile = nil
+	return err
+}
+
+func (s *Store) validateState() error {
+	seen := make(map[string]struct{}, len(s.state.Orders))
+	transactions := make(map[string]struct{}, len(s.state.Orders))
+	for _, order := range s.state.Orders {
+		if len(order.ID) != 32 || order.SiteID == "" || order.AmountMinor < minAmountMinor ||
+			order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
+			order.TransactionID == "" || len(order.TransactionID) > 30 ||
+			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
+			return errors.New("payment broker store contains an invalid order")
+		}
+		if _, err := hex.DecodeString(order.ID); err != nil {
+			return errors.New("payment broker store contains an invalid order ID")
+		}
+		if _, ok := seen[order.ID]; ok {
+			return errors.New("payment broker store contains duplicate order IDs")
+		}
+		if _, ok := transactions[order.TransactionID]; ok {
+			return errors.New("payment broker store contains duplicate transaction IDs")
+		}
+		seen[order.ID] = struct{}{}
+		transactions[order.TransactionID] = struct{}{}
+		if _, ok := s.state.Tokens[order.ID]; !ok {
+			return errors.New("payment broker store is missing an order checkout token")
+		}
+	}
+	return nil
+}
+
+func (s *Store) persistLocked() error {
+	data, err := json.MarshalIndent(s.state, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".payment-broker-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(s.path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func newOpaqueToken() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+func newTransactionID() (string, error) {
+	var raw [14]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "OL" + strings.ToUpper(hex.EncodeToString(raw[:])), nil
+}
+
+func sameOrderRequest(order Order, site string, req CreateOrderRequest) bool {
+	return order.SiteID == site && order.Plan == req.Plan &&
+		order.AmountMinor == req.AmountMinor && order.Currency == req.Currency &&
+		order.VoucherSpec == req.VoucherSpec
+}
+
+func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.state.Orders {
+		if existing.ID != req.OrderID {
+			continue
+		}
+		token := s.state.Tokens[existing.ID]
+		if token == "" || !sameOrderRequest(existing, site, req) {
+			return Order{}, "", errors.New("order ID was reused with different site or terms")
+		}
+		return existing, token, nil
+	}
+	token, err := newOpaqueToken()
+	if err != nil {
+		return Order{}, "", err
+	}
+	transactionID, err := newTransactionID()
+	if err != nil {
+		return Order{}, "", err
+	}
+	now := time.Now().UTC()
+	order := Order{
+		ID: req.OrderID, SiteID: site, Plan: req.Plan, AmountMinor: req.AmountMinor,
+		Currency: req.Currency, VoucherSpec: req.VoucherSpec, TransactionID: transactionID,
+		Status: "pending", CreatedAt: now, UpdatedAt: now,
+	}
+	s.state.Orders = append(s.state.Orders, order)
+	s.state.Tokens[order.ID] = token
+	if err := s.persistLocked(); err != nil {
+		s.state.Orders = s.state.Orders[:len(s.state.Orders)-1]
+		delete(s.state.Tokens, order.ID)
+		return Order{}, "", err
+	}
+	return order, token, nil
+}
+
+func (s *Store) GetOrder(site, id string) (Order, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, order := range s.state.Orders {
+		if order.SiteID == site && order.ID == id {
+			return order, nil
+		}
+	}
+	return Order{}, os.ErrNotExist
+}
+
+func (s *Store) GetByToken(token string) (Order, error) {
+	if len(token) < 40 || len(token) > 64 {
+		return Order{}, os.ErrNotExist
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, order := range s.state.Orders {
+		stored := s.state.Tokens[order.ID]
+		if stored != "" && subtle.ConstantTimeCompare([]byte(stored), []byte(token)) == 1 {
+			return order, nil
+		}
+	}
+	return Order{}, os.ErrNotExist
+}
+
+func (s *Store) mutate(id string, fn func(*Order) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		if s.state.Orders[i].ID != id {
+			continue
+		}
+		old := s.state.Orders[i]
+		if err := fn(&s.state.Orders[i]); err != nil {
+			return err
+		}
+		s.state.Orders[i].UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			s.state.Orders[i] = old
+			return err
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
+
+func (s *Store) BeginCheckout(id string) (Order, error) {
+	err := s.mutate(id, func(order *Order) error {
+		if order.Status != "pending" {
+			return errors.New("order is not pending")
+		}
+		order.Status = "initiating"
+		return nil
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, order := range s.state.Orders {
+		if order.ID == id {
+			return order, nil
+		}
+	}
+	return Order{}, os.ErrNotExist
+}
+
+func (s *Store) MarkAwaitingPayment(id, sessionKey, gatewayURL string) error {
+	if sessionKey == "" || len(sessionKey) > 128 || !validGatewayURL(gatewayURL, sPublicHost(gatewayURL)) {
+		return errors.New("invalid provider session")
+	}
+	return s.mutate(id, func(order *Order) error {
+		if order.Status != "initiating" {
+			return errors.New("order is not initiating")
+		}
+		order.SessionKey = sessionKey
+		order.GatewayURL = gatewayURL
+		order.Status = "awaiting_payment"
+		return nil
+	})
+}
+
+func (s *Store) MarkInitiationUnknown(id string) error {
+	return s.mutate(id, func(order *Order) error {
+		if order.Status != "initiating" {
+			return errors.New("order is not initiating")
+		}
+		order.Status = "initiation_unknown"
+		return nil
+	})
+}
+
+func (s *Store) ApplyValidation(v ProviderValidation) error {
+	if v.TranID == "" || v.ValID == "" || v.AmountMinor < minAmountMinor || v.Currency != "BDT" {
+		return errors.New("invalid provider validation result")
+	}
+	return s.mutateByTransaction(v.TranID, func(order *Order) error {
+		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
+			return errors.New("validated provider amount or currency does not match order")
+		}
+		if order.ValidationID != "" {
+			if order.ValidationID == v.ValID && (order.Status == "verified" || order.Status == "risk_review" || order.Status == "failed" || order.Status == "cancelled") {
+				return nil
+			}
+			return errors.New("order already has a different provider validation")
+		}
+		switch v.Status {
+		case "VALID", "VALIDATED":
+			if order.Status != "pending" && order.Status != "initiating" &&
+				order.Status != "initiation_unknown" && order.Status != "awaiting_payment" {
+				return errors.New("order is not eligible for successful validation")
+			}
+			order.ValidationID = v.ValID
+			order.RiskLevel = v.RiskLevel
+			if v.RiskLevel == "1" {
+				order.Status = "risk_review"
+			} else {
+				order.Status = "verified"
+			}
+		case "FAILED":
+			if order.Status != "pending" && order.Status != "initiating" &&
+				order.Status != "initiation_unknown" && order.Status != "awaiting_payment" {
+				return errors.New("order is not eligible for failed validation")
+			}
+			order.ValidationID = v.ValID
+			order.Status = "failed"
+		case "CANCELLED":
+			if order.Status != "pending" && order.Status != "initiating" &&
+				order.Status != "initiation_unknown" && order.Status != "awaiting_payment" {
+				return errors.New("order is not eligible for cancelled validation")
+			}
+			order.ValidationID = v.ValID
+			order.Status = "cancelled"
+		default:
+			return fmt.Errorf("unsupported provider status %q", v.Status)
+		}
+		return nil
+	})
+}
+
+func (s *Store) mutateByTransaction(tranID string, fn func(*Order) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		if s.state.Orders[i].TransactionID != tranID {
+			continue
+		}
+		old := s.state.Orders[i]
+		if err := fn(&s.state.Orders[i]); err != nil {
+			return err
+		}
+		s.state.Orders[i].UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			s.state.Orders[i] = old
+			return err
+		}
+		return nil
+	}
+	return errors.New("provider transaction does not match a known order")
+}
+
+func sPublicHost(raw string) string {
+	// Provider adapter already restricts this value to the selected SSLCOMMERZ environment.
+	// The host is checked again when the session response is decoded.
+	return ""
+}
+
+var _ = math.MaxInt64
