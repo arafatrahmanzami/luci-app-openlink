@@ -423,4 +423,107 @@ do
     assert(ok == false and tostring(stage_error):find("requires the OpenLink guest DHCP/DNS service"))
 end
 
+
+-- Firewall reconciliation removes duplicate OpenLink-owned UCI entries while
+-- preserving unrelated zones, forwardings, and rules.
+do
+    local cursor = hostname_cursor({
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                fw_forward = "1"
+            }
+        },
+        firewall = {
+            openlink = {
+                [".type"] = "zone",
+                name = "openlink",
+                input = "DROP",
+                network = "old"
+            },
+            old_openlink_zone = {
+                [".type"] = "zone",
+                name = "openlink",
+                input = "ACCEPT",
+                network = "voucher"
+            },
+            lan = {
+                [".type"] = "zone",
+                name = "lan",
+                input = "ACCEPT",
+                network = "lan"
+            },
+            openlink_wan = {
+                [".type"] = "forwarding",
+                src = "openlink",
+                dest = "wan"
+            },
+            old_openlink_forward = {
+                [".type"] = "forwarding",
+                src = "openlink",
+                dest = "wan"
+            },
+            lan_wan = {
+                [".type"] = "forwarding",
+                src = "lan",
+                dest = "wan"
+            },
+            nds_portal = {
+                [".type"] = "rule",
+                name = "Old OpenLink Portal Rule",
+                src = "openlink"
+            },
+            old_openlink_portal = {
+                [".type"] = "rule",
+                name = "Allow-OpenLink-Portal",
+                src = "openlink"
+            },
+            unrelated_portal = {
+                [".type"] = "rule",
+                name = "Allow-Other-Service",
+                src = "openlink"
+            }
+        }
+    })
+
+    local action, classify_error = transaction.classify({
+        openlink = {
+            { "set", "settings", "fw_forward", "1" }
+        }
+    })
+    assert(action, tostring(classify_error))
+    assert(action.firewall == true)
+
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok, tostring(stage_error))
+
+    local function matching_count(section_type, predicate)
+        local count = 0
+        for _, section in pairs(cursor.db.firewall) do
+            if section[".type"] == section_type and predicate(section) then
+                count = count + 1
+            end
+        end
+        return count
+    end
+
+    assert(matching_count("zone", function(section)
+        return section.name == "openlink"
+    end) == 1, "duplicate OpenLink firewall zones remain")
+
+    assert(matching_count("forwarding", function(section)
+        return section.src == "openlink" and section.dest == "wan"
+    end) == 1, "duplicate OpenLink-to-WAN forwardings remain")
+
+    assert(matching_count("rule", function(section)
+        return section.name == "Allow-OpenLink-Portal" and section.src == "openlink"
+    end) == 1, "duplicate OpenLink portal firewall rules remain")
+
+    assert(cursor.db.firewall.lan ~= nil, "unrelated LAN zone was removed")
+    assert(cursor.db.firewall.lan_wan ~= nil, "unrelated WAN forwarding was removed")
+    assert(cursor.db.firewall.unrelated_portal ~= nil, "unrelated portal rule was removed")
+    assert(cursor.db.firewall.nds_portal.name == "Allow-OpenLink-Portal",
+        "canonical OpenLink portal rule was not updated")
+end
+
 print("OpenLink policy-only and hostname transaction tests passed.")
