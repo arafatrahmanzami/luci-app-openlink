@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -48,6 +47,11 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 		if retryErr != nil {
 			log.Printf("retry refunded payment voucher revocation: order=%s: %v", order.ID, retryErr)
 			http.Error(w, `{"error":"Refund is confirmed; voucher revocation is pending retry"}`, http.StatusServiceUnavailable)
+			return
+		}
+		if _, refundErr := updatePaymentOrderRefundStatus(updated.ID, "refunded", updated.AmountMinor); refundErr != nil {
+			log.Printf("persist completed refund state after voucher retry: order=%s: %v", updated.ID, refundErr)
+			http.Error(w, `{"error":"Voucher revocation completed but refund ledger needs reconciliation"}`, http.StatusServiceUnavailable)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"refunded","order_id":updated.ID,"payment_status":updated.Status})
