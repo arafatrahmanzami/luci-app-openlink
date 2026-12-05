@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,12 +61,15 @@ func validCreateRequest() CreateOrderRequest {
 	}
 }
 
+var signedTestNonce uint64
+
 func signedRequest(t *testing.T, key []byte, method, path string, body []byte) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	ts := time.Now().Unix()
 	timestamp := fmtInt64(ts)
-	nonce := "0123456789abcdefghijklmnop"
+	signedTestNonce++
+	nonce := fmt.Sprintf("%032x", signedTestNonce)
 	req.Header.Set("X-OpenLink-Timestamp", timestamp)
 	req.Header.Set("X-OpenLink-Nonce", nonce)
 	req.Header.Set("X-OpenLink-Signature", SignSiteRequest(key, timestamp, nonce, method, req.URL.EscapedPath(), body))
