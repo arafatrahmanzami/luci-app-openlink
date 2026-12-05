@@ -87,6 +87,7 @@
   const brokerApi = '/admin/payments/broker-config';
   const ordersApi = '/admin/payments/orders';
   const refundApi = '/admin/payments/orders/refund';
+  const orderStatusApi = '/admin/payments/orders/status';
   const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
   function setStatus(message, error=false) { status.textContent = message; status.style.color = error ? '#9d3434' : '#18794e'; }
   function moneyToPaisa(value) {
@@ -150,6 +151,18 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
+      if (order.provider==='sslcommerz' && ['verified','refunded','reversed'].includes(order.status)) {
+        const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
+        check.addEventListener('click',async()=>{
+          check.disabled=true;
+          try {
+            const result=await request('GET',null,orderStatusApi+'?order_id='+encodeURIComponent(order.id));
+            setOrdersStatus('Order '+order.id+': payment '+result.status+', refund '+(result.refund_status||'not requested')+'.');
+            await loadOrders();
+          } catch(error) { setOrdersStatus(error.message,true); check.disabled=false; }
+        });
+        card.appendChild(check);
+      }
       if (order.provider==='sslcommerz' && order.status==='verified' && !['processing','initiating','unknown','refunded'].includes(order.refund_status||'')) {
         const reason=el('input'); reason.type='text'; reason.maxLength=255; reason.placeholder='Full refund reason (required)'; reason.setAttribute('aria-label','Full refund reason for order '+order.id);
         const refund=el('button','Request full refund'); refund.type='button'; refund.className='danger';
