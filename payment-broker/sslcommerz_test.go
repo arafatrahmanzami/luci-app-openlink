@@ -211,7 +211,7 @@ func TestSSLCommerzStartsOnlyMatchingFullRefund(t *testing.T) {
 	}))
 	defer mock.Close()
 	c := &SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
-	order := Order{Status:"verified",TransactionID:tranID,BankTransactionID:"BANK-100",AmountMinor:2570,Currency:"BDT"}
+	order := Order{ID:strings.Repeat("a",32),Status:"verified",TransactionID:tranID,BankTransactionID:"BANK-100",AmountMinor:2570,Currency:"BDT"}
 	result, err := c.StartRefund(context.Background(), order, "OLR0123456789ABCDEF0123456789", 2570, "Customer request")
 	if err != nil { t.Fatal(err) }
 	if result.Status != "success" || result.RefundRefID != "REF-100" || result.BankTransactionID != "BANK-100" {
