@@ -722,16 +722,22 @@ func TestPaymentOrderFullRefundLedgerRequiresVerifiedOrderAndExactAmount(t *test
 func TestPaymentOrderRefundLedgerCompletesOnlyAfterRefundedPaymentState(t *testing.T) {
 	setupPaymentOrderTest(t)
 	now := time.Now().UTC()
-	order, err := createPaymentOrderWithVoucherSpec("sslcommerz", "wifi-1h", 5000, "refund-ledger-key-0002", PaymentVoucherSpec{DurationMinutes:60}, now)
-	if err != nil { t.Fatal(err) }
+	order, err := createPaymentOrderWithVoucherSpec("sslcommerz", "wifi-1h", 5000, "refund-ledger-key-0002", PaymentVoucherSpec{DurationMinutes: 60}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	verified := PaymentNotification{Provider: "sslcommerz", EventID: "payment-event-verified-02", OrderID: order.ID, TransactionID: "ssl-txn-verified-02", AmountMinor: order.AmountMinor, Currency: "BDT", Status: "verified"}
-	if _, err := applyPaymentNotification(verified, now.Add(time.Second)); err != nil { t.Fatal(err) }
+	if _, err := applyPaymentNotification(verified, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := updatePaymentOrderRefundStatus(order.ID, "processing", order.AmountMinor); err != nil {
 		t.Fatal(err)
 	}
 	refunded := PaymentNotification{Provider: "sslcommerz", EventID: "payment-event-refunded-02", OrderID: order.ID, TransactionID: order.ProviderTransactionID, AmountMinor: order.AmountMinor, Currency: "BDT", Status: "refunded"}
 	updated, err := applyPaymentNotification(refunded, now.Add(2*time.Second))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	completed, err := updatePaymentOrderRefundStatus(order.ID, "refunded", order.AmountMinor)
 	if err != nil { t.Fatal(err) }
 	if updated.Status != "refunded" || completed.Status != "refunded" || completed.RefundStatus != "refunded" {
