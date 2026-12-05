@@ -477,6 +477,9 @@ func (s *Store) PrepareFullRefund(site, id, remarks string) (Order, bool, error)
 		if order.Status == "refunded" || order.RefundStatus == "refunded" {
 			return *order, false, nil
 		}
+		if order.RefundStatus == "cancelled" {
+			return Order{}, false, errors.New("provider refund status is cancelled; manual merchant review is required before another refund attempt")
+		}
 		if order.RefundStatus == "processing" || order.RefundStatus == "initiating" || order.RefundStatus == "unknown" {
 			if order.RefundRemarks != remarks || order.RefundAmountMinor != order.AmountMinor {
 				return Order{}, false, errors.New("a different refund request is already active for this order")
