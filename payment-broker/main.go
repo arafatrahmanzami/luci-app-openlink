@@ -359,7 +359,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	// Recover a completed transaction when the provider IPN was delayed or lost.
 	// This is triggered by a signed router status request, not by a background poller.
-	if (order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
+	if (order.Status == "initiating" || order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
 		s.shouldReconcileOrder(order.ID, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		validation, found, queryErr := s.config.Provider.QueryTransaction(ctx, order.TransactionID)
