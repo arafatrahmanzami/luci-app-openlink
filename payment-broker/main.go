@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +26,11 @@ const (
 	maxAmountMinor  = int64(50000000)  // SSLCOMMERZ documented maximum: BDT 500,000.00.
 )
 
+type PaymentGateway interface {
+	CreateSession(context.Context, Order, Customer, string) (ProviderSession, error)
+	ValidateTransaction(context.Context, string) (ProviderValidation, error)
+}
+
 type Config struct {
 	ListenAddr  string
 	PublicURL   string
@@ -34,7 +38,7 @@ type Config struct {
 	TLSCertFile string
 	TLSKeyFile  string
 	SiteKeys    map[string][]byte
-	Provider    *SSLCommerz
+	Provider    PaymentGateway
 }
 
 type VoucherSpec struct {
