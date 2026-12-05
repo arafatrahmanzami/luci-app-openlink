@@ -638,3 +638,17 @@ func TestCancelledRefundRequiresManualReviewAndCannotStartAnotherRefund(t *testi
 	}
 	_ = store.Close()
 }
+
+func TestConcurrentRefundInitiationDoesNotStartTwice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "payment.json")
+	store, err := OpenStore(path)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	order := createVerifiedStoreOrder(t, store)
+	first, shouldStart, err := store.PrepareFullRefund("site-a", order.ID, "Customer request")
+	if err != nil || !shouldStart { t.Fatalf("first refund prepare: shouldStart=%v err=%v", shouldStart, err) }
+	second, shouldStart, err := store.PrepareFullRefund("site-a", order.ID, "Customer request")
+	if err != nil { t.Fatal(err) }
+	if shouldStart { t.Fatal("second concurrent request was allowed to initiate another provider refund") }
+	if second.RefundTransID != first.RefundTransID { t.Fatal("concurrent refund request changed the stored refund transaction ID") }
+}
