@@ -38,8 +38,9 @@ type Config struct {
 	StorePath   string
 	TLSCertFile string
 	TLSKeyFile  string
-	SiteKeys    map[string][]byte
-	Provider    PaymentGateway
+	SiteKeys       map[string][]byte
+	SiteReturnURLs map[string]string
+	Provider       PaymentGateway
 }
 
 type VoucherSpec struct {
@@ -94,6 +95,7 @@ type SiteOrderResponse struct {
 	Currency       string    `json:"currency"`
 	Status         string    `json:"status"`
 	TransactionID  string    `json:"transaction_id"`
+	EventID        string    `json:"event_id,omitempty"`
 	CheckoutURL    string    `json:"checkout_url,omitempty"`
 	ValidationID   string    `json:"validation_id,omitempty"`
 	RiskLevel      string    `json:"risk_level,omitempty"`
@@ -271,7 +273,7 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
-		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID,
+		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		CheckoutURL: strings.TrimRight(s.config.PublicURL, "/") + "/checkout/" + token,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
@@ -292,7 +294,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
 		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
-		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID,
+		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
 	})
@@ -448,6 +450,18 @@ func (s *Server) returnPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Provider redirects are navigation only; only the provider validation API
+	// can move an order to a paid state.
+	if target := s.config.SiteReturnURLs[order.SiteID]; target != "" {
+		returnURL, parseErr := url.Parse(target)
+		if parseErr == nil {
+			query := returnURL.Query()
+			query.Set("order_id", order.ID)
+			returnURL.RawQuery = query.Encode()
+			http.Redirect(w, r, returnURL.String(), http.StatusSeeOther)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	status := template.HTMLEscapeString(order.Status)
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment status</title><body style="font-family:system-ui;max-width:34rem;margin:10vh auto;padding:1rem"><h1>Payment status: %s</h1><p>This page does not itself confirm payment. Return to your Wi-Fi sign-in page; OpenLink checks the broker's verified order status before issuing a voucher.</p></body></html>`, status)
@@ -524,10 +538,43 @@ func parseSiteKeys(raw string) (map[string][]byte, error) {
 	return keys, nil
 }
 
+func parseSiteReturnURLs(raw string) (map[string]string, error) {
+	values := make(map[string]string)
+	for _, part := range strings.Split(raw, ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		pieces := strings.SplitN(part, "=", 2)
+		if len(pieces) != 2 || !isToken(pieces[0]) {
+			return nil, errors.New("OPENLINK_SITE_RETURN_URLS must use site-id=url entries")
+		}
+		returnURL, err := url.Parse(strings.TrimSpace(pieces[1]))
+		if err != nil || (returnURL.Scheme != "http" && returnURL.Scheme != "https") || returnURL.Hostname() == "" || returnURL.User != nil || returnURL.RawQuery != "" || returnURL.Fragment != "" {
+			return nil, fmt.Errorf("invalid return URL for site %q", pieces[0])
+		}
+		if _, exists := values[pieces[0]]; exists {
+			return nil, errors.New("duplicate site ID in OPENLINK_SITE_RETURN_URLS")
+		}
+		values[pieces[0]] = returnURL.String()
+	}
+	if len(values) == 0 {
+		return nil, errors.New("no site return URLs configured")
+	}
+	return values, nil
+}
 func loadConfig() (Config, error) {
 	keys, err := parseSiteKeys(os.Getenv("OPENLINK_SITE_KEYS"))
 	if err != nil {
 		return Config{}, err
+	}
+	returnURLs, err := parseSiteReturnURLs(os.Getenv("OPENLINK_SITE_RETURN_URLS"))
+	if err != nil {
+		return Config{}, err
+	}
+	for site := range keys {
+		if returnURLs[site] == "" {
+			return Config{}, fmt.Errorf("OPENLINK_SITE_RETURN_URLS must configure site %q", site)
+		}
 	}
 	provider, err := NewSSLCommerzFromEnv()
 	if err != nil {
@@ -539,7 +586,7 @@ func loadConfig() (Config, error) {
 		StorePath: os.Getenv("PAYMENT_BROKER_STORE_PATH"),
 		TLSCertFile: os.Getenv("PAYMENT_BROKER_TLS_CERT"),
 		TLSKeyFile: os.Getenv("PAYMENT_BROKER_TLS_KEY"),
-		SiteKeys: keys,
+		SiteKeys: keys, SiteReturnURLs: returnURLs,
 		Provider: provider,
 	}
 	if cfg.ListenAddr == "" {
