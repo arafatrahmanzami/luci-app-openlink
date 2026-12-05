@@ -46,143 +46,139 @@ func readOpenLinkVoucherBridge() (string, error) {
 	return bridge, nil
 }
 
+var voucherQuotaRecoveryErr error
+
+func setVoucherQuotaRecoveryError(err error) { voucherQuotaRecoveryErr = err }
+func voucherQuotaRecoveryError() error { return voucherQuotaRecoveryErr }
+
 func initializeVoucherQuotaRuntime() error {
 	bridge, err := readOpenLinkVoucherBridge()
-	if err != nil {
-		return err
-	}
-
+	if err != nil { return err }
 	dataMutex.RLock()
 	vouchers := cloneVoucherSlice(vouchersCache)
 	dataMutex.RUnlock()
-
 	hasLimited := false
 	for _, voucher := range vouchers {
-		if voucher.DataLimit < 0 {
-			return fmt.Errorf("voucher %d has a negative data limit", voucher.ID)
-		}
-		if voucher.DataLimit > 0 {
-			hasLimited = true
-		}
+		if voucher.DataLimit < 0 { return fmt.Errorf("voucher %d has a negative data limit", voucher.ID) }
+		if voucher.DataLimit > 0 { hasLimited = true }
 	}
-	if !hasLimited {
-		return nil
-	}
-
+	if !hasLimited { return nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-
 	runtime := newNftRuntime()
 	before, err := runtime.inspect(ctx)
-	if err != nil {
-		return fmt.Errorf("inspect OpenLink nft quota table at startup: %w", err)
-	}
+	if err != nil { return fmt.Errorf("inspect OpenLink nft quota table at startup: %w", err) }
 
-	// Kernel quota counters do not survive loss of the nft table. If a
-	// limited voucher still has a stored active session when its quota
-	// object is missing, its unobserved usage cannot safely be reconstructed.
-	// Exhaust it rather than silently restoring a fresh allowance.
-	restoreVoucherIDs := make(map[int]bool)
-
+	// If a named kernel counter disappeared while a token or saved IP remains,
+	// unknown usage cannot be reconstructed: exhaust that voucher.
 	dataMutex.Lock()
 	oldCache := cloneVoucherSlice(vouchersCache)
 	changed := false
-
 	for i := range vouchersCache {
 		voucher := &vouchersCache[i]
-		if voucher.DataLimit <= 0 {
-			continue
-		}
-
-		activeBinding := false
+		if voucher.DataLimit <= 0 { continue }
+		active := false
 		for _, binding := range voucher.DeviceBindings {
-			if binding.IP != "" && binding.SessionToken != "" {
-				activeBinding = true
-				break
-			}
+			if binding.SessionToken != "" || binding.IP != "" { active = true; break }
 		}
-		if !activeBinding {
-			continue
-		}
-
-		quotaMissing := !before.TableExists
+		if !active { continue }
+		missing := !before.TableExists
 		if before.TableExists {
 			name, nameErr := nftQuotaName(voucher.ID)
-			if nameErr != nil {
-				vouchersCache = oldCache
-				dataMutex.Unlock()
-				return nameErr
-			}
+			if nameErr != nil { vouchersCache=oldCache; dataMutex.Unlock(); return nameErr }
 			_, exists := before.Quotas[name]
-			quotaMissing = !exists
+			missing = !exists
 		}
-		if !quotaMissing {
-			continue
-		}
-		restoreVoucherIDs[voucher.ID] = true
-
+		if !missing { continue }
 		limit, limitErr := voucherQuotaLimitBytes(*voucher)
-		if limitErr != nil {
-			vouchersCache = oldCache
-			dataMutex.Unlock()
-			return limitErr
-		}
-		if voucher.DataUsedBytes < limit {
-			voucher.DataUsedBytes = limit
-			changed = true
-		}
+		if limitErr != nil { vouchersCache=oldCache; dataMutex.Unlock(); return limitErr }
+		if voucher.DataUsedBytes < limit { voucher.DataUsedBytes=limit; changed=true }
 	}
-
 	if changed {
 		if err := saveVouchersLocked(); err != nil {
-			vouchersCache = oldCache
-			dataMutex.Unlock()
-			return fmt.Errorf("persist fail-closed quota recovery: %w", err)
+			vouchersCache=oldCache; dataMutex.Unlock()
+			return fmt.Errorf("persist fail-closed quota recovery: %w",err)
 		}
 	}
-	vouchers = cloneVoucherSlice(vouchersCache)
+	vouchers=cloneVoucherSlice(vouchersCache)
 	dataMutex.Unlock()
-
-	if err := runtime.reconcileVoucherQuotas(ctx, vouchers, bridge); err != nil {
-		return fmt.Errorf("reconcile OpenLink voucher quotas: %w", err)
+	if err := runtime.reconcileVoucherQuotas(ctx,vouchers,bridge); err != nil {
+		return fmt.Errorf("reconcile OpenLink voucher quotas: %w",err)
 	}
-
-	// If the table vanished, its old IP map vanished too. Only restore
-	// mappings for sessions that OpenNDS still confirms as authenticated.
-	if !before.TableExists || len(restoreVoucherIDs) > 0 {
-		for _, voucher := range vouchers {
-			if voucher.DataLimit <= 0 {
-				continue
-			}
-			if before.TableExists && !restoreVoucherIDs[voucher.ID] {
-				continue
-			}
-			for _, binding := range voucher.DeviceBindings {
-				if binding.IP == "" || binding.SessionToken == "" {
+	after,err:=runtime.inspect(ctx)
+	if err!=nil{return fmt.Errorf("inspect reconciled voucher quotas: %w",err)}
+	if !after.TableExists{return errors.New("OpenLink quota table is unavailable after reconciliation")}
+	for _,voucher:=range vouchers{
+		if voucher.DataLimit<=0{continue}
+		name,err:=nftQuotaName(voucher.ID);if err!=nil{return err}
+		quota,exists:=after.Quotas[name]
+		limit,limitErr:=voucherQuotaLimitBytes(voucher);if limitErr!=nil{return limitErr}
+		if !exists || quota.LimitBytes!=limit{return fmt.Errorf("voucher %d quota is missing or mismatched after startup reconciliation",voucher.ID)}
+		for _,binding:=range voucher.DeviceBindings{
+			token:=strings.TrimSpace(binding.SessionToken);if token==""{continue}
+			client,resolveErr:=resolveNDSClientAnyState(token)
+			if resolveErr!=nil{
+				output,deauthErr:=runNDSCommand("/usr/bin/ndsctl","deauth",token)
+				if deauthErr==nil && ndsctlDeauthSucceeded(output){
+					if err:=finalizeVoucherNDSDeauth(token,runtime);err!=nil{return fmt.Errorf("finalize unresolved voucher session %d: %w",voucher.ID,err)}
 					continue
 				}
-
-				client, resolveErr := resolveNDSAuthenticatedClient(binding.SessionToken)
-				if resolveErr != nil ||
-					client.IP != binding.IP ||
-					(binding.MAC != "" && client.MAC != binding.MAC) {
+				if binding.IP==""{return fmt.Errorf("voucher %d session lookup and deauthentication failed without a saved IP",voucher.ID)}
+				if err:=runtime.ensureClientMappingForQuota(ctx,binding.IP,name);err!=nil{return fmt.Errorf("voucher %d saved-IP mapping failed: %w",voucher.ID,err)}
+				return fmt.Errorf("voucher %d session state unknown; saved-IP mapping retained (lookup=%v, deauth=%v)",voucher.ID,resolveErr,deauthErr)
+			}
+			if client.Token!=token{return fmt.Errorf("voucher %d resolver returned a different session token",voucher.ID)}
+			if client.State==ndsStatePreauthenticated{
+				if err:=finalizeVoucherNDSDeauth(token,runtime);err!=nil{return fmt.Errorf("finalize captive voucher session %d: %w",voucher.ID,err)}
+				continue
+			}
+			if client.State!=ndsStateAuthenticated{return fmt.Errorf("voucher %d has unknown OpenNDS state %q",voucher.ID,client.State)}
+			if err:=runtime.ensureClientMappingForQuota(ctx,client.IP,name);err!=nil{
+				output,deauthErr:=runNDSCommand("/usr/bin/ndsctl","deauth",token)
+				if deauthErr==nil && ndsctlDeauthSucceeded(output){
+					if err:=finalizeVoucherNDSDeauth(token,runtime);err!=nil{return fmt.Errorf("finalize voucher %d after mapping failure: %w",voucher.ID,err)}
 					continue
 				}
-
-				quotaName, nameErr := nftQuotaName(voucher.ID)
-				if nameErr != nil {
-					return nameErr
-				}
-				if err := runtime.ensureClientMappingForQuota(ctx, binding.IP, quotaName); err != nil {
-					output, deauthErr := runNDSCommand(
-						"/usr/bin/ndsctl", "deauth", binding.SessionToken,
-					)
-					if deauthErr != nil || !ndsctlDeauthSucceeded(output) {
-						log.Printf("Could not confirm deauthentication after voucher quota restore failure: output=%q error=%v; durable binding retained",
-							strings.TrimSpace(string(output)), deauthErr)
+				if binding.IP!=""{if fallbackErr:=runtime.ensureClientMappingForQuota(ctx,binding.IP,name);fallbackErr!=nil{return fmt.Errorf("voucher %d current and saved-IP maps failed: %w",voucher.ID,fallbackErr)}}
+				return fmt.Errorf("voucher %d current-IP map failed (%v); deauth unconfirmed (output=%q, error=%v)",voucher.ID,err,strings.TrimSpace(string(output)),deauthErr)
+			}
+			oldIP:=binding.IP
+			if oldIP!=client.IP || (binding.MAC!="" && !strings.EqualFold(binding.MAC,client.MAC)){
+				dataMutex.Lock()
+				vi,bi,matches:=-1,-1,0
+				for i:=range vouchersCache{for j:=range vouchersCache[i].DeviceBindings{
+					current:=vouchersCache[i].DeviceBindings[j]
+					if current.SessionToken==token{
+						matches++
+						if vouchersCache[i].ID==voucher.ID && current.DeviceHash==binding.DeviceHash{vi,bi=i,j}
 					}
-					return fmt.Errorf("restore exhausted voucher mapping %d: %w", voucher.ID, err)
+				}}
+				if matches!=1 || vi<0 || bi<0{dataMutex.Unlock();return fmt.Errorf("voucher %d token no longer identifies exactly one durable binding",voucher.ID)}
+				previous:=vouchersCache[vi]
+				updated:=previous
+				updated.DeviceBindings=append([]DeviceBinding(nil),previous.DeviceBindings...)
+				updated.DeviceBindings[bi].IP=client.IP
+				updated.DeviceBindings[bi].MAC=strings.ToLower(client.MAC)
+				updated.DeviceBindings[bi].UpdatedAt=time.Now().UTC()
+				vouchersCache[vi]=updated
+				if err:=saveVouchersLocked();err!=nil{
+					vouchersCache[vi]=previous
+					dataMutex.Unlock()
+					output,deauthErr:=runNDSCommand("/usr/bin/ndsctl","deauth",token)
+					if deauthErr==nil && ndsctlDeauthSucceeded(output){
+						if client.IP!=oldIP{if cleanupErr:=runtime.removeClientMappingForQuota(ctx,client.IP,name);cleanupErr!=nil{return fmt.Errorf("remove new IP map after deauth: %w",cleanupErr)}}
+						if finalErr:=finalizeVoucherNDSDeauth(token,runtime);finalErr!=nil{return fmt.Errorf("finalize voucher %d after persistence failure: %w",voucher.ID,finalErr)}
+						continue
+					}
+					return fmt.Errorf("voucher %d new-IP map active but binding persistence failed; deauth unconfirmed: %v",voucher.ID,err)
 				}
+				dataMutex.Unlock()
+				if oldIP!="" && oldIP!=client.IP{if err:=runtime.removeClientMappingForQuota(ctx,oldIP,name);err!=nil{return fmt.Errorf("remove stale voucher %d old-IP map: %w",voucher.ID,err)}}
+			}
+			if quota.Exceeded{
+				output,deauthErr:=runNDSCommand("/usr/bin/ndsctl","deauth",token)
+				if deauthErr!=nil || !ndsctlDeauthSucceeded(output){return fmt.Errorf("voucher %d exhausted but deauth unconfirmed (output=%q, error=%v)",voucher.ID,strings.TrimSpace(string(output)),deauthErr)}
+				if err:=finalizeVoucherNDSDeauth(token,runtime);err!=nil{return fmt.Errorf("finalize exhausted voucher %d session: %w",voucher.ID,err)}
 			}
 		}
 	}
