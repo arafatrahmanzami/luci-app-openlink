@@ -247,7 +247,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 			return order, Voucher{}, "unavailable", errors.New("provider event ID is missing from a final broker status")
 		}
 		status := providerOrder.Status
-		if status == "cancelled" { status = "failed" }
+		if status == "cancelled" {
+			status = "failed"
+		}
 		notification := PaymentNotification{
 			Provider: order.Provider, EventID: providerOrder.EventID, OrderID: order.ID,
 			TransactionID: providerOrder.TransactionID, AmountMinor: providerOrder.AmountMinor,
@@ -276,7 +278,9 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		return order, Voucher{}, "risk_review", nil
 	case "pending", "initiating", "awaiting_payment", "initiation_unknown":
-		if order.Status == "verified" { return localVerifiedPaymentVoucher(order) }
+		if order.Status == "verified" {
+			return localVerifiedPaymentVoucher(order)
+		}
 		return order, Voucher{}, providerOrder.Status, nil
 	default:
 		return order, Voucher{}, "unavailable", fmt.Errorf("unsupported payment broker status %q", providerOrder.Status)
