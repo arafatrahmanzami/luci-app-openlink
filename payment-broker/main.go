@@ -12,7 +12,6 @@ import (
 	"html/template"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -162,6 +161,9 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool)
 }
 
 func (s *Server) authenticateSite(r *http.Request, site string, body []byte) bool {
+	if r.URL.RawQuery != "" {
+		return false
+	}
 	key := s.config.SiteKeys[site]
 	if len(key) < 32 {
 		return false
@@ -247,6 +249,10 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		http.Error(w, "invalid order request", http.StatusBadRequest)
+		return
+	}
+	if dec.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "invalid trailing order data", http.StatusBadRequest)
 		return
 	}
 	if err := validateCreateRequest(req); err != nil {
@@ -379,8 +385,8 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	customer := Customer{
-		Name: r.FormValue("name"), Email: r.FormValue("email"), Phone: r.FormValue("phone"),
-		Address: r.FormValue("address"), City: r.FormValue("city"), Postcode: r.FormValue("postcode"),
+		Name: strings.TrimSpace(r.FormValue("name")), Email: strings.TrimSpace(r.FormValue("email")), Phone: strings.TrimSpace(r.FormValue("phone")),
+		Address: strings.TrimSpace(r.FormValue("address")), City: strings.TrimSpace(r.FormValue("city")), Postcode: strings.TrimSpace(r.FormValue("postcode")),
 	}
 	if err := validateCustomer(customer); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -404,7 +410,7 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "checkout is already starting or requires reconciliation", http.StatusConflict)
 		return
 	}
-	ctx := r.Context()
+	ctx := withProviderURLs(r.Context(), s.config.PublicURL)
 	session, err := s.config.Provider.CreateSession(ctx, order, customer, token)
 	if err != nil {
 		_ = s.store.MarkInitiationUnknown(order.ID)
@@ -569,4 +575,3 @@ func main() {
 	}
 }
 
-var _ = math.MaxInt64
