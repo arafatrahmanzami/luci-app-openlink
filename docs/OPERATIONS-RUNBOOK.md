@@ -28,6 +28,7 @@ The backend exposes authenticated admin routes on the configured admin listener:
 - GET /admin/provider-pass/history/verify verifies the complete local SHA-256 chain, including the v2 chain anchored to any legacy v1 prefix.
 - GET /admin/provider-pass/history?limit=100 returns newest events from a bounded 256 KiB tail window (maximum 200); it validates event hashes and links within the returned window.
 - GET /admin/provider-pass/history/export verifies the complete Provider Pass JSONL chain and downloads it for protected manual backup (maximum 16 MiB).
+- Open `/admin/provider-pass-history.html` for a standalone read-only view of the latest events, full-chain verification, and protected JSONL export. The page uses the existing authenticated APIs and does not alter claim state.
 
 Use an authenticated administrator session from a trusted management network. The optional separate HTTPS management listener is disabled by default and manually configured; when disabled, management is still HTTP. Do not expose admin cookies or session data in support material.
 

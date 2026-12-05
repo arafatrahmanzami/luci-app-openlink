@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Provider Pass History · OpenLink</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color-scheme: light dark; }
+    body { margin: 0; padding: 1.25rem; background: Canvas; color: CanvasText; }
+    main { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+    h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); }
+    p { line-height: 1.55; }
+    .muted { color: color-mix(in srgb, CanvasText 68%, transparent); }
+    .notice { border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: .75rem; padding: .9rem 1rem; margin: 1rem 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1rem 0; }
+    button, .link-button { border: 1px solid color-mix(in srgb, CanvasText 28%, transparent); border-radius: .55rem; padding: .65rem .9rem; font: inherit; background: ButtonFace; color: ButtonText; cursor: pointer; text-decoration: none; }
+    button:disabled { opacity: .55; cursor: wait; }
+    #status { min-height: 1.5em; margin: .6rem 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: .7rem; }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    th, td { padding: .7rem .8rem; text-align: left; border-bottom: 1px solid color-mix(in srgb, CanvasText 14%, transparent); vertical-align: top; }
+    th { font-weight: 650; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+    tr:last-child td { border-bottom: 0; }
+    @media (max-width: 600px) { body { padding: .85rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="muted"><a href="/admin/">OpenLink Admin</a> / Provider Pass</p>
+      <h1>Provider Pass History</h1>
+    </div>
+    <div class="actions">
+      <button id="refresh" type="button">Refresh history</button>
+      <button id="verify" type="button">Verify full history</button>
+      <a class="link-button" href="/admin/provider-pass/history/export">Export JSONL</a>
+    </div>
+  </header>
+
+  <section class="notice">
+    <strong>Integrity notes</strong>
+    <p class="muted">New history records are linked with a local SHA-256 chain. Older version-1 records remain an unverified legacy prefix; they are not rewritten or retroactively authenticated. A valid chain is tamper-evident, not tamper-proof against a privileged local attacker who can replace the whole file. Export is limited to 16 MiB.</p>
+  </section>
+
+  <p id="status" role="status" aria-live="polite">Loading Provider Pass history…</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Time (UTC)</th>
+          <th scope="col">Action</th>
+          <th scope="col">Claim #</th>
+          <th scope="col">Renewal policy</th>
+          <th scope="col">Duration</th>
+          <th scope="col">Data allowance</th>
+          <th scope="col">Event ID</th>
+        </tr>
+      </thead>
+      <tbody id="events">
+        <tr><td colspan="7" class="muted">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">The page requests at most 100 recent events from the backend’s bounded 256 KiB history window. Full-chain verification scans the complete history file.</p>
+</main>
+<script>
+(() => {
+  "use strict";
+  const statusNode = document.getElementById("status");
+  const bodyNode = document.getElementById("events");
+  const refreshButton = document.getElementById("refresh");
+  const verifyButton = document.getElementById("verify");
+
+  function setStatus(message) {
+    statusNode.textContent = message;
+  }
+
+  async function getJSON(path) {
+    const response = await fetch(path, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Administrator session is missing or expired. Sign in through OpenLink Admin, then reload this page.");
+    }
+    if (!response.ok) {
+      throw new Error("Request failed (HTTP " + response.status + "). Check the backend log and try again.");
+    }
+    return response.json();
+  }
+
+  function addCell(row, value, className) {
+    const cell = document.createElement("td");
+    if (className) cell.className = className;
+    cell.textContent = value;
+    row.appendChild(cell);
+  }
+
+  function render(events) {
+    bodyNode.replaceChildren();
+    if (!Array.isArray(events) || events.length === 0) {
+      const row = document.createElement("tr");
+      addCell(row, "No Provider Pass history records found.", "muted");
+      bodyNode.appendChild(row);
+      return;
+    }
+
+    for (const event of events) {
+      const row = document.createElement("tr");
+      const timestamp = typeof event.timestamp === "string" ? event.timestamp : "";
+      const parsedDate = new Date(timestamp);
+      const timeText = timestamp && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toISOString().replace("T", " ").replace("Z", " UTC")
+        : "Invalid timestamp";
+
+      addCell(row, timeText);
+      addCell(row, String(event.action ?? "Unknown"));
+      addCell(row, String(event.claim_number ?? "—"));
+      addCell(row, String(event.renewal_policy ?? "—"));
+      const duration = Number(event.duration_minutes);
+      addCell(row, Number.isFinite(duration) && duration > 0 ? duration + " min" : "Not recorded");
+      const allowance = Number(event.data_limit_mb);
+      addCell(row, Number.isFinite(allowance) && allowance > 0 ? allowance + " MB" : "Unlimited / not recorded");
+      addCell(row, String(event.event_id ?? ""));
+      bodyNode.appendChild(row);
+    }
+  }
+
+  async function loadHistory() {
+    refreshButton.disabled = true;
+    try {
+      const events = await getJSON("/admin/provider-pass/history?limit=100");
+      render(events);
+      setStatus("Loaded " + (Array.isArray(events) ? events.length : 0) + " recent event(s).");
+    } catch (error) {
+      render([]);
+      setStatus(error instanceof Error ? error.message : "Unable to load Provider Pass history.");
+    } finally {
+      refreshButton.disabled = false;
+    }
+  }
+
+  async function verifyHistory() {
+    verifyButton.disabled = true;
+    setStatus("Verifying the complete Provider Pass history…");
+    try {
+      const result = await getJSON("/admin/provider-pass/history/verify");
+      if (result && result.status === "verified") {
+        setStatus("Full history scan completed: " + String(result.integrity || "integrity check passed") + ". Legacy version-1 records remain an unverified prefix.");
+      } else {
+        setStatus("The backend did not return a successful verification result.");
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Provider Pass history verification failed.");
+    } finally {
+      verifyButton.disabled = false;
+    }
+  }
+
+  refreshButton.addEventListener("click", loadHistory);
+  verifyButton.addEventListener("click", verifyHistory);
+  loadHistory();
+})();
+</script>
+</body>
+</html>
