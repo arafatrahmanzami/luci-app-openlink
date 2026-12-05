@@ -304,6 +304,12 @@ func updatePaymentOrderRefundStatus(orderID, status string, amountMinor int64) (
 	if order.Provider != "sslcommerz" || amountMinor != order.AmountMinor {
 		return PaymentOrder{}, errors.New("refund provider or amount does not match payment order")
 	}
+	if order.Status != "verified" && order.Status != "refunded" {
+		return PaymentOrder{}, errors.New("only a provider-verified payment can have refund state")
+	}
+	if order.Status == "refunded" && status != "refunded" {
+		return PaymentOrder{}, errors.New("a refunded payment cannot return to a non-refunded state")
+	}
 	if order.RefundStatus == "refunded" {
 		if status == "refunded" { return order, nil }
 		return PaymentOrder{}, errors.New("a confirmed refund state cannot be changed")
