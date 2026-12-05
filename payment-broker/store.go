@@ -484,7 +484,9 @@ func (s *Store) PrepareFullRefund(site, id, remarks string) (Order, bool, error)
 			if order.RefundRemarks != remarks || order.RefundAmountMinor != order.AmountMinor {
 				return Order{}, false, errors.New("a different refund request is already active for this order")
 			}
-			return *order, order.RefundStatus != "processing", nil
+			// Another request already owns an in-flight initiation. Only an
+			// explicitly unknown outcome is eligible for a same-ID retry.
+			return *order, order.RefundStatus == "unknown", nil
 		}
 		if order.Status != "verified" {
 			return Order{}, false, errors.New("only a verified payment can be refunded")
