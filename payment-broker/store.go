@@ -95,11 +95,59 @@ func (s *Store) validateState() error {
 	seen := make(map[string]struct{}, len(s.state.Orders))
 	transactions := make(map[string]struct{}, len(s.state.Orders))
 	for _, order := range s.state.Orders {
-		if len(order.ID) != 32 || order.SiteID == "" || order.AmountMinor < minAmountMinor ||
-			order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
-			order.TransactionID == "" || len(order.TransactionID) > 30 ||
+		if len(order.ID) != 32 || order.SiteID == "" || !isToken(order.SiteID) ||
+			!isToken(order.Plan) || len(order.Plan) > 64 ||
+			order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
+			!isToken(order.TransactionID) || len(order.TransactionID) > 30 ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
 			return errors.New("payment broker store contains an invalid order")
+		}
+		if order.BankTransactionID != "" &&
+			(len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID)) {
+			return errors.New("payment broker store contains an invalid bank transaction ID")
+		}
+		switch order.Status {
+		case "pending", "initiating", "initiation_unknown", "awaiting_payment", "verified", "risk_review", "failed", "cancelled", "refunded":
+		default:
+			return errors.New("payment broker store contains an invalid payment status")
+		}
+		switch order.RefundStatus {
+		case "":
+			if order.RefundTransID != "" || order.RefundRefID != "" ||
+				order.RefundAmountMinor != 0 || order.RefundRemarks != "" {
+				return errors.New("payment broker store contains refund metadata without a refund state")
+			}
+		case "initiating", "unknown", "processing", "failed", "cancelled", "refunded":
+			if !strings.HasPrefix(order.RefundTransID, "OLR") ||
+				!isToken(order.RefundTransID) || len(order.RefundTransID) > 30 ||
+				order.RefundAmountMinor != order.AmountMinor ||
+				strings.TrimSpace(order.RefundRemarks) == "" || len(order.RefundRemarks) > 255 {
+				return errors.New("payment broker store contains invalid refund metadata")
+			}
+			for _, r := range order.RefundRemarks {
+				if r < 0x20 || r == 0x7f {
+					return errors.New("payment broker store contains invalid refund remarks")
+				}
+			}
+			if order.RefundRefID != "" && (!isToken(order.RefundRefID) || len(order.RefundRefID) > 50) {
+				return errors.New("payment broker store contains an invalid refund reference ID")
+			}
+			if (order.RefundStatus == "processing" || order.RefundStatus == "cancelled" || order.RefundStatus == "refunded") &&
+				order.RefundRefID == "" {
+				return errors.New("payment broker store is missing a provider refund reference ID")
+			}
+			if (order.RefundStatus == "initiating" || order.RefundStatus == "unknown" || order.RefundStatus == "failed") &&
+				order.RefundRefID != "" {
+				return errors.New("payment broker store has a refund reference in an invalid state")
+			}
+			if order.RefundStatus == "refunded" && order.Status != "refunded" {
+				return errors.New("payment broker store has a completed refund without a refunded payment state")
+			}
+			if order.RefundStatus != "refunded" && order.Status == "refunded" {
+				return errors.New("payment broker store has a refunded payment without a completed refund state")
+			}
+		default:
+			return errors.New("payment broker store contains an invalid refund state")
 		}
 		if _, err := hex.DecodeString(order.ID); err != nil {
 			return errors.New("payment broker store contains an invalid order ID")
