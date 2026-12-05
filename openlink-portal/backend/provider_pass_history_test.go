@@ -120,7 +120,7 @@ func TestProviderPassHistoryReadsBoundedTail(t *testing.T) {
 		event := map[string]interface{}{
 			"schema_version": 1, "event_id": fmt.Sprintf("%032x", i),
 			"timestamp": time.Date(2026, 12, 4, 12, 0, i%60, 0, time.UTC),
-			"action": "renewed", "claim_number": i, "renewal_policy": "once",
+			"action":    "renewed", "claim_number": i, "renewal_policy": "once",
 			"duration_minutes": 5, "data_limit_mb": 0, "padding": strings.Repeat("x", 360),
 		}
 		line, marshalErr := json.Marshal(event)
