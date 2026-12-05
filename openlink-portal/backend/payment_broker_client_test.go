@@ -180,7 +180,7 @@ func TestAdminPaymentBrokerConfigRejectsNonHTTPSAndBadKeys(t *testing.T) {
 	defer func() { paymentBrokerConfigPath = oldPath }()
 	for _, body := range []string{
 		`{"url":"http://pay.example.test","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa", 32) + `"}`,
-		`{"url":"https://pay.example.test/path","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa",32) + `"}`,
+		`{"url":"https://pay.example.test/path","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa", 32) + `"}`,
 		`{"url":"https://pay.example.test","site_id":"mir3-lab","site_key_hex":"not-hex"}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(body))
