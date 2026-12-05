@@ -25,6 +25,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 	}
 	token := strings.Repeat("b", 43)
 	eventID := strings.Repeat("c", 43)
+	serverURL := ""
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		timestamp := r.Header.Get("X-OpenLink-Timestamp")
 		nonce := r.Header.Get("X-OpenLink-Nonce")
@@ -70,7 +71,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(brokerOrderResponse{
 				OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor, Currency: "BDT",
 				Status: "pending", TransactionID: "OL0123456789ABCDEF0123456789",
-				CheckoutURL: server.URL + "/checkout/" + token,
+				CheckoutURL: serverURL + "/checkout/" + token,
 			})
 			return
 		}
@@ -84,6 +85,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}))
 	defer server.Close()
+	serverURL = server.URL
 	client := &paymentBrokerClient{baseURL: server.URL, siteID: "mir3-lab", key: key, client: server.Client()}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
