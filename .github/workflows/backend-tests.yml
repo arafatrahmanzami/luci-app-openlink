@@ -1,14 +1,47 @@
 name: OpenLink validation and MIPSLE smoke build
 
 on:
-  # Validate candidate commits on push; PR validation remains for other branches.
+  # Source checks stay automatic for code, tests, package recipes and workflow changes.
+  # Documentation-only updates do not consume a full validation runner.
   push:
     branches:
       - main
       - release-candidate/mipsle-20261129
+    paths:
+      - 'openlink-portal/Makefile'
+      - 'openlink-portal/backend/**'
+      - 'openlink-portal/files/**'
+      - 'openlink-portal/tests/**'
+      - 'luci-app-openlink/Makefile'
+      - 'luci-app-openlink/luasrc/**'
+      - 'luci-app-openlink/root/**'
+      - 'luci-app-openlink/htdocs/**'
+      - 'luci-app-openlink/files/**'
+      - 'luci-app-openlink/tests/**'
+      - 'luci-app-openlink-captive-portal/**'
+      - 'tests/**'
+      - '.github/workflows/backend-tests.yml'
+      - '.github/workflows/xwrt-sdk-package-build.yml'
+      - '.github/workflows/xwrt-multiarch-package-build.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'openlink-portal/Makefile'
+      - 'openlink-portal/backend/**'
+      - 'openlink-portal/files/**'
+      - 'openlink-portal/tests/**'
+      - 'luci-app-openlink/Makefile'
+      - 'luci-app-openlink/luasrc/**'
+      - 'luci-app-openlink/root/**'
+      - 'luci-app-openlink/htdocs/**'
+      - 'luci-app-openlink/files/**'
+      - 'luci-app-openlink/tests/**'
+      - 'luci-app-openlink-captive-portal/**'
+      - 'tests/**'
+      - '.github/workflows/backend-tests.yml'
+      - '.github/workflows/xwrt-sdk-package-build.yml'
+      - '.github/workflows/xwrt-multiarch-package-build.yml'
   workflow_dispatch:
 
 concurrency:

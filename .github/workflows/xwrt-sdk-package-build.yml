@@ -1,14 +1,8 @@
 name: Experimental X-WRT 26.10 MIPSLE APK package build
 
+# This is intentionally manual-dispatch only. A full SDK + Go/APK host-tool
+# build is expensive; group package changes, pass source CI, then dispatch once.
 on:
-  push:
-    branches:
-      - 'release-candidate/mipsle-20261129'
-    paths:
-      - 'openlink-portal/**'
-      - 'luci-app-openlink/**'
-      - 'luci-app-openlink-captive-portal/**'
-      - '.github/workflows/xwrt-sdk-package-build.yml'
   workflow_dispatch:
 
 permissions:
@@ -16,9 +10,8 @@ permissions:
 
 concurrency:
   group: openlink-xwrt-sdk-${{ github.ref }}
-  # Stop an obsolete candidate build when a newer commit is pushed.
-  # The build produces no deliverable until all three packages are inspected.
-  cancel-in-progress: true
+  # Manual package builds should not be cancelled by ordinary candidate pushes.
+  cancel-in-progress: false
 
 jobs:
   build-packages:
