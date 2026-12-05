@@ -55,8 +55,8 @@ type brokerOrderResponse struct {
 	CheckoutURL       string    `json:"checkout_url,omitempty"`
 	ValidationID      string    `json:"validation_id,omitempty"`
 	RiskLevel         string    `json:"risk_level,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
