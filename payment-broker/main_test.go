@@ -612,6 +612,7 @@ func TestCancelledRefundRequiresManualReviewAndCannotStartAnotherRefund(t *testi
 	order := createVerifiedStoreOrder(t, store)
 	prepared, shouldStart, err := store.PrepareFullRefund("site-a", order.ID, "Customer request")
 	if err != nil || !shouldStart { t.Fatalf("prepare refund: shouldStart=%v err=%v",shouldStart,err) }
+	if !strings.HasPrefix(prepared.RefundTransID, "OLR") { t.Fatalf("refund transaction ID was not generated: %q", prepared.RefundTransID) }
 	if err := store.RecordRefundStart("site-a",order.ID,"success","REF-CANCEL-1"); err != nil { t.Fatal(err) }
 	if err := store.ApplyRefundStatus("site-a",order.ID,RefundStatusResult{
 		Status:"cancelled",RefundRefID:"REF-CANCEL-1",TransactionID:order.TransactionID,BankTransactionID:order.BankTransactionID,
