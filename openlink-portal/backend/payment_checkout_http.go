@@ -80,13 +80,17 @@ func paymentPortalHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := make([]struct {
-		ID string
-		Name string
+		ID    string
+		Name  string
 		Price string
 	}, 0, len(plans))
 	for _, plan := range plans {
 		if plan.Enabled {
-			enabled = append(enabled, struct { ID string; Name string; Price string }{plan.ID, plan.Name, paymentAmountLabel(plan.AmountMinor)})
+			enabled = append(enabled, struct {
+				ID    string
+				Name  string
+				Price string
+			}{plan.ID, plan.Name, paymentAmountLabel(plan.AmountMinor)})
 		}
 	}
 	idempotencyKey, err := newPaymentIdempotencyKey()
@@ -98,7 +102,11 @@ func paymentPortalHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil || strings.TrimSpace(brand) == "" {
 		brand = "OpenLink"
 	}
-	data := struct { Brand string; Plans interface{}; IdempotencyKey string }{Brand: brand, Plans: enabled, IdempotencyKey: idempotencyKey}
+	data := struct {
+		Brand          string
+		Plans          interface{}
+		IdempotencyKey string
+	}{Brand: brand, Plans: enabled, IdempotencyKey: idempotencyKey}
 	if err := paymentPortalTemplate.Execute(w, data); err != nil {
 		log.Printf("render payment portal: %v", err)
 	}
@@ -275,7 +283,14 @@ func paymentReturnHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	orderID := strings.TrimSpace(r.URL.Query().Get("order_id"))
 	order, voucher, brokerStatus, err := syncBrokerPaymentOrder(orderID)
-	view := struct { Title string; Message string; VoucherCode string; Refresh bool; RefreshURL string; RiskReview bool }{
+	view := struct {
+		Title       string
+		Message     string
+		VoucherCode string
+		Refresh     bool
+		RefreshURL  string
+		RiskReview  bool
+	}{
 		Title: "Payment status", Message: "We could not retrieve the payment status. Please contact the network operator.",
 	}
 	if err == nil {
@@ -326,4 +341,3 @@ func paymentStatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(response)
 }
-
