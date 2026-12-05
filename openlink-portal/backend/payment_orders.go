@@ -101,6 +101,8 @@ type PaymentOrder struct {
 	ProviderTransactionID string              `json:"provider_transaction_id,omitempty"`
 	ProviderEventIDs      []string            `json:"provider_event_ids,omitempty"`
 	CheckoutURL           string              `json:"checkout_url,omitempty"`
+	RefundStatus          string              `json:"refund_status,omitempty"`
+	RefundAmountMinor     int64               `json:"refund_amount_minor,omitempty"`
 	VoucherSpec           *PaymentVoucherSpec `json:"voucher_spec,omitempty"`
 	VoucherID             int                 `json:"voucher_id,omitempty"`
 	CreatedAt             time.Time           `json:"created_at"`
@@ -207,6 +209,20 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 		if _, exists := ids[order.ID]; exists {
 			return nil, errors.New("duplicate payment order ID")
 		}
+		switch order.RefundStatus {
+		case "", "initiating", "unknown", "processing", "failed", "cancelled", "refunded":
+		default:
+			return nil, fmt.Errorf("payment order %d has an invalid refund status", i)
+		}
+		if order.RefundStatus == "" {
+			if order.RefundAmountMinor != 0 { return nil, fmt.Errorf("payment order %d has a refund amount without a refund state", i) }
+		} else if order.RefundAmountMinor != order.AmountMinor {
+			return nil, fmt.Errorf("payment order %d has a non-full refund amount", i)
+		}
+		if order.RefundStatus == "refunded" && order.Status != "refunded" {
+			return nil, fmt.Errorf("payment order %d has a refund state without a refunded payment state", i)
+		}
+
 		if order.VoucherSpec != nil {
 			normalized, specErr := normalizePaymentVoucherSpec(*order.VoucherSpec)
 			if specErr != nil || normalized != *order.VoucherSpec {
@@ -268,6 +284,40 @@ func savePaymentOrdersLocked(orders []PaymentOrder) error {
 		return fmt.Errorf("persist payment orders: %w", err)
 	}
 	return nil
+}
+
+func updatePaymentOrderRefundStatus(orderID, status string, amountMinor int64) (PaymentOrder, error) {
+	if !validPaymentOrderID(orderID) { return PaymentOrder{}, errors.New("invalid payment order ID") }
+	switch status {
+	case "initiating", "unknown", "processing", "failed", "cancelled", "refunded":
+	default:
+		return PaymentOrder{}, errors.New("invalid payment refund status")
+	}
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil { return PaymentOrder{}, err }
+	index := -1
+	for i := range orders { if orders[i].ID == orderID { index = i; break } }
+	if index < 0 { return PaymentOrder{}, errors.New("payment order not found") }
+	order := orders[index]
+	if order.Provider != "sslcommerz" || amountMinor != order.AmountMinor {
+		return PaymentOrder{}, errors.New("refund provider or amount does not match payment order")
+	}
+	if order.RefundStatus == "refunded" {
+		if status == "refunded" { return order, nil }
+		return PaymentOrder{}, errors.New("a confirmed refund state cannot be changed")
+	}
+	if status == "refunded" && order.Status != "refunded" {
+		return PaymentOrder{}, errors.New("payment status must be marked refunded before storing refund completion")
+	}
+	old := order
+	order.RefundStatus = status
+	order.RefundAmountMinor = amountMinor
+	order.UpdatedAt = time.Now().UTC()
+	orders[index] = order
+	if err := savePaymentOrdersLocked(orders); err != nil { return PaymentOrder{}, err }
+	return order, nil
 }
 
 func createPaymentOrder(provider, plan string, amountMinor int64, idempotencyKey string, now time.Time) (PaymentOrder, error) {
