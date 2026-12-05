@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -25,11 +24,6 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "invalid refund request", http.StatusBadRequest)
-		return
-	}
-	order, err := s.store.GetOrder(site, id)
-	if err != nil {
-		http.NotFound(w, r)
 		return
 	}
 	prepared, shouldStart, err := s.store.PrepareFullRefund(site, id, request.Remarks)
