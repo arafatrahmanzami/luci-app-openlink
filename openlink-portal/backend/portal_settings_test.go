@@ -55,12 +55,15 @@ func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 		value string
 	}{
 		{"disabled", "provider_pass_enabled", "0"},
-		{"zero upload", "provider_pass_upload_rate", "0"},
-		{"zero download", "provider_pass_download_rate", "0"},
+		{"empty upload rate", "provider_pass_upload_rate", ""},
+		{"empty download rate", "provider_pass_download_rate", ""},
+		{"negative upload rate", "provider_pass_upload_rate", "-1"},
+		{"negative download rate", "provider_pass_download_rate", "-1"},
 		{"missing duration", "provider_pass_duration", ""},
 		{"invalid duration", "provider_pass_duration", "0"},
 		{"invalid renewal", "provider_pass_renewal", "weekly"},
-		{"rate too large", "provider_pass_upload_rate", "2147483648"},
+		{"upload rate too large", "provider_pass_upload_rate", "2147483648"},
+		{"download rate too large", "provider_pass_download_rate", "2147483648"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,16 +79,40 @@ func TestPortalDisplaySettingsFailClosedForInvalidProviderPass(t *testing.T) {
 	}
 }
 
+func TestPortalDisplaySettingsAllowsUnlimitedProviderPassRates(t *testing.T) {
+	values := map[string]string{
+		"provider_pass_enabled":          "1",
+		"provider_pass_duration":         "5",
+		"provider_pass_renewal":          "once",
+		"provider_pass_renewal_interval": "1",
+		"provider_pass_renewal_unit":     "days",
+		"provider_pass_upload_rate":      "0",
+		"provider_pass_download_rate":    "0",
+	}
+
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero upload and download rates mean unlimited and must not hide Provider Pass")
+	}
+
+	values["provider_pass_upload_rate"] = "128"
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero download rate must remain a valid unlimited setting")
+	}
+	values["provider_pass_upload_rate"] = "0"
+	values["provider_pass_download_rate"] = "256"
+	if got := buildPortalDisplaySettings(values).ProviderPassEnabled; !got {
+		t.Fatal("zero upload rate must remain a valid unlimited setting")
+	}
+}
+
 func TestPortalDisplaySettingsUsesHandlerDefaultsForUnsetOptions(t *testing.T) {
 	values := map[string]string{
-		"provider_pass_enabled":       "1",
-		"provider_pass_upload_rate":   "128",
-		"provider_pass_download_rate": "256",
+		"provider_pass_enabled": "1",
 	}
 
 	settings := buildPortalDisplaySettings(values)
 	if !settings.ProviderPassEnabled {
-		t.Fatal("unset duration and renewal should use the handler defaults of 5 minutes and once")
+		t.Fatal("unset duration, renewal, and rate caps should use the handler defaults")
 	}
 
 	values["provider_pass_duration"] = ""

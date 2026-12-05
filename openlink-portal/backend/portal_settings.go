@@ -101,6 +101,12 @@ func validPositivePortalInteger(value string, maximum int64) bool {
 	return err == nil && number > 0 && number <= maximum
 }
 
+// Rate caps use zero to mean unlimited; duration values must remain positive.
+func validNonNegativePortalInteger(value string, maximum int64) bool {
+	number, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
+	return err == nil && number >= 0 && number <= maximum
+}
+
 func renderProviderCopyRow(label, value string, multiline bool) string {
 	safeLabel := html.EscapeString(label)
 	safeValue := html.EscapeString(value)
@@ -246,11 +252,22 @@ func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings 
 	}
 	renewalPolicy, renewalErr := providerPassRenewalPolicyFromSettings(values)
 
+	// Match the authorization handler defaults: an omitted rate means no cap.
+	// An explicitly empty or malformed value is still rejected.
+	uploadRate, uploadRateSet := values["provider_pass_upload_rate"]
+	if !uploadRateSet {
+		uploadRate = "0"
+	}
+	downloadRate, downloadRateSet := values["provider_pass_download_rate"]
+	if !downloadRateSet {
+		downloadRate = "0"
+	}
+
 	settings.ProviderPassEnabled =
 		values["provider_pass_enabled"] == "1" &&
 			validPositivePortalInteger(duration, 35791394) &&
-			validPositivePortalInteger(values["provider_pass_upload_rate"], 2147483647) &&
-			validPositivePortalInteger(values["provider_pass_download_rate"], 2147483647) &&
+			validNonNegativePortalInteger(uploadRate, 2147483647) &&
+			validNonNegativePortalInteger(downloadRate, 2147483647) &&
 			renewalErr == nil &&
 			validProviderPassRenewalPolicy(strings.TrimSpace(renewalPolicy))
 
