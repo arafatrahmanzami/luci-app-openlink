@@ -311,7 +311,6 @@ func updatePaymentOrderRefundStatus(orderID, status string, amountMinor int64) (
 	if status == "refunded" && order.Status != "refunded" {
 		return PaymentOrder{}, errors.New("payment status must be marked refunded before storing refund completion")
 	}
-	old := order
 	order.RefundStatus = status
 	order.RefundAmountMinor = amountMinor
 	order.UpdatedAt = time.Now().UTC()
