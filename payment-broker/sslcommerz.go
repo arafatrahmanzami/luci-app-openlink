@@ -71,7 +71,7 @@ func NewSSLCommerzFromEnv() (*SSLCommerz, error) {
 	}
 	storeID := strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_ID"))
 	password := strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_PASSWORD"))
-	if storeID == "" || password == "" || len(storeID) > 30 || len(password) > 128 {
+	if storeID == "" || password == "" || len(storeID) > 30 || len(password) > 30 {
 		return nil, errors.New("SSLCOMMERZ store ID and password are required")
 	}
 	client := &http.Client{
@@ -448,10 +448,14 @@ func (c *SSLCommerz) StartRefund(ctx context.Context, order Order, refundTransID
 	query.Set("v", "1")
 	query.Set("format", "json")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/validator/api/merchantTransIDvalidationAPI.php?"+query.Encode(), nil)
-	if err != nil { return RefundStartResult{}, err }
+	if err != nil {
+		return RefundStartResult{}, err
+	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
-	if err != nil { return RefundStartResult{}, errors.New("SSLCOMMERZ refund initiation request failed") }
+	if err != nil {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund initiation request failed")
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -459,13 +463,17 @@ func (c *SSLCommerz) StartRefund(ctx context.Context, order Order, refundTransID
 	}
 	var result refundStartResponse
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 32*1024))
-	if err := decoder.Decode(&result); err != nil { return RefundStartResult{}, fmt.Errorf("decode SSLCOMMERZ refund response: %w", err) }
-	if result.APIConnect != "DONE" { return RefundStartResult{}, errors.New("SSLCOMMERZ refund API did not authenticate the merchant") }
-	if result.BankTranID != "" && result.BankTranID != order.BankTransactionID {
-		return RefundStartResult{}, errors.New("SSLCOMMERZ refund bank transaction ID mismatch")
+	if err := decoder.Decode(&result); err != nil {
+		return RefundStartResult{}, fmt.Errorf("decode SSLCOMMERZ refund response: %w", err)
 	}
-	if result.TranID != "" && result.TranID != order.TransactionID {
-		return RefundStartResult{}, errors.New("SSLCOMMERZ refund merchant transaction ID mismatch")
+	if result.APIConnect != "DONE" {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund API did not authenticate the merchant")
+	}
+	if result.BankTranID == "" || result.BankTranID != order.BankTransactionID {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund bank transaction ID is missing or mismatched")
+	}
+	if result.TranID == "" || result.TranID != order.TransactionID {
+		return RefundStartResult{}, errors.New("SSLCOMMERZ refund merchant transaction ID is missing or mismatched")
 	}
 	switch result.Status {
 	case "success", "processing":
