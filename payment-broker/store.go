@@ -539,7 +539,7 @@ func (s *Store) RecordRefundStart(site, id, status, refundRefID string) error {
 	if status != "success" && status != "processing" && status != "failed" {
 		return errors.New("unsupported SSLCOMMERZ refund initiation status")
 	}
-	if (status == "success" || status == "processing") && !isToken(refundRefID) {
+	if (status == "success" || status == "processing") && (!isToken(refundRefID) || len(refundRefID) > 50) {
 		return errors.New("SSLCOMMERZ refund reference ID is invalid")
 	}
 	s.mu.Lock()
@@ -581,10 +581,17 @@ func (s *Store) ApplyRefundStatus(site, id string, result RefundStatusResult) er
 		if order.SiteID != site || order.ID != id {
 			continue
 		}
-		if order.Status != "verified" && order.Status != "refunded" {
+		if order.Status == "refunded" || order.RefundStatus == "refunded" {
+			if result.Status == "refunded" && result.RefundRefID == order.RefundRefID &&
+				result.BankTransactionID == order.BankTransactionID && result.TransactionID == order.TransactionID {
+				return nil
+			}
+			return errors.New("a completed refund cannot be changed by a later provider response")
+		}
+		if order.Status != "verified" {
 			return errors.New("payment order is not eligible for refund status reconciliation")
 		}
-		if order.RefundRefID == "" || result.RefundRefID != order.RefundRefID ||
+		if order.RefundStatus != "processing" || order.RefundRefID == "" || result.RefundRefID != order.RefundRefID ||
 			result.BankTransactionID != order.BankTransactionID || result.TransactionID != order.TransactionID {
 			return errors.New("SSLCOMMERZ refund status does not match the stored payment transaction")
 		}
