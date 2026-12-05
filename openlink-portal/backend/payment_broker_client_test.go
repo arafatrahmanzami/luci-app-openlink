@@ -152,8 +152,12 @@ func TestAdminPaymentBrokerConfigRequiresHTTPSAndNeverReturnsKey(t *testing.T) {
 		t.Fatalf("HTTPS POST status=%d body=%s", httpsRec.Code, httpsRec.Body.String())
 	}
 	info, err := os.Stat(paymentBrokerConfigPath)
-	if err != nil { t.Fatal(err) }
-	if info.Mode().Perm() != 0600 { t.Fatalf("broker config mode=%o want 600", info.Mode().Perm()) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("broker config mode=%o want 600", info.Mode().Perm())
+	}
 	get = httptest.NewRequest(http.MethodGet, "/admin/payments/broker-config", nil)
 	getRec = httptest.NewRecorder()
 	adminPaymentBrokerConfigHandler(getRec, get)
@@ -162,7 +166,9 @@ func TestAdminPaymentBrokerConfigRequiresHTTPSAndNeverReturnsKey(t *testing.T) {
 		t.Fatalf("GET leaked a secret or returned invalid config: %d %s", getRec.Code, getRec.Body.String())
 	}
 	client, err := loadPaymentBrokerClient()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if client.siteID != "mir3-lab" || hex.EncodeToString(client.key) != key {
 		t.Fatal("saved broker config did not load exactly")
 	}
@@ -173,7 +179,7 @@ func TestAdminPaymentBrokerConfigRejectsNonHTTPSAndBadKeys(t *testing.T) {
 	paymentBrokerConfigPath = filepath.Join(t.TempDir(), "payment-broker.json")
 	defer func() { paymentBrokerConfigPath = oldPath }()
 	for _, body := range []string{
-		`{"url":"http://pay.example.test","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa",32) + `"}`,
+		`{"url":"http://pay.example.test","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa", 32) + `"}`,
 		`{"url":"https://pay.example.test/path","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("aa",32) + `"}`,
 		`{"url":"https://pay.example.test","site_id":"mir3-lab","site_key_hex":"not-hex"}`,
 	} {
