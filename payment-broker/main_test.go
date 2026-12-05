@@ -352,3 +352,25 @@ func TestParseSiteReturnURLsRejectsOpenRedirectsAndAmbiguousURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedSiteRequestNonceCannotBeReplayed(t *testing.T) {
+	srv, store, key, _ := testServer(t)
+	body, _ := json.Marshal(validCreateRequest())
+	path := "/v1/sites/site-a/orders"
+	firstRequest := signedRequest(t, key, http.MethodPost, path, body)
+	first := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(first, firstRequest)
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first signed request status=%d body=%s", first.Code, first.Body.String())
+	}
+	replay := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+	replay.Header = firstRequest.Header.Clone()
+	second := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(second, replay)
+	if second.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed signed request status=%d want 401", second.Code)
+	}
+	if len(store.state.Orders) != 1 {
+		t.Fatalf("replayed request changed order count to %d", len(store.state.Orders))
+	}
+}
