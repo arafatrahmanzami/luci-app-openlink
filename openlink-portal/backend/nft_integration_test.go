@@ -38,7 +38,9 @@ func TestReconcileVoucherQuotaSessionsRestoresChangedDHCPAddress(t *testing.T) {
 		{output: testNftClientQuotaMap("olq_62", "192.0.2.62")}, {},
 	}}
 	resolve := func(gotToken string) (ndsClientInfo, error) {
-		if gotToken != token { t.Fatalf("resolve token = %q", gotToken) }
+		if gotToken != token {
+			t.Fatalf("resolve token = %q", gotToken)
+		}
 		return ndsClientInfo{Token: token, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", State: ndsStateAuthenticated}, nil
 	}
 	deauth := func(string) ([]byte, error) { t.Fatal("valid session deauthenticated"); return nil, nil }
@@ -46,10 +48,18 @@ func TestReconcileVoucherQuotaSessionsRestoresChangedDHCPAddress(t *testing.T) {
 	if err := reconcileVoucherQuotaSessions(context.Background(), []Voucher{voucher}, newNftRuntimeWithRunner(fake), resolve, deauth, finalize); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
-	if len(fake.calls) != 8 { t.Fatalf("nft calls = %d, want 8", len(fake.calls)) }
-	if got := vouchersCache[0].DeviceBindings[0].IP; got != "192.0.2.63" { t.Fatalf("persisted IP = %q", got) }
-	if !strings.Contains(string(fake.calls[5].input), `192.0.2.63 : "olq_62"`) { t.Fatalf("new mapping not installed: %s", fake.calls[5].input) }
-	if !strings.Contains(string(fake.calls[7].input), "destroy element inet openlink_quota client_quota { 192.0.2.62 }") { t.Fatalf("old mapping not removed: %s", fake.calls[7].input) }
+	if len(fake.calls) != 8 {
+		t.Fatalf("nft calls = %d, want 8", len(fake.calls))
+	}
+	if got := vouchersCache[0].DeviceBindings[0].IP; got != "192.0.2.63" {
+		t.Fatalf("persisted IP = %q", got)
+	}
+	if !strings.Contains(string(fake.calls[5].input), `192.0.2.63 : "olq_62"`) {
+		t.Fatalf("new mapping not installed: %s", fake.calls[5].input)
+	}
+	if !strings.Contains(string(fake.calls[7].input), "destroy element inet openlink_quota client_quota { 192.0.2.62 }") {
+		t.Fatalf("old mapping not removed: %s", fake.calls[7].input)
+	}
 }
 
 func TestReconcileVoucherQuotaSessionsDeauthenticatesExhaustedCounter(t *testing.T) {
@@ -67,12 +77,32 @@ func TestReconcileVoucherQuotaSessionsDeauthenticatesExhaustedCounter(t *testing
 		{output: testNftClientQuotaMap("olq_63", "192.0.2.63")}, {},
 	}}
 	var didDeauth, didFinalize bool
-	resolve := func(string) (ndsClientInfo, error) { return ndsClientInfo{Token: token, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", State: ndsStateAuthenticated}, nil }
-	deauth := func(got string) ([]byte, error) { if got != token { t.Fatalf("token=%q", got) }; didDeauth = true; return []byte("Yes"), nil }
-	finalize := func(got string, _ *nftRuntime) error { if got != token { t.Fatalf("token=%q", got) }; didFinalize = true; return nil }
-	if err := reconcileVoucherQuotaSessions(context.Background(), []Voucher{voucher}, newNftRuntimeWithRunner(fake), resolve, deauth, finalize); err != nil { t.Fatalf("reconcile: %v", err) }
-	if !didDeauth || !didFinalize { t.Fatalf("deauthenticated=%v finalized=%v", didDeauth, didFinalize) }
-	if len(fake.calls) != 6 { t.Fatalf("nft calls = %d, want 6", len(fake.calls)) }
+	resolve := func(string) (ndsClientInfo, error) {
+		return ndsClientInfo{Token: token, IP: "192.0.2.63", MAC: "02:00:00:00:00:63", State: ndsStateAuthenticated}, nil
+	}
+	deauth := func(got string) ([]byte, error) {
+		if got != token {
+			t.Fatalf("token=%q", got)
+		}
+		didDeauth = true
+		return []byte("Yes"), nil
+	}
+	finalize := func(got string, _ *nftRuntime) error {
+		if got != token {
+			t.Fatalf("token=%q", got)
+		}
+		didFinalize = true
+		return nil
+	}
+	if err := reconcileVoucherQuotaSessions(context.Background(), []Voucher{voucher}, newNftRuntimeWithRunner(fake), resolve, deauth, finalize); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if !didDeauth || !didFinalize {
+		t.Fatalf("deauthenticated=%v finalized=%v", didDeauth, didFinalize)
+	}
+	if len(fake.calls) != 6 {
+		t.Fatalf("nft calls = %d, want 6", len(fake.calls))
+	}
 }
 
 func TestNftRuntimeMapsExhaustedQuotaForRecovery(t *testing.T) {
