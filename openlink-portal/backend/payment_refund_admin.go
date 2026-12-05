@@ -87,16 +87,29 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"Refund is confirmed; voucher revocation is pending retry"}`, http.StatusServiceUnavailable)
 			return
 		}
+		if _, refundErr := updatePaymentOrderRefundStatus(updated.ID, "refunded", brokerOrder.RefundAmountMinor); refundErr != nil {
+			log.Printf("persist provider-confirmed refund state: order=%s: %v", updated.ID, refundErr)
+			http.Error(w, `{"error":"Refund is confirmed but the local refund ledger needs reconciliation"}`, http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":"refunded","order_id":updated.ID,"payment_status":updated.Status})
 		return
 	}
 	if brokerOrder.RefundStatus == "failed" || brokerOrder.RefundStatus == "cancelled" {
+		if _, refundErr := updatePaymentOrderRefundStatus(order.ID, brokerOrder.RefundStatus, brokerOrder.RefundAmountMinor); refundErr != nil {
+			http.Error(w, `{"error":"Could not persist provider refund result"}`, http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status":brokerOrder.RefundStatus,"order_id":order.ID,"payment_status":brokerOrder.Status})
 		return
 	}
 	if brokerOrder.RefundStatus != "processing" {
 		http.Error(w, `{"error":"The provider refund request is not in a recognized state"}`, http.StatusServiceUnavailable)
+		return
+	}
+	if _, refundErr := updatePaymentOrderRefundStatus(order.ID, "processing", brokerOrder.RefundAmountMinor); refundErr != nil {
+		http.Error(w, `{"error":"Could not persist pending refund status"}`, http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
