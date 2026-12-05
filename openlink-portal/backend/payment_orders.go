@@ -100,6 +100,7 @@ type PaymentOrder struct {
 	Status                string              `json:"status"`
 	ProviderTransactionID string              `json:"provider_transaction_id,omitempty"`
 	ProviderEventIDs      []string            `json:"provider_event_ids,omitempty"`
+	CheckoutURL           string              `json:"checkout_url,omitempty"`
 	VoucherSpec           *PaymentVoucherSpec `json:"voucher_spec,omitempty"`
 	VoucherID             int                 `json:"voucher_id,omitempty"`
 	CreatedAt             time.Time           `json:"created_at"`
@@ -199,6 +200,7 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 			!validPaymentToken(order.IdempotencyKey, 16, 128) ||
 			!validPaymentOrderStatus(order.Status) ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() ||
+			len(order.CheckoutURL) > 2048 || (order.CheckoutURL != "" && !strings.HasPrefix(order.CheckoutURL, "https://")) ||
 			order.VoucherID < 0 || len(order.ProviderEventIDs) > 128 {
 			return nil, fmt.Errorf("payment order %d is invalid", i)
 		}
