@@ -65,7 +65,7 @@ func testServer(t *testing.T) (*Server, *Store, []byte, *fakeProvider) {
 	cfg := Config{
 		ListenAddr: "127.0.0.1:0", PublicURL: "https://pay.example.test",
 		SiteKeys: map[string][]byte{"site-a": key},
-		SiteReturnURLs: map[string]string{"site-a": "http://192.168.254.1/payment/return"},
+		SiteReturnURLs: map[string]string{"site-a": "http://192.168.254.1:7891/payment/return"},
 		Provider: provider,
 	}
 	srv, err := NewServer(cfg, store)
@@ -357,7 +357,7 @@ func TestReturnRedirectsToTheConfiguredPortalAndNeverSetsPaymentState(t *testing
 }
 
 func TestParseSiteReturnURLsRejectsOpenRedirectsAndAmbiguousURLs(t *testing.T) {
-	valid, err := parseSiteReturnURLs("site-a=http://192.168.254.1/payment/return")
+	valid, err := parseSiteReturnURLs("site-a=http://192.168.254.1:7891/payment/return")
 	if err != nil || valid["site-a"] == "" {
 		t.Fatalf("valid site URL rejected: %#v %v", valid, err)
 	}
