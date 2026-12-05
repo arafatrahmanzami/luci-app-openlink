@@ -211,8 +211,11 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 	if order.Status == "refunded" || order.Status == "reversed" {
 		updated, retryErr := retryPaymentOrderProcessing(order.ID, newNftRuntime(), deauthenticateVoucherSession)
 		if order.Status == "refunded" {
-			if _, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", order.AmountMinor); refundErr != nil && retryErr == nil {
+			refundUpdated, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", order.AmountMinor)
+			if refundErr != nil && retryErr == nil {
 				retryErr = refundErr
+			} else if refundErr == nil {
+				updated = refundUpdated
 			}
 		}
 		return updated, Voucher{}, order.Status, retryErr
@@ -258,8 +261,11 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		updated, processErr := processPaymentNotificationWithDeps(notification, time.Now(), newNftRuntime(), deauthenticateVoucherSession)
 		if status == "refunded" && updated.Status == "refunded" {
-			if _, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", providerOrder.RefundAmountMinor); refundErr != nil && processErr == nil {
+			refundUpdated, refundErr := updatePaymentOrderRefundStatus(order.ID, "refunded", providerOrder.RefundAmountMinor)
+			if refundErr != nil && processErr == nil {
 				processErr = refundErr
+			} else if refundErr == nil {
+				updated = refundUpdated
 			}
 		}
 		if processErr != nil {
@@ -334,6 +340,13 @@ func paymentReturnHandler(w http.ResponseWriter, r *http.Request) {
 		case "verified":
 			view.Title = "Payment confirmed"
 			view.Message = "Your payment was verified by the payment provider."
+			if order.RefundStatus == "processing" {
+				view.Message = "Your payment was verified and a full refund is processing. Your voucher remains active until the provider confirms the refund."
+			} else if order.RefundStatus == "cancelled" {
+				view.Message = "Your payment was verified, but the refund result requires manual provider review. Your voucher remains active until a refund is confirmed."
+			} else if order.RefundStatus == "failed" {
+				view.Message = "Your payment was verified, but the refund request failed. Your voucher remains active; contact the network operator for help."
+			}
 			view.VoucherCode = voucher.Code
 		case "risk_review":
 			view.Title = "Payment under review"
