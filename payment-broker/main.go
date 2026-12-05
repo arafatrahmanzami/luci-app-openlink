@@ -86,6 +86,7 @@ type Order struct {
 	SessionKey       string      `json:"-"`
 	GatewayURL       string      `json:"-"`
 	ValidationID     string      `json:"validation_id,omitempty"`
+	BankTransactionID string     `json:"bank_transaction_id,omitempty"`
 	RiskLevel        string      `json:"risk_level,omitempty"`
 	CreatedAt        time.Time   `json:"created_at"`
 	UpdatedAt        time.Time   `json:"updated_at"`
