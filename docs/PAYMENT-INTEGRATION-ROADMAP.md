@@ -90,6 +90,12 @@ Official references:
 
 A community SDK currently describes RSA-encrypted/signed request payloads, an IP-allowlisted HTTPS merchant server, a hosted payment URL, and a status query that binds the payment reference, order ID, merchant ID and exact BDT amount. It also reports that the v3.3 guide does not document a refund/cancel API. These details are **unverified third-party implementation notes**, not an OpenLink implementation spec and not confirmation of a merchant's provisioned endpoints or cryptographic parameters.
 
+A second independent community SDK's current documentation (nagad-sdk v0.1.0, reviewed 6 December 2026) also describes initialize/complete/verify operations and RSA handling, but explicitly labels its implementation unofficial and not production-proven; its feature-status page says it has not been tested against the live gateway and its documentation reports no public refund or webhook/IPN specification. This corroborates the need for the authorized merchant guide and sandbox evidence; it does not make the community SDK a supported dependency or an authoritative contract.
+
+Reference (community implementation, not provider documentation):
+- https://nagad-sdk.tashanto.com/docs/
+- https://nagad-sdk.tashanto.com/docs/status/
+
 Do not implement this adapter from community code or copied endpoint examples. The exact current provider-issued guide/version is required, including request/response schemas, signing and encryption algorithms, key formats, callback semantics, authoritative status-query procedure, environment hosts, IP allowlisting rules, timeout/retry requirements and any refund/reversal API (or an explicit statement that these are unavailable).
 
 The adapter is not complete until the provider-issued contract has been reviewed and mocked tests plus an authorized sandbox suite cover signature verification, replay, order/merchant/amount/currency binding, status query, duplicate and out-of-order returns, timeout/unknown outcomes, and documented refund/reversal behaviour. If the documented product has no automated refund API, expose that limitation explicitly; never fabricate a refund endpoint.
