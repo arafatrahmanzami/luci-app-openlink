@@ -31,7 +31,7 @@
 <main>
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
-  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. SSLCOMMERZ and direct bKash are separate optional broker adapters; each needs its own approved merchant account and credentials on the broker host. The current bKash adapter supports Checkout v1.2.0-beta one-time hosted mode, not Tokenized Checkout v2. Nagad and Rocket are not selectable until their authorized merchant API contracts have been implemented and tested. Do not enter merchant credentials here.</div>
+  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. SSLCOMMERZ and direct bKash are separate optional broker adapters; each needs its own approved merchant account and credentials on the broker host. The current bKash adapter supports the v1.2.0-beta Tokenized Checkout without-agreement flow (mode 0011), not Tokenized Checkout v2. Nagad and Rocket are not selectable until their authorized merchant API contracts have been implemented and tested. Do not enter merchant credentials here.</div>
   <section class="plan" aria-labelledby="broker-title">
     <h2 id="broker-title">Hosted payment broker connection</h2>
     <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>
@@ -63,7 +63,7 @@
     <div class="grid">
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
-      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ</option><option value="bkash">Direct bKash Checkout v1.2.0-beta</option></select></div>
+      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
