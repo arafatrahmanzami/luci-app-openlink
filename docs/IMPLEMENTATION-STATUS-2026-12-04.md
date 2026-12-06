@@ -22,6 +22,7 @@
 - Nagad is not implemented or selectable. Nagad's current merchant integration guide is not publicly published. Third-party implementations describe a guide v3.3-style initialize/place-order/status-check flow, but this is discovery context, not the exact provider-issued contract. Current endpoints, cryptography, callback/status semantics and refund limitations must be confirmed against the merchant's official guide before coding and activation.
 - Direct Rocket/DBBL integration is not implemented or selectable. DBBL's public Rocket merchant-pay page describes a merchant-initiated SMS/IVR flow, not a server-to-server online checkout API. SSLCOMMERZ's official v4 gateway list contains `dbblmobilebanking`, labelled “DBBL Mobile Banking”. This is only a possible aggregator route: the merchant must confirm whether it includes Rocket wallets, that the channel is enabled, and that the sandbox result proves the selected channel. If it is used, the order remains an SSLCOMMERZ order, not a direct Rocket order.
 - Online payment remains disabled/hidden unless the private broker connection and an enabled plan exist.
+- The LuCI payment-plan editor now distinguishes direct Nagad/Rocket adapters from the possible SSLCOMMERZ `dbblmobilebanking` hosted channel. The UI does not add a separate Rocket or Nagad provider choice. A refreshed three-package X-WRT build is required to package this UI clarification.
 
 ### MIR3 and release safety
 
