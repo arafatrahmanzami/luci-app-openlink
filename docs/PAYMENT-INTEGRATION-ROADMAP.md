@@ -86,15 +86,25 @@ Official references:
 
 ### Phase C — Nagad
 
-Do not invent a Nagad API from unofficial examples. The merchant must supply the current official integration guide/version, callback contract, signing/encryption requirements, production endpoint details and sandbox access obtained through Nagad's authorized onboarding process.
+**Audit checked 6 December 2026:** Nagad's public merchant-service page confirms that Merchant Pay is a service, but the public material reviewed does not expose a developer API contract. Community integration documentation reports that the Nagad Online Payment API Integration Guide is supplied to merchants during onboarding; that is useful discovery context, not an authoritative substitute for the provider-issued specification.
 
-The adapter is not complete until those exact materials have been reviewed and signature, replay, query-status, timeout, refund and reversal tests have passed.
+Do not implement this adapter from community code or copied endpoint examples. The exact current provider-issued guide/version is required, including request/response schemas, signing and encryption algorithms, key formats, callback semantics, authoritative status-query procedure, environment hosts, IP allowlisting rules, timeout/retry requirements and any refund/reversal API (or an explicit statement that these are unavailable).
+
+The adapter is not complete until the provider-issued contract has been reviewed and mocked tests plus an authorized sandbox suite cover signature verification, replay, order/merchant/amount/currency binding, status query, duplicate and out-of-order returns, timeout/unknown outcomes, and documented refund/reversal behaviour. If the documented product has no automated refund API, expose that limitation explicitly; never fabricate a refund endpoint.
+
+References:
+- Nagad public merchant service page: https://backend.nagad.com.bd/services/?service=merchant-pay
+- Community documentation noting the merchant-supplied guide (discovery only; not an implementation authority): https://ecash.bd/gateways/nagad/
 
 ### Phase D — Rocket
 
-The public DBBL Rocket merchant page describes a merchant-initiated payment flow with receipt and customer SMS/IVR confirmation. That page does not establish a public automated e-commerce checkout API.
+**Audit checked 6 December 2026:** DBBL's public Rocket Merchant Payment page describes a merchant-initiated transaction from the merchant's mobile, a receipt issued to the customer, and customer SMS/IVR confirmation. It does not specify a server-to-server e-commerce checkout API, callback, transaction-status query endpoint or programmatic refund contract.
 
-Before implementing a direct Rocket adapter, obtain DBBL's authorized merchant/e-commerce API specification and confirmation of the merchant product, callback/status lookup method, settlement semantics, refund/reversal flow and sandbox availability. If DBBL does not provision an automated API, do not simulate one or infer payment from a screenshot, SMS or customer-provided transaction ID.
+That documented merchant-present flow is not equivalent to OpenLink's automated hosted checkout and cannot safely be represented as a successful online voucher purchase. Do not build a direct Rocket adapter around screenshots, SMS messages, IVR confirmation, manual receipts or customer-supplied transaction IDs.
+
+Before implementing a direct Rocket adapter, an authorized DBBL-provided e-commerce/API specification must establish the exact Rocket product, server-side initiation, authenticated status lookup, callback or return semantics, transaction identifiers, settlement rules, reversal/refund process, sandbox hosts and test credentials. If DBBL only offers the merchant-initiated mobile flow for the relevant merchant product, direct automated Rocket checkout must remain unsupported.
+
+If a separate, currently enabled SSLCOMMERZ channel is confirmed by SSLCOMMERZ to accept Rocket wallets, it may be tested as an SSLCOMMERZ channel; it must not be advertised as a direct Rocket adapter or assumed available based only on a channel label.
 
 Official reference:
 - https://www.dutchbanglabank.com/rocket/merchant-payment.html
