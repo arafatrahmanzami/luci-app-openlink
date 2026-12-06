@@ -112,7 +112,7 @@ That documented merchant-present flow is not equivalent to OpenLink's automated 
 
 Before implementing a direct Rocket adapter, an authorized DBBL-provided e-commerce/API specification must establish the exact Rocket product, server-side initiation, authenticated status lookup, callback or return semantics, transaction identifiers, settlement rules, reversal/refund process, sandbox hosts and test credentials. If DBBL only offers the merchant-initiated mobile flow for the relevant merchant product, direct automated Rocket checkout must remain unsupported.
 
-If a separate, currently enabled SSLCOMMERZ channel is confirmed by SSLCOMMERZ to accept Rocket wallets, it may be tested as an SSLCOMMERZ channel; it must not be advertised as a direct Rocket adapter or assumed available based only on a channel label.
+If a separate, currently enabled SSLCOMMERZ channel is confirmed by SSLCOMMERZ to accept Rocket wallets, it may be tested as an SSLCOMMERZ channel; it must not be advertised as a direct Rocket adapter or assumed available based only on a channel label. The current OpenLink SSLCOMMERZ session request does not set `multi_card_name`. SSLCOMMERZ documents that parameter as the mechanism for restricting the hosted gateway list and says to omit it to display all available gateways, so an account-enabled DBBL Mobile Banking channel can appear in the existing hosted checkout without a new OpenLink provider ID. This is only a channel-display/selection capability, not evidence of Rocket wallet settlement.
 
 Official reference:
 - https://www.dutchbanglabank.com/rocket/merchant-payment.html
