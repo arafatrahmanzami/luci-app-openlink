@@ -22,6 +22,7 @@ func readOpenLinkTrialInteger(option string, bitSize int) (int64, error) {
 		"free_trial_duration":      "5",
 		"free_trial_upload_rate":   "0",
 		"free_trial_download_rate": "0",
+		"free_trial_data_limit":    "0",
 	}
 	fallback, ok := defaults[option]
 	if !ok {
@@ -101,12 +102,15 @@ type freeTrialHandlerDeps struct {
 	readSetting         func(string, int) (int64, error)
 	resolveClient       func(string) (ndsClientInfo, error)
 	resolveClientByRHID func(string) (ndsClientInfo, error)
+	resolveClientState  func(string) (ndsClientInfo, error)
 	resolveFASSession   func(string, string) (fasPortalSession, ndsClientInfo, error)
 	deleteFASSession    func(string)
 	readNDSLimits       func() (ndsAuthLimits, error)
 	runCommand          func(string, ...string) ([]byte, error)
 	sleep               func(time.Duration)
 	claim               func(string, func() error) error
+	claimWithQuota      func(string, func() (AccessQuotaClaim, error)) error
+	prepareQuota        func(string, ndsClientInfo, string, int64) (AccessQuotaClaim, func() error, error)
 }
 
 func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
@@ -114,14 +118,15 @@ func productionFreeTrialHandlerDeps() freeTrialHandlerDeps {
 		readSetting:         readOpenLinkTrialInteger,
 		resolveClient:       resolveNDSClient,
 		resolveClientByRHID: resolveNDSClientByRHID,
+		resolveClientState:  resolveNDSClientAnyState,
 		resolveFASSession:   resolveOpenLinkFASSession,
 		deleteFASSession:    openlinkFASessions.Delete,
 		readNDSLimits:       readNDSAuthLimits,
-		runCommand: func(name string, args ...string) ([]byte, error) {
-			return exec.Command(name, args...).CombinedOutput()
-		},
-		sleep: time.Sleep,
-		claim: claimFreeTrialWithSession,
+		runCommand:          runNDSCommand,
+		sleep:               time.Sleep,
+		claim:               claimFreeTrialWithSession,
+		claimWithQuota:      claimFreeTrialWithAccessQuota,
+		prepareQuota:        prepareAccessQuotaMapping,
 	}
 }
 
@@ -180,6 +185,14 @@ func freeTrialStageHandlerWithDeps(
 		log.Printf("Invalid OpenLink free-trial download rate: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
 			map[string]interface{}{"error": "Invalid free-trial download configuration"})
+		return
+	}
+
+	dataLimitMB, err := deps.readSetting("free_trial_data_limit", 32)
+	if err != nil || dataLimitMB < 0 || dataLimitMB > maxAccessDataLimitMB {
+		log.Printf("Invalid OpenLink free-trial data limit: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid free-trial data limit configuration"})
 		return
 	}
 
@@ -270,35 +283,87 @@ func freeTrialStageHandlerWithDeps(
 	}
 
 	authorized := false
-	err = deps.claim(deviceHash, func() error {
-		var output []byte
-		var commandErr error
-
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return nil
+	var quotaRollback func() error
+	authorize := func() (AccessQuotaClaim, error) {
+		var quota AccessQuotaClaim
+		if dataLimitMB > 0 {
+			quotaName, nameErr := nftTrialQuotaName(deviceHash)
+			if nameErr != nil {
+				return AccessQuotaClaim{}, nameErr
 			}
-
-			log.Printf("openNDS free-trial auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				deps.sleep(time.Second)
+			var prepareErr error
+			if deps.prepareQuota == nil {
+				return AccessQuotaClaim{}, errors.New("Free Trial quota preparation is unavailable")
+			}
+			quota, quotaRollback, prepareErr = deps.prepareQuota(
+				deviceHash, client, quotaName, dataLimitMB,
+			)
+			if prepareErr != nil {
+				return AccessQuotaClaim{}, fmt.Errorf("prepare Free Trial data quota: %w", prepareErr)
 			}
 		}
-		return errors.New("openNDS did not confirm trial authorization")
-	})
+
+		var stateVerified bool
+		var authErr error
+		authorized, stateVerified, authErr = authorizeNDSClientWithRetry(
+			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
+		)
+		if authorized {
+			return quota, nil
+		}
+		if !stateVerified {
+			// The client may already be authenticated. Retain any prepared quota
+			// so an ambiguous result cannot create an unmetered session.
+			return quota, fmt.Errorf(
+				"%w: Free Trial quota binding retained for startup reconciliation: %v",
+				errNDSAuthOutcomeUnknown, authErr,
+			)
+		}
+		if quotaRollback != nil {
+			if rollbackErr := quotaRollback(); rollbackErr != nil {
+				log.Printf("Could not roll back rejected Free Trial data quota: %v", rollbackErr)
+			}
+			quotaRollback = nil
+		}
+		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Free Trial authorization: %w", authErr)
+	}
+
+	if dataLimitMB > 0 {
+		if deps.claimWithQuota == nil {
+			err = errors.New("Free Trial data quota claim handler is unavailable")
+		} else {
+			err = deps.claimWithQuota(deviceHash, authorize)
+		}
+	} else {
+		err = deps.claim(deviceHash, func() error {
+			_, authorizeErr := authorize()
+			return authorizeErr
+		})
+	}
 
 	if err != nil {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				deps.deleteFASSession(fasSessionID)
+			}
+			writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+				map[string]interface{}{"error": "OpenNDS could not confirm the trial session. The trial identity is reserved and any configured data quota is retained for recovery. Reconnect before trying again."})
+			return
+		}
 		if errors.Is(err, errFreeTrialAlreadyClaimed) {
 			if authorized {
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				if deauthErr != nil {
-					log.Printf("Could not revoke duplicate trial authorization: output=%q error=%v",
-						strings.TrimSpace(string(output)), deauthErr)
+				if deauthErr == nil && ndsctlDeauthSucceeded(output) {
+					if quotaRollback != nil {
+						if rollbackErr := quotaRollback(); rollbackErr != nil {
+							log.Printf("Could not remove duplicate Free Trial quota: %v", rollbackErr)
+						}
+						quotaRollback = nil
+					}
+				} else {
+					log.Printf("Could not confirm deauthentication after duplicate Free Trial claim; retaining quota mapping")
 				}
 			}
 			writeTrialJSONResponse(w, http.StatusConflict,
@@ -308,9 +373,15 @@ func freeTrialStageHandlerWithDeps(
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			if deauthErr != nil {
-				log.Printf("Could not revoke trial after claim persistence failure: output=%q error=%v",
-					strings.TrimSpace(string(output)), deauthErr)
+			deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
+			if !deauthConfirmed {
+				log.Printf("Could not confirm trial deauthentication after claim persistence failure; retaining quota mapping")
+			}
+			if deauthConfirmed && quotaRollback != nil {
+				if rollbackErr := quotaRollback(); rollbackErr != nil {
+					log.Printf("Could not roll back unrecorded Free Trial quota: %v", rollbackErr)
+				}
+				quotaRollback = nil
 			}
 			log.Printf("Trial authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,

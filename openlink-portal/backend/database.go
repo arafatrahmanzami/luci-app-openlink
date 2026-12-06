@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -17,6 +16,7 @@ var (
 	settingsPath           = "data/settings.json"
 	freeTrialClaimsPath    = "data/free_trials.json"
 	providerPassClaimsPath = "data/provider_pass_claims.json"
+	voucherIDSequencePath  = "data/voucher_id_sequence.json"
 	dataDir                = "data"
 )
 
@@ -27,6 +27,7 @@ func init() {
 		settingsPath = "/data/settings.json"
 		freeTrialClaimsPath = "/data/free_trials.json"
 		providerPassClaimsPath = "/data/provider_pass_claims.json"
+		voucherIDSequencePath = "/data/voucher_id_sequence.json"
 	}
 }
 
@@ -59,6 +60,8 @@ type Voucher struct {
 	DownloadLimit  int             `json:"download_limit,omitempty"`
 	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
 	IsReusable     bool            `json:"is_reusable"`
+	MaxDevices     int             `json:"max_devices,omitempty"`
+	PaymentOrderID string          `json:"payment_order_id,omitempty"`
 	IsUsed         bool            `json:"is_used"`
 	StartTime      time.Time       `json:"start_time,omitempty"`
 	UserIP         string          `json:"user_ip,omitempty"`
@@ -77,6 +80,31 @@ func redeemVoucher(
 	return redeemVoucherWithSession(
 		code, deviceHash, ip, mac, "", maxDevices, authorize,
 	)
+}
+
+func activeVoucherDeviceCount(voucher Voucher, now time.Time) int {
+	if len(voucher.DeviceBindings) == 0 {
+		// Legacy records have no session tokens. Treat an unexpired redeemed
+		// voucher as active rather than allowing an untracked parallel session.
+		if voucher.IsUsed && !voucher.StartTime.IsZero() &&
+			(voucher.Duration <= 0 || now.Before(voucher.StartTime.Add(time.Duration(voucher.Duration)*time.Minute))) {
+			return 1
+		}
+		return 0
+	}
+	active := 0
+	seen := make(map[string]struct{}, len(voucher.DeviceBindings))
+	for _, binding := range voucher.DeviceBindings {
+		if binding.SessionToken == "" || binding.DeviceHash == "" {
+			continue
+		}
+		if _, exists := seen[binding.DeviceHash]; exists {
+			continue
+		}
+		seen[binding.DeviceHash] = struct{}{}
+		active++
+	}
+	return active
 }
 
 func redeemVoucherWithSession(
@@ -113,13 +141,22 @@ func redeemVoucherWithSession(
 
 	old := vouchersCache[index]
 	now := time.Now()
+	if old.MaxDevices > 0 {
+		if err := validateVoucherDevicePolicy(old.IsReusable, old.MaxDevices); err != nil {
+			return Voucher{}, fmt.Errorf("voucher has an invalid concurrent-device policy: %w", err)
+		}
+		maxDevices = old.MaxDevices
+	} else if maxDevices < 1 {
+		maxDevices = 1
+	}
 
 	if !old.Expiration.IsZero() && now.After(old.Expiration) {
 		return Voucher{}, errors.New("voucher has expired")
 	}
-	if old.IsUsed && old.Duration > 0 && !old.StartTime.IsZero() &&
-		now.Sub(old.StartTime) > time.Duration(old.Duration)*time.Minute {
-		return Voucher{}, errors.New("voucher duration has expired")
+	if old.IsUsed && !old.StartTime.IsZero() {
+		if _, err := voucherSessionMinutesRemaining(old, now); err != nil {
+			return Voucher{}, err
+		}
 	}
 
 	deviceKnown := false
@@ -141,14 +178,21 @@ func redeemVoucherWithSession(
 		if !old.IsReusable {
 			return Voucher{}, errors.New("voucher is already used by another device")
 		}
-		if len(old.DeviceHashes) >= maxDevices {
+		deviceCount := len(old.DeviceHashes)
+		if sessionToken != "" {
+			deviceCount = activeVoucherDeviceCount(old, now)
+		}
+		if deviceCount >= maxDevices {
 			return Voucher{}, errors.New("voucher device limit reached")
 		}
 	}
 
-	// Do not consume a voucher unless openNDS confirms authorization.
-	if err := authorize(old); err != nil {
-		return Voucher{}, fmt.Errorf("openNDS authorization failed: %w", err)
+	// Do not consume a voucher when authorization is definitively rejected.
+	// An unknown outcome is different: retain a durable browser/session binding
+	// so startup recovery can restore or safely finalize its prepared quota.
+	authorizationErr := authorize(old)
+	if authorizationErr != nil && !errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+		return Voucher{}, fmt.Errorf("openNDS authorization failed: %w", authorizationErr)
 	}
 
 	updated := old
@@ -215,8 +259,35 @@ func redeemVoucherWithSession(
 			vouchersCache[index] = old
 			return Voucher{}, fmt.Errorf("persist voucher redemption: %w", err)
 		}
+		auditAction := ""
+		if !old.IsUsed {
+			if authorizationErr != nil {
+				auditAction = "redemption_pending"
+			} else {
+				auditAction = "redeemed"
+			}
+		} else if !deviceKnown {
+			auditAction = "device_added"
+		}
+		if auditAction != "" {
+			if err := appendVoucherAuditLocked(auditAction, updated, &old); err != nil {
+				if errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+					// An unknown OpenNDS result must retain the binding and quota
+					// reservation for recovery even if the audit medium failed.
+					return updated, fmt.Errorf("%w: voucher audit write failed: %v", errNDSAuthOutcomeUnknown, err)
+				}
+				vouchersCache[index] = old
+				if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+					return Voucher{}, fmt.Errorf("append redemption audit event: %v; roll back voucher state: %w", err, rollbackErr)
+				}
+				return Voucher{}, fmt.Errorf("append redemption audit event: %w", err)
+			}
+		}
 	}
 
+	if authorizationErr != nil {
+		return updated, fmt.Errorf("voucher redemption reserved for OpenNDS reconciliation: %w", authorizationErr)
+	}
 	return updated, nil
 }
 
@@ -302,10 +373,25 @@ func recordVoucherQuotaUsage(
 		return nil
 	}
 
+	quotaExhausted := false
+	if old.DataLimit > 0 {
+		if limitBytes, limitErr := voucherQuotaLimitBytes(old); limitErr == nil &&
+			old.DataUsedBytes < limitBytes && updated.DataUsedBytes >= limitBytes {
+			quotaExhausted = true
+		}
+	}
+
 	vouchersCache[voucherIndex] = updated
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache[voucherIndex] = old
 		return fmt.Errorf("persist nftables voucher quota usage: %w", err)
+	}
+	if quotaExhausted {
+		// Save the kernel-observed high-water mark before recording the event.
+		// A failed audit write is surfaced; it must never roll back real usage.
+		if err := appendVoucherAuditLocked("quota_exhausted", updated, &old); err != nil {
+			return fmt.Errorf("persist quota exhaustion state; audit write failed: %w", err)
+		}
 	}
 	return nil
 }
@@ -342,6 +428,20 @@ func loadData() error {
 	loadedProviderPassClaims, err := loadProviderPassClaims(providerPassClaimsPath)
 	if err != nil {
 		return fmt.Errorf("load provider-pass claims: %w", err)
+	}
+
+	seenPaymentOrders := make(map[string]struct{})
+	for i, voucher := range loadedVouchers {
+		if voucher.PaymentOrderID == "" {
+			continue
+		}
+		if !validPaymentOrderID(voucher.PaymentOrderID) {
+			return fmt.Errorf("voucher %d has an invalid payment order link", i)
+		}
+		if _, exists := seenPaymentOrders[voucher.PaymentOrderID]; exists {
+			return errors.New("multiple vouchers reference the same payment order")
+		}
+		seenPaymentOrders[voucher.PaymentOrderID] = struct{}{}
 	}
 
 	// Publish caches only after every database file has parsed successfully.
@@ -407,7 +507,9 @@ func writeJSONAtomic(path string, value interface{}, forcedMode ...os.FileMode) 
 
 // The following persistence helpers require the caller to hold dataMutex.
 func saveVouchersLocked() error {
-	return writeJSONAtomic(voucherDBPath, vouchersCache)
+	// Voucher records contain redeemable codes and device/session metadata.
+	// Keep them private from unprivileged local users on every write or migration.
+	return writeJSONAtomic(voucherDBPath, vouchersCache, 0600)
 }
 
 func saveSettingsLocked() error {
@@ -435,22 +537,30 @@ func setupDatabase() error {
 }
 
 func addVoucher(voucher Voucher) error {
+	if err := validateVoucherBDTPrice(voucher.Price); err != nil {
+		return err
+	}
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 
-	maxID := 0
-	for _, v := range vouchersCache {
-		if v.ID > maxID {
-			maxID = v.ID
-		}
+	nextID, err := nextVoucherIDLocked()
+	if err != nil {
+		return fmt.Errorf("allocate voucher ID: %w", err)
 	}
-	voucher.ID = maxID + 1
+	voucher.ID = nextID
 	voucher.CreatedAt = time.Now()
 	oldCache := append([]Voucher(nil), vouchersCache...)
 	vouchersCache = append(vouchersCache, voucher)
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache = oldCache
 		return fmt.Errorf("persist new voucher: %w", err)
+	}
+	if err := appendVoucherAuditLocked("created", voucher, nil); err != nil {
+		vouchersCache = oldCache
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return fmt.Errorf("append voucher audit event: %v; roll back voucher database: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return nil
 }
@@ -491,8 +601,8 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	if dataLimit < 0 {
 		return Voucher{}, errors.New("data limit cannot be negative")
 	}
-	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
+	if err := validateVoucherBDTPrice(price); err != nil {
+		return Voucher{}, err
 	}
 
 	index := -1
@@ -525,11 +635,22 @@ func updateVoucher(id int, code, name string, duration int, price float64, dataL
 	updated.Price = price
 	updated.DataLimit = dataLimit
 	updated.IsReusable = reusable
+	updated.MaxDevices = old.MaxDevices
+	if updated.MaxDevices < 1 || !reusable {
+		updated.MaxDevices = 1
+	}
 
 	vouchersCache[index] = updated
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache[index] = old
 		return Voucher{}, fmt.Errorf("persist voucher update: %w", err)
+	}
+	if err := appendVoucherAuditLocked("updated", updated, &old); err != nil {
+		vouchersCache[index] = old
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher update: %w", err, rollbackErr)
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return updated, nil
 }
@@ -556,6 +677,33 @@ func setSetting(key, value string) error {
 			delete(settingsCache, key)
 		}
 		return fmt.Errorf("persist setting %q: %w", key, err)
+	}
+	return nil
+}
+
+// setSettings updates multiple settings with one durable file replacement.
+// On failure, the in-memory cache is restored to its exact previous value.
+func setSettings(updates map[string]string) error {
+	if len(updates) == 0 {
+		return errors.New("no settings to update")
+	}
+
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	previous := settingsCache
+	updated := make(map[string]string, len(previous)+len(updates))
+	for key, value := range previous {
+		updated[key] = value
+	}
+	for key, value := range updates {
+		updated[key] = value
+	}
+
+	settingsCache = updated
+	if err := saveSettingsLocked(); err != nil {
+		settingsCache = previous
+		return fmt.Errorf("persist settings: %w", err)
 	}
 	return nil
 }

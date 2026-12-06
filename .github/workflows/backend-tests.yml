@@ -1,35 +1,245 @@
-name: OpenLink backend tests
+name: OpenLink validation and MIPSLE smoke build
 
 on:
+  # Source checks stay automatic for code, tests, package recipes and workflow changes.
+  # Documentation-only updates do not consume a full validation runner.
   push:
+    branches:
+      - main
+      - release-candidate/mipsle-20261129
     paths:
+      - 'openlink-portal/Makefile'
       - 'openlink-portal/backend/**'
+      - 'openlink-portal/files/**'
+      - 'openlink-portal/tests/**'
+      - 'luci-app-openlink/Makefile'
+      - 'luci-app-openlink/luasrc/**'
+      - 'luci-app-openlink/root/**'
+      - 'luci-app-openlink/htdocs/**'
+      - 'luci-app-openlink/files/**'
+      - 'luci-app-openlink/tests/**'
+      - 'luci-app-openlink-captive-portal/**'
+      - 'tests/**'
       - '.github/workflows/backend-tests.yml'
+      - '.github/workflows/xwrt-sdk-package-build.yml'
+      - '.github/workflows/xwrt-multiarch-package-build.yml'
   pull_request:
+    branches:
+      - main
     paths:
+      - 'openlink-portal/Makefile'
       - 'openlink-portal/backend/**'
+      - 'openlink-portal/files/**'
+      - 'openlink-portal/tests/**'
+      - 'luci-app-openlink/Makefile'
+      - 'luci-app-openlink/luasrc/**'
+      - 'luci-app-openlink/root/**'
+      - 'luci-app-openlink/htdocs/**'
+      - 'luci-app-openlink/files/**'
+      - 'luci-app-openlink/tests/**'
+      - 'luci-app-openlink-captive-portal/**'
+      - 'tests/**'
       - '.github/workflows/backend-tests.yml'
+      - '.github/workflows/xwrt-sdk-package-build.yml'
+      - '.github/workflows/xwrt-multiarch-package-build.yml'
   workflow_dispatch:
+
+concurrency:
+  group: openlink-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  go-tests:
-    runs-on: ubuntu-latest
+  validate:
+    # The candidate branch is validated by its push run, avoiding duplicate PR work.
+    if: github.event_name != 'pull_request' || github.head_ref != 'release-candidate/mipsle-20261129'
+    name: Source checks and MIPSLE backend smoke build
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up the verified Go toolchain
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: true
           cache-dependency-path: openlink-portal/backend/go.sum
-      - name: Check formatting
+
+      - name: Check Go formatting
         working-directory: openlink-portal/backend
-        run: test -z "$(gofmt -l .)"
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf 'Files requiring gofmt:\n%s\n' "$files"
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              gofmt -d "$file" || true
+            done <<EOF
+          $files
+          EOF
+            exit 1
+          fi
+
       - name: Run unit and regression tests
         working-directory: openlink-portal/backend
         run: go test ./...
-      - name: Run vet
+
+      - name: Run Go vet
         working-directory: openlink-portal/backend
         run: go vet ./...
+      
+      - name: Run Go vulnerability scan
+        working-directory: openlink-portal/backend
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: Check shell script syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          checked = []
+          for path in sorted(p for p in pathlib.Path(".").rglob("*") if p.is_file()):
+              if ".git" in path.parts:
+                  continue
+              try:
+                  first = path.open("r", encoding="utf-8", errors="replace").readline().strip()
+              except OSError:
+                  continue
+              if not first.startswith("#!"):
+                  continue
+              if not any(token in first for token in ("/bin/sh", "env sh", "/bin/bash", "env bash")):
+                  continue
+              result = subprocess.run(["sh", "-n", str(path)], text=True, capture_output=True)
+              if result.returncode:
+                  print(f"Shell syntax error in {path}:")
+                  print(result.stdout, end="")
+                  print(result.stderr, end="")
+                  sys.exit(result.returncode)
+              checked.append(str(path))
+
+          print(f"Shell syntax checks passed for {len(checked)} scripts.")
+          PY
+
+      - name: Test OpenNDS BinAuth reason matching
+        run: sh openlink-portal/tests/custombinauth-reasons.sh
+
+      - name: Test portal theme selection allowlists
+        run: sh luci-app-openlink/tests/theme-allowlists.sh
+
+      - name: Test OpenLink sysupgrade backup keep rules
+        run: sh tests/sysupgrade-keepfiles.sh
+
+      - name: Check Lua 5.1 syntax
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y lua5.1
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          files = sorted(pathlib.Path(".").rglob("*.lua"))
+          for path in files:
+              if ".git" in path.parts:
+                  continue
+              result = subprocess.run(
+                  ["luac5.1", "-p", str(path)],
+                  text=True,
+                  capture_output=True,
+              )
+              if result.returncode:
+                  print(f"Lua syntax error in {path}:")
+                  print(result.stdout, end="")
+                  print(result.stderr, end="")
+                  sys.exit(result.returncode)
+
+          print(f"Lua 5.1 syntax checks passed for {len(files)} files.")
+          PY
+
+      - name: Run LuCI UCI transaction tests
+        run: lua5.1 luci-app-openlink/tests/transaction.lua
+
+      - name: Run voucher list serial regression tests
+        run: lua5.1 luci-app-openlink/tests/voucher-list-serial.lua
+
+      - name: Validate tracked JSON files
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          files = sorted(pathlib.Path(".").rglob("*.json"))
+          for path in files:
+              try:
+                  with path.open("r", encoding="utf-8") as source:
+                      json.load(source)
+              except Exception as exc:
+                  print(f"Invalid JSON: {path}: {exc}")
+                  sys.exit(1)
+
+          print(f"JSON validation passed for {len(files)} files.")
+          PY
+
+      - name: Cross-compile the MIPSLE backend smoke binary
+        working-directory: openlink-portal/backend
+        env:
+          GOOS: linux
+          GOARCH: mipsle
+          GOMIPS: softfloat
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          output="$RUNNER_TEMP/openlink-mipsle"
+          mkdir -p "$output"
+          go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$output/voucher_server" .
+          file "$output/voucher_server"
+          (cd "$output" && sha256sum voucher_server > SHA256SUMS && sha256sum -c SHA256SUMS)
+          {
+            echo "Artifact: OpenLink backend MIPSLE cross-compile smoke build"
+            echo "Workflow event: $GITHUB_EVENT_NAME"
+            echo "Workflow SHA: $GITHUB_SHA"
+            echo "Source head SHA: ${PR_HEAD_SHA:-$GITHUB_SHA}"
+            echo "PR base SHA: ${PR_BASE_SHA:-not-applicable}"
+            echo "Source ref: ${GITHUB_HEAD_REF:-$GITHUB_REF}"
+            echo "Go: $(go version)"
+            echo "Target: linux/mipsle"
+            echo "ABI: GOMIPS=softfloat (mipsel_24kc)"
+            echo "CGO_ENABLED=0"
+            echo "Package status: NOT an APK/IPK; not a complete router installation package."
+            echo "Use the matching X-WRT SDK to build and validate installable packages."
+          } > "$output/BUILD-INFO.txt"
+
+      - name: Upload MIPSLE smoke-test artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-backend-mipsel_24kc-ci-smoke
+          path: |
+            ${{ runner.temp }}/openlink-mipsle/voucher_server
+            ${{ runner.temp }}/openlink-mipsle/SHA256SUMS
+            ${{ runner.temp }}/openlink-mipsle/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  # Package builds are intentionally not run for every source commit.
+  # They run on an explicit manual dispatch, or on a deliberately marked
+  # one-shot package-build commit on the release-candidate branch.
+  build_xwrt_packages:
+    if: >-
+      github.ref == 'refs/heads/release-candidate/mipsle-20261129' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' &&
+        startsWith(github.event.head_commit.message, '[package-build]')))
+    name: Build experimental X-WRT 26.10 MIPSLE packages
+    needs: validate
+    uses: ./.github/workflows/xwrt-sdk-package-build.yml

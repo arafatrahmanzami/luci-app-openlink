@@ -1,0 +1,387 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var paymentBrokerConfigPath = "/etc/openlink/payment-broker.json"
+
+type paymentBrokerConfig struct {
+	URL        string `json:"url"`
+	SiteID     string `json:"site_id"`
+	SiteKeyHex string `json:"site_key_hex"`
+}
+
+type paymentBrokerClient struct {
+	baseURL string
+	siteID  string
+	key     []byte
+	client  *http.Client
+}
+
+type brokerOrderRequest struct {
+	OrderID     string             `json:"order_id"`
+	Provider    string             `json:"provider"`
+	Plan        string             `json:"plan"`
+	AmountMinor int64              `json:"amount_minor"`
+	Currency    string             `json:"currency"`
+	VoucherSpec PaymentVoucherSpec `json:"voucher_spec"`
+}
+
+type brokerOrderResponse struct {
+	OrderID           string    `json:"order_id"`
+	Provider          string    `json:"provider"`
+	Plan              string    `json:"plan"`
+	AmountMinor       int64     `json:"amount_minor"`
+	Currency          string    `json:"currency"`
+	Status            string    `json:"status"`
+	TransactionID     string    `json:"transaction_id"`
+	EventID           string    `json:"event_id,omitempty"`
+	RefundStatus      string    `json:"refund_status,omitempty"`
+	RefundAmountMinor int64     `json:"refund_amount_minor,omitempty"`
+	CheckoutURL       string    `json:"checkout_url,omitempty"`
+	ValidationID      string    `json:"validation_id,omitempty"`
+	RiskLevel         string    `json:"risk_level,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type brokerProviderListResponse struct {
+	Status    string   `json:"status"`
+	Providers []string `json:"providers"`
+}
+
+func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
+	info, err := os.Stat(paymentBrokerConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("payment broker configuration is unavailable: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 4096 || info.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("payment broker configuration must be a private regular file with mode 0600 or stricter")
+	}
+	data, err := os.ReadFile(paymentBrokerConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("read payment broker configuration: %w", err)
+	}
+	var cfg paymentBrokerConfig
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		return nil, fmt.Errorf("decode payment broker configuration: %w", err)
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		return nil, errors.New("payment broker configuration contains trailing data")
+	}
+	u, err := url.Parse(strings.TrimSpace(cfg.URL))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return nil, errors.New("payment broker URL must be an HTTPS origin")
+	}
+	if !validPaymentToken(cfg.SiteID, 2, 64) {
+		return nil, errors.New("payment broker site ID is invalid")
+	}
+	key, err := hex.DecodeString(cfg.SiteKeyHex)
+	if err != nil || len(key) < 32 {
+		return nil, errors.New("payment broker site key must contain at least 32 random bytes in hex")
+	}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &paymentBrokerClient{baseURL: strings.TrimRight(u.String(), "/"), siteID: cfg.SiteID, key: key, client: client}, nil
+}
+
+func (c *paymentBrokerClient) signedRequest(ctx context.Context, method, path string, body []byte, output any) error {
+	if c == nil || c.client == nil || len(c.key) < 32 {
+		return errors.New("payment broker client is not initialized")
+	}
+	endpoint := c.baseURL + path
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	var nonceBytes [16]byte
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		return fmt.Errorf("generate payment broker request nonce: %w", err)
+	}
+	nonce := hex.EncodeToString(nonceBytes[:])
+	bodyHash := sha256.Sum256(body)
+	canonical := strings.Join([]string{timestamp, nonce, method, req.URL.EscapedPath(), hex.EncodeToString(bodyHash[:])}, "\n")
+	mac := hmac.New(sha256.New, c.key)
+	_, _ = mac.Write([]byte(canonical))
+	req.Header.Set("X-OpenLink-Timestamp", timestamp)
+	req.Header.Set("X-OpenLink-Nonce", nonce)
+	req.Header.Set("X-OpenLink-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("Accept", "application/json")
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("payment broker request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024+1))
+	if err != nil {
+		return fmt.Errorf("read payment broker response: %w", err)
+	}
+	if len(responseBody) > 16*1024 {
+		return errors.New("payment broker response exceeded the size limit")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("payment broker returned HTTP %d", resp.StatusCode)
+	}
+	if output == nil {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(responseBody))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(output); err != nil {
+		return fmt.Errorf("decode payment broker response: %w", err)
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		return errors.New("payment broker response contains trailing data")
+	}
+	return nil
+}
+
+func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string, error) {
+	if c == nil || !validPaymentToken(c.siteID, 2, 64) {
+		return nil, errors.New("payment broker client is not initialized")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/providers"
+	var response brokerProviderListResponse
+	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Status != "ok" || len(response.Providers) == 0 || len(response.Providers) > 8 {
+		return nil, errors.New("payment broker returned an invalid provider capability response")
+	}
+	seen := make(map[string]struct{}, len(response.Providers))
+	for _, provider := range response.Providers {
+		if provider != "sslcommerz" && provider != "bkash" {
+			return nil, errors.New("payment broker returned an unsupported provider capability")
+		}
+		if _, exists := seen[provider]; exists {
+			return nil, errors.New("payment broker returned duplicate provider capabilities")
+		}
+		seen[provider] = struct{}{}
+	}
+	return append([]string(nil), response.Providers...), nil
+}
+
+func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") || order.VoucherSpec == nil {
+		return brokerOrderResponse{}, errors.New("local order is not eligible for hosted checkout")
+	}
+	body, err := json.Marshal(brokerOrderRequest{
+		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
+		Currency: order.Currency, VoucherSpec: *order.VoucherSpec,
+	})
+	if err != nil {
+		return brokerOrderResponse{}, err
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders"
+	var response brokerOrderResponse
+	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
+		return brokerOrderResponse{}, err
+	}
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan ||
+		response.AmountMinor != order.AmountMinor || response.Currency != "BDT" ||
+		!validPaymentToken(response.TransactionID, 1, 128) || !validBrokerCheckoutURL(c.baseURL, response.CheckoutURL) {
+		return brokerOrderResponse{}, errors.New("payment broker response does not match the local payment order")
+	}
+	return response, nil
+}
+
+func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") {
+		return brokerOrderResponse{}, errors.New("local order is not eligible for broker status lookup")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID)
+	var response brokerOrderResponse
+	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
+		return brokerOrderResponse{}, err
+	}
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan ||
+		response.AmountMinor != order.AmountMinor || response.Currency != order.Currency ||
+		!validPaymentToken(response.TransactionID, 1, 128) {
+		return brokerOrderResponse{}, errors.New("payment broker status does not match the local order")
+	}
+	if response.EventID != "" && !validPaymentToken(response.EventID, 16, 128) {
+		return brokerOrderResponse{}, errors.New("payment broker returned an invalid provider event ID")
+	}
+	return response, nil
+}
+
+func validBrokerCheckoutURL(base, checkout string) bool {
+	baseURL, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	checkoutURL, err := url.Parse(checkout)
+	if err != nil || checkoutURL.Scheme != "https" || checkoutURL.Host != baseURL.Host ||
+		checkoutURL.User != nil || checkoutURL.RawQuery != "" || checkoutURL.Fragment != "" ||
+		!strings.HasPrefix(checkoutURL.Path, "/checkout/") {
+		return false
+	}
+	return validPaymentToken(strings.TrimPrefix(checkoutURL.Path, "/checkout/"), 40, 64)
+}
+
+func savePaymentOrderCheckoutURL(orderID, checkoutURL string) (PaymentOrder, error) {
+	if !validPaymentOrderID(orderID) {
+		return PaymentOrder{}, errors.New("invalid payment order ID")
+	}
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	index := -1
+	for i := range orders {
+		if orders[i].ID == orderID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return PaymentOrder{}, errors.New("payment order not found")
+	}
+	order := orders[index]
+	if order.Status != "pending" {
+		return PaymentOrder{}, errors.New("only a pending payment order can store a checkout URL")
+	}
+	if order.CheckoutURL != "" && order.CheckoutURL != checkoutURL {
+		return PaymentOrder{}, errors.New("payment order already has a different checkout URL")
+	}
+	order.CheckoutURL = checkoutURL
+	order.UpdatedAt = time.Now().UTC()
+	orders[index] = order
+	if err := savePaymentOrdersLocked(orders); err != nil {
+		return PaymentOrder{}, err
+	}
+	return order, nil
+}
+
+func newPaymentIdempotencyKey() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
+
+type paymentBrokerConfigView struct {
+	URL        string `json:"url"`
+	SiteID     string `json:"site_id"`
+	Configured bool   `json:"configured"`
+}
+
+func adminPaymentBrokerConfigHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		data, err := os.ReadFile(paymentBrokerConfigPath)
+		if os.IsNotExist(err) {
+			_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{Configured: false})
+			return
+		}
+		if err != nil {
+			http.Error(w, `{"error":"Could not read broker configuration"}`, http.StatusInternalServerError)
+			return
+		}
+		var cfg paymentBrokerConfig
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&cfg) != nil {
+			http.Error(w, `{"error":"Broker configuration is invalid"}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{URL: cfg.URL, SiteID: cfg.SiteID, Configured: true})
+	case http.MethodPost:
+		if r.TLS == nil {
+			http.Error(w, `{"error":"Broker secrets can only be saved over HTTPS"}`, http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		var cfg paymentBrokerConfig
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&cfg); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, `{"error":"Invalid broker configuration"}`, http.StatusBadRequest)
+			return
+		}
+		u, err := url.Parse(strings.TrimSpace(cfg.URL))
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			http.Error(w, `{"error":"Broker URL must be an HTTPS origin"}`, http.StatusBadRequest)
+			return
+		}
+		if !validPaymentToken(cfg.SiteID, 2, 64) {
+			http.Error(w, `{"error":"Invalid broker site ID"}`, http.StatusBadRequest)
+			return
+		}
+		key, err := hex.DecodeString(cfg.SiteKeyHex)
+		if err != nil || len(key) < 32 || len(key) > 128 {
+			http.Error(w, `{"error":"Site key must be 32 to 128 random bytes encoded as hex"}`, http.StatusBadRequest)
+			return
+		}
+		cfg.URL = strings.TrimRight(u.String(), "/")
+		cfg.SiteKeyHex = strings.ToLower(cfg.SiteKeyHex)
+		if err := writeJSONAtomic(paymentBrokerConfigPath, cfg, 0600); err != nil {
+			http.Error(w, `{"error":"Could not securely save broker configuration"}`, http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrder, remarks string) (brokerOrderResponse, error) {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") || order.Status != "verified" {
+		return brokerOrderResponse{}, errors.New("only a verified supported-provider order can be refunded")
+	}
+	body, err := json.Marshal(struct {
+		Remarks string `json:"remarks"`
+	}{Remarks: strings.TrimSpace(remarks)})
+	if err != nil {
+		return brokerOrderResponse{}, err
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID) + "/refund"
+	var response brokerOrderResponse
+	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
+		return brokerOrderResponse{}, err
+	}
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan || response.AmountMinor != order.AmountMinor ||
+		response.Currency != order.Currency || !validPaymentToken(response.TransactionID, 1, 128) ||
+		(response.RefundStatus != "processing" && response.RefundStatus != "refunded" && response.RefundStatus != "failed" && response.RefundStatus != "cancelled") {
+		return brokerOrderResponse{}, errors.New("payment broker refund response does not match the local order")
+	}
+	if response.RefundAmountMinor != order.AmountMinor {
+		return brokerOrderResponse{}, errors.New("payment broker returned a non-full refund amount")
+	}
+	if response.Status == "refunded" && !validPaymentToken(response.EventID, 16, 128) {
+		return brokerOrderResponse{}, errors.New("refunded broker order is missing its event ID")
+	}
+	return response, nil
+}
