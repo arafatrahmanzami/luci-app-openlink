@@ -17,7 +17,7 @@ The candidate contains the provider-neutral order foundation, a provider registr
 - Admin plan catalogue with per-plan provider selection, order review, reconciliation and refund controls.
 - Fail-closed optionality: no valid broker connection or no enabled plan hides the customer payment link and makes the checkout page unavailable. Each provider remains unavailable unless its own broker adapter is configured.
 
-**Not yet accepted:** no real SSLCOMMERZ or bKash sandbox end-to-end transaction has been completed; the broker is not deployed; no merchant credentials are configured; and the current r45/r52/r29 package set still needs a fresh SDK build and independent audit. Automated tests and mocked provider APIs are not proof of a real transaction.
+**Not yet accepted:** no real SSLCOMMERZ or bKash sandbox end-to-end transaction has been completed; the broker is not deployed; and no merchant credentials are configured. The current r46/r53/r30 three-APK candidate was built with the X-WRT 26.10 `ramips/mt7620` SDK and static-inspected in [CI run 47633122314](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47633122314) (artifact `15980948755`). The APK and payload manifests passed checksum verification, and the packages were parsed with APK 3.0.5-r4 and 3.0.2-r5 readers. The CI artifact is unsigned and has not been installed on MIR3; trusted signing, fresh router inventory, dependency/rollback simulation, storage assessment and hardware acceptance remain open. Automated tests and mocked provider APIs are not proof of a real transaction.
 
 Only SSLCOMMERZ and bKash are currently implemented as provider adapters. Nagad and Rocket are not implemented as selectable adapters. Nagad's public merchant information does not expose the full API contract; its current integration pack must be obtained through authorized merchant onboarding. DBBL's public Rocket merchant-payment page describes a merchant-initiated SMS/IVR process, not an automated e-commerce API specification. Do not invent endpoints, signatures or settlement semantics. Once the exact merchant API contracts and sandbox access are supplied by the provider to the authorized business representative, those adapters can be added independently without requiring owners to enable them.
 ## 2. Required architecture: hosted payment broker
@@ -101,7 +101,7 @@ Do not implement this adapter from community code or copied endpoint examples. T
 The adapter is not complete until the provider-issued contract has been reviewed and mocked tests plus an authorized sandbox suite cover signature verification, replay, order/merchant/amount/currency binding, status query, duplicate and out-of-order returns, timeout/unknown outcomes, and documented refund/reversal behaviour. If the documented product has no automated refund API, expose that limitation explicitly; never fabricate a refund endpoint.
 
 References:
-- Nagad public merchant service page: https://backend.nagad.com.bd/services/?service=merchant-pay
+- Nagad official [Be a Merchant page](https://frontend.nagad.com.bd/en/forms/?form=be-a-merchant) (public onboarding entry; it does not publish the merchant API contract).
 - Community v3.3 implementation notes (discovery only; not an implementation authority): https://ecash.bd/gateways/nagad/
 
 ### Phase D — Rocket
