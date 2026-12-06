@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -127,6 +129,11 @@ func TestPaymentPortalReturnsNotFoundWhenPaymentsAreNotConfigured(t *testing.T) 
 
 func TestAdminPaymentPlanHandlerGetAndPost(t *testing.T) {
 	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(t.TempDir(), "payment_plans.json"))
+	oldReader := paymentBrokerProvidersReader
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) {
+		return []string{"sslcommerz"}, nil
+	}
+	t.Cleanup(func() { paymentBrokerProvidersReader = oldReader })
 	body := `[{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]`
 	post := httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(body))
 	postRec := httptest.NewRecorder()
@@ -146,6 +153,96 @@ func TestAdminPaymentPlanHandlerGetAndPost(t *testing.T) {
 	}
 	if len(saved) != 1 || saved[0].ID != "wifi-1h" {
 		t.Fatalf("unexpected GET catalogue: %#v", saved)
+	}
+}
+
+func TestAdminPaymentProvidersHandlerReturnsOnlyCapabilityState(t *testing.T) {
+	oldReader := paymentBrokerProvidersReader
+	t.Cleanup(func() { paymentBrokerProvidersReader = oldReader })
+
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) {
+		return []string{"bkash", "sslcommerz"}, nil
+	}
+	okRec := httptest.NewRecorder()
+	adminPaymentProvidersHandler(okRec, httptest.NewRequest(http.MethodGet, "/admin/payments/providers", nil))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("available broker status=%d body=%s", okRec.Code, okRec.Body.String())
+	}
+	var status paymentProviderStatusView
+	if err := json.Unmarshal(okRec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Reachable || len(status.Providers) != 2 || status.Providers[0] != "bkash" {
+		t.Fatalf("unexpected provider status: %#v", status)
+	}
+	if strings.Contains(okRec.Body.String(), "secret") || strings.Contains(okRec.Body.String(), "token") {
+		t.Fatalf("provider status leaked sensitive fields: %s", okRec.Body.String())
+	}
+
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) {
+		return nil, errors.New("private transport detail")
+	}
+	downRec := httptest.NewRecorder()
+	adminPaymentProvidersHandler(downRec, httptest.NewRequest(http.MethodGet, "/admin/payments/providers", nil))
+	if downRec.Code != http.StatusOK || !strings.Contains(downRec.Body.String(), `"reachable":false`) ||
+		strings.Contains(downRec.Body.String(), "private transport detail") {
+		t.Fatalf("unavailable broker response did not fail closed: %d %s", downRec.Code, downRec.Body.String())
+	}
+}
+
+func TestPlanActivationRequiresConfiguredProviderButDisableRemainsAvailable(t *testing.T) {
+	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(t.TempDir(), "payment_plans.json"))
+	oldReader := paymentBrokerProvidersReader
+	t.Cleanup(func() { paymentBrokerProvidersReader = oldReader })
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) {
+		return []string{"sslcommerz"}, nil
+	}
+
+	bkashBody := `[{"id":"bkash-1h","provider":"bkash","name":"bKash 1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"duration_minutes":60,"max_devices":1}}]`
+	bkashRec := httptest.NewRecorder()
+	adminPaymentPlansHandler(bkashRec, httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(bkashBody)))
+	if bkashRec.Code != http.StatusConflict {
+		t.Fatalf("unconfigured provider activation status=%d want 409 body=%s", bkashRec.Code, bkashRec.Body.String())
+	}
+
+	disabledBody := `[{"id":"ssl-1h","provider":"sslcommerz","name":"Standard 1 hour","amount_minor":5000,"enabled":false,"voucher_spec":{"duration_minutes":60,"max_devices":1}}]`
+	disabledRec := httptest.NewRecorder()
+	adminPaymentPlansHandler(disabledRec, httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(disabledBody)))
+	if disabledRec.Code != http.StatusNoContent {
+		t.Fatalf("saving disabled plan status=%d body=%s", disabledRec.Code, disabledRec.Body.String())
+	}
+
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) { return nil, errors.New("broker down") }
+	enableBody := strings.Replace(disabledBody, `"enabled":false`, `"enabled":true`, 1)
+	enableRec := httptest.NewRecorder()
+	adminPaymentPlansHandler(enableRec, httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(enableBody)))
+	if enableRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("activation with unavailable broker status=%d want 503 body=%s", enableRec.Code, enableRec.Body.String())
+	}
+	disableRec := httptest.NewRecorder()
+	adminPaymentPlansHandler(disableRec, httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(disabledBody)))
+	if disableRec.Code != http.StatusNoContent {
+		t.Fatalf("disabling plan with unavailable broker status=%d body=%s", disableRec.Code, disableRec.Body.String())
+	}
+}
+
+func TestExistingEnabledPlanCanStillBeEditedWhenBrokerIsTemporarilyDown(t *testing.T) {
+	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(t.TempDir(), "payment_plans.json"))
+	oldReader := paymentBrokerProvidersReader
+	t.Cleanup(func() { paymentBrokerProvidersReader = oldReader })
+	initial := []paymentPlan{{
+		ID: "ssl-1h", Provider: "sslcommerz", Name: "One hour", AmountMinor: 5000,
+		Enabled: true, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+	}}
+	if err := savePaymentPlans(initial); err != nil {
+		t.Fatal(err)
+	}
+	paymentBrokerProvidersReader = func(context.Context) ([]string, error) { return nil, errors.New("broker down") }
+	body := `[{"id":"ssl-1h","provider":"sslcommerz","name":"Renamed one hour","amount_minor":6000,"enabled":true,"voucher_spec":{"duration_minutes":60,"max_devices":1}}]`
+	rec := httptest.NewRecorder()
+	adminPaymentPlansHandler(rec, httptest.NewRequest(http.MethodPost, "/admin/payments/plans", strings.NewReader(body)))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("editing already-enabled plan status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

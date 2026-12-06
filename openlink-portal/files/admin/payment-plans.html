@@ -49,6 +49,7 @@
     </form>
     <p><small>Save the same site ID and site key in the broker server’s OPENLINK_SITE_KEYS and OPENLINK_SITE_RETURN_URLS settings. This page requires an active administrator session over HTTPS. Never send the key in chat or commit it to Git.</small></p>
   </section>
+  <div id="provider-status" class="status" role="status" aria-live="polite">Checking configured payment adapters…</div>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
   <section id="plans" aria-label="Current payment plans"></section>
   <section class="plan" aria-labelledby="orders-title">
@@ -85,13 +86,44 @@
   const status = document.getElementById('status');
   const plansRoot = document.getElementById('plans');
   let plans = [];
+  let providerStatus = {loaded:false, reachable:false, providers:[]};
   const api = '/admin/payments/plans';
+  const providersApi = '/admin/payments/providers';
   const brokerApi = '/admin/payments/broker-config';
   const ordersApi = '/admin/payments/orders';
   const refundApi = '/admin/payments/orders/refund';
   const orderStatusApi = '/admin/payments/orders/status';
   const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
   function setStatus(message, error=false) { status.textContent = message; status.style.color = error ? '#9d3434' : '#18794e'; }
+  function providerIsConfigured(provider) {
+    return providerStatus.loaded && providerStatus.reachable && providerStatus.providers.includes(provider || 'sslcommerz');
+  }
+  function renderProviderStatus() {
+    const node=document.getElementById('provider-status');
+    if (!providerStatus.loaded) {
+      node.textContent='Checking configured payment adapters…';
+      node.style.color='#9a6700';
+      return;
+    }
+    if (!providerStatus.reachable) {
+      node.textContent='Payment broker unavailable. New plans cannot be enabled until its signed capability check succeeds. Existing plans can still be disabled.';
+      node.style.color='#9d3434';
+      return;
+    }
+    node.textContent='Configured broker adapters: '+providerStatus.providers.join(', ')+'. Only these providers can be enabled for new or reactivated plans.';
+    node.style.color=providerStatus.providers.length ? '#18794e' : '#9d3434';
+  }
+  async function loadProviders() {
+    try {
+      const result=await request('GET',null,providersApi);
+      providerStatus={loaded:true,reachable:result.reachable===true,providers:Array.isArray(result.providers)?result.providers:[]};
+      if (!providerStatus.reachable) providerStatus.providers=[];
+    } catch(error) {
+      providerStatus={loaded:true,reachable:false,providers:[]};
+    }
+    renderProviderStatus();
+    renderPlans();
+  }
   function moneyToPaisa(value) {
     const match = String(value).trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
     if (!match) throw new Error('Enter a BDT amount with up to two decimal places.');
@@ -114,10 +146,14 @@
     plans.forEach((plan,index) => {
       const card = el('article'); card.className = 'plan';
       const title = el('h3', plan.name + ' — ৳' + paisaToMoney(plan.amount_minor)); card.appendChild(title);
-      const details = el('p', plan.id + ' · ' + (plan.provider || 'sslcommerz') + ' · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
+      const provider=plan.provider || 'sslcommerz';
+      const configured=providerIsConfigured(provider);
+      const details = el('p', plan.id + ' · ' + provider + ' (' + (configured ? 'configured' : 'not configured / unavailable') + ') · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
       card.appendChild(details);
       const actions = el('div'); actions.className = 'actions';
       const toggle = el('button', plan.enabled ? 'Disable plan' : 'Enable plan'); toggle.type='button'; toggle.className='secondary';
+      toggle.disabled = !plan.enabled && !configured;
+      if (toggle.disabled) toggle.title='The selected adapter is not currently configured on the payment broker.';
       toggle.addEventListener('click', async () => { const copy=plans.map(p=>({...p})); copy[index].enabled=!copy[index].enabled; await save(copy); });
       const remove = el('button','Remove'); remove.type='button'; remove.className='danger';
       remove.addEventListener('click', async () => { if (!window.confirm('Remove plan ' + plan.id + '? Existing orders are not changed.')) return; await save(plans.filter((_,i)=>i!==index)); });
@@ -142,7 +178,9 @@
       const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
       const provider=document.getElementById('plan-provider').value;
       if (!['sslcommerz','bkash'].includes(provider)) throw new Error('Unsupported payment provider.');
-      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled:document.getElementById('plan-enabled').checked,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
+      const enabled=document.getElementById('plan-enabled').checked;
+      if (enabled && !providerIsConfigured(provider)) throw new Error('This provider is not confirmed as configured on the broker. Save the plan disabled or configure the broker first.');
+      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
       await save([...plans,plan]);
       event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
@@ -224,12 +262,14 @@
       document.getElementById('broker-key').value='';
       document.getElementById('broker-state').textContent='Router broker settings saved. Configure the exact same site ID and key on the hosted broker.';
       document.getElementById('broker-state').style.color='#18794e';
+      await loadProviders();
       setStatus('Broker connection settings saved on the router.');
     } catch(error) { setStatus(error.message,true); }
   });
   document.getElementById('reload').addEventListener('click',load);
   document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();
+  loadProviders();
   loadOrders();
   load();
 })();

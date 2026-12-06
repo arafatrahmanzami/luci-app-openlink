@@ -124,11 +124,15 @@ Apple's published country/region support list does not include Bangladesh at the
 Official reference:
 - https://support.apple.com/en-us/102775
 
-## Provider availability visibility — remaining admin work
+## Provider availability visibility — implemented in candidate source
 
-The broker's `GET /healthz` response exposes only the names of adapters actually configured on that broker instance. The current LuCI payment-plan editor uses a static allow-list of implemented adapters (SSLCOMMERZ and direct bKash); it does not yet query the broker and dynamically disable a provider whose adapter is not configured. This is fail-closed at checkout—the broker rejects an order when its provider is unavailable—but the operator may save a plan that cannot start checkout.
+The broker's public `GET /healthz` response is now liveness-only and does not disclose adapter configuration. A separate `GET /v1/sites/{site}/providers` endpoint returns configured adapter names only after the same timestamped, nonce-protected site HMAC authentication used by order requests.
 
-Before enabling online payments for operators, add a private router-admin capability/status view that queries the broker server-side with a short timeout, shows the configured adapter names and makes unavailable plan providers impossible to enable. It must not expose merchant credentials, access tokens, order data or provider secrets, and it must never treat health/liveness as proof of a payment. This is independent of Nagad/Rocket contract blockers.
+The router backend exposes the result through the authenticated, LAN-restricted `GET /admin/payments/providers` endpoint. It uses a request-scoped three-second timeout, returns only `reachable` and the provider-name list, and reports an unavailable state without exposing transport details or secrets. It is an on-demand administrator action; customer portal requests do not poll the broker.
+
+The payment-plan editor shows configured adapters and marks plans whose provider is unavailable. It allows operators to disable plans while the broker is down, but blocks enabling a new plan or reactivating a disabled plan until a successful signed capability check confirms that provider. The backend enforces the same rule and returns HTTP 503 when the broker cannot be reached or HTTP 409 when the chosen provider is not configured. Editing an already-enabled plan is not blocked merely because the broker has a temporary outage.
+
+The capability response is not evidence of merchant account approval, sandbox acceptance, payment success or settlement. Provider credentials and authoritative transaction checks remain broker-only. This work is independent of the Nagad/Rocket merchant-contract blockers.
 
 ## 4. Security and operational requirements
 
