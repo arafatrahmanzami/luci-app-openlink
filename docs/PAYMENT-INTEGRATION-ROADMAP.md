@@ -124,6 +124,12 @@ Apple's published country/region support list does not include Bangladesh at the
 Official reference:
 - https://support.apple.com/en-us/102775
 
+## Provider availability visibility — remaining admin work
+
+The broker's `GET /healthz` response exposes only the names of adapters actually configured on that broker instance. The current LuCI payment-plan editor uses a static allow-list of implemented adapters (SSLCOMMERZ and direct bKash); it does not yet query the broker and dynamically disable a provider whose adapter is not configured. This is fail-closed at checkout—the broker rejects an order when its provider is unavailable—but the operator may save a plan that cannot start checkout.
+
+Before enabling online payments for operators, add a private router-admin capability/status view that queries the broker server-side with a short timeout, shows the configured adapter names and makes unavailable plan providers impossible to enable. It must not expose merchant credentials, access tokens, order data or provider secrets, and it must never treat health/liveness as proof of a payment. This is independent of Nagad/Rocket contract blockers.
+
 ## 4. Security and operational requirements
 
 - The server-side plan catalogue is the only source of price and voucher terms. Never trust a browser-supplied price or bandwidth/duration limit.
