@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"testing"
+	"time"
 )
 
 func TestPaymentPlanCataloguePersistsPrivateAndCanonicalPlans(t *testing.T) {
@@ -177,4 +177,3 @@ func TestCreatePaymentOrderForPlanPreservesSelectedProvider(t *testing.T) {
 		t.Fatalf("legacy plan created provider %q, want sslcommerz", legacyOrder.Provider)
 	}
 }
-
