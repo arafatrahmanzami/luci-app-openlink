@@ -1,16 +1,35 @@
 # OpenLink implementation status — 2026-12-06
 
-## Direct payment integration checkpoint — 2026-12-06
+## Latest verified state — 2026-12-06
 
-- The payment broker now has a provider registry and order-level provider identity. Provider status reconciliation and refunds are dispatched to the provider stored with each order; legacy orders without a provider are migrated as SSLCOMMERZ.
-- SSLCOMMERZ hosted checkout remains an adapter. A separate direct bKash v1.2.0-beta Tokenized Checkout without-agreement adapter is implemented with mode 0011: grant/refresh token, create, execute, payment/status and refund/status. This is not the separate Tokenized Checkout v2 product requiring an Agreement ID.
-- The bKash adapter holds merchant credentials on the broker, validates the stored payment ID, invoice, BDT amount, currency and transaction ID before verification, and keeps ambiguous refund outcomes on manual-review hold. It is not interchangeable with other bKash product/API versions.
-- Admin plans can select SSLCOMMERZ or direct bKash. Nagad and Rocket are not selectable until exact authorized merchant API contracts, cryptographic requirements, callback/status/refund semantics and sandbox access are available and reviewed.
-- Payment remains optional and hidden by default. The portal link appears only with a valid private broker configuration and at least one enabled plan. Owners without merchant API access can leave payment disabled without affecting voucher login or other portal functions.
-- Backend/source tests and the MIPSLE smoke build passed in run #1088 on commit 254060e; broker tests, vet and Linux/amd64 build passed in run #169 on final broker code commit 42eaed6.
-- Candidate package revisions: backend r45, LuCI r52 and meta r29. A matching X-WRT APK build and independent audit are still required.
-- No real bKash or SSLCOMMERZ merchant sandbox transaction has been completed, the broker is not deployed, and no live settlement has been accepted.
-- PR #1 remains draft/open/unmerged; main and the MIR3 router remain untouched.
+### Release candidate and package build
+
+- Repository: `arafatrahmanzami/luci-app-openlink`.
+- Branch: `release-candidate/mipsle-20261129`.
+- Latest source commit before these documentation-only follow-ups: `198ef4abb866e60e6360bfd0339e88383d046400`; subsequent commits update documentation only.
+- PR #1 remains open, draft and unmerged. `main` is unchanged.
+- GitHub Actions run [47610252477](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47610252477) passed both source validation/MIPSLE smoke build and the X-WRT SDK package-build job.
+- Built packages: backend `openlink-portal 1.0-r45`, LuCI `luci-app-openlink 1.0-r52`, and meta-package `luci-app-openlink-captive-portal 1.0-r29`.
+- SDK target: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK 3.0.5-r4.
+- Artifact: `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`, ID `15971077443`, size 4,192,601 bytes, SHA-256 `f7b47b02b4814179f715698890421d9d1bc99384a0c8463f7240de9ab37b837f`. It includes the three APKs and package/build audit records.
+- The build validated package metadata and dependency floors, extracted packages using APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 compatibility readers, checked payload modes and SHA-256 manifests, and checked the backend MIPS ELF/soft-float structure and file bounds.
+- The public artifact is unsigned experimental output. The build is not firmware certification or installation approval.
+
+### Payment-provider status
+
+- The broker supports SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement flow (mode 0011). The provider selected on each order is preserved for reconciliation and refund routing.
+- Neither SSLCOMMERZ nor bKash has completed an authorized real merchant sandbox end-to-end acceptance run. The broker is not deployed and has no merchant credentials.
+- Nagad is not implemented or selectable. Nagad's current merchant integration guide is not publicly published. Third-party implementations describe a guide v3.3-style initialize/place-order/status-check flow, but this is discovery context, not the exact provider-issued contract. Current endpoints, cryptography, callback/status semantics and refund limitations must be confirmed against the merchant's official guide before coding and activation.
+- Direct Rocket/DBBL integration is not implemented or selectable. DBBL's public Rocket merchant-pay page describes a merchant-initiated SMS/IVR flow, not a server-to-server online checkout API. SSLCOMMERZ's official v4 gateway list contains `dbblmobilebanking`, labelled “DBBL Mobile Banking”. This is only a possible aggregator route: the merchant must confirm whether it includes Rocket wallets, that the channel is enabled, and that the sandbox result proves the selected channel. If it is used, the order remains an SSLCOMMERZ order, not a direct Rocket order.
+- Online payment remains disabled/hidden unless the private broker connection and an enabled plan exist.
+
+### MIR3 and release safety
+
+- The last supplied router inventory is dated 2026-11-30: X-WRT SNAPSHOT r0-d4ebb18, kernel 6.18.55, MIPSLE mipsel_24kc, musl, APK/OpenSSL 3.0.5-r4 and openNDS 11.2.0-r1.
+- A fresh read-only router inventory is still required. Trusted package-signing-key verification, offline dependency/upgrade/rollback solver checks, storage headroom and controlled MIR3 runtime acceptance are also outstanding.
+- No candidate package has been transferred or installed. No router UCI, firewall, network, Wi-Fi, service, reboot or sysupgrade operation was performed.
+- Existing router backups and rollback archives remain protected until the previously agreed r8 captive-portal and voucher-authentication acceptance tests pass.
+
 
 ## Current candidate checkpoint
 
