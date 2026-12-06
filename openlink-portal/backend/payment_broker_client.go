@@ -61,6 +61,11 @@ type brokerOrderResponse struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
+type brokerProviderListResponse struct {
+	Status string `json:"status"`
+	Providers []string `json:"providers"`
+}
+
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
 	info, err := os.Stat(paymentBrokerConfigPath)
 	if err != nil {
@@ -155,6 +160,31 @@ func (c *paymentBrokerClient) signedRequest(ctx context.Context, method, path st
 		return errors.New("payment broker response contains trailing data")
 	}
 	return nil
+}
+
+func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string, error) {
+	if c == nil || !validPaymentToken(c.siteID, 2, 64) {
+		return nil, errors.New("payment broker client is not initialized")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/providers"
+	var response brokerProviderListResponse
+	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Status != "ok" || len(response.Providers) == 0 || len(response.Providers) > 8 {
+		return nil, errors.New("payment broker returned an invalid provider capability response")
+	}
+	seen := make(map[string]struct{}, len(response.Providers))
+	for _, provider := range response.Providers {
+		if provider != "sslcommerz" && provider != "bkash" {
+			return nil, errors.New("payment broker returned an unsupported provider capability")
+		}
+		if _, exists := seen[provider]; exists {
+			return nil, errors.New("payment broker returned duplicate provider capabilities")
+		}
+		seen[provider] = struct{}{}
+	}
+	return append([]string(nil), response.Providers...), nil
 }
 
 func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {

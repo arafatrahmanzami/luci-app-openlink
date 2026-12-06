@@ -78,6 +78,10 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 			})
 			return
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/sites/mir3-lab/providers" {
+			_ = json.NewEncoder(w).Encode(brokerProviderListResponse{Status: "ok", Providers: []string{"bkash", "sslcommerz"}})
+			return
+		}
 		if r.Method == http.MethodGet {
 			_ = json.NewEncoder(w).Encode(brokerOrderResponse{
 				OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor, Currency: "BDT",
@@ -92,6 +96,13 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 	client := &paymentBrokerClient{baseURL: server.URL, siteID: "mir3-lab", key: key, client: server.Client()}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	providers, err := client.configuredProviders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providers) != 2 || providers[0] != "bkash" || providers[1] != "sslcommerz" {
+		t.Fatalf("unexpected provider capability list: %#v", providers)
+	}
 	created, err := client.createOrder(ctx, order)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +116,30 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 	}
 	if status.Status != "verified" || status.EventID != eventID {
 		t.Fatalf("unexpected status result: %#v", status)
+	}
+}
+
+func TestBrokerProviderListRejectsUnknownAndDuplicateProviders(t *testing.T) {
+	key := bytes.Repeat([]byte{0x32}, 32)
+	for name, payload := range map[string]string{
+		"unknown provider": `{"status":"ok","providers":["sslcommerz","nagad"]}`,
+		"duplicate provider": `{"status":"ok","providers":["bkash","bkash"]}`,
+		"empty provider list": `{"status":"ok","providers":[]}`,
+		"bad status": `{"status":"down","providers":["sslcommerz"]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, payload)
+			}))
+			defer server.Close()
+			client := &paymentBrokerClient{baseURL: server.URL, siteID: "mir3-lab", key: key, client: server.Client()}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if _, err := client.configuredProviders(ctx); err == nil {
+				t.Fatal("invalid provider capability response was accepted")
+			}
+		})
 	}
 }
 

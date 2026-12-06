@@ -173,6 +173,7 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /v1/sites/{site}/providers", s.siteProviders)
 	mux.HandleFunc("POST /v1/sites/{site}/orders", s.createOrder)
 	mux.HandleFunc("GET /v1/sites/{site}/orders/{id}", s.getOrder)
 	mux.HandleFunc("POST /v1/sites/{site}/orders/{id}/refund", s.refundOrder)
@@ -197,6 +198,16 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	// Public health is liveness only; adapter configuration is site-sensitive.
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+func (s *Server) siteProviders(w http.ResponseWriter, r *http.Request) {
+	site := r.PathValue("site")
+	if !s.authenticateSite(r, site, nil) {
+		http.Error(w, "unauthorized site request", http.StatusUnauthorized)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "providers": s.configuredProviderNames()})
 }
 

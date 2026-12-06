@@ -775,3 +775,53 @@ func TestProviderRegistryRoutesBKashOrderAndRejectsUnavailableProvider(t *testin
 		t.Fatalf("unimplemented Nagad provider status=%d want 400", bad.Code)
 	}
 }
+
+
+func TestHealthDoesNotExposeProviderConfiguration(t *testing.T) {
+	srv, _, _, _ := testServer(t)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response["status"] != "ok" {
+		t.Fatalf("unexpected health response: %#v", response)
+	}
+	if _, exists := response["providers"]; exists {
+		t.Fatalf("public health endpoint exposed configured providers: %#v", response)
+	}
+}
+
+func TestConfiguredProvidersRequireSiteSignature(t *testing.T) {
+	srv, _, key, _ := testServer(t)
+	path := "/v1/sites/site-a/providers"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, signedRequest(t, key, http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed provider request status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Status string `json:"status"`
+		Providers []string `json:"providers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != "ok" || len(response.Providers) != 1 || response.Providers[0] != "sslcommerz" {
+		t.Fatalf("unexpected signed provider response: %#v", response)
+	}
+	unsigned := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(unsigned, httptest.NewRequest(http.MethodGet, path, nil))
+	if unsigned.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned provider request status=%d want 401", unsigned.Code)
+	}
+	wrongSite := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wrongSite, signedRequest(t, key, http.MethodGet, "/v1/sites/other/providers", nil))
+	if wrongSite.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong-site provider request status=%d want 401", wrongSite.Code)
+	}
+}
