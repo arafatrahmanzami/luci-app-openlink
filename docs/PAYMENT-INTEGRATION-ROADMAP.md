@@ -86,7 +86,9 @@ Official references:
 
 ### Phase C — Nagad
 
-**Audit checked 6 December 2026:** Nagad's public merchant-service page confirms that Merchant Pay is a service, but the public material reviewed does not expose a developer API contract. Community integration documentation reports that the Nagad Online Payment API Integration Guide is supplied to merchants during onboarding; that is useful discovery context, not an authoritative substitute for the provider-issued specification.
+**Audit checked 6 December 2026:** Nagad's public merchant-service page confirms that Merchant Pay is a service, but the public material reviewed does not expose a developer API contract. Community integration documentation reports that the Nagad Online Payment API Integration Guide v3.3 is supplied to merchants during onboarding and describes initialize, place-order and status-check operations. That is useful discovery context only; it is not an authoritative substitute for the exact provider-issued contract for a particular merchant.
+
+A community SDK currently describes RSA-encrypted/signed request payloads, an IP-allowlisted HTTPS merchant server, a hosted payment URL, and a status query that binds the payment reference, order ID, merchant ID and exact BDT amount. It also reports that the v3.3 guide does not document a refund/cancel API. These details are **unverified third-party implementation notes**, not an OpenLink implementation spec and not confirmation of a merchant's provisioned endpoints or cryptographic parameters.
 
 Do not implement this adapter from community code or copied endpoint examples. The exact current provider-issued guide/version is required, including request/response schemas, signing and encryption algorithms, key formats, callback semantics, authoritative status-query procedure, environment hosts, IP allowlisting rules, timeout/retry requirements and any refund/reversal API (or an explicit statement that these are unavailable).
 
@@ -94,7 +96,7 @@ The adapter is not complete until the provider-issued contract has been reviewed
 
 References:
 - Nagad public merchant service page: https://backend.nagad.com.bd/services/?service=merchant-pay
-- Community documentation noting the merchant-supplied guide (discovery only; not an implementation authority): https://ecash.bd/gateways/nagad/
+- Community v3.3 implementation notes (discovery only; not an implementation authority): https://ecash.bd/gateways/nagad/
 
 ### Phase D — Rocket
 
