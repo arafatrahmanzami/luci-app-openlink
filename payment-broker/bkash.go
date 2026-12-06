@@ -15,8 +15,9 @@ import (
 	"time"
 )
 
-// BKash implements the bKash Tokenized Checkout API. Merchant credentials and
-// access tokens remain on the separately hosted payment broker.
+// BKash implements bKash Checkout v1.2.0-beta using one-time hosted mode 0011.
+// This is distinct from the separate Tokenized Checkout v2 product, which requires
+// an Agreement ID. Merchant credentials and access tokens remain on the broker.
 type BKash struct {
 	baseURL   string
 	username  string
