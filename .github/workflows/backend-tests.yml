@@ -231,11 +231,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # A manual run of this default-branch workflow on the candidate branch
-  # validates the source first, then calls the candidate's reusable SDK build.
-  # This avoids changing main merely to expose the package workflow dispatch UI.
+  # Package builds are intentionally not run for every source commit.
+  # They run on an explicit manual dispatch, or on a deliberately marked
+  # one-shot package-build commit on the release-candidate branch.
   build_xwrt_packages:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release-candidate/mipsle-20261129'
+    if: >-
+      github.ref == 'refs/heads/release-candidate/mipsle-20261129' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' &&
+        startsWith(github.event.head_commit.message, '[package-build]')))
     name: Build experimental X-WRT 26.10 MIPSLE packages
     needs: validate
     uses: ./.github/workflows/xwrt-sdk-package-build.yml
