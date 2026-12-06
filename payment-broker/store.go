@@ -350,13 +350,33 @@ func (s *Store) BeginCheckout(id string) (Order, error) {
 	return Order{}, os.ErrNotExist
 }
 
+func validProviderGatewayURL(raw, provider string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" ||
+		(u.Port() != "" && u.Port() != "443") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch provider {
+	case "sslcommerz":
+		return validGatewayURL(raw, "")
+	case "bkash":
+		return host == "bka.sh" || strings.HasSuffix(host, ".bka.sh")
+	default:
+		return false
+	}
+}
+
 func (s *Store) MarkAwaitingPayment(id, sessionKey, gatewayURL string) error {
-	if sessionKey == "" || len(sessionKey) > 128 || !validGatewayURL(gatewayURL, sPublicHost(gatewayURL)) {
+	if sessionKey == "" || len(sessionKey) > 128 {
 		return errors.New("invalid provider session")
 	}
 	return s.mutate(id, func(order *Order) error {
 		if order.Status != "initiating" {
 			return errors.New("order is not initiating")
+		}
+		if !validProviderGatewayURL(gatewayURL, order.Provider) {
+			return errors.New("provider checkout URL is not valid for the stored payment provider")
 		}
 		order.SessionKey = sessionKey
 		order.GatewayURL = gatewayURL
@@ -464,13 +484,6 @@ func (s *Store) mutateByProviderTransaction(provider, tranID string, fn func(*Or
 	}
 	return errors.New("provider transaction does not match a known order")
 }
-
-func sPublicHost(raw string) string {
-	// Provider adapter already restricts this value to the selected SSLCOMMERZ environment.
-	// The host is checked again when the session response is decoded.
-	return ""
-}
-
 
 func newRefundTransactionID() (string, error) {
 	var raw [13]byte
