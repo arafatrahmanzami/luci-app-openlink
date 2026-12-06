@@ -62,7 +62,7 @@ type brokerOrderResponse struct {
 }
 
 type brokerProviderListResponse struct {
-	Status string `json:"status"`
+	Status    string   `json:"status"`
 	Providers []string `json:"providers"`
 }
 
