@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"testing"
 )
 
@@ -147,3 +148,33 @@ func TestAdminPaymentPlanHandlerGetAndPost(t *testing.T) {
 		t.Fatalf("unexpected GET catalogue: %#v", saved)
 	}
 }
+
+func TestCreatePaymentOrderForPlanPreservesSelectedProvider(t *testing.T) {
+	setupPaymentOrderTest(t)
+	now := time.Now().UTC()
+	plan := paymentPlan{
+		ID: "bkash-1h", Provider: "bkash", Name: "bKash 1 hour",
+		AmountMinor: 5000, Enabled: true,
+		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+	}
+	order, err := createPaymentOrderForPlan(plan, "bkash-plan-order-key-01", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Provider != "bkash" {
+		t.Fatalf("selected bKash plan created provider %q, want bkash", order.Provider)
+	}
+
+	// Existing plans without a provider field remain SSLCOMMERZ plans.
+	legacy := plan
+	legacy.ID = "legacy-1h"
+	legacy.Provider = ""
+	legacyOrder, err := createPaymentOrderForPlan(legacy, "legacy-plan-order-key-01", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacyOrder.Provider != "sslcommerz" {
+		t.Fatalf("legacy plan created provider %q, want sslcommerz", legacyOrder.Provider)
+	}
+}
+
