@@ -287,7 +287,6 @@ func (c *BKash) executePayment(ctx context.Context, paymentID string) error {
 		return errors.New("bKash did not confirm payment execution")
 	}
 	return nil
-	return err
 }
 
 func (c *BKash) queryPayment(ctx context.Context, paymentID, expectedInvoice string) (ProviderValidation, bool, error) {
