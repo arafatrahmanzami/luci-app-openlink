@@ -10,7 +10,7 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 - Idempotent order creation keyed by the local OpenLink order ID.
 - Hosted customer checkout page; payment details are entered only on the provider's hosted page.
 - SSLCOMMERZ hosted-session creation, public IPN handling and mandatory server-side transaction validation.
-- Direct bKash Checkout v1.2.0-beta: private token grant/refresh, one-time hosted checkout mode 0011, server-side execute/payment-status verification and full-refund initiation/status lookup. The official bKash demo portal lists Tokenized Checkout as a separate v2 product requiring an Agreement ID; this adapter is not Tokenized Checkout v2. Merchant accounts provisioned for another product/version need a separate tested adapter.
+- Direct bKash v1.2.0-beta Tokenized Checkout without-agreement flow (mode 0011): private token grant/refresh, one-time hosted checkout, server-side execute/payment-status verification and full-refund initiation/status lookup. bKash's official merchant plugin documents Tokenized - Without Agreement under v1.2.0-beta; the demo portal separately lists Tokenized Checkout v2, which requires an Agreement ID. This adapter does not implement that v2 product. Merchant accounts provisioned for another product/version need a separate tested adapter.
 - Exact provider, order/invoice, transaction, amount and currency checks before voucher fulfilment.
 - Full refunds are reconciled against the original provider references. An ambiguous bKash refund outcome is held for manual merchant review; it is not automatically retried.
 - Atomic private JSON persistence and a single-instance file lock.
@@ -104,7 +104,7 @@ Configure a plan using the authenticated `/admin/payments/plans` API. Example re
 
     [{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"name":"1 Hour","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]
 
-The example creates a BDT 50.00 SSLCOMMERZ plan for a 60-minute voucher. For a direct bKash Checkout plan, add "provider":"bkash"; the broker must also have BKASH_MODE enabled with the merchant's own approved credentials and the matching Checkout v1.2.0-beta product access. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
+The example creates a BDT 50.00 SSLCOMMERZ plan for a 60-minute voucher. For a direct bKash v1.2.0-beta without-agreement plan, add "provider":"bkash"; the broker must also have BKASH_MODE enabled with the merchant's own approved credentials and the matching Checkout v1.2.0-beta product access. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
 
 ## Status handling
 
