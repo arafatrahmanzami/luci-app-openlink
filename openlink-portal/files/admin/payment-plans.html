@@ -63,6 +63,7 @@
     <div class="grid">
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
+      <!-- Keep this provider selector and its JavaScript allow-list aligned with payment-broker/main.go validGatewayProvider; add only implemented and tested adapters. -->
       <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
