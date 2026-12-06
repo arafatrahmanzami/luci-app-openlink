@@ -12,6 +12,7 @@ import (
 
 type portalDisplaySettings struct {
 	FreeTrialEnabled     bool
+	PaymentEnabled       bool
 	ProviderPassEnabled  bool
 	ProviderInfoHTML     string
 	BusinessName         string
@@ -286,5 +287,9 @@ func readPortalDisplaySettings() portalDisplaySettings {
 	if err != nil {
 		return portalDisplaySettings{}
 	}
-	return buildPortalDisplaySettings(values)
+	settings := buildPortalDisplaySettings(values)
+	// Online payments stay hidden unless a private broker and an enabled plan
+	// are both configured. This check is local-only and never contacts a gateway.
+	settings.PaymentEnabled = paymentFeatureReady()
+	return settings
 }

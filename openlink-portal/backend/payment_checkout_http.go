@@ -79,6 +79,10 @@ func paymentPortalHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Online payment is temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if !paymentFeatureConfigured(plans) {
+		http.NotFound(w, r)
+		return
+	}
 	enabled := make([]struct {
 		ID    string
 		Name  string

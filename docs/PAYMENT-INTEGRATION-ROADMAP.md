@@ -1,24 +1,24 @@
 # OpenLink payment integration roadmap
 
-**Status:** Required product capability; implementation is not yet live.  
-**Currency:** BDT only for the initial Bangladesh rollout.  
-**Target:** Paid captive-portal voucher purchase before authentication, with automatic voucher issuance only after independently verified settlement.
+**Status:** Optional SSLCOMMERZ hosted-checkout integration is implemented in release-candidate source, but it has not yet passed a real provider sandbox transaction or production acceptance.  
+**Currency:** BDT (integer paisa).  
+**Default state:** Disabled and hidden. The customer purchase link is shown only when the owner has saved a valid private HTTPS broker configuration and at least one enabled paid plan. Owners without a merchant/gateway account can leave it disabled; voucher login, free-trial and other captive-portal functions continue to work normally.
 
 ## 1. Current implementation boundary
 
-The candidate already contains a provider-neutral payment-order foundation in `openlink-portal/backend/payment_orders.go`:
+The candidate contains the provider-neutral order foundation and a first provider integration:
 
-- Durable payment orders under `/data/payment_orders.json`, written atomically with restrictive permissions.
-- Integer-paisa BDT amounts; no floating-point amount input.
-- Idempotency keys and immutable voucher-term snapshots.
-- Provider adapter interface with callback verification and authenticated transaction-status lookup.
-- Server-side comparison of provider, order reference, transaction ID, amount and currency.
-- Duplicate-event protection and guarded state transitions.
-- Voucher issuance after a provider-authoritative verified result.
-- Retryable refund/reversal revocation and authenticated admin reconciliation.
+- Durable local payment orders, atomic private persistence, idempotency and immutable voucher-term snapshots.
+- A separate HTTPS payment broker with site-specific HMAC authentication, timestamp/nonce replay protection and persistent order state.
+- SSLCOMMERZ hosted-session creation, public IPN handling, server-side transaction validation and on-demand status reconciliation.
+- Router-side outbound broker requests, customer checkout/return/status pages and one-time voucher issuance only after provider-authoritative verification.
+- Full-refund initiation and status handling; voucher access is revoked only after the provider confirms the refund.
+- Admin plan catalogue, broker connection, order review, reconciliation and refund controls.
+- Fail-closed optionality: no valid broker configuration or no enabled plan keeps the customer payment link hidden and the checkout page unavailable. Disabling all plans stops new purchases without disabling other OpenLink features.
 
-This is **not** a working payment integration. There is no registered provider adapter, customer checkout UI, provider-specific API client, configured merchant credential, public callback deployment or enabled channel. Do not advertise online payment as available until the required gates below pass.
+**Not yet accepted:** there has been no actual SSLCOMMERZ sandbox end-to-end transaction; the broker is not deployed on a public HTTPS host; no merchant credentials are configured; and the current r44/r51/r28 package set still needs a fresh SDK build and independent audit. Automated tests and a mocked provider API are not proof of a real transaction.
 
+Only SSLCOMMERZ is currently implemented as a provider adapter. Direct bKash, Nagad and Rocket APIs are not separate adapters. bKash/other payment methods can only be offered through SSLCOMMERZ where the specific merchant account has the channels enabled. Owners without eligible merchant access can leave payments disabled and continue using manual payment instructions or voucher sales.
 ## 2. Required architecture: hosted payment broker
 
 Do not turn the MIR3 router into a public payment server. Do not expose the captive portal HTTP listener on port 7891 to the public internet. The public provider callback and merchant credentials belong on a separately hosted, TLS-protected payment broker.

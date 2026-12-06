@@ -31,7 +31,7 @@
 <main>
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
-  <div class="notice"><strong>Payment connection:</strong> this page manages the plan catalogue only. The hosted broker, HTTPS certificate and authorized SSLCOMMERZ merchant sandbox account must be configured separately. Do not enter merchant credentials here.</div>
+  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. This first adapter uses SSLCOMMERZ; other direct gateway/MFS APIs are not included yet. Do not enter merchant credentials here.</div>
   <section class="plan" aria-labelledby="broker-title">
     <h2 id="broker-title">Hosted payment broker connection</h2>
     <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>

@@ -52,6 +52,59 @@ func TestPaymentPlanCatalogueRejectsInvalidAndDuplicatePlans(t *testing.T) {
 	}
 }
 
+func TestPaymentFeatureIsOptionalAndFailsClosedByDefault(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(tmp, "payment_plans.json"))
+	previousConfigPath := paymentBrokerConfigPath
+	paymentBrokerConfigPath = filepath.Join(tmp, "payment-broker.json")
+	t.Cleanup(func() { paymentBrokerConfigPath = previousConfigPath })
+
+	if paymentFeatureReady() {
+		t.Fatal("payments must be disabled when no plans or broker are configured")
+	}
+	plan := paymentPlan{
+		ID: "wifi-1h", Name: "1 hour", AmountMinor: 5000, Enabled: true,
+		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+	}
+	if err := savePaymentPlans([]paymentPlan{plan}); err != nil {
+		t.Fatal(err)
+	}
+	if paymentFeatureReady() {
+		t.Fatal("payments must remain disabled without a valid broker connection")
+	}
+
+	brokerConfig := []byte(`{"url":"https://pay.example.test","site_id":"test-site","site_key_hex":"` + strings.Repeat("ab", 32) + `"}`)
+	if err := os.WriteFile(paymentBrokerConfigPath, brokerConfig, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !paymentFeatureReady() {
+		t.Fatal("payments should be available with a valid broker and enabled plan")
+	}
+
+	plan.Enabled = false
+	if err := savePaymentPlans([]paymentPlan{plan}); err != nil {
+		t.Fatal(err)
+	}
+	if paymentFeatureReady() {
+		t.Fatal("payments must be hidden when all plans are disabled")
+	}
+}
+
+func TestPaymentPortalReturnsNotFoundWhenPaymentsAreNotConfigured(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(tmp, "payment_plans.json"))
+	previousConfigPath := paymentBrokerConfigPath
+	paymentBrokerConfigPath = filepath.Join(tmp, "missing-broker.json")
+	t.Cleanup(func() { paymentBrokerConfigPath = previousConfigPath })
+
+	req := httptest.NewRequest(http.MethodGet, "/payment", nil)
+	rec := httptest.NewRecorder()
+	paymentPortalHandler(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("payment page status=%d want=%d body=%s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+}
+
 func TestAdminPaymentPlanHandlerGetAndPost(t *testing.T) {
 	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(t.TempDir(), "payment_plans.json"))
 	body := `[{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]`

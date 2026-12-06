@@ -110,6 +110,30 @@ func savePaymentPlans(plans []paymentPlan) error {
 	return nil
 }
 
+func hasEnabledPaymentPlan(plans []paymentPlan) bool {
+	for _, plan := range plans {
+		if plan.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// paymentFeatureConfigured is local-only: it validates saved broker settings
+// and requires at least one enabled plan. It performs no network request.
+func paymentFeatureConfigured(plans []paymentPlan) bool {
+	if !hasEnabledPaymentPlan(plans) {
+		return false
+	}
+	_, err := loadPaymentBrokerClient()
+	return err == nil
+}
+
+func paymentFeatureReady() bool {
+	plans, err := loadPaymentPlans()
+	return err == nil && paymentFeatureConfigured(plans)
+}
+
 func adminPaymentPlansHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

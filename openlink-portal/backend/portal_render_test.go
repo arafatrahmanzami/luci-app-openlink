@@ -68,6 +68,23 @@ func TestRenderPortalThemeFreeTrialVisibility(t *testing.T) {
 	}
 }
 
+func TestRenderPortalThemePaymentVisibilityDefaultsToHidden(t *testing.T) {
+	template := []byte(`<a href="/payment" style="{{PAYMENT_DISPLAY}}">Buy access</a>`)
+
+	disabled := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
+	if !strings.Contains(disabled, `style="display:none;"`) {
+		t.Fatalf("payment link was not hidden by default: %s", disabled)
+	}
+	if strings.Contains(disabled, "{{PAYMENT_DISPLAY}}") {
+		t.Fatal("payment visibility marker remains in disabled page")
+	}
+
+	enabled := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{PaymentEnabled: true})
+	if !strings.Contains(enabled, `style="">`) {
+		t.Fatalf("enabled payment link was not shown: %s", enabled)
+	}
+}
+
 func TestRenderPortalThemeLoadsCopyHelperOnlyWhenProviderDetailsExist(t *testing.T) {
 	template := []byte("<html><body>{{PROVIDER_INFO}}</body></html>")
 

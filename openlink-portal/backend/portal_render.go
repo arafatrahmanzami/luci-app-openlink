@@ -39,6 +39,12 @@ func renderPortalThemeWithSettings(
 	}
 	page = strings.ReplaceAll(page, "{{FREE_TRIAL_DISPLAY}}", trialDisplay)
 
+	paymentDisplay := "display:none;"
+	if settings.PaymentEnabled {
+		paymentDisplay = ""
+	}
+	page = strings.ReplaceAll(page, "{{PAYMENT_DISPLAY}}", paymentDisplay)
+
 	providerPassDisplay := "display:none;"
 	if settings.ProviderPassEnabled {
 		providerPassDisplay = ""

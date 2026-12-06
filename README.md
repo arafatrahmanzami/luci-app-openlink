@@ -41,26 +41,21 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-This repository's release candidate is source- and package-build validated, but it is not yet approved for installation or declared field-certified.
+The release-candidate branch remains draft and unmerged. Source validation has previously passed for the payment implementation and MIPSLE smoke build; the latest broker-only recovery change also passed broker CI. A fresh source validation and SDK package build are required after the optional-payment update.
 
-| Component | Current candidate package |
+| Component | Current candidate package revision |
 |---|---:|
-| Go backend and portal assets — openlink-portal | 1.0-r25 |
-| LuCI application — luci-app-openlink | 1.0-r29 |
-| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r6 |
+| Go backend and portal assets — openlink-portal | 1.0-r44 |
+| LuCI application — luci-app-openlink | 1.0-r51 |
+| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r28 |
 
-**Candidate source commit:** b91226e8348dbd08045cdadce7db15311ca2a2f9 on release-candidate/mipsle-20261129. PR #1 remains draft/open/unmerged; main is unchanged.
+**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. An owner without merchant/gateway access can leave all plans disabled; voucher login, free-trial and the other captive-portal functions do not require a payment provider.
 
-**CI:** source validation run #656 passed. The focused X-WRT 26.10 ramips/mt7620 APK package build run #159 also passed and produced all three packages. The downloaded artifact passed an independent ZIP/tar/manifest and package payload audit. The three CI APKs are unsigned; prior r23/r28/r4 signatures are obsolete and must not be reused.
+**Implemented payment code:** SSLCOMMERZ hosted checkout through a separate HTTPS broker, server-verified payment status, one-time voucher fulfilment and full-refund handling. No real SSLCOMMERZ sandbox transaction has yet been completed; the broker is not deployed and no live payment has been accepted. Direct bKash, Nagad and Rocket adapters are not implemented separately. SSLCOMMERZ channel availability depends on the merchant account.
 
-**Hardware reference:** the last reported device is a Xiaomi Mi Router 3 (xiaomi,miwifi-r3), X-WRT snapshot r0-d4ebb18, kernel 6.18.55, ramips/mt7620, mipsel_24kc soft-float, musl, APK 3.0.5-r4 OpenSSL, OpenNDS 11.2.0-r1. The last reported installed packages were backend r19 and LuCI r23. This inventory is historical and must be refreshed before any package decision.
+**Release safety:** PR #1 remains draft/open/unmerged and main is untouched. Current package revisions have not yet been freshly built and audited. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, solver simulation and router acceptance remain outstanding. Do not install a CI artifact or treat matching target/architecture as device certification.
 
-The current candidate was built with the X-WRT 26.10 ramips/mt7620 SDK. Matching target/architecture and APK package format are positive build evidence, not proof of compatibility with the router's present firmware revision, package database, trusted keys, dependencies or free space.
-
-**Current blocker:** the separate off-device backup of /etc/openlink/credential.key is still required because the November 30 configuration archive does not contain it. Then complete fresh read-only router inventory, sign this exact r25/r29/r6 set on PVE, verify it on the router's normal trusted-key store, check forward and rollback solver plans and storage, and obtain separate approval before any router package transaction.
-
-See [the current status and real-device acceptance plan](docs/STATUS-2026-12-03.md) and [the MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md).
-
+The last supplied MIR3 inventory is historical and must be refreshed before any package decision. Existing backups and rollback archives remain preserved. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), the [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md), and the current release/acceptance notes.
 ## Features
 
 ### 1. OpenNDS captive portal and authentication
