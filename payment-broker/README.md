@@ -10,7 +10,7 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 - Idempotent order creation keyed by the local OpenLink order ID.
 - Hosted customer checkout page; payment details are entered only on the provider's hosted page.
 - SSLCOMMERZ hosted-session creation, public IPN handling and mandatory server-side transaction validation.
-- Direct bKash Tokenized Checkout: private token grant/refresh, non-agreement hosted checkout mode, server-side execute/query verification and full-refund initiation/status lookup.
+- Direct bKash Tokenized Checkout v1.2.0-beta: private token grant/refresh, non-agreement hosted checkout mode 0011, server-side execute/payment-status verification and full-refund initiation/status lookup. Merchant accounts using a different API product/version need a separate tested adapter.
 - Exact provider, order/invoice, transaction, amount and currency checks before voucher fulfilment.
 - Full refunds are reconciled against the original provider references. An ambiguous bKash refund outcome is held for manual merchant review; it is not automatically retried.
 - Atomic private JSON persistence and a single-instance file lock.

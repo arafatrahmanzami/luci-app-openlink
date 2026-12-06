@@ -73,7 +73,7 @@ Google Pay is a separate enablement step within SSLCOMMERZ. Its hosted-checkout 
 
 ### Phase B — direct bKash Tokenized Checkout
 
-A first direct bKash adapter is now present in candidate source, separate from SSLCOMMERZ. It is optional and is enabled only when the broker receives an approved merchant's bKash sandbox/live credentials. The current adapter uses the Tokenized Checkout non-agreement mode (0011), broker-held token grant/refresh, hosted checkout redirect, server-side execute, payment-status query and full-refund status lookup.
+A first direct bKash adapter is now present in candidate source, separate from SSLCOMMERZ. It is optional and is enabled only when the broker receives an approved merchant's bKash sandbox/live credentials. The current adapter targets the Tokenized Checkout v1.2.0-beta endpoint family and uses the non-agreement hosted checkout mode (0011), broker-held token grant/refresh, hosted checkout redirect, server-side execute, payment-status query and full-refund status lookup. A merchant account provisioned for Checkout API or a different Tokenized Checkout version must not use this adapter without a matching implementation and sandbox tests.
 
 The broker binds each bKash payment to the stored OpenLink order, merchant invoice, amount, BDT currency, bKash payment ID and returned transaction ID. The browser return is not treated as payment proof. A provider query must confirm the exact stored order before voucher issuance. An ambiguous refund outcome is held for manual review instead of automatically issuing another refund request.
 

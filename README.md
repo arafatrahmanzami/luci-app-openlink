@@ -41,7 +41,7 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release-candidate branch remains draft and unmerged. Source validation for the previous optional-payment baseline passed; the current multi-provider and direct-bKash changes are awaiting fresh CI and package build.
+The release-candidate branch remains draft and unmerged. The previous optional-payment baseline passed source validation; the current multi-provider source has now passed backend/MIPSLE validation and payment-broker tests, vet and binary build.
 
 | Component | Current candidate package revision |
 |---|---:|
@@ -49,16 +49,15 @@ The release-candidate branch remains draft and unmerged. Source validation for t
 | LuCI application — luci-app-openlink | 1.0-r52 |
 | Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r29 |
 
-**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. Each payment plan selects its provider. Owners without merchant API accounts can leave all plans disabled; voucher login, Free Trial, Provider Pass and other portal functions continue to work without a payment gateway.
+**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. Each plan selects its own provider. Owners without merchant API accounts can leave payments disabled; voucher login, Free Trial, Provider Pass and other portal functions continue to work normally.
 
-**Provider adapters in the current candidate source:** SSLCOMMERZ hosted checkout and a separate direct bKash Tokenized Checkout adapter. The broker now routes each order, status query and refund using the provider recorded on the order. Direct bKash uses the hosted checkout page and server-side execute/query verification; it is not treated as an SSLCOMMERZ channel.
+**Provider adapters in candidate source:** SSLCOMMERZ hosted checkout and a separate direct bKash Tokenized Checkout adapter. The broker stores the provider on each order and uses that same provider for status reconciliation and refunds. The bKash adapter currently targets Tokenized Checkout v1.2.0-beta; a merchant provisioned for another API product/version needs a matching adapter configuration. Direct bKash is not treated as an SSLCOMMERZ channel.
 
-**Not yet verified:** no real bKash or SSLCOMMERZ merchant sandbox end-to-end transaction has been completed, the broker has not been deployed, and no merchant credentials are configured. Mocked API tests do not prove settlement acceptance. Direct Nagad and Rocket adapters remain blocked on their current authorized merchant API specifications and sandbox contracts; they are not selectable yet. Payment channel availability through SSLCOMMERZ remains dependent on the actual merchant account.
+**Validation:** backend/source regression tests and MIPSLE smoke build passed in run #1088; the broker tests, Go vet and Linux/amd64 build passed in run #169. These are automated code checks, not a real merchant acceptance test. No real bKash or SSLCOMMERZ sandbox end-to-end transaction has been completed; the broker is not deployed and no merchant credentials are configured. Direct Nagad and Rocket adapters are required but not implemented as selectable integrations yet. Nagad requires the current authorized merchant API contract; DBBL's public Rocket merchant-payment page describes a merchant-initiated SMS/IVR process rather than publishing an automated e-commerce API contract.
 
-**Current candidate package revisions:** r45/r52/r29 have not yet been built and independently audited as X-WRT APKs. The release-candidate PR remains draft/open/unmerged and main is untouched. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, dependency solver simulation and router acceptance remain outstanding. Do not install an experimental CI artifact or treat matching target/architecture as device certification.
+**Current package revisions:** r45/r52/r29 have not yet been built and independently audited as X-WRT APKs. PR #1 remains draft/open/unmerged and main is untouched. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, dependency solver simulation and router acceptance remain outstanding. Do not install an experimental CI artifact or treat matching target/architecture as device certification.
 
 Existing router backups and rollback archives remain preserved. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), the [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md), and the current release/acceptance notes.
-
 ## Features
 
 ### 1. OpenNDS captive portal and authentication

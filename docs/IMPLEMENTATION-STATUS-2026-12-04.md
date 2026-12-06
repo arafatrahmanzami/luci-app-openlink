@@ -3,15 +3,14 @@
 ## Direct payment integration checkpoint — 2026-12-06
 
 - The payment broker now has a provider registry and order-level provider identity. Provider status reconciliation and refunds are dispatched to the provider stored with each order; legacy orders without a provider are migrated as SSLCOMMERZ.
-- SSLCOMMERZ hosted checkout remains the first adapter. A direct bKash Tokenized Checkout adapter is now added in candidate source, using broker-held token grant/refresh, mode 0011 hosted checkout, server-side execute/query verification, original transaction references and full-refund status lookup.
-- Admin plans can select SSLCOMMERZ or direct bKash. Nagad and Rocket are deliberately not selectable until their exact authorized merchant API contract, cryptographic requirements, callback/status flow and sandbox credentials are available and reviewed.
-- Payment remains optional and hidden by default. The portal link is only visible with a valid private broker connection and at least one enabled plan. Owners without merchant API access can leave payments disabled without affecting voucher login or other portal functions.
-- bKash refund outcomes that become ambiguous are held for manual merchant review; OpenLink does not automatically repeat an uncertain refund. Provider-confirmed refunds alone trigger voucher revocation.
-- Broker CI and source validation for this new provider-routing work are pending. The last validated baseline is source run #1084 for commit 23ffb80; broker run #160 passed the prior SSLCOMMERZ baseline. These results do not validate the new multi-provider changes.
-- Candidate package revisions advance to backend r45, LuCI r52 and meta r29. A matching X-WRT APK build and independent audit are still required.
-- No real bKash/SSLCOMMERZ sandbox transaction has been completed, the payment broker is not deployed, and no live settlement has been accepted.
+- SSLCOMMERZ hosted checkout remains an adapter. A separate direct bKash Tokenized Checkout adapter is implemented against the tokenized v1.2.0-beta endpoint family: grant/refresh token, mode 0011 create, execute, payment/status and refund/status.
+- The bKash adapter holds merchant credentials on the broker, validates the stored payment ID, invoice, BDT amount, currency and transaction ID before verification, and keeps ambiguous refund outcomes on manual-review hold. It is not interchangeable with other bKash product/API versions.
+- Admin plans can select SSLCOMMERZ or direct bKash. Nagad and Rocket are not selectable until exact authorized merchant API contracts, cryptographic requirements, callback/status/refund semantics and sandbox access are available and reviewed.
+- Payment remains optional and hidden by default. The portal link appears only with a valid private broker configuration and at least one enabled plan. Owners without merchant API access can leave payment disabled without affecting voucher login or other portal functions.
+- Backend/source tests and the MIPSLE smoke build passed in run #1088 on commit 254060e; broker tests, vet and Linux/amd64 build passed in run #169 on final broker code commit 42eaed6.
+- Candidate package revisions: backend r45, LuCI r52 and meta r29. A matching X-WRT APK build and independent audit are still required.
+- No real bKash or SSLCOMMERZ merchant sandbox transaction has been completed, the broker is not deployed, and no live settlement has been accepted.
 - PR #1 remains draft/open/unmerged; main and the MIR3 router remain untouched.
-
 
 ## Current candidate checkpoint
 
