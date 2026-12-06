@@ -41,23 +41,26 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release-candidate branch remains draft and unmerged. The previous optional-payment baseline passed source validation; the current multi-provider source has now passed backend/MIPSLE validation and payment-broker tests, vet and binary build.
+The release-candidate branch remains **open, draft and unmerged**. The latest source-validation and X-WRT SDK package-build run completed successfully on 6 December 2026 (GitHub Actions run [#47610252477](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47610252477)). The package build produced and audited all three candidate APKs.
 
-| Component | Current candidate package revision |
-|---|---:|
-| Go backend and portal assets — openlink-portal | 1.0-r45 |
-| LuCI application — luci-app-openlink | 1.0-r52 |
-| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r29 |
+| Component | Candidate package revision | Target |
+|---|---:|---|
+| Go backend and portal assets — openlink-portal | 1.0-r45 | `mipsel_24kc` |
+| LuCI application — luci-app-openlink | 1.0-r52 | `mipsel_24kc` |
+| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r29 | `noarch` |
 
-**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. Each plan selects its own provider. Owners without merchant API accounts can leave payments disabled; voucher login, Free Trial, Provider Pass and other portal functions continue to work normally.
+**Build evidence:** X-WRT 26.10 `ramips/mt7620` SDK, GCC 15.3.0, musl and MIPSLE soft-float. APK metadata and dependency floors, payload/mode manifests, hashes, MIPS ELF architecture and bounds checks passed. Both APK 3.0.5-r4 and the rebuilt APK 3.0.2-r5 compatibility reader extracted and inspected the packages. Artifact `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental` is attached to run #47610252477. The artifact is unsigned experimental output, not installation approval.
 
-**Provider adapters in candidate source:** SSLCOMMERZ hosted checkout and direct bKash's v1.2.0-beta Tokenized Checkout without-agreement flow (mode 0011). The broker stores the provider on each order and uses that same provider for status reconciliation and refunds. bKash's official merchant plugin documents the without-agreement integration type for v1.2.0-beta; the demo portal separately lists Tokenized Checkout v2, which requires an Agreement ID and is not implemented here. A merchant provisioned for another API product/version needs a matching adapter and its own tests. Direct bKash is not treated as an SSLCOMMERZ channel.
+**Payments remain optional and disabled by default.** Implemented adapters are SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011). The broker is not deployed, no merchant credentials are configured, and neither provider has passed a genuine merchant sandbox end-to-end test.
 
-**Validation:** backend/source regression tests and MIPSLE smoke build passed in run #1088; the broker tests, Go vet and Linux/amd64 build passed in run #169. These are automated code checks, not a real merchant acceptance test. No real bKash or SSLCOMMERZ sandbox end-to-end transaction has been completed; the broker is not deployed and no merchant credentials are configured. Direct Nagad and Rocket adapters are required but not implemented as selectable integrations yet. Nagad requires the current authorized merchant API contract; DBBL's public Rocket merchant-payment page describes a merchant-initiated SMS/IVR process rather than publishing an automated e-commerce API contract.
+**Nagad:** no direct adapter is implemented or selectable. Nagad's current merchant integration guide is not publicly published; third-party implementations report a merchant-issued guide (v3.3) for initialize/place-order/status-check flows, but that material is not a substitute for the exact guide and sandbox contract issued to the authorized merchant. Refund support is not to be assumed.
 
-**Current package revisions:** r45/r52/r29 have not yet been built and independently audited as X-WRT APKs. PR #1 remains draft/open/unmerged and main is untouched. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, dependency solver simulation and router acceptance remain outstanding. Do not install an experimental CI artifact or treat matching target/architecture as device certification.
+**Rocket:** no direct DBBL/Rocket adapter is implemented or selectable. DBBL's public Rocket merchant-payment flow is merchant-initiated and does not document an automated server-to-server e-commerce API. SSLCOMMERZ's official hosted-checkout docs list a `dbblmobilebanking` channel, labelled “DBBL Mobile Banking”; this is a possible aggregator route to investigate, **not proof that Rocket is enabled for a particular merchant**. The merchant must confirm the precise wallet/channel mapping with SSLCOMMERZ and test it in that merchant's sandbox. Any such transaction remains an SSLCOMMERZ order, not a direct Rocket integration.
 
-Existing router backups and rollback archives remain preserved. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), the [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md), and the current release/acceptance notes.
+**MIR3 installation remains blocked.** The last supplied router inventory is dated 2026-11-30. A fresh read-only inventory, trusted package-signing-key verification, offline dependency/upgrade/rollback solver checks, storage headroom and controlled MIR3 acceptance are still required. No candidate package has been transferred or installed; no router configuration, network, Wi-Fi, firewall, service, reboot or sysupgrade operation has been performed. Existing backups and rollback archives remain protected until the previously agreed r8 portal and voucher-authentication acceptance tests pass.
+
+PR #1 remains draft/open/unmerged, `main` is unchanged, and the live MIR3 remains untouched. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), [broker deployment and security notes](payment-broker/README.md), and [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md).
+
 ## Features
 
 ### 1. OpenNDS captive portal and authentication
