@@ -29,6 +29,7 @@ type ProviderSession struct {
 }
 
 type ProviderValidation struct {
+	Provider          string
 	ValID             string
 	TranID            string
 	BankTransactionID string
@@ -244,7 +245,7 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 		return ProviderValidation{}, fmt.Errorf("SSLCOMMERZ validation returned non-final status %q", result.Status)
 	}
 	return ProviderValidation{
-		ValID: result.ValID, TranID: result.TranID, BankTransactionID: result.BankTranID,
+		Provider: "sslcommerz", ValID: result.ValID, TranID: result.TranID, BankTransactionID: result.BankTranID,
 		AmountMinor: amount, Currency: currency, Status: result.Status, RiskLevel: result.RiskLevel,
 	}, nil
 }
@@ -369,7 +370,7 @@ func (c *SSLCommerz) QueryTransaction(ctx context.Context, tranID string) (Provi
 		return ProviderValidation{}, false, err
 	}
 	base := ProviderValidation{
-		ValID: item.ValID, TranID: item.TranID, BankTransactionID: item.BankTranID,
+		Provider: "sslcommerz", ValID: item.ValID, TranID: item.TranID, BankTransactionID: item.BankTranID,
 		AmountMinor: amount, Currency: currency, Status: item.Status, RiskLevel: item.RiskLevel,
 	}
 	switch item.Status {

@@ -1,48 +1,58 @@
 # OpenLink hosted payment broker
 
-This is a separate HTTPS service. It keeps SSLCOMMERZ merchant credentials and the public IPN endpoint away from the MIR3 router. The router calls the broker outbound over HTTPS using a site-specific HMAC key.
+This is a separate HTTPS service. It keeps all merchant API credentials and public provider callbacks away from the MIR3 router. The router calls the broker outbound over HTTPS using a site-specific HMAC key. Each order is pinned to one provider ID; status reconciliation and refunds always use that original provider.
 
 ## Implemented in this module
 
-- Site-authenticated, signed order creation and status lookup.
-- Immutable BDT integer-paisa amount and voucher-term snapshots.
+- Provider registry with independently optional SSLCOMMERZ and direct bKash adapters.
+- Site-authenticated, signed order creation and status lookup; provider ID is stored with every order.
+- Immutable BDT integer-paisa amounts and voucher-term snapshots.
 - Idempotent order creation keyed by the local OpenLink order ID.
-- Hosted customer checkout page; payment details are entered only on the provider-hosted page.
-- Server-side SSLCOMMERZ hosted-session creation.
-- Public IPN endpoint that always validates the transaction with the SSLCOMMERZ Validation API.
-- Exact order transaction ID, amount, currency, merchant-store and provider status checks.
-- Risk-level 1 transactions are held for manual review and are not eligible for automatic voucher issuance.
+- Hosted customer checkout page; payment details are entered only on the provider's hosted page.
+- SSLCOMMERZ hosted-session creation, public IPN handling and mandatory server-side transaction validation.
+- Direct bKash Tokenized Checkout: private token grant/refresh, non-agreement hosted checkout mode, server-side execute/query verification and full-refund initiation/status lookup.
+- Exact provider, order/invoice, transaction, amount and currency checks before voucher fulfilment.
+- Full refunds are reconciled against the original provider references. An ambiguous bKash refund outcome is held for manual merchant review; it is not automatically retried.
 - Atomic private JSON persistence and a single-instance file lock.
 
-The OpenLink router integration now includes an outbound signed HTTPS client, administrator-controlled voucher plans, a customer checkout page at `/payment`, a hosted-checkout redirect, and a return/status flow. After return, the router fetches the authenticated broker status and invokes the existing one-time voucher fulfilment path only for a provider-verified order. The broker itself never connects to the router or issues the voucher.
+The OpenLink router integration includes an outbound signed HTTPS client, provider-specific administrator payment plans, a customer checkout page at `/payment`, a hosted-checkout redirect and a return/status flow. The router fetches authenticated broker status and invokes the existing one-time voucher fulfilment path only for a provider-verified order. The broker never connects to the router or issues the voucher.
+
+**Nagad and Rocket are not selectable adapters yet.** Nagad's merchant API parameters, signing/encryption keys, callback rules and sandbox endpoints must be confirmed against the exact current merchant integration pack. DBBL's public Rocket merchant-payment description is a merchant-initiated SMS/IVR process; it does not publish an automated e-commerce API contract. Do not enable or emulate those providers until their authorized API contracts are available and tested.
 
 ## Requirements
 
-- Go 1.26 or later.
+- Go 1.27 or later.
 - A public DNS name and valid TLS certificate for the broker.
-- Authorized SSLCOMMERZ merchant onboarding and sandbox credentials for sandbox testing.
-- A legally authorized adult/business representative must handle merchant onboarding, contracts, KYC and production credentials. The broker's public IP must be registered with SSLCOMMERZ before live refund requests are used.
-- Do not use live mode until the merchant account has been approved and sandbox, callback, refund and reversal acceptance tests have passed.
+- For each enabled gateway, an approved merchant account and the gateway's authorized sandbox/live API credentials.
+- A legally authorized adult/business representative must handle merchant onboarding, contracts, KYC and production credentials. Credentials belong only on the hosted broker, never on the router, repository, chat or CI artifacts.
+- Do not use live mode until each enabled merchant account has passed its own sandbox, callback, status, refund and reversal acceptance tests.
 
 ## Configuration
 
-All values are environment variables. Do not commit a real .env file or merchant credentials.
+All values are environment variables. Leave each provider disabled or unset unless that merchant account has been approved and its API access has been provisioned. Do not commit a real .env file or merchant credentials.
 
-    PAYMENT_BROKER_LISTEN_ADDR=:8443
-    PAYMENT_BROKER_PUBLIC_URL=https://pay.example.com
-    PAYMENT_BROKER_STORE_PATH=/var/lib/openlink-payment-broker/payment-broker.json
-    PAYMENT_BROKER_TLS_CERT=/run/secrets/tls.crt
-    PAYMENT_BROKER_TLS_KEY=/run/secrets/tls.key
+```dotenv
+PAYMENT_BROKER_LISTEN_ADDR=:8443
+PAYMENT_BROKER_PUBLIC_URL=https://pay.example.com
+PAYMENT_BROKER_STORE_PATH=/var/lib/openlink-payment-broker/payment-broker.json
+PAYMENT_BROKER_TLS_CERT=/run/secrets/tls.crt
+PAYMENT_BROKER_TLS_KEY=/run/secrets/tls.key
 
-    SSLCOMMERZ_MODE=sandbox
-    SSLCOMMERZ_STORE_ID=your-sandbox-store-id
-    SSLCOMMERZ_STORE_PASSWORD=your-sandbox-store-password
+SSLCOMMERZ_MODE=disabled
+SSLCOMMERZ_STORE_ID=
+SSLCOMMERZ_STORE_PASSWORD=
 
-    OPENLINK_SITE_KEYS=mir3-lab=REPLACE_WITH_64_OR_MORE_HEX_CHARACTERS
-    OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1:7891/payment/return
+BKASH_MODE=disabled
+BKASH_USERNAME=
+BKASH_PASSWORD=
+BKASH_APP_KEY=
+BKASH_APP_SECRET=
 
-Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates the router; it is not a payment-provider credential.
+OPENLINK_SITE_KEYS=mir3-lab=REPLACE_WITH_64_OR_MORE_HEX_CHARACTERS
+OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1:7891/payment/return
+```
 
+Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates the router; it is not a payment-provider credential. Each provider's merchant credentials are separate and stay on the broker.
 ## HTTPS deployment
 
 The service terminates TLS itself. Mount a certificate and private key readable only by the service. Expose the configured listener on the public HTTPS port via a firewall/NAT mapping that preserves TLS. Do not publish the service over plaintext HTTP. The container example stores the database in a persistent volume and runs as a non-root user.
@@ -72,11 +82,12 @@ The site return URL is an operator-configured portal URL. Example for the MIR3 v
 
 Endpoints:
 
-- POST /v1/sites/{site}/orders: create or retrieve an idempotent hosted checkout order. JSON contains the exact local order ID, server-selected plan, amount in paisa, BDT currency and immutable voucher terms. Returns an opaque checkout URL.
+- POST /v1/sites/{site}/orders: create or retrieve an idempotent hosted checkout order. JSON contains the exact local order ID, provider ID, server-selected plan, amount in paisa, BDT currency and immutable voucher terms. Returns an opaque checkout URL.
 - GET /v1/sites/{site}/orders/{order-id}: return site-scoped broker status, transaction ID and validation/risk details. It never accepts a payment status from the router.
-- GET /healthz: liveness only; it does not disclose merchant or order data.
+- GET /healthz: liveness plus the names of configured provider adapters only; it discloses no merchant credentials or order data.
 - GET /checkout/{opaque-token} and POST /checkout/{opaque-token}/start: customer checkout.
-- POST /ipn/sslcommerz: public provider notification; provider API validation is mandatory.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`. A provider `cancelled` refund status is held for manual merchant review and cannot be automatically retried or treated as a completed refund.
+- POST /ipn/sslcommerz: public SSLCOMMERZ notification; provider API validation is mandatory.
+- bKash uses the broker return callback at /return/{opaque-token}; the broker executes and queries the stored bKash payment ID before it can mark the order verified.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`. A provider `cancelled` refund status is held for manual merchant review and cannot be automatically retried or treated as a completed refund.
 - GET or POST /return/{opaque-token}: customer-facing return page; the redirect itself is never proof of payment.
 
 The broker's SSLCOMMERZ IPN URL must be entered in the merchant portal and point to the public HTTPS broker endpoint (`https://pay.example.com/ipn/sslcommerz`); the router itself is not an IPN listener. For live refunds, SSLCOMMERZ requires the broker's public IP to be registered in the merchant account. Sandbox and production must use their respective credentials and endpoints.\n\nThe router's client configuration is stored separately at `/etc/openlink/payment-broker.json` with mode `0600`; it contains only the broker HTTPS origin, site ID and site-specific HMAC key. It does not contain SSLCOMMERZ credentials. Use the same site ID/key pair in `OPENLINK_SITE_KEYS` on the broker. The portal plan catalogue is managed through the authenticated `/admin/payments/plans` GET/POST API. It is stored at `/data/payment_plans.json` (mode `0600`).
@@ -93,7 +104,7 @@ Configure a plan using the authenticated `/admin/payments/plans` API. Example re
 
     [{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"name":"1 Hour","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]
 
-The example creates a BDT 50.00 plan for a 60-minute voucher. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
+The example creates a BDT 50.00 SSLCOMMERZ plan for a 60-minute voucher. For a direct bKash plan, add "provider":"bkash"; the broker must also have BKASH_MODE enabled with the merchant's own approved credentials. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
 
 ## Status handling
 
@@ -110,4 +121,4 @@ Run from this directory:
     go test -race ./...
     go vet ./...
 
-Mocked tests do not prove that a merchant account is enabled, public callbacks are reachable, real sandbox settlement works, or a live payment has been received. Complete the authorized SSLCOMMERZ sandbox run before enabling payments.
+Mocked tests do not prove that a merchant account is enabled, public callbacks are reachable, real sandbox settlement works, or a live payment has been received. Complete separate authorized SSLCOMMERZ and bKash sandbox acceptance runs before enabling either provider. For Nagad and Rocket, do not add a provider choice or enable checkout until the official merchant API guide and sandbox contract have been reviewed and implemented.

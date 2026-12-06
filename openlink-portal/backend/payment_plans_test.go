@@ -24,7 +24,7 @@ func TestPaymentPlanCataloguePersistsPrivateAndCanonicalPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded) != 1 || loaded[0].ID != "wifi-1h" || loaded[0].AmountMinor != 5000 || loaded[0].VoucherSpec.MaxDevices != 1 {
+	if len(loaded) != 1 || loaded[0].ID != "wifi-1h" || loaded[0].Provider != "sslcommerz" || loaded[0].AmountMinor != 5000 || loaded[0].VoucherSpec.MaxDevices != 1 {
 		t.Fatalf("unexpected stored plan: %#v", loaded)
 	}
 	info, err := os.Stat(path)
@@ -49,6 +49,25 @@ func TestPaymentPlanCatalogueRejectsInvalidAndDuplicatePlans(t *testing.T) {
 				t.Fatal("invalid payment plan catalogue was accepted")
 			}
 		})
+	}
+}
+
+func TestPaymentPlansSupportDirectBKashAndRejectUnimplementedProviders(t *testing.T) {
+	valid := paymentPlan{
+		ID: "bkash-1h", Provider: "bkash", Name: "bKash 1 hour", AmountMinor: 5000, Enabled: true,
+		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+	}
+	plans, err := validatePaymentPlans([]paymentPlan{valid})
+	if err != nil || len(plans) != 1 || plans[0].Provider != "bkash" {
+		t.Fatalf("direct bKash plan was not preserved: %#v err=%v", plans, err)
+	}
+	valid.Provider = "nagad"
+	if _, err := validatePaymentPlans([]paymentPlan{valid}); err == nil {
+		t.Fatal("Nagad was accepted as selectable before an adapter is implemented")
+	}
+	valid.Provider = "rocket"
+	if _, err := validatePaymentPlans([]paymentPlan{valid}); err == nil {
+		t.Fatal("Rocket was accepted as selectable before an adapter is implemented")
 	}
 }
 

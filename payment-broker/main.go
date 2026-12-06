@@ -16,6 +16,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,16 @@ type PaymentGateway interface {
 	QueryRefund(context.Context, string) (RefundStatusResult, error)
 }
 
+type OrderTransactionQuerier interface {
+	QueryOrder(context.Context, Order) (ProviderValidation, bool, error)
+}
+type ReturnPaymentVerifier interface {
+	VerifyReturn(context.Context, Order) (ProviderValidation, bool, error)
+}
+type OrderRefundQuerier interface {
+	QueryRefundForOrder(context.Context, Order) (RefundStatusResult, error)
+}
+
 type Config struct {
 	ListenAddr  string
 	PublicURL   string
@@ -44,7 +55,8 @@ type Config struct {
 	TLSKeyFile  string
 	SiteKeys       map[string][]byte
 	SiteReturnURLs map[string]string
-	Provider       PaymentGateway
+	Providers      map[string]PaymentGateway
+	Provider       PaymentGateway // legacy single-SSLCOMMERZ test/config field
 }
 
 type VoucherSpec struct {
@@ -58,10 +70,11 @@ type VoucherSpec struct {
 }
 
 type CreateOrderRequest struct {
-	OrderID    string      `json:"order_id"`
-	Plan       string      `json:"plan"`
-	AmountMinor int64      `json:"amount_minor"`
-	Currency   string      `json:"currency"`
+	OrderID     string      `json:"order_id"`
+	Provider    string      `json:"provider"`
+	Plan        string      `json:"plan"`
+	AmountMinor int64       `json:"amount_minor"`
+	Currency    string      `json:"currency"`
 	VoucherSpec VoucherSpec `json:"voucher_spec"`
 }
 
@@ -77,6 +90,7 @@ type Customer struct {
 type Order struct {
 	ID               string      `json:"id"`
 	SiteID           string      `json:"site_id"`
+	Provider         string      `json:"provider"`
 	Plan             string      `json:"plan"`
 	AmountMinor      int64       `json:"amount_minor"`
 	Currency         string      `json:"currency"`
@@ -101,6 +115,7 @@ type Order struct {
 
 type SiteOrderResponse struct {
 	OrderID        string    `json:"order_id"`
+	Provider       string    `json:"provider"`
 	Plan           string    `json:"plan"`
 	AmountMinor    int64     `json:"amount_minor"`
 	Currency       string    `json:"currency"`
@@ -126,8 +141,19 @@ type Server struct {
 }
 
 func NewServer(cfg Config, store *Store) (*Server, error) {
-	if store == nil || cfg.Provider == nil {
-		return nil, errors.New("payment broker requires a store and provider")
+	if store == nil {
+		return nil, errors.New("payment broker requires a store")
+	}
+	if len(cfg.Providers) == 0 && cfg.Provider != nil {
+		cfg.Providers = map[string]PaymentGateway{"sslcommerz": cfg.Provider}
+	}
+	if len(cfg.Providers) == 0 {
+		return nil, errors.New("payment broker requires at least one configured provider")
+	}
+	for name, provider := range cfg.Providers {
+		if !validGatewayProvider(name) || provider == nil {
+			return nil, errors.New("payment broker has an invalid provider registry")
+		}
 	}
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -171,7 +197,32 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "providers": s.configuredProviderNames()})
+}
+
+func validGatewayProvider(name string) bool {
+	switch name {
+	case "sslcommerz", "bkash":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) providerFor(name string) PaymentGateway {
+	if s == nil {
+		return nil
+	}
+	return s.config.Providers[name]
+}
+
+func (s *Server) configuredProviderNames() []string {
+	names := make([]string, 0, len(s.config.Providers))
+	for name := range s.config.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -265,6 +316,12 @@ func isToken(v string) bool {
 }
 
 func validateCreateRequest(req CreateOrderRequest) error {
+	if req.Provider == "" {
+		req.Provider = "sslcommerz"
+	}
+	if !validGatewayProvider(req.Provider) {
+		return errors.New("unsupported payment provider")
+	}
 	if len(req.OrderID) != 32 {
 		return errors.New("invalid order ID")
 	}
@@ -312,13 +369,20 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.Provider == "" {
+		req.Provider = "sslcommerz"
+	}
+	if s.providerFor(req.Provider) == nil {
+		http.Error(w, "requested payment provider is not configured on this broker", http.StatusServiceUnavailable)
+		return
+	}
 	order, token, err := s.store.CreateOrder(site, req)
 	if err != nil {
 		http.Error(w, "order could not be stored", http.StatusInternalServerError)
 		return
 	}
 	resp := SiteOrderResponse{
-		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
+		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		CheckoutURL: strings.TrimRight(s.config.PublicURL, "/") + "/checkout/" + token,
@@ -362,13 +426,23 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	if (order.Status == "initiating" || order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
 		s.shouldReconcileOrder(order.ID, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		validation, found, queryErr := s.config.Provider.QueryTransaction(ctx, order.TransactionID)
+		gateway := s.providerFor(order.Provider)
+		var validation ProviderValidation
+		var found bool
+		var queryErr error
+		if querier, ok := gateway.(OrderTransactionQuerier); ok {
+			validation, found, queryErr = querier.QueryOrder(ctx, order)
+		} else if gateway != nil {
+			validation, found, queryErr = gateway.QueryTransaction(ctx, order.TransactionID)
+		} else {
+			queryErr = errors.New("provider is no longer configured")
+		}
 		cancel()
 		if queryErr != nil {
-			log.Printf("SSLCOMMERZ transaction reconciliation unavailable: order=%s: %v", order.ID, queryErr)
+			log.Printf("%s transaction reconciliation unavailable: order=%s: %v", order.Provider, order.ID, queryErr)
 		} else if found && validation.Status != "PENDING" {
 			if applyErr := s.store.ApplyValidation(validation); applyErr != nil {
-				log.Printf("SSLCOMMERZ transaction reconciliation rejected: order=%s: %v", order.ID, applyErr)
+				log.Printf("%s transaction reconciliation rejected: order=%s: %v", order.Provider, order.ID, applyErr)
 			} else {
 				order, _ = s.store.GetOrder(site, id)
 			}
@@ -376,18 +450,27 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if order.RefundStatus == "processing" && order.RefundRefID != "" && s.shouldReconcileOrder("refund:"+order.ID, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		refundStatus, queryErr := s.config.Provider.QueryRefund(ctx, order.RefundRefID)
+		gateway := s.providerFor(order.Provider)
+		var refundStatus RefundStatusResult
+		var queryErr error
+		if querier, ok := gateway.(OrderRefundQuerier); ok {
+			refundStatus, queryErr = querier.QueryRefundForOrder(ctx, order)
+		} else if gateway != nil {
+			refundStatus, queryErr = gateway.QueryRefund(ctx, order.RefundRefID)
+		} else {
+			queryErr = errors.New("provider is no longer configured")
+		}
 		cancel()
 		if queryErr != nil {
-			log.Printf("SSLCOMMERZ refund reconciliation unavailable: order=%s: %v", order.ID, queryErr)
+			log.Printf("%s refund reconciliation unavailable: order=%s: %v", order.Provider, order.ID, queryErr)
 		} else if applyErr := s.store.ApplyRefundStatus(site, id, refundStatus); applyErr != nil {
-			log.Printf("SSLCOMMERZ refund reconciliation rejected: order=%s: %v", order.ID, applyErr)
+			log.Printf("%s refund reconciliation rejected: order=%s: %v", order.Provider, order.ID, applyErr)
 		} else {
 			order, _ = s.store.GetOrder(site, id)
 		}
 	}
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
-		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
+		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
@@ -407,14 +490,16 @@ button{margin-top:20px;width:100%;padding:13px;background:#1458a6;color:white;bo
 small{color:#596574;line-height:1.5}.amount{font-size:1.8rem;font-weight:700}
 </style></head><body><main><h1>Secure Wi-Fi voucher payment</h1>
 <p>Order <strong>{{.OrderID}}</strong></p><p class="amount">৳{{.Amount}}</p>
-{{if .CanPay}}<p>Enter your contact and billing details. Payment is completed on the provider's hosted page.</p>
+{{if .CanPay}}<p>Payment details are entered on the selected provider's hosted checkout.</p>
 <form method="post" action="/checkout/{{.Token}}/start">
+{{if eq .Provider "sslcommerz"}}
 <label for="name">Full name</label><input id="name" name="name" maxlength="50" autocomplete="name" required>
 <label for="email">Email</label><input id="email" name="email" type="email" maxlength="50" autocomplete="email" required>
 <label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
 <label for="address">Billing address</label><input id="address" name="address" maxlength="50" autocomplete="street-address" required>
 <label for="city">City</label><input id="city" name="city" maxlength="50" autocomplete="address-level2" required>
 <label for="postcode">Postcode</label><input id="postcode" name="postcode" maxlength="30" autocomplete="postal-code" required>
+{{else}}<p>Continue to bKash. Enter your wallet details only on the official bKash hosted page.</p>{{end}}
 <button type="submit">Continue to secure payment</button></form>
 {{else}}<p>Payment status: <strong>{{.Status}}</strong></p><p>Return to the Wi-Fi sign-in page to check the payment and receive your voucher after confirmation.</p>{{end}}
 <p><small>OpenLink does not collect card numbers, security codes, wallet PINs or one-time passwords. Payment is processed by the payment provider.</small></p>
@@ -432,13 +517,14 @@ func (s *Server) checkoutPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := struct {
-		OrderID string
-		Amount  string
-		Token   string
-		Status  string
-		CanPay  bool
+		OrderID  string
+		Provider string
+		Amount   string
+		Token    string
+		Status   string
+		CanPay   bool
 	}{
-		OrderID: order.ID, Amount: amountString(order.AmountMinor), Token: token,
+		OrderID: order.ID, Provider: order.Provider, Amount: amountString(order.AmountMinor), Token: token,
 		Status: order.Status, CanPay: order.Status == "pending",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -490,14 +576,16 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		Name: strings.TrimSpace(r.FormValue("name")), Email: strings.TrimSpace(r.FormValue("email")), Phone: strings.TrimSpace(r.FormValue("phone")),
 		Address: strings.TrimSpace(r.FormValue("address")), City: strings.TrimSpace(r.FormValue("city")), Postcode: strings.TrimSpace(r.FormValue("postcode")),
 	}
-	if err := validateCustomer(customer); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
 	order, err := s.store.GetByToken(token)
 	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	if order.Provider == "sslcommerz" {
+		if err := validateCustomer(customer); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if order.Status == "awaiting_payment" && order.GatewayURL != "" {
 		http.Redirect(w, r, order.GatewayURL, http.StatusSeeOther)
@@ -513,10 +601,16 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := withProviderURLs(r.Context(), s.config.PublicURL)
-	session, err := s.config.Provider.CreateSession(ctx, order, customer, token)
+	gateway := s.providerFor(order.Provider)
+	if gateway == nil {
+		_ = s.store.MarkInitiationUnknown(order.ID)
+		http.Error(w, "configured payment provider is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	session, err := gateway.CreateSession(ctx, order, customer, token)
 	if err != nil {
 		_ = s.store.MarkInitiationUnknown(order.ID)
-		log.Printf("SSLCOMMERZ session initiation failed: order=%s: %v", order.ID, err)
+		log.Printf("%s session initiation failed: order=%s: %v", order.Provider, order.ID, err)
 		http.Error(w, "payment session could not be confirmed; do not retry payment until the order is reconciled", http.StatusServiceUnavailable)
 		return
 	}
@@ -545,8 +639,24 @@ func (s *Server) returnPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Provider redirects are navigation only; only the provider validation API
-	// can move an order to a paid state.
+	// Provider redirects are navigation only. Some APIs require an explicit
+	// server-side execute/query step before the broker accepts a completed order.
+	if order.Status == "awaiting_payment" {
+		if verifier, ok := s.providerFor(order.Provider).(ReturnPaymentVerifier); ok {
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			validation, found, verifyErr := verifier.VerifyReturn(ctx, order)
+			cancel()
+			if verifyErr != nil {
+				log.Printf("%s return verification unavailable: order=%s: %v", order.Provider, order.ID, verifyErr)
+			} else if found {
+				if applyErr := s.store.ApplyValidation(validation); applyErr != nil {
+					log.Printf("%s return verification rejected: order=%s: %v", order.Provider, order.ID, applyErr)
+				} else {
+					order, _ = s.store.GetOrder(order.SiteID, order.ID)
+				}
+			}
+		}
+	}
 	if target := s.config.SiteReturnURLs[order.SiteID]; target != "" {
 		returnURL, parseErr := url.Parse(target)
 		if parseErr == nil {
@@ -578,7 +688,12 @@ func (s *Server) ipn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing validation or transaction reference", http.StatusBadRequest)
 		return
 	}
-	validation, err := s.config.Provider.ValidateTransaction(r.Context(), valID)
+	gateway := s.providerFor("sslcommerz")
+	if gateway == nil {
+		http.NotFound(w, r)
+		return
+	}
+	validation, err := gateway.ValidateTransaction(r.Context(), valID)
 	if err != nil {
 		log.Printf("SSLCOMMERZ validation unavailable: transaction=%s: %v", safeLogToken(tranID), err)
 		http.Error(w, "provider validation temporarily unavailable", http.StatusServiceUnavailable)
@@ -671,9 +786,24 @@ func loadConfig() (Config, error) {
 			return Config{}, fmt.Errorf("OPENLINK_SITE_RETURN_URLS must configure site %q", site)
 		}
 	}
-	provider, err := NewSSLCommerzFromEnv()
-	if err != nil {
-		return Config{}, err
+	providers := make(map[string]PaymentGateway)
+	sslMode := strings.TrimSpace(os.Getenv("SSLCOMMERZ_MODE"))
+	if sslMode != "" && !strings.EqualFold(sslMode, "disabled") {
+		provider, providerErr := NewSSLCommerzFromEnv()
+		if providerErr != nil {
+			return Config{}, providerErr
+		}
+		providers["sslcommerz"] = provider
+	}
+	bkash, bkashErr := NewBKashFromEnv()
+	if bkashErr != nil {
+		return Config{}, bkashErr
+	}
+	if bkash != nil {
+		providers["bkash"] = bkash
+	}
+	if len(providers) == 0 {
+		return Config{}, errors.New("no payment gateways configured")
 	}
 	cfg := Config{
 		ListenAddr: os.Getenv("PAYMENT_BROKER_LISTEN_ADDR"),
@@ -682,7 +812,7 @@ func loadConfig() (Config, error) {
 		TLSCertFile: os.Getenv("PAYMENT_BROKER_TLS_CERT"),
 		TLSKeyFile: os.Getenv("PAYMENT_BROKER_TLS_KEY"),
 		SiteKeys: keys, SiteReturnURLs: returnURLs,
-		Provider: provider,
+		Providers: providers,
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = "127.0.0.1:8443"

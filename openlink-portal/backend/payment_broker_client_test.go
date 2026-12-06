@@ -66,13 +66,13 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if request.OrderID != order.ID || request.AmountMinor != order.AmountMinor || request.Currency != order.Currency || request.VoucherSpec.DurationMinutes != 60 {
+			if request.OrderID != order.ID || request.Provider != order.Provider || request.AmountMinor != order.AmountMinor || request.Currency != order.Currency || request.VoucherSpec.DurationMinutes != 60 {
 				t.Errorf("unexpected local order payload: %#v", request)
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(brokerOrderResponse{
-				OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor, Currency: "BDT",
+				OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor, Currency: "BDT",
 				Status: "pending", TransactionID: "OL0123456789ABCDEF0123456789",
 				CheckoutURL: serverURL + "/checkout/" + token,
 			})

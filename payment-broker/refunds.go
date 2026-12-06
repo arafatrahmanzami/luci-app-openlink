@@ -41,19 +41,25 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 		writeRefundOrderResponse(w, http.StatusAccepted, prepared)
 		return
 	}
+	gateway := s.providerFor(prepared.Provider)
+	if gateway == nil {
+		_ = s.store.MarkRefundUnknown(site, id)
+		http.Error(w, "the original payment provider is no longer configured; manual merchant review is required", http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-	result, err := s.config.Provider.StartRefund(ctx, prepared, prepared.RefundTransID, prepared.RefundAmountMinor, prepared.RefundRemarks)
+	result, err := gateway.StartRefund(ctx, prepared, prepared.RefundTransID, prepared.RefundAmountMinor, prepared.RefundRemarks)
 	cancel()
 	if err != nil {
 		if markErr := s.store.MarkRefundUnknown(site, id); markErr != nil {
-			log.Printf("SSLCOMMERZ refund initiation outcome unknown and state persist failed: order=%s: %v", id, markErr)
+			log.Printf("%s refund initiation outcome unknown and state persist failed: order=%s: %v", prepared.Provider, id, markErr)
 		}
-		log.Printf("SSLCOMMERZ refund initiation outcome unknown: order=%s: %v", id, err)
-		http.Error(w, "Refund initiation could not be confirmed. The same refund reference will be reused during reconciliation; do not create a second refund request.", http.StatusServiceUnavailable)
+		log.Printf("%s refund initiation outcome unknown: order=%s: %v", prepared.Provider, id, err)
+		http.Error(w, "Refund initiation could not be confirmed. Do not create another refund request until the provider result has been reconciled.", http.StatusServiceUnavailable)
 		return
 	}
 	if err := s.store.RecordRefundStart(site, id, result.Status, result.RefundRefID); err != nil {
-		log.Printf("SSLCOMMERZ refund response could not be persisted: order=%s: %v", id, err)
+		log.Printf("%s refund response could not be persisted: order=%s: %v", prepared.Provider, id, err)
 		http.Error(w, "The provider response was received but refund state persistence needs reconciliation.", http.StatusServiceUnavailable)
 		return
 	}
@@ -71,7 +77,7 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 
 func writeRefundOrderResponse(w http.ResponseWriter, status int, order Order) {
 	writeJSON(w, status, SiteOrderResponse{
-		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
+		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID,
 		EventID: order.EventID, RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,

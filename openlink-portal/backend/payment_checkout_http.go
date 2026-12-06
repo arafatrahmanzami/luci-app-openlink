@@ -358,7 +358,7 @@ func paymentReturnHandler(w http.ResponseWriter, r *http.Request) {
 			view.RiskReview = true
 		case "refunded":
 			view.Title = "Payment refunded"
-			view.Message = "SSLCOMMERZ confirmed the refund. OpenLink is revoking the linked voucher and active access."
+			view.Message = "The payment provider confirmed the refund. OpenLink is revoking the linked voucher and active access."
 		case "reversed":
 			view.Title = "Payment reversed"
 			view.Message = "The provider reversed this transaction. OpenLink is reconciling the linked voucher access."

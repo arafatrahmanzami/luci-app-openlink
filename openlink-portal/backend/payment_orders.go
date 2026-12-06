@@ -317,7 +317,7 @@ func updatePaymentOrderRefundStatus(orderID, status string, amountMinor int64) (
 		return PaymentOrder{}, errors.New("payment order not found")
 	}
 	order := orders[index]
-	if order.Provider != "sslcommerz" || amountMinor != order.AmountMinor {
+	if (order.Provider != "sslcommerz" && order.Provider != "bkash") || amountMinor != order.AmountMinor {
 		return PaymentOrder{}, errors.New("refund provider or amount does not match payment order")
 	}
 	if order.Status != "verified" && order.Status != "refunded" {

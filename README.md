@@ -41,21 +41,24 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release-candidate branch remains draft and unmerged. Source validation has previously passed for the payment implementation and MIPSLE smoke build; the latest broker-only recovery change also passed broker CI. A fresh source validation and SDK package build are required after the optional-payment update.
+The release-candidate branch remains draft and unmerged. Source validation for the previous optional-payment baseline passed; the current multi-provider and direct-bKash changes are awaiting fresh CI and package build.
 
 | Component | Current candidate package revision |
 |---|---:|
-| Go backend and portal assets — openlink-portal | 1.0-r44 |
-| LuCI application — luci-app-openlink | 1.0-r51 |
-| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r28 |
+| Go backend and portal assets — openlink-portal | 1.0-r45 |
+| LuCI application — luci-app-openlink | 1.0-r52 |
+| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r29 |
 
-**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. An owner without merchant/gateway access can leave all plans disabled; voucher login, free-trial and the other captive-portal functions do not require a payment provider.
+**Payments are optional and disabled by default.** The customer-facing purchase link is hidden until a valid private HTTPS broker configuration and at least one enabled payment plan exist. Each payment plan selects its provider. Owners without merchant API accounts can leave all plans disabled; voucher login, Free Trial, Provider Pass and other portal functions continue to work without a payment gateway.
 
-**Implemented payment code:** SSLCOMMERZ hosted checkout through a separate HTTPS broker, server-verified payment status, one-time voucher fulfilment and full-refund handling. No real SSLCOMMERZ sandbox transaction has yet been completed; the broker is not deployed and no live payment has been accepted. Direct bKash, Nagad and Rocket adapters are not implemented separately. SSLCOMMERZ channel availability depends on the merchant account.
+**Provider adapters in the current candidate source:** SSLCOMMERZ hosted checkout and a separate direct bKash Tokenized Checkout adapter. The broker now routes each order, status query and refund using the provider recorded on the order. Direct bKash uses the hosted checkout page and server-side execute/query verification; it is not treated as an SSLCOMMERZ channel.
 
-**Release safety:** PR #1 remains draft/open/unmerged and main is untouched. Current package revisions have not yet been freshly built and audited. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, solver simulation and router acceptance remain outstanding. Do not install a CI artifact or treat matching target/architecture as device certification.
+**Not yet verified:** no real bKash or SSLCOMMERZ merchant sandbox end-to-end transaction has been completed, the broker has not been deployed, and no merchant credentials are configured. Mocked API tests do not prove settlement acceptance. Direct Nagad and Rocket adapters remain blocked on their current authorized merchant API specifications and sandbox contracts; they are not selectable yet. Payment channel availability through SSLCOMMERZ remains dependent on the actual merchant account.
 
-The last supplied MIR3 inventory is historical and must be refreshed before any package decision. Existing backups and rollback archives remain preserved. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), the [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md), and the current release/acceptance notes.
+**Current candidate package revisions:** r45/r52/r29 have not yet been built and independently audited as X-WRT APKs. The release-candidate PR remains draft/open/unmerged and main is untouched. APK signing/trust, a fresh read-only MIR3 inventory, exact firmware/package ABI checks, dependency solver simulation and router acceptance remain outstanding. Do not install an experimental CI artifact or treat matching target/architecture as device certification.
+
+Existing router backups and rollback archives remain preserved. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), the [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md), and the current release/acceptance notes.
+
 ## Features
 
 ### 1. OpenNDS captive portal and authentication

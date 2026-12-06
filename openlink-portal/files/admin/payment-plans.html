@@ -31,7 +31,7 @@
 <main>
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
-  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. This first adapter uses SSLCOMMERZ; other direct gateway/MFS APIs are not included yet. Do not enter merchant credentials here.</div>
+  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. SSLCOMMERZ and direct bKash are separate optional broker adapters; each needs its own approved merchant account and credentials on the broker host. Nagad and Rocket are not selectable until their merchant API contracts have been implemented and tested. Do not enter merchant credentials here.</div>
   <section class="plan" aria-labelledby="broker-title">
     <h2 id="broker-title">Hosted payment broker connection</h2>
     <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>
@@ -63,6 +63,7 @@
     <div class="grid">
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
+      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ</option><option value="bkash">Direct bKash (merchant API)</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
@@ -112,7 +113,7 @@
     plans.forEach((plan,index) => {
       const card = el('article'); card.className = 'plan';
       const title = el('h3', plan.name + ' — ৳' + paisaToMoney(plan.amount_minor)); card.appendChild(title);
-      const details = el('p', plan.id + ' · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
+      const details = el('p', plan.id + ' · ' + (plan.provider || 'sslcommerz') + ' · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
       card.appendChild(details);
       const actions = el('div'); actions.className = 'actions';
       const toggle = el('button', plan.enabled ? 'Disable plan' : 'Enable plan'); toggle.type='button'; toggle.className='secondary';
@@ -138,7 +139,9 @@
       const maxDevices=Number(document.getElementById('plan-devices').value);
       if (!reusable && maxDevices!==1) throw new Error('Single-use voucher plans must have a device limit of 1.');
       const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
-      const plan={id,name,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled:document.getElementById('plan-enabled').checked,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
+      const provider=document.getElementById('plan-provider').value;
+      if (!['sslcommerz','bkash'].includes(provider)) throw new Error('Unsupported payment provider.');
+      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled:document.getElementById('plan-enabled').checked,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
       await save([...plans,plan]);
       event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
@@ -151,7 +154,7 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
-      if (order.provider==='sslcommerz' && ['verified','refunded','reversed'].includes(order.status)) {
+      if (['sslcommerz','bkash'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
         const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
         check.addEventListener('click',async()=>{
           check.disabled=true;
@@ -163,9 +166,9 @@
         });
         card.appendChild(check);
       }
-      if (order.provider==='sslcommerz' && order.status==='verified' && !['processing','cancelled','refunded'].includes(order.refund_status||'')) {
+      if (['sslcommerz','bkash'].includes(order.provider) && order.status==='verified' && !['processing','cancelled','refunded'].includes(order.refund_status||'') && !(order.provider==='bkash' && order.refund_status==='unknown')) {
         const reason=el('input'); reason.type='text'; reason.maxLength=255; reason.placeholder='Full refund reason (required)'; reason.setAttribute('aria-label','Full refund reason for order '+order.id);
-        const refund=el('button',['initiating','unknown','failed'].includes(order.refund_status||'')?'Retry full refund':'Request full refund'); refund.type='button'; refund.className='danger';
+        const refund=el('button',(['initiating','failed'].includes(order.refund_status||'') || (order.provider==='sslcommerz' && order.refund_status==='unknown'))?'Retry full refund':'Request full refund'); refund.type='button'; refund.className='danger';
         refund.addEventListener('click',async()=>{
           const remarks=reason.value.trim();
           if (!remarks) { setOrdersStatus('Enter a reason before requesting the refund.',true); reason.focus(); return; }

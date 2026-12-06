@@ -41,6 +41,13 @@ func (f *fakeProvider) ValidateTransaction(context.Context, string) (ProviderVal
 func (f *fakeProvider) QueryTransaction(context.Context, string) (ProviderValidation, bool, error) {
 	return f.queryValidation, f.queryFound, f.queryErr
 }
+func (f *fakeProvider) QueryOrder(_ context.Context, order Order) (ProviderValidation, bool, error) {
+	validation := f.queryValidation
+	if validation.Provider == "" {
+		validation.Provider = order.Provider
+	}
+	return validation, f.queryFound, f.queryErr
+}
 
 func (f *fakeProvider) StartRefund(context.Context, Order, string, int64, string) (RefundStartResult, error) {
 	f.refundStartCalls++
@@ -651,4 +658,120 @@ func TestConcurrentRefundInitiationDoesNotStartTwice(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if shouldStart { t.Fatal("second concurrent request was allowed to initiate another provider refund") }
 	if second.RefundTransID != first.RefundTransID { t.Fatal("concurrent refund request changed the stored refund transaction ID") }
+}
+
+
+func TestProviderValidationIsBoundToProviderAndAmount(t *testing.T) {
+	srv, store, key, _ := testServer(t)
+	bkash := &fakeProvider{}
+	srv.config.Providers["bkash"] = bkash
+	req := validCreateRequest()
+	req.Provider = "bkash"
+	body, _ := json.Marshal(req)
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", req.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingPayment(order.ID, "payment-amount-test", "https://sandbox.bka.sh/checkout"); err != nil {
+		t.Fatal(err)
+	}
+	wrongProvider := ProviderValidation{
+		Provider: "sslcommerz", ValID: "payment-amount-test", TranID: order.TransactionID,
+		AmountMinor: order.AmountMinor, Currency: "BDT", Status: "VALID",
+	}
+	if err := store.ApplyValidation(wrongProvider); err == nil {
+		t.Fatal("a different provider's transaction was accepted for the bKash order")
+	}
+	wrongAmount := ProviderValidation{
+		Provider: "bkash", ValID: "payment-amount-test", TranID: order.TransactionID,
+		AmountMinor: order.AmountMinor + 1, Currency: "BDT", Status: "VALID",
+	}
+	if err := store.ApplyValidation(wrongAmount); err == nil {
+		t.Fatal("a mismatched bKash amount was accepted")
+	}
+	unchanged, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Status != "awaiting_payment" {
+		t.Fatalf("rejected validation changed status to %q", unchanged.Status)
+	}
+}
+
+func TestProviderRegistryRoutesBKashOrderAndRejectsUnavailableProvider(t *testing.T) {
+	srv, store, key, _ := testServer(t)
+	bkash := &fakeProvider{session: ProviderSession{
+		SessionKey: "bkash-payment-123", GatewayURL: "https://sandbox.bka.sh/checkout/payment-123",
+	}}
+	srv.config.Providers["bkash"] = bkash
+
+	req := validCreateRequest()
+	req.Provider = "bkash"
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("bKash order create status=%d body=%s", create.Code, create.Body.String())
+	}
+	var response SiteOrderResponse
+	if err := json.Unmarshal(create.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Provider != "bkash" || response.Status != "pending" {
+		t.Fatalf("bKash provider was not retained in the order: %#v", response)
+	}
+
+	order, err := store.GetOrder("site-a", response.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Provider != "bkash" {
+		t.Fatalf("stored provider=%q want bkash", order.Provider)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingPayment(order.ID, "bkash-payment-123", bkash.session.GatewayURL); err != nil {
+		t.Fatal(err)
+	}
+	bkash.queryFound = true
+	bkash.queryValidation = ProviderValidation{
+		Provider: "bkash", ValID: "bkash-payment-123", TranID: order.TransactionID,
+		BankTransactionID: "BKASH-TRX-123", AmountMinor: order.AmountMinor,
+		Currency: "BDT", Status: "VALID", RiskLevel: "0",
+	}
+	statusPath := "/v1/sites/site-a/orders/" + order.ID
+	status := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(status, signedRequest(t, key, http.MethodGet, statusPath, nil))
+	if status.Code != http.StatusOK {
+		t.Fatalf("bKash status reconciliation returned %d: %s", status.Code, status.Body.String())
+	}
+	stored, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Provider != "bkash" || stored.Status != "verified" || stored.BankTransactionID != "BKASH-TRX-123" {
+		t.Fatalf("bKash provider reconciliation was not isolated to its order: %#v", stored)
+	}
+
+	unsupported := req
+	unsupported.Provider = "nagad"
+	unsupported.OrderID = strings.Repeat("b", 32)
+	badBody, _ := json.Marshal(unsupported)
+	bad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(bad, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", badBody))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("unimplemented Nagad provider status=%d want 400", bad.Code)
+	}
 }

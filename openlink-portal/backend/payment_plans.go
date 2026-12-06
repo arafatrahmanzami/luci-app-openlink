@@ -18,6 +18,7 @@ var paymentPlansMu sync.RWMutex
 
 type paymentPlan struct {
 	ID          string             `json:"id"`
+	Provider    string             `json:"provider"`
 	Name        string             `json:"name"`
 	AmountMinor int64              `json:"amount_minor"`
 	Enabled     bool               `json:"enabled"`
@@ -42,6 +43,13 @@ func validatePaymentPlans(plans []paymentPlan) ([]paymentPlan, error) {
 	result := make([]paymentPlan, 0, len(plans))
 	for i, plan := range plans {
 		plan.ID = strings.TrimSpace(plan.ID)
+		plan.Provider = strings.TrimSpace(plan.Provider)
+		if plan.Provider == "" {
+			plan.Provider = "sslcommerz" // migrate plans created before per-plan provider selection.
+		}
+		if plan.Provider != "sslcommerz" && plan.Provider != "bkash" {
+			return nil, fmt.Errorf("payment plan %q uses an unsupported provider", plan.ID)
+		}
 		plan.Name = strings.TrimSpace(plan.Name)
 		if !validPaymentToken(plan.ID, 1, 64) || plan.Name == "" || len([]rune(plan.Name)) > 64 ||
 			plan.AmountMinor < 1000 || plan.AmountMinor > maxPaymentAmountMinor {

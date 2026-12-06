@@ -1,24 +1,25 @@
 # OpenLink payment integration roadmap
 
-**Status:** Optional SSLCOMMERZ hosted-checkout integration is implemented in release-candidate source, but it has not yet passed a real provider sandbox transaction or production acceptance.  
+**Status:** SSLCOMMERZ hosted checkout and a first direct bKash Tokenized Checkout adapter are implemented in candidate source; neither has passed real merchant sandbox acceptance. Direct Nagad and Rocket adapters are required roadmap items but remain blocked on their exact authorized merchant API contracts.  
 **Currency:** BDT (integer paisa).  
-**Default state:** Disabled and hidden. The customer purchase link is shown only when the owner has saved a valid private HTTPS broker configuration and at least one enabled paid plan. Owners without a merchant/gateway account can leave it disabled; voucher login, free-trial and other captive-portal functions continue to work normally.
+**Default state:** Disabled and hidden. Each provider is independently optional. Owners without merchant API access can leave online checkout disabled; voucher login, free-trial, Provider Pass and other captive-portal functions continue to work normally.
 
 ## 1. Current implementation boundary
 
-The candidate contains the provider-neutral order foundation and a first provider integration:
+The candidate contains the provider-neutral order foundation, a provider registry, and two provider adapters:
 
 - Durable local payment orders, atomic private persistence, idempotency and immutable voucher-term snapshots.
 - A separate HTTPS payment broker with site-specific HMAC authentication, timestamp/nonce replay protection and persistent order state.
 - SSLCOMMERZ hosted-session creation, public IPN handling, server-side transaction validation and on-demand status reconciliation.
+- Direct bKash Tokenized Checkout with broker-held token grant/refresh, non-agreement hosted checkout, server-side execute/query verification and full-refund status lookup.
+- Provider ID is stored on every order; status queries, transaction references and refunds are dispatched to the same provider that created the order.
 - Router-side outbound broker requests, customer checkout/return/status pages and one-time voucher issuance only after provider-authoritative verification.
-- Full-refund initiation and status handling; voucher access is revoked only after the provider confirms the refund.
-- Admin plan catalogue, broker connection, order review, reconciliation and refund controls.
-- Fail-closed optionality: no valid broker configuration or no enabled plan keeps the customer payment link hidden and the checkout page unavailable. Disabling all plans stops new purchases without disabling other OpenLink features.
+- Admin plan catalogue with per-plan provider selection, order review, reconciliation and refund controls.
+- Fail-closed optionality: no valid broker connection or no enabled plan hides the customer payment link and makes the checkout page unavailable. Each provider remains unavailable unless its own broker adapter is configured.
 
-**Not yet accepted:** there has been no actual SSLCOMMERZ sandbox end-to-end transaction; the broker is not deployed on a public HTTPS host; no merchant credentials are configured; and the current r44/r51/r28 package set still needs a fresh SDK build and independent audit. Automated tests and a mocked provider API are not proof of a real transaction.
+**Not yet accepted:** no real SSLCOMMERZ or bKash sandbox end-to-end transaction has been completed; the broker is not deployed; no merchant credentials are configured; and the current r45/r52/r29 package set still needs a fresh SDK build and independent audit. Automated tests and mocked provider APIs are not proof of a real transaction.
 
-Only SSLCOMMERZ is currently implemented as a provider adapter. Direct bKash, Nagad and Rocket APIs are not separate adapters. bKash/other payment methods can only be offered through SSLCOMMERZ where the specific merchant account has the channels enabled. Owners without eligible merchant access can leave payments disabled and continue using manual payment instructions or voucher sales.
+Only SSLCOMMERZ and bKash are currently implemented as provider adapters. Nagad and Rocket are not implemented as selectable adapters. Nagad's public merchant information does not expose the full API contract; its current integration pack must be obtained through authorized merchant onboarding. DBBL's public Rocket merchant-payment page describes a merchant-initiated SMS/IVR process, not an automated e-commerce API specification. Do not invent endpoints, signatures or settlement semantics. Once the exact merchant API contracts and sandbox access are supplied by the provider to the authorized business representative, those adapters can be added independently without requiring owners to enable them.
 ## 2. Required architecture: hosted payment broker
 
 Do not turn the MIR3 router into a public payment server. Do not expose the captive portal HTTP listener on port 7891 to the public internet. The public provider callback and merchant credentials belong on a separately hosted, TLS-protected payment broker.
@@ -70,15 +71,18 @@ The initial adapter must:
 
 Google Pay is a separate enablement step within SSLCOMMERZ. Its hosted-checkout documentation says the merchant must ask SSLCOMMERZ operations to enable it; the method must remain hidden until that approval and end-to-end sandbox/merchant testing are complete.
 
-### Phase B — direct bKash Checkout
+### Phase B — direct bKash Tokenized Checkout
 
-Add a separate direct bKash adapter only if the operator needs direct bKash checkout beyond the bKash channel offered by the chosen aggregator, or needs bKash-specific features unavailable through that aggregator.
+A first direct bKash adapter is now present in candidate source, separate from SSLCOMMERZ. It is optional and is enabled only when the broker receives an approved merchant's bKash sandbox/live credentials. The current adapter uses the Tokenized Checkout non-agreement mode (0011), broker-held token grant/refresh, hosted checkout redirect, server-side execute, payment-status query and full-refund status lookup.
 
-Use the current official bKash developer documentation and the product/API version provisioned for the merchant account. Keep tokens and application credentials on the broker. Use create/execute/query operations, reconcile uncertain outcomes with the provider's query API, and verify every order amount and currency. Agreement/tokenized checkout is optional and must not be enabled without explicit business need and customer consent.
+The broker binds each bKash payment to the stored OpenLink order, merchant invoice, amount, BDT currency, bKash payment ID and returned transaction ID. The browser return is not treated as payment proof. A provider query must confirm the exact stored order before voucher issuance. An ambiguous refund outcome is held for manual review instead of automatically issuing another refund request.
+
+The implementation has mocked API tests but has **not** passed a real merchant sandbox transaction. The exact tokenized product version, onboarding parameters, sandbox credentials and any merchant-specific requirements must be confirmed for each authorized merchant before activation. Agreement/tokenized recurring checkout remains out of scope and is not enabled.
 
 Official references:
 - https://developer.bka.sh/docs/checkout-url-process-overview
-- https://merchantdemo.sandbox.bka.sh/
+- https://developer.bka.sh/reference
+- https://github.com/bKash-developer/bKash-for-woocommerce
 
 ### Phase C — Nagad
 

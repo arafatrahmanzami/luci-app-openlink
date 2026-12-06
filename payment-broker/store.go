@@ -65,6 +65,13 @@ func OpenStore(path string) (*Store, error) {
 		if s.state.Tokens == nil {
 			s.state.Tokens = make(map[string]string)
 		}
+		// Existing pre-provider-selection orders all belonged to the original
+		// SSLCOMMERZ-only broker. Preserve them during schema evolution.
+		for i := range s.state.Orders {
+			if s.state.Orders[i].Provider == "" {
+				s.state.Orders[i].Provider = "sslcommerz"
+			}
+		}
 		if len(s.state.Orders) > 20000 {
 			_ = s.Close()
 			return nil, errors.New("payment broker store exceeds the configured order limit")
@@ -96,7 +103,7 @@ func (s *Store) validateState() error {
 	transactions := make(map[string]struct{}, len(s.state.Orders))
 	for _, order := range s.state.Orders {
 		if len(order.ID) != 32 || order.SiteID == "" || !isToken(order.SiteID) ||
-			!isToken(order.Plan) || len(order.Plan) > 64 ||
+			!validGatewayProvider(order.Provider) || !isToken(order.Plan) || len(order.Plan) > 64 ||
 			order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
 			!isToken(order.TransactionID) || len(order.TransactionID) > 30 ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
@@ -155,11 +162,12 @@ func (s *Store) validateState() error {
 		if _, ok := seen[order.ID]; ok {
 			return errors.New("payment broker store contains duplicate order IDs")
 		}
-		if _, ok := transactions[order.TransactionID]; ok {
-			return errors.New("payment broker store contains duplicate transaction IDs")
+		transactionKey := order.Provider + ":" + order.TransactionID
+		if _, ok := transactions[transactionKey]; ok {
+			return errors.New("payment broker store contains duplicate provider transaction IDs")
 		}
 		seen[order.ID] = struct{}{}
-		transactions[order.TransactionID] = struct{}{}
+		transactions[transactionKey] = struct{}{}
 		if _, ok := s.state.Tokens[order.ID]; !ok {
 			return errors.New("payment broker store is missing an order checkout token")
 		}
@@ -224,7 +232,11 @@ func newTransactionID() (string, error) {
 }
 
 func sameOrderRequest(order Order, site string, req CreateOrderRequest) bool {
-	return order.SiteID == site && order.Plan == req.Plan &&
+	provider := req.Provider
+	if provider == "" {
+		provider = "sslcommerz"
+	}
+	return order.SiteID == site && order.Provider == provider && order.Plan == req.Plan &&
 		order.AmountMinor == req.AmountMinor && order.Currency == req.Currency &&
 		order.VoucherSpec == req.VoucherSpec
 }
@@ -251,8 +263,12 @@ func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string,
 		return Order{}, "", err
 	}
 	now := time.Now().UTC()
+	provider := req.Provider
+	if provider == "" {
+		provider = "sslcommerz"
+	}
 	order := Order{
-		ID: req.OrderID, SiteID: site, Plan: req.Plan, AmountMinor: req.AmountMinor,
+		ID: req.OrderID, SiteID: site, Provider: provider, Plan: req.Plan, AmountMinor: req.AmountMinor,
 		Currency: req.Currency, VoucherSpec: req.VoucherSpec, TransactionID: transactionID,
 		Status: "pending", CreatedAt: now, UpdatedAt: now,
 	}
@@ -360,7 +376,10 @@ func (s *Store) MarkInitiationUnknown(id string) error {
 }
 
 func (s *Store) ApplyValidation(v ProviderValidation) error {
-	if v.TranID == "" || v.AmountMinor < minAmountMinor || v.AmountMinor > maxAmountMinor || v.Currency != "BDT" {
+	if v.Provider == "" {
+		v.Provider = "sslcommerz"
+	}
+	if !validGatewayProvider(v.Provider) || v.TranID == "" || v.AmountMinor < minAmountMinor || v.AmountMinor > maxAmountMinor || v.Currency != "BDT" {
 		return errors.New("invalid provider validation result")
 	}
 	if (v.Status == "VALID" || v.Status == "VALIDATED") && v.ValID == "" {
@@ -369,7 +388,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 	if v.BankTransactionID != "" && (len(v.BankTransactionID) > 80 || !isToken(v.BankTransactionID)) {
 		return errors.New("invalid provider bank transaction ID")
 	}
-	return s.mutateByTransaction(v.TranID, func(order *Order) error {
+	return s.mutateByProviderTransaction(v.Provider, v.TranID, func(order *Order) error {
 		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
 			return errors.New("validated provider amount or currency does not match order")
 		}
@@ -422,10 +441,14 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 }
 
 func (s *Store) mutateByTransaction(tranID string, fn func(*Order) error) error {
+	return s.mutateByProviderTransaction("sslcommerz", tranID, fn)
+}
+
+func (s *Store) mutateByProviderTransaction(provider, tranID string, fn func(*Order) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.state.Orders {
-		if s.state.Orders[i].TransactionID != tranID {
+		if s.state.Orders[i].Provider != provider || s.state.Orders[i].TransactionID != tranID {
 			continue
 		}
 		old := s.state.Orders[i]
@@ -479,6 +502,9 @@ func (s *Store) PrepareFullRefund(site, id, remarks string) (Order, bool, error)
 		}
 		if order.RefundStatus == "cancelled" {
 			return Order{}, false, errors.New("provider refund status is cancelled; manual merchant review is required before another refund attempt")
+		}
+		if order.Provider == "bkash" && order.RefundStatus == "unknown" {
+			return Order{}, false, errors.New("bKash refund outcome is unknown; automatic retry is disabled until the merchant checks the provider refund record")
 		}
 		if order.RefundStatus == "processing" || order.RefundStatus == "initiating" || order.RefundStatus == "unknown" {
 			if order.RefundRemarks != remarks || order.RefundAmountMinor != order.AmountMinor {
@@ -539,10 +565,10 @@ func (s *Store) MarkRefundUnknown(site, id string) error {
 
 func (s *Store) RecordRefundStart(site, id, status, refundRefID string) error {
 	if status != "success" && status != "processing" && status != "failed" {
-		return errors.New("unsupported SSLCOMMERZ refund initiation status")
+		return errors.New("unsupported provider refund initiation status")
 	}
 	if (status == "success" || status == "processing") && (!isToken(refundRefID) || len(refundRefID) > 50) {
-		return errors.New("SSLCOMMERZ refund reference ID is invalid")
+		return errors.New("provider refund reference ID is invalid")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -574,7 +600,7 @@ func (s *Store) RecordRefundStart(site, id, status, refundRefID string) error {
 
 func (s *Store) ApplyRefundStatus(site, id string, result RefundStatusResult) error {
 	if result.Status != "refunded" && result.Status != "processing" && result.Status != "cancelled" {
-		return errors.New("unsupported SSLCOMMERZ refund status")
+		return errors.New("unsupported provider refund status")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -595,7 +621,7 @@ func (s *Store) ApplyRefundStatus(site, id string, result RefundStatusResult) er
 		}
 		if order.RefundStatus != "processing" || order.RefundRefID == "" || result.RefundRefID != order.RefundRefID ||
 			result.BankTransactionID != order.BankTransactionID || result.TransactionID != order.TransactionID {
-			return errors.New("SSLCOMMERZ refund status does not match the stored payment transaction")
+			return errors.New("provider refund status does not match the stored payment transaction")
 		}
 		old := *order
 		order.RefundStatus = result.Status

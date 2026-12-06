@@ -36,6 +36,7 @@ type paymentBrokerClient struct {
 
 type brokerOrderRequest struct {
 	OrderID     string             `json:"order_id"`
+	Provider    string             `json:"provider"`
 	Plan        string             `json:"plan"`
 	AmountMinor int64              `json:"amount_minor"`
 	Currency    string             `json:"currency"`
@@ -44,6 +45,7 @@ type brokerOrderRequest struct {
 
 type brokerOrderResponse struct {
 	OrderID           string    `json:"order_id"`
+	Provider          string    `json:"provider"`
 	Plan              string    `json:"plan"`
 	AmountMinor       int64     `json:"amount_minor"`
 	Currency          string    `json:"currency"`
@@ -156,11 +158,11 @@ func (c *paymentBrokerClient) signedRequest(ctx context.Context, method, path st
 }
 
 func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || order.Provider != "sslcommerz" || order.VoucherSpec == nil {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") || order.VoucherSpec == nil {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for hosted checkout")
 	}
 	body, err := json.Marshal(brokerOrderRequest{
-		OrderID: order.ID, Plan: order.Plan, AmountMinor: order.AmountMinor,
+		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, VoucherSpec: *order.VoucherSpec,
 	})
 	if err != nil {
@@ -171,7 +173,7 @@ func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrde
 	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
 		return brokerOrderResponse{}, err
 	}
-	if response.OrderID != order.ID || response.Plan != order.Plan ||
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan ||
 		response.AmountMinor != order.AmountMinor || response.Currency != "BDT" ||
 		!validPaymentToken(response.TransactionID, 1, 128) || !validBrokerCheckoutURL(c.baseURL, response.CheckoutURL) {
 		return brokerOrderResponse{}, errors.New("payment broker response does not match the local payment order")
@@ -180,7 +182,7 @@ func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrde
 }
 
 func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || order.Provider != "sslcommerz" {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for broker status lookup")
 	}
 	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID)
@@ -188,7 +190,7 @@ func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) 
 	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
 		return brokerOrderResponse{}, err
 	}
-	if response.OrderID != order.ID || response.Plan != order.Plan ||
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan ||
 		response.AmountMinor != order.AmountMinor || response.Currency != order.Currency ||
 		!validPaymentToken(response.TransactionID, 1, 128) {
 		return brokerOrderResponse{}, errors.New("payment broker status does not match the local order")
@@ -326,8 +328,8 @@ func adminPaymentBrokerConfigHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrder, remarks string) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || order.Provider != "sslcommerz" || order.Status != "verified" {
-		return brokerOrderResponse{}, errors.New("only a verified SSLCOMMERZ order can be refunded")
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") || order.Status != "verified" {
+		return brokerOrderResponse{}, errors.New("only a verified supported-provider order can be refunded")
 	}
 	body, err := json.Marshal(struct {
 		Remarks string `json:"remarks"`
@@ -340,7 +342,7 @@ func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrde
 	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
 		return brokerOrderResponse{}, err
 	}
-	if response.OrderID != order.ID || response.Plan != order.Plan || response.AmountMinor != order.AmountMinor ||
+	if response.OrderID != order.ID || response.Provider != order.Provider || response.Plan != order.Plan || response.AmountMinor != order.AmountMinor ||
 		response.Currency != order.Currency || !validPaymentToken(response.TransactionID, 1, 128) ||
 		(response.RefundStatus != "processing" && response.RefundStatus != "refunded" && response.RefundStatus != "failed" && response.RefundStatus != "cancelled") {
 		return brokerOrderResponse{}, errors.New("payment broker refund response does not match the local order")

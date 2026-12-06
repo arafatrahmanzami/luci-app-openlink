@@ -38,8 +38,8 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Payment order not found"}`, http.StatusNotFound)
 		return
 	}
-	if order.Provider != "sslcommerz" {
-		http.Error(w, `{"error":"This refund endpoint currently supports SSLCOMMERZ orders only"}`, http.StatusConflict)
+	if order.Provider != "sslcommerz" && order.Provider != "bkash" {
+		http.Error(w, `{"error":"This refund provider is not supported"}`, http.StatusConflict)
 		return
 	}
 	if order.Status == "refunded" {
@@ -61,18 +61,30 @@ func adminPaymentRefundHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Only a verified payment order can be refunded"}`, http.StatusConflict)
 		return
 	}
+	if order.Provider == "bkash" && order.RefundStatus == "unknown" {
+		http.Error(w, `{"error":"The bKash refund outcome is unknown. Check the merchant refund record before any further action."}`, http.StatusConflict)
+		return
+	}
 	client, err := loadPaymentBrokerClient()
 	if err != nil {
 		log.Printf("refund broker configuration: %v", err)
 		http.Error(w, `{"error":"Hosted payment broker is not configured"}`, http.StatusServiceUnavailable)
 		return
 	}
+	if _, err := updatePaymentOrderRefundStatus(order.ID, "initiating", order.AmountMinor); err != nil {
+		log.Printf("persist refund intent before broker request: order=%s: %v", order.ID, err)
+		http.Error(w, `{"error":"Could not safely persist the refund intent"}`, http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	brokerOrder, err := client.refundOrder(ctx, order, payload.Remarks)
 	cancel()
 	if err != nil {
+		if _, stateErr := updatePaymentOrderRefundStatus(order.ID, "unknown", order.AmountMinor); stateErr != nil {
+			log.Printf("persist unknown refund outcome: order=%s: %v", order.ID, stateErr)
+		}
 		log.Printf("initiate full refund: order=%s: %v", order.ID, err)
-		http.Error(w, `{"error":"The broker could not confirm the refund request. Recheck order status before retrying."}`, http.StatusServiceUnavailable)
+		http.Error(w, `{"error":"The broker could not confirm the refund request. Check provider status before attempting anything else."}`, http.StatusServiceUnavailable)
 		return
 	}
 	if brokerOrder.Status == "refunded" {
