@@ -3,7 +3,7 @@
 ## Direct payment integration checkpoint — 2026-12-06
 
 - The payment broker now has a provider registry and order-level provider identity. Provider status reconciliation and refunds are dispatched to the provider stored with each order; legacy orders without a provider are migrated as SSLCOMMERZ.
-- SSLCOMMERZ hosted checkout remains an adapter. A separate direct bKash Checkout v1.2.0-beta adapter is implemented for one-time hosted mode 0011: grant/refresh token, create, execute, payment/status and refund/status. This is not the separate Tokenized Checkout v2 product.
+- SSLCOMMERZ hosted checkout remains an adapter. A separate direct bKash v1.2.0-beta Tokenized Checkout without-agreement adapter is implemented with mode 0011: grant/refresh token, create, execute, payment/status and refund/status. This is not the separate Tokenized Checkout v2 product requiring an Agreement ID.
 - The bKash adapter holds merchant credentials on the broker, validates the stored payment ID, invoice, BDT amount, currency and transaction ID before verification, and keeps ambiguous refund outcomes on manual-review hold. It is not interchangeable with other bKash product/API versions.
 - Admin plans can select SSLCOMMERZ or direct bKash. Nagad and Rocket are not selectable until exact authorized merchant API contracts, cryptographic requirements, callback/status/refund semantics and sandbox access are available and reviewed.
 - Payment remains optional and hidden by default. The portal link appears only with a valid private broker configuration and at least one enabled plan. Owners without merchant API access can leave payment disabled without affecting voucher login or other portal functions.
