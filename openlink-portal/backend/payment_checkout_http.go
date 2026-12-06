@@ -116,6 +116,14 @@ func paymentPortalHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func createPaymentOrderForPlan(plan paymentPlan, idempotencyKey string, now time.Time) (PaymentOrder, error) {
+	provider := strings.TrimSpace(plan.Provider)
+	if provider == "" {
+		provider = "sslcommerz" // Preserve compatibility with plans saved before provider selection existed.
+	}
+	return createPaymentOrderWithVoucherSpec(provider, plan.ID, plan.AmountMinor, idempotencyKey, plan.VoucherSpec, now)
+}
+
 func paymentStartHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
@@ -166,7 +174,7 @@ func paymentStartHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Online payment is not configured on this network", http.StatusServiceUnavailable)
 		return
 	}
-	order, err := createPaymentOrderWithVoucherSpec("sslcommerz", selected.ID, selected.AmountMinor, idempotencyKey, selected.VoucherSpec, time.Now())
+	order, err := createPaymentOrderForPlan(*selected, idempotencyKey, time.Now())
 	if err != nil {
 		log.Printf("create local payment order: %v", err)
 		http.Error(w, "Could not create a payment order", http.StatusServiceUnavailable)
