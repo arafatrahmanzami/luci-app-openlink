@@ -12,7 +12,7 @@
 - Artifact `16034447403`, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. Independent download and internal checksum-manifest validation passed; package metadata and payloads were parsed with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
 - The backend is a statically linked, stripped ELF32 MIPSLE MIPS32 binary; soft-float and ELF bounds checks passed. Installed-size metadata is 12,257,712 bytes and the backend executable is 11,706,996 bytes.
 - Public CI package signing is disabled. This artifact is unsigned experimental output, not installable release material.
-- Source tests passed on the metadata-refresh head `ef128580...` in run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683); the last observed package job was still downloading the SDK. Check its final artifact before using the refreshed BUILD-INFO.
+- Source tests and all X-WRT package build/collection steps passed on metadata-refresh head `ef128580...` in run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Refreshed artifact `16037360516` was independently downloaded and checked; outer ZIP SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`, inner tar SHA-256 `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`. The corrected BUILD-INFO is present in the uploaded artifact.
 
 ## MIR3 inventory and compatibility
 
