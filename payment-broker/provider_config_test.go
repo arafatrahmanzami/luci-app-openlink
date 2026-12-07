@@ -74,6 +74,7 @@ func testProviderRecord(t *testing.T, provider, activeMode string) ProviderCrede
 		LiveCredentials: live,
 		SandboxTestAccepted: true,
 		SandboxCredentialDigest: sandboxID,
+		SandboxProofOrderID: "0123456789abcdef0123456789abcdef",
 		SandboxLastTestOK: true,
 		SandboxLastTestAt: now,
 		LiveLastTestOK: true,
@@ -228,6 +229,59 @@ func TestSandboxAcceptanceIsBoundOnlyToSandboxCredentials(t *testing.T) {
 	}
 	if providerStatus(testProviderFingerprintKey(), "sslcommerz", rotatedSandbox).SandboxTestAccepted {
 		t.Fatal("status must not report sandbox acceptance after sandbox credential rotation")
+	}
+}
+
+func TestSandboxAcceptanceRequiresAWellFormedVerifiedOrderReference(t *testing.T) {
+	record := testProviderRecord(t, "sslcommerz", "sandbox")
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", record); err != nil {
+		t.Fatalf("valid sandbox proof binding rejected: %v", err)
+	}
+	record.SandboxProofOrderID = ""
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", record); err == nil {
+		t.Fatal("sandbox acceptance without a verified order reference was accepted")
+	}
+	record = testProviderRecord(t, "sslcommerz", "sandbox")
+	record.SandboxProofOrderID = "not-an-order"
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", record); err == nil {
+		t.Fatal("malformed sandbox proof order reference was accepted")
+	}
+	record = testProviderRecord(t, "sslcommerz", "sandbox")
+	record.SandboxTestAccepted = false
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", record); err == nil {
+		t.Fatal("unaccepted sandbox record retained acceptance evidence")
+	}
+}
+
+func TestSandboxCredentialFingerprintUsesTheExactEffectiveCredentialSet(t *testing.T) {
+	store := &ProviderConfigStore{
+		fingerprintKey: deriveProviderFingerprintKey([]byte("0123456789abcdef0123456789abcdef")),
+		records: map[string]ProviderCredentialRecord{
+			"sslcommerz": testProviderRecord(t, "sslcommerz", "sandbox"),
+		},
+	}
+	base := store.records["sslcommerz"].SandboxCredentials
+	got, err := store.SandboxCredentialFingerprint("sslcommerz", ProviderConfigureRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := providerCredentialFingerprint(store.fingerprintKey[:], "sslcommerz", "sandbox", base)
+	if err != nil || got != want {
+		t.Fatalf("base sandbox fingerprint=%q want=%q err=%v", got, want, err)
+	}
+	changed, err := store.SandboxCredentialFingerprint("sslcommerz", ProviderConfigureRequest{
+		SSLCommerzPassword: "different-password",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed == got {
+		t.Fatal("changed sandbox password retained the old acceptance fingerprint")
+	}
+	if _, err := store.SandboxCredentialFingerprint("sslcommerz", ProviderConfigureRequest{
+		BKashAppSecret: "cross-provider-secret",
+	}); err == nil {
+		t.Fatal("cross-provider credential fields were accepted")
 	}
 }
 
