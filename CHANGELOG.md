@@ -1,3 +1,18 @@
+# Changelog
+
+## 2026-12-07 — per-client idle timeout and current MIR3 package candidate
+
+- OpenLink source adds per-voucher authenticated idle-timeout policy, defaulting to 0/inherit, through voucher persistence, admin API, single/batch LuCI management, payment-plan voucher snapshots, audit snapshots, and regression tests.
+- The authorization path passes the optional ninth `ndsctl auth` argument supported by openNDS 12.0.0beta. Upstream openNDS issue #778 was closed as implemented in commit `b70fdc9`. The live MIR3 remains on openNDS 11.2.0-r1, which does not enforce the new argument; no OpenNDS upgrade is included.
+- Corrected package dependency floors: backend `openlink-portal 1.0-r49`, LuCI `luci-app-openlink 1.0-r55` requiring backend r49, and meta-package `luci-app-openlink-captive-portal 1.0-r34` requiring LuCI r55/backend r49.
+- X-WRT 26.10 `ramips/mt7620` package run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) built all three APKs; package metadata, dependency floors, APK 3.0.5-r4 and 3.0.2-r5 extraction, payload manifests, MIPSLE ELF and bounds checks passed. Artifact is unsigned experimental output.
+- Build-report refresh on head `ef128580...` updates the supplied MIR3 inventory date and records signing/solver/resource gates. Its X-WRT package refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed source validation; package completion must be checked from the run before considering its refreshed artifact final.
+- Added a current December 7 implementation status, refreshed README/release checklist/compatibility/recovery/known-issue documentation, and aligned daily/monthly quota architecture with openNDS issue #779 maintainer guidance. Native recurring quota accounting is not planned upstream; OpenLink ledger + OpenNDS per-session quotas is the recommended design. It is not implemented.
+- SSLCOMMERZ and direct bKash adapters exist in candidate source with mocked tests; no genuine merchant sandbox transaction or broker deployment is accepted. Direct Nagad/Rocket adapters remain blocked on official merchant contracts.
+- No router configuration, package, firewall, network, service, reboot or sysupgrade operation was performed. Keep PR #1 draft/open/unmerged and `main` unchanged. Preserve backups and rollback archives.
+
+## Historical changelog entries
+
 ## 2026-12-04 — business-class foundations (experimental; acceptance pending)
 
 - Backend package revision r30 adds an optional, disabled-by-default separate HTTPS management listener; HTTP captive portal and OpenNDS FAS remain on port 7891, and plaintext /admin/ is blocked when HTTPS management is enabled.
@@ -8,7 +23,6 @@
 - LuCI package revision r36 raises its backend dependency floor to r30; convenience package revision r13 raises its floors to LuCI r36/backend r30.
 - These changes are still experimental. The last source-validation run before the latest formatting fixes failed only the gofmt gate; a fresh validation and package build for the current branch head are required. Daily/monthly quota enforcement, per-voucher idle-timeout and configurable concurrency policies, provider-specific integration and automatic fulfillment, audit replication/retention, and MIR3 runtime acceptance remain open.
 - No router changes were made. Keep PR #1 open/draft/unmerged and keep main untouched.
-# Changelog
 
 ## 2026-12-03 — current experimental release candidate
 
