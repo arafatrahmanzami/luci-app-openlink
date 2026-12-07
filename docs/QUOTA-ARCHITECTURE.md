@@ -22,13 +22,14 @@ Because the current map returns only one quota name for a client IP, merely addi
 
 ## Confirmed upstream platform semantics
 
-The following are documented upstream behaviors, not yet a validation of OpenLink's proposed combined rules on the exact MIR3 firmware:
+The following upstream behaviors are now confirmed:
 
-- nftables named quota objects can be referenced by rules and maps (as map values), can be listed with their current byte count, and can be reset in place. The documented reset operation returns the current byte count and resets the object to its initial value. See the [nftables quota documentation](https://wiki.nftables.org/wiki-nftables/index.php/Quotas) and [netfilter nftables manual](https://www.netfilter.org/projects/nftables/manpage.html).
-- OpenNDS 11.2 BinAuth is invoked after authentication/deauthentication, idle timeout, session timeout, and OpenNDS upload/download quota exhaustion. The corresponding reasons include `idle_deauth`, `timeout_deauth`, `upquota_deauth`, `downquota_deauth`, `ndsctl_auth`, and `ndsctl_deauth`. These callbacks report OpenNDS events; they do not constitute a notification that an independent nftables named quota has reached its threshold. See the [OpenNDS BinAuth documentation](https://opennds.readthedocs.io/en/stable/binauth.html).
-- OpenNDS documents `authidletimeout` as a global authenticated idle timeout. Its `preemptivemac` per-client parameter list includes `sessiontimeout`, `uploadrate`, `downloadrate`, `uploadquota`, `downloadquota`, and `custom`, but does not document a per-client idle-timeout override. See [OpenNDS client timeout documentation](https://opennds.readthedocs.io/en/latest/config_clients.html).
+- OpenNDS 11.2 BinAuth is invoked for session authentication/deauthentication, idle/session timeout and directional upload/download quota exhaustion. For deauthentication methods, the default BinAuth receives client MAC, bytes incoming, bytes outgoing, session start/end, client token and custom string. `upquota_deauth` and `downquota_deauth` are the OpenNDS 11.2 directional quota reasons. See the [OpenNDS 11.2 BinAuth documentation](https://github.com/openNDS/openNDS/blob/v11.2.0/docs/source/binauth.rst).
+- OpenNDS `ndsctl auth` supports per-session upload/download quota values, and its default BinAuth forwards the configured session limits. This provides an existing enforcement mechanism for a remaining directional allowance; it does not implement calendar accounting for OpenLink. See the [OpenNDS 11.2 BinAuth documentation](https://github.com/openNDS/openNDS/blob/v11.2.0/docs/source/binauth.rst) and [ndsctl documentation](https://github.com/openNDS/openNDS/blob/v11.2.0/docs/source/ndsctl.rst).
+- [openNDS issue #778](https://github.com/openNDS/openNDS/issues/778) is completed. Commit [`b70fdc9`](https://github.com/openNDS/openNDS/commit/b70fdc9427c1d37e314a6791e11c17581c38ddc7) adds per-client authenticated idle timeout to `12.0.0beta`. The optional trailing `ndsctl auth` argument and BinAuth `idletimeout` are supported there; zero/unset inherits the global timeout. The current MIR3 and pinned package feed use openNDS 11.2.0-r1, so this new idle override is not enforced there.
+- [openNDS issue #779](https://github.com/openNDS/openNDS/issues/779) remains open. The maintainer has said native recurring daily/monthly accounting is not planned because persistent usage, calendar/timezone resets and blocked-until-renewal state are FAS/BinAuth accounting responsibilities. The recommendation is to maintain the ledger in FAS/BinAuth and pass each session's remaining directional allowance to openNDS. OpenNDS enforces the session quota and reports its final transferred volume at deauthentication.
 
-These semantics support further design work but do not prove that multiple mapped quota expressions can be combined safely in one OpenLink forward rule on the target kernel/parser.
+These documented interfaces provide a better design direction than adding daily/monthly nftables maps. They do not by themselves prove correct OpenLink accounting, concurrency handling or captive re-prompt on the MIR3.
 
 ## Required behavior
 
@@ -38,34 +39,44 @@ Daily and monthly limits are per voucher, not per individual device. Multiple co
 
 Calendar boundaries must use an explicit configured router timezone. Daily reset is at the defined local-day boundary; monthly reset is at the defined local-calendar boundary. Month-end, leap-year, daylight-saving transitions where relevant, router clock changes, timezone changes, missed maintenance windows, and a router being offline across a boundary require deterministic behavior. A rolling 24-hour/30-day interpretation must not be silently substituted for calendar resets.
 
-## Proposed enforcement shape
+## Proposed enforcement shape — OpenLink ledger plus OpenNDS session quotas
 
-The design target is three independent named counters per voucher where policy is enabled:
+The proposed implementation should retain the existing combined lifetime nftables quota and use OpenNDS's existing per-session directional quotas for recurring limits. Do not add multiple recurring nftables maps unless later hardware evidence shows that OpenNDS's session quotas cannot meet the requirement.
 
-- lifetime counter, preserved across period changes;
-- daily counter, shared by all active sessions for that voucher during the current local calendar day;
-- monthly counter, shared by all active sessions for that voucher during the current local calendar month.
+For each voucher:
 
-A plausible layout is separate lifetime/daily/monthly IP-to-quota maps, with one allow rule whose quota expressions form a logical conjunction. Disabled dimensions must be handled explicitly; they must not be omitted in a way that allows an active dimension's missing map to fall through to an unconditional accept. The implementation must decide and test whether a shared practically-unlimited quota object or dimension-specific rule branches are safe for disabled dimensions.
+- Keep the current lifetime cap as one combined upload+download nftables quota. It is independent of calendar periods and must never be reset by a daily/monthly rollover.
+- Store daily and monthly upload and download limits separately in the voucher policy. Store usage by explicit local calendar period IDs, not by rolling 24-hour/30-day windows.
+- Before authorizing a session, calculate remaining daily and monthly upload and download allowances. For each direction, the grant is the smallest positive remaining allowance across enabled periods; no enabled period means inherit the existing OpenNDS quota/default semantics.
+- Pass the calculated remaining upload/download bytes to `ndsctl auth` using its existing per-session `uploadquota` and `downloadquota` arguments. OpenNDS enforces those quotas and emits `upquota_deauth` / `downquota_deauth` when exhausted.
+- At session end, use BinAuth's reported `bytes_incoming` and `bytes_outgoing` (confirm direction mapping against the pinned OpenNDS version) to settle the per-session upload/download usage into the durable daily/monthly ledger.
+- Continue using the current nftables lifetime counter and deauthentication cleanup as a separate cumulative cap.
 
-The exact expression order, map lookup behavior, packet accounting direction, missing-map behavior, rule priorities, terminal drops, and atomic update semantics must be tested with the exact firmware-matched nftables parser and kernel. The existing target is expected to use nftables 1.1.7-r1, but a host parser or generic documentation is not sufficient evidence.
+### Concurrent session reservations are mandatory
 
-Do not emulate multiple limits with independent terminal accept rules. An early accept can bypass a later quota rule. The acceptance decision must be one logical conjunction of every active dimension, with a terminal drop path for an active client whose required mapping/counter is absent or exhausted.
+A reusable voucher may have multiple devices authenticated at once. It is unsafe to grant every session the entire remaining daily/monthly allowance. Authorization must atomically reserve a bounded amount for the exact session before `ndsctl auth` is invoked. Compute available allowance as configured limit minus settled usage minus outstanding reservations, independently for each direction and period. When a session ends, replace its reservation with the actual OpenNDS-reported session byte totals. Unused reserved allowance is released only after the exact session is confirmed deauthenticated and its usage has been settled.
 
-## Reset and crash-recovery protocol
+Reservations must be durable and keyed by a non-reversible hash of the OpenNDS session token plus the voucher/device binding. Duplicate or delayed deauth callbacks must be idempotent; an old callback must not settle against or clear a newer session. Ambiguous auth/deauth outcomes retain reservations and fail closed until reconciled.
 
-A period reset cannot blindly delete/recreate a kernel quota: a reset racing an active session could grant extra data, lose a final usage delta, or reset a lifetime counter. Named quota reset is preferable to delete/recreate only after the exact target parser has validated the command and its returned counter semantics.
+### Period-boundary behavior
 
-The candidate reset protocol is:
+For strict calendar semantics, define what happens to already authenticated sessions at the daily/monthly boundary. The conservative initial policy is to deauthenticate affected sessions at the boundary through normal OpenNDS, settle their final counters, advance the period IDs, then allow reauthentication against the new allowance. This is an event-driven one-shot boundary operation, not a high-frequency traffic polling daemon. A later design may allow sessions to cross a boundary only if it can prove that the old session cannot consume the new period's allowance or permit carry-over contrary to policy.
 
-1. **Persist reset intent first.** Durably record the old period ID, target period ID, configured timezone identifier, and a `reset_pending` marker for each affected voucher. New limited-voucher authorizations must fail closed while that marker exists.
-2. **Gate affected sessions.** Resolve every durable OpenNDS token and deauthenticate all active sessions for the voucher. Require positive deauthentication confirmation and confirm the old IP-to-quota mappings are removed or otherwise unusable. If lookup, deauthentication, or mapping cleanup is ambiguous, do not reset the counter.
-3. **Checkpoint the old period.** With sessions gated, read the old named quota and persist the final observed usage against the old period ID. If the object is missing, mismatched, or usage cannot be accounted for, mark the affected period exhausted and stop.
-4. **Reset the named period object.** Issue the target nftables `reset quota` operation only after the old usage checkpoint is durable. Verify the returned count against the checkpoint and inspect the new counter value. The lifetime quota is never reset.
-5. **Commit the new period.** Persist the new period ID and a cleared `reset_pending` marker only after the new quota object and map state have been verified. Clients remain deauthenticated and must pass through normal voucher authorization again.
-6. **Recover idempotently after interruption.** If startup finds `reset_pending`, it must keep new limited-voucher authorization blocked, re-check OpenNDS sessions and mapping ownership, and reconcile the old checkpoint and target counter. A reset that may have occurred but cannot be proven must fail closed; it must not restore a fresh allowance based on guesswork.
+The current implementation does **not** contain these recurring fields, reservations, settlement records, or boundary actions. This section is a design direction, not a claim of existing functionality.
 
-The ordering is deliberate. A crash after the durable checkpoint but before the kernel reset can safely retry the reset while authorization remains blocked. A crash after the kernel reset but before the new period commit can be reconciled only from the durable intent/checkpoint and verified kernel state; ambiguous state remains exhausted. There must be no path that resets the lifetime counter or grants a second daily/monthly allowance after restart.
+## Durable accounting and crash-recovery protocol
+
+The ledger must survive backend/router restarts without restoring a full period allowance to an active or ambiguous session.
+
+1. **Persist policy and period identity.** Store each voucher's enabled directional limits, explicit timezone identifier, daily/monthly period IDs and settled usage. Validate the timezone and reset semantics before enabling the policy.
+2. **Reserve before authorization.** Under the shared transaction lock, compute remaining allowance for each direction and period, subtract all active reservations, persist a bounded session reservation, then invoke `ndsctl auth` with the matching directional session quotas.
+3. **Resolve the auth result.** A successful affirmative response or authoritative lookup matching the exact session token confirms the session. A definitive rejection permits safe reservation release. An ambiguous result keeps the reservation and any lifetime quota mapping until deauthentication or state is proven.
+4. **Settle on BinAuth deauthentication.** Validate the exact token, voucher binding, event reason and nonnegative byte totals. Persist usage atomically and idempotently; convert or release the matching reservations only after the session-end counters have been checkpointed.
+5. **Handle lost/duplicate events.** Keep a bounded durable set of processed session identifiers or equivalent monotonic settlement records. A duplicate callback must not add the same bytes twice; a stale callback must not clear a newer binding.
+6. **Recover after restart.** Reconcile each persisted reservation with authoritative OpenNDS client state and the existing BinAuth session-restore state. Restore the correct session limits only when identity and remaining allowance can be established. Missing/ambiguous state remains reserved/exhausted; never recreate a full period allowance by guessing.
+7. **Rollover only after settlement.** At a calendar boundary, persist a rollover intent, deauthenticate or otherwise safely gate old-period sessions, settle final usage, advance the period ID and initialize the next period's usage. A crash at any intermediate point must leave new authorizations blocked for that voucher until the intent is reconciled.
+
+The operation order must prevent duplicate accounting, concurrent over-granting, stale callbacks clearing newer sessions, and a reset racing an active session. The lifetime nftables quota remains separate and is never reset by daily/monthly processing.
 
 ## Boundary scheduling and clock behavior
 
@@ -75,9 +86,13 @@ Timer scheduling does not replace restart recovery. The reset intent and period 
 
 ## Exhaustion and OpenNDS re-prompt are separate
 
-An nftables quota can stop forwarding packets after a threshold. That alone does not prove OpenNDS has deauthenticated the client or that the captive-portal detection flow will show the login page again. OpenNDS BinAuth events are triggered by OpenNDS's own lifecycle and quota enforcement; they are not a direct callback from OpenLink's independent nftables quota object.
+The enforcement path differs by quota type:
 
-Before this feature can be called complete, a separate event-driven mechanism must be proven that links a combined-quota exhaustion event to the exact OpenNDS session token, confirms deauthentication, finalizes the durable binding, and makes the client receive the portal again. Avoid introducing a high-frequency `ndsctl`/nft polling loop or a heavyweight daemon on the MIR3. If no acceptable event bridge is proven, keep the UI control hidden and report packet blocking and portal re-prompt as separate capabilities.
+- The existing combined lifetime nftables quota can drop further forwarding packets when exhausted. That independent nftables drop does not itself prove OpenNDS has deauthenticated the client or that the portal re-prompt appears.
+- The proposed daily/monthly directional quotas are OpenNDS per-session quotas. OpenNDS 11.2 documents directional quota deauthentication reasons `upquota_deauth` and `downquota_deauth`, and the BinAuth callback reports the session's transfer totals. OpenLink must use those events to settle usage and confirm cleanup.
+- In both cases, actual browser behavior and captive re-prompt must be measured. Packet blocking, OpenNDS deauthentication, session finalization and client portal reauthentication are separate acceptance checks.
+
+Do not introduce a high-frequency `ndsctl`/nft polling loop or heavyweight daemon on the MIR3. Use the existing session lifecycle callback and one-shot calendar boundary handling. If the event bridge or accounting is ambiguous, retain reservations and fail closed rather than grant new allowance.
 
 ## Required regression and hardware tests
 
