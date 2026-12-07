@@ -118,6 +118,9 @@ func (s *Store) validateState() error {
 			(len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID)) {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
 		}
+		if !validProviderPaymentChannel(order.PaymentChannel) {
+			return errors.New("payment broker store contains invalid payment channel metadata")
+		}
 		switch order.Status {
 		case "pending", "initiating", "initiation_unknown", "awaiting_payment", "verified", "risk_review", "failed", "cancelled", "refunded":
 		default:
@@ -416,6 +419,18 @@ func (s *Store) MarkInitiationUnknown(id string) error {
 	})
 }
 
+func validProviderPaymentChannel(value string) bool {
+	if len(value) > 80 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) ApplyValidation(v ProviderValidation) error {
 	if v.Provider == "" {
 		v.Provider = "sslcommerz"
@@ -429,13 +444,8 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 	if v.BankTransactionID != "" && (len(v.BankTransactionID) > 80 || !isToken(v.BankTransactionID)) {
 		return errors.New("invalid provider bank transaction ID")
 	}
-	if len(v.PaymentChannel) > 80 {
-		return errors.New("provider payment channel is too long")
-	}
-	for _, r := range v.PaymentChannel {
-		if r < 0x20 || r == 0x7f {
-			return errors.New("provider payment channel contains a control character")
-		}
+	if !validProviderPaymentChannel(v.PaymentChannel) {
+		return errors.New("provider payment channel metadata is invalid")
 	}
 	return s.mutateByProviderTransaction(v.Provider, v.TranID, func(order *Order) error {
 		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
@@ -443,6 +453,9 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 		}
 		if order.ValidationID != "" {
 			if order.ValidationID == v.ValID && (order.Status == "verified" || order.Status == "risk_review" || order.Status == "failed" || order.Status == "cancelled") {
+				if order.PaymentChannel == "" && v.PaymentChannel != "" {
+					order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
+				}
 				return nil
 			}
 			return errors.New("order already has a different provider validation")
