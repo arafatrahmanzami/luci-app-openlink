@@ -13,14 +13,15 @@ This is the current status record for the release candidate. Older dated status 
 - [x] Added one-shot local calendar boundary deauthentication and startup recovery; ambiguous reservations retain the fail-closed state.
 - [x] Hardened restart reconciliation: when exact-token `ndsctl json TOKEN` returns `{}`, the backend validates the full OpenNDS client list (count, MAC/IP, token and Preauthenticated/Authenticated/AuthBlocked/Trusted state) before confirming token absence. A validated absence conservatively settles the outstanding grant; incomplete lists remain blocked.
 - [x] Added regression tests for concurrency, idempotent settlement, counter direction, mixed daily/monthly dimensions, v1 ledger migration, period rollover and conservative recovery.
-- [x] Source validation passed in [run 47796403326](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47796403326), including Go tests/vet/govulncheck, shell, Lua, LuCI, JSON and MIPSLE smoke checks for the r50/r56/r35 source checkpoint. The subsequent full-list recovery fix is awaiting its own source validation.
-- [ ] Build the current backend/LuCI/meta APK revisions r51/r57/r36 with the matching X-WRT SDK. The r49/r55/r34 artifact predates this feature; the r50/r56/r35 build is an intermediate source checkpoint and does not include the final full-list recovery hardening.
+- [x] Source validation passed in [run 47799506837](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47799506837), including Go formatting/tests/vet/govulncheck, shell, Lua, LuCI, JSON, MIPSLE smoke build and the confirmed-absent reconciliation integration test.
+- [ ] Build the current backend/LuCI/meta APK revisions r51/r57/r36 with the matching X-WRT SDK. The r49/r55/r34 artifact predates this feature; the r51/r57/r36 package job in run 47798646490 was cancelled before compilation after the final recovery integration was added.
+
 - [ ] Sign the exact new APKs, verify trust and run offline forward/rollback solver simulations against the exact current router package state.
 - [ ] Validate upload/download counters, calendar boundaries, reboot recovery, captive re-prompt, concurrency, CPU/RAM and storage on a controlled MIR3. No router package/config/service operation has been performed.
 
-## Latest source update after run 47796403326
+## Latest source update after run 47799506837
 
-The latest source change adds authoritative OpenNDS full-client-list confirmation before treating a token-specific `{}` response as a missing session. It validates list length, every client IP/MAC/token and all four OpenNDS 11.2 state strings. The corresponding branch commit and source validation are pending. Package revisions are being advanced to r51/r57/r36; the current SDK job for r50/r56/r35 predates this last fix and is an intermediate output only.
+The source now adds authoritative OpenNDS full-client-list confirmation before treating a token-specific `{}` response as a missing session. It validates list length, every client IP/MAC/token and all four OpenNDS 11.2 state strings. The lifetime nftables startup reconciler now recognizes the confirmed-absent result and uses the same conservative recurring-quota settlement finalizer, preventing a stale binding from orphaning its reservation. Source validation passed in run 47799506837. Package revisions are r51/r57/r36; run 47798646490 was cancelled before package compilation when this final recovery path was added, so a fresh package run is still required.
 
 ## Candidate and CI
 

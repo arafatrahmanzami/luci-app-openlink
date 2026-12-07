@@ -8,6 +8,7 @@
 - Confirmed OpenNDS 11.2 counter mapping: bytes_outgoing is upload; bytes_incoming is download. Direct ndsctl custom data is raw; FAS base64 custom data is also accepted.
 - Recovery now checks the exact token first, and when OpenNDS returns {}, validates the entire ndsctl json client list—including count, client IP/MAC, token and all four OpenNDS client states—before declaring the session absent and charging the outstanding reservation conservatively. An incomplete or ambiguous list remains fail-closed.
 - Added regression coverage for mixed daily/monthly directions, concurrent sessions, duplicate settlement, lost callbacks, schema migration, absent-token confirmation and known unrelated OpenNDS states.
+- Full-client-list absence confirmation is now shared by both recurring-ledger and lifetime nftables startup recovery. A verified absent token is conservatively settled and finalized without retrying an expected-to-fail deauth command; ambiguous results remain fail-closed. Source regression coverage passed in run 47799506837.
 - Candidate package revisions advance to backend r51, LuCI r57 and meta r36. The in-progress r50/r56/r35 build is an intermediate artifact and must not be treated as the latest source build.
 - Source validation must pass on the new commit; X-WRT package build, signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
 
