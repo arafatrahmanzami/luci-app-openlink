@@ -2,6 +2,21 @@
 
 This is the current status record for the release candidate. Older dated status files and historical release drafts are retained for audit traceability; they are not the current package/install instructions.
 
+## Recurring daily/monthly voucher quotas — candidate implementation
+
+- [x] Added four separate voucher fields: daily upload, daily download, monthly upload and monthly download, plus an explicit IANA timezone.
+- [x] Exposed the controls for single creation, batch creation and voucher editing in the LuCI Voucher Management tab. Existing voucher defaults remain zero/unlimited.
+- [x] Added a private durable /data/voucher_period_quotas.json ledger (mode 0600), schema version 2, with fail-closed migration from pre-release version 1 records.
+- [x] Added per-session OpenNDS quota reservations; each of the four period/direction dimensions is tracked independently to prevent concurrent over-granting and cross-period attribution.
+- [x] Confirmed the OpenNDS 11.2 contract: ndsctl auth upload/download quotas are KiB; BinAuth bytes_outgoing counts upload and bytes_incoming counts download. Byte grants are rounded down to enforceable KiB.
+- [x] Added BinAuth deauthentication data and raw/base64 custom parsing. Settlements are idempotent and validated against the exact voucher/device/session. If a lost callback is recovered after confirmed deauthentication without final counters, the full granted reservation is conservatively charged.
+- [x] Added one-shot local calendar boundary deauthentication and startup recovery; ambiguous reservations retain the fail-closed state.
+- [x] Added regression tests for concurrency, idempotent settlement, counter direction, mixed daily/monthly dimensions, v1 ledger migration, period rollover and conservative recovery.
+- [x] Source validation passed in [run 47794827908](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47794827908), including Go tests/vet/govulncheck, shell, Lua, LuCI, JSON and MIPSLE smoke checks.
+- [ ] Build the new backend/LuCI/meta APK revisions with the matching X-WRT SDK. The previous r49/r55/r34 artifact predates this feature; run 47794827908 intentionally skipped package generation.
+- [ ] Sign the exact new APKs, verify trust and run offline forward/rollback solver simulations against the exact current router package state.
+- [ ] Validate upload/download counters, calendar boundaries, reboot recovery, captive re-prompt, concurrency, CPU/RAM and storage on a controlled MIR3. No router package/config/service operation has been performed.
+
 ## Candidate and CI
 
 - Repository: `arafatrahmanzami/luci-app-openlink`

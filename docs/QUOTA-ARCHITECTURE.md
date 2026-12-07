@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed architecture only — not implemented.** No daily/monthly customer quota fields or UI controls are shipped. This document records the requirements and platform semantics that must be proven before implementation.
+**Implemented in release-candidate source; not yet package-built or hardware-accepted.** The candidate now contains daily/monthly directional voucher fields, LuCI create/edit/batch controls, a durable voucher-wide ledger, per-session OpenNDS quota reservations, BinAuth settlement, a one-shot calendar boundary timer and startup recovery. All four limits default to zero (disabled); existing vouchers remain unaffected unless an administrator explicitly sets a non-zero limit. The feature is not installed or verified on the live MIR3.
 
 Candidate branch: `release-candidate/mipsle-20261129`. Keep PR #1 draft/open/unmerged, `main` untouched, and the live MIR3 router unchanged.
 
@@ -39,7 +39,7 @@ Daily and monthly limits are per voucher, not per individual device. Multiple co
 
 Calendar boundaries must use an explicit configured router timezone. Daily reset is at the defined local-day boundary; monthly reset is at the defined local-calendar boundary. Month-end, leap-year, daylight-saving transitions where relevant, router clock changes, timezone changes, missed maintenance windows, and a router being offline across a boundary require deterministic behavior. A rolling 24-hour/30-day interpretation must not be silently substituted for calendar resets.
 
-## Proposed enforcement shape — OpenLink ledger plus OpenNDS session quotas
+## Implemented enforcement shape — OpenLink ledger plus OpenNDS session quotas
 
 The proposed implementation should retain the existing combined lifetime nftables quota and use OpenNDS's existing per-session directional quotas for recurring limits. Do not add multiple recurring nftables maps unless later hardware evidence shows that OpenNDS's session quotas cannot meet the requirement.
 
@@ -48,21 +48,24 @@ For each voucher:
 - Keep the current lifetime cap as one combined upload+download nftables quota. It is independent of calendar periods and must never be reset by a daily/monthly rollover.
 - Store daily and monthly upload and download limits separately in the voucher policy. Store usage by explicit local calendar period IDs, not by rolling 24-hour/30-day windows.
 - Before authorizing a session, calculate remaining daily and monthly upload and download allowances. For each direction, the grant is the smallest positive remaining allowance across enabled periods; no enabled period means inherit the existing OpenNDS quota/default semantics.
-- Pass the calculated remaining upload/download bytes to `ndsctl auth` using its existing per-session `uploadquota` and `downloadquota` arguments. OpenNDS enforces those quotas and emits `upquota_deauth` / `downquota_deauth` when exhausted.
-- At session end, use BinAuth's reported `bytes_incoming` and `bytes_outgoing` (confirm direction mapping against the pinned OpenNDS version) to settle the per-session upload/download usage into the durable daily/monthly ledger.
+- Pass the calculated remaining upload/download allowance to `ndsctl auth` using its existing per-session `uploadquota` and `downloadquota` arguments in **KiB**. The byte grant is rounded down to an enforceable KiB amount; the reservation records exactly the amount OpenNDS can enforce.
+- OpenNDS 11.2 defines `bytes_incoming` as download and `bytes_outgoing` as upload; the BinAuth settlement uses that mapping. OpenNDS reports byte counters while `ndsctl auth` quota arguments are KiB. See [OpenNDS 11.2 `auth.c`](https://github.com/openNDS/openNDS/blob/v11.2.0/src/auth.c) and [`ndsctl_thread.c`](https://github.com/openNDS/openNDS/blob/v11.2.0/src/ndsctl_thread.c).
+- The durable reservation stores four separate amounts: daily upload, daily download, monthly upload and monthly download. A direction enabled only in one period is not counted against the other period.
+- At session end, the backend verifies the token hash, voucher ID, device hash, custom data and both final counters; it commits settlement idempotently before removing the reservation and voucher binding.
+- OpenLink's direct `ndsctl auth` path passes its comma-free `ol1:` custom value raw. The parser also accepts base64 custom data used by FAS flows.
 - Continue using the current nftables lifetime counter and deauthentication cleanup as a separate cumulative cap.
 
 ### Concurrent session reservations are mandatory
 
 A reusable voucher may have multiple devices authenticated at once. It is unsafe to grant every session the entire remaining daily/monthly allowance. Authorization must atomically reserve a bounded amount for the exact session before `ndsctl auth` is invoked. Compute available allowance as configured limit minus settled usage minus outstanding reservations, independently for each direction and period. When a session ends, replace its reservation with the actual OpenNDS-reported session byte totals. Unused reserved allowance is released only after the exact session is confirmed deauthenticated and its usage has been settled.
 
-Reservations must be durable and keyed by a non-reversible hash of the OpenNDS session token plus the voucher/device binding. Duplicate or delayed deauth callbacks must be idempotent; an old callback must not settle against or clear a newer session. Ambiguous auth/deauth outcomes retain reservations and fail closed until reconciled.
+Reservations are durable in `/data/voucher_period_quotas.json` (mode 0600) and keyed by a SHA-256 hash of the OpenNDS session token plus the voucher/device binding. Duplicate or delayed deauth callbacks are idempotent; a stale callback cannot settle against or clear a newer session. Ambiguous auth/deauth outcomes retain reservations and fail closed until reconciled. Ledger schema version 2 stores the four independent directional-period reservations; startup includes a fail-closed migration path for version 1 records.
 
 ### Period-boundary behavior
 
 For strict calendar semantics, define what happens to already authenticated sessions at the daily/monthly boundary. The conservative initial policy is to deauthenticate affected sessions at the boundary through normal OpenNDS, settle their final counters, advance the period IDs, then allow reauthentication against the new allowance. This is an event-driven one-shot boundary operation, not a high-frequency traffic polling daemon. A later design may allow sessions to cross a boundary only if it can prove that the old session cannot consume the new period's allowance or permit carry-over contrary to policy.
 
-The current implementation does **not** contain these recurring fields, reservations, settlement records, or boundary actions. This section is a design direction, not a claim of existing functionality.
+The candidate implementation contains these recurring fields, reservations, settlement records and boundary actions. This is source-level implementation only: it still requires a fresh X-WRT APK build, signature/solver checks, resource measurement and controlled MIR3 acceptance before installation.
 
 ## Durable accounting and crash-recovery protocol
 
@@ -109,16 +112,16 @@ Before exposing settings in LuCI or enabling this feature by default, tests must
 - confirmed OpenNDS deauthentication and actual portal re-prompt after a period cap;
 - bounded CPU, memory, flash writes and startup recovery on the 128 MiB MIR3.
 
-Current quota exhaustion blocks packets but does not itself guarantee OpenNDS deauthentication or portal re-prompt. Those are separate acceptance criteria; do not report the feature complete merely because nft drops traffic.
+Lifetime nftables exhaustion blocks forwarding independently. Daily/monthly directional exhaustion uses OpenNDS per-session quotas and BinAuth deauthentication. Actual browser captive re-prompt remains a separate hardware acceptance criterion; do not report customer-visible behavior complete merely because source tests pass.
 
 ## Release gate
 
-Do not add customer-facing daily/monthly controls until:
+Before enabling recurring quotas on a live MIR3, complete these release gates:
 
-1. the multi-map, multi-quota allow/drop transaction is accepted by the firmware-matched nft parser and kernel;
-2. reset and restart recovery are tested across every interruption point;
-3. timezone and calendar-boundary behavior has deterministic tests;
-4. the exhaustion-to-deauthentication event bridge works without an expensive polling loop;
-5. the real MIR3 confirms the portal re-prompt, concurrency, resource and reboot behavior.
+1. Build the new r50/r56/r35 packages with the matching X-WRT SDK and verify package metadata, dependencies and hashes;
+2. sign the exact APKs with the firmware-trusted key and complete normal-trust offline forward/rollback solver simulations;
+3. test reset, restart recovery, callback loss/duplication, timezone changes and active-session rollover across interruption points;
+4. verify the exhaustion-to-deauthentication bridge and actual captive re-prompt on openNDS 11.2.0-r1 without an expensive polling loop;
+5. measure CPU, RAM, storage writes, concurrent sessions and reboot persistence on a representative 128 MiB MIR3.
 
-Until then, lifetime/access quotas remain the only implemented caps.
+Until those gates pass, the feature remains candidate-only and disabled by default; lifetime/access quotas remain the only behavior previously packaged and installed.

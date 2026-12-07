@@ -25,7 +25,8 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 - [ ] Assess net installed-space and peak temporary extraction/journal headroom. Measure candidate backend runtime RSS and CPU under representative operation; the current point-in-time MemAvailable is low and candidate binary is larger.
 - [ ] Account for the backend post-upgrade voucher service restart and LuCI RPCD/cache reload; prepare an explicit interruption and rollback plan.
 - [ ] Validate openNDS v12 separately before expecting per-client idle-timeout enforcement. Current live openNDS is 11.2.0-r1.
-- [ ] Keep daily/monthly controls hidden. Their ledger, concurrent reservations, BinAuth settlement, timezone/calendar rollover and recovery remain unimplemented; see [QUOTA-ARCHITECTURE.md](QUOTA-ARCHITECTURE.md).
+- [ ] Build and sign the new daily/monthly quota candidate packages (backend r50, LuCI r56, meta r35); the current source validation is green but no package build has yet included this feature.
+- [ ] Verify schema migration, independent daily/monthly directional accounting, concurrent reservations, BinAuth settlement, timezone/calendar rollover and startup recovery on a controlled MIR3; see [QUOTA-ARCHITECTURE.md](QUOTA-ARCHITECTURE.md). The candidate controls are present but default to zero and must remain disabled on the live router until these gates pass.
 - [ ] Complete the full MIR3 runtime acceptance matrix before any installation decision. The live router is untouched and no installation is authorized by this checklist.
 
 ## A. Source and CI gate
@@ -41,7 +42,8 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [x] Build openlink-portal r49, luci-app-openlink r55, and luci-app-openlink-captive-portal r34; the completed build and metadata checks passed in run 47760716497. Rebuild only when application source or package metadata changes.
+- [x] Build openlink-portal r49, luci-app-openlink r55, and luci-app-openlink-captive-portal r34; the December 7 metadata-refresh run 47765133683 passed. This artifact predates recurring quota code.
+- [ ] Build openlink-portal r50, luci-app-openlink r56 and luci-app-openlink-captive-portal r35 for the current recurring-quota source; do not treat the previous r49/r55/r34 artifact as the new feature build.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.
@@ -58,7 +60,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] OpenLink and OpenNDS start/stop/enable/disable behavior is correct and remains consistent after reboot.
 - [ ] Customer portal, administrator login, password update/recovery, and all five candidate themes (including Bangla Business) work.
 - [ ] Voucher create, batch create, edit, print/QR, delete, reusable/single-use, expiry, and deauthentication paths pass.
-- [ ] Do not expose daily/monthly controls until the full architecture and acceptance gates in docs/QUOTA-ARCHITECTURE.md pass.
+- [ ] Verify daily/monthly quota create, edit, batch, exhaustion, calendar rollover, duplicate/missing BinAuth callback, restart recovery and captive re-prompt paths before enabling any non-zero limits.
 - [ ] Per-voucher concurrent-device policy (1-16 for reusable vouchers, 1 for single-use) is verified for create, edit, batch create, slot exhaustion, deauthentication slot release and reboot recovery.
 - [ ] Per-voucher upload/download rates and nftables data quota are verified in both directions, including exhaustion and cleanup.
 - [ ] Free Trial combined upload+download data allowance is checked on the MIR3; usage persists across backend restart and is finalized on OpenNDS deauthentication.

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	voucherPeriodQuotaLedgerVersion = 1
+	voucherPeriodQuotaLedgerVersion = 2
 	voucherPeriodQuotaMaxMB         = 2147483647
 	voucherPeriodQuotaSettledKeep   = 512
 )
@@ -53,12 +53,17 @@ type voucherPeriodQuotaAccount struct {
 }
 
 type voucherPeriodQuotaReservation struct {
-	DeviceHash       string    `json:"device_hash"`
-	DailyPeriod      string    `json:"daily_period,omitempty"`
-	MonthlyPeriod    string    `json:"monthly_period,omitempty"`
-	UploadReserved   uint64    `json:"upload_reserved,omitempty"`
-	DownloadReserved uint64    `json:"download_reserved,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	DeviceHash            string    `json:"device_hash"`
+	DailyPeriod           string    `json:"daily_period,omitempty"`
+	MonthlyPeriod         string    `json:"monthly_period,omitempty"`
+	DailyUploadReserved   uint64    `json:"daily_upload_reserved,omitempty"`
+	DailyDownloadReserved uint64    `json:"daily_download_reserved,omitempty"`
+	MonthlyUploadReserved uint64    `json:"monthly_upload_reserved,omitempty"`
+	MonthlyDownloadReserved uint64  `json:"monthly_download_reserved,omitempty"`
+	// Legacy v1 fields are read only for safe startup migration.
+	UploadReserved        uint64    `json:"upload_reserved,omitempty"`
+	DownloadReserved      uint64    `json:"download_reserved,omitempty"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 
 func setVoucherPeriodQuotaRecoveryError(err error) {
@@ -183,7 +188,7 @@ func loadVoucherPeriodQuotaLedgerLocked() error {
 		if err := json.Unmarshal(data, ledger); err != nil {
 			return fmt.Errorf("decode voucher recurring quota ledger: %w", err)
 		}
-		if ledger.Version != voucherPeriodQuotaLedgerVersion || ledger.Accounts == nil {
+		if (ledger.Version != 1 && ledger.Version != voucherPeriodQuotaLedgerVersion) || ledger.Accounts == nil {
 			return errors.New("voucher recurring quota ledger version or account map is invalid")
 		}
 		for voucherID, account := range ledger.Accounts {
@@ -199,7 +204,9 @@ func loadVoucherPeriodQuotaLedgerLocked() error {
 			}
 			for tokenHash, reservation := range account.Reservations {
 				if len(tokenHash) != 64 || reservation.DeviceHash == "" ||
-					len(reservation.DeviceHash) != 64 || reservation.CreatedAt.IsZero() {
+					len(reservation.DeviceHash) != 64 || reservation.CreatedAt.IsZero() ||
+					(reservation.DailyPeriod == "" && (reservation.DailyUploadReserved > 0 || reservation.DailyDownloadReserved > 0)) ||
+					(reservation.MonthlyPeriod == "" && (reservation.MonthlyUploadReserved > 0 || reservation.MonthlyDownloadReserved > 0)) {
 					return errors.New("voucher recurring quota ledger contains an invalid reservation")
 				}
 				if _, decodeErr := hex.DecodeString(tokenHash); decodeErr != nil {
@@ -244,14 +251,18 @@ func reservationTotals(account *voucherPeriodQuotaAccount, period string, daily 
 	var upload, download uint64
 	for _, reservation := range account.Reservations {
 		reservationPeriod := reservation.MonthlyPeriod
+		reservedUpload := reservation.MonthlyUploadReserved
+		reservedDownload := reservation.MonthlyDownloadReserved
 		if daily {
 			reservationPeriod = reservation.DailyPeriod
+			reservedUpload = reservation.DailyUploadReserved
+			reservedDownload = reservation.DailyDownloadReserved
 		}
 		if period == "" || reservationPeriod != period {
 			continue
 		}
-		upload = saturatingQuotaAdd(upload, reservation.UploadReserved)
-		download = saturatingQuotaAdd(download, reservation.DownloadReserved)
+		upload = saturatingQuotaAdd(upload, reservedUpload)
+		download = saturatingQuotaAdd(download, reservedDownload)
 	}
 	return upload, download
 }
@@ -450,12 +461,14 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 		}
 	}
 	account.Reservations[tokenHash] = voucherPeriodQuotaReservation{
-		DeviceHash:       strings.ToLower(deviceHash),
-		DailyPeriod:      dailyPeriodIfEnabled(v, dailyPeriod),
-		MonthlyPeriod:    monthlyPeriodIfEnabled(v, monthlyPeriod),
-		UploadReserved:   reservedUpload,
-		DownloadReserved: reservedDownload,
-		CreatedAt:        now.UTC(),
+		DeviceHash:              strings.ToLower(deviceHash),
+		DailyPeriod:             dailyPeriodIfEnabled(v, dailyPeriod),
+		MonthlyPeriod:           monthlyPeriodIfEnabled(v, monthlyPeriod),
+		DailyUploadReserved:     reservedForEnabledPeriod(v.DailyUploadLimitMB, reservedUpload),
+		DailyDownloadReserved:   reservedForEnabledPeriod(v.DailyDownloadLimitMB, reservedDownload),
+		MonthlyUploadReserved:   reservedForEnabledPeriod(v.MonthlyUploadLimitMB, reservedUpload),
+		MonthlyDownloadReserved: reservedForEnabledPeriod(v.MonthlyDownloadLimitMB, reservedDownload),
+		CreatedAt:               now.UTC(),
 	}
 	if err := saveVoucherPeriodQuotaLedgerLocked(); err != nil {
 		*account = *oldAccount
@@ -466,6 +479,13 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 	}
 	rollback := func() error { return releaseVoucherPeriodQuotaReservation(sessionToken) }
 	return limits, rollback, nil
+}
+
+func reservedForEnabledPeriod(limitMB int, reservedBytes uint64) uint64 {
+	if limitMB <= 0 {
+		return 0
+	}
+	return reservedBytes
 }
 
 func dailyPeriodIfEnabled(v Voucher, period string) string {
@@ -574,12 +594,12 @@ func settleVoucherPeriodQuotaReservationAsSpent(sessionToken string) error {
 	}
 	old := cloneVoucherPeriodQuotaAccount(account)
 	if reservation.DailyPeriod != "" {
-		account.DailyUploadUsed = saturatingQuotaAdd(account.DailyUploadUsed, reservation.UploadReserved)
-		account.DailyDownloadUsed = saturatingQuotaAdd(account.DailyDownloadUsed, reservation.DownloadReserved)
+		account.DailyUploadUsed = saturatingQuotaAdd(account.DailyUploadUsed, reservation.DailyUploadReserved)
+		account.DailyDownloadUsed = saturatingQuotaAdd(account.DailyDownloadUsed, reservation.DailyDownloadReserved)
 	}
 	if reservation.MonthlyPeriod != "" {
-		account.MonthlyUploadUsed = saturatingQuotaAdd(account.MonthlyUploadUsed, reservation.UploadReserved)
-		account.MonthlyDownloadUsed = saturatingQuotaAdd(account.MonthlyDownloadUsed, reservation.DownloadReserved)
+		account.MonthlyUploadUsed = saturatingQuotaAdd(account.MonthlyUploadUsed, reservation.MonthlyUploadReserved)
+		account.MonthlyDownloadUsed = saturatingQuotaAdd(account.MonthlyDownloadUsed, reservation.MonthlyDownloadReserved)
 	}
 	delete(account.Reservations, tokenHash)
 	if account.Settled == nil {
@@ -654,18 +674,18 @@ func settleVoucherPeriodQuotaDeauth(sessionToken string, incoming, outgoing uint
 		return errors.New("monthly quota period changed before session settlement")
 	}
 	if reservation.DailyPeriod != "" {
-		if reservation.UploadReserved > 0 {
+		if reservation.DailyUploadReserved > 0 {
 			account.DailyUploadUsed = saturatingQuotaAdd(account.DailyUploadUsed, outgoing)
 		}
-		if reservation.DownloadReserved > 0 {
+		if reservation.DailyDownloadReserved > 0 {
 			account.DailyDownloadUsed = saturatingQuotaAdd(account.DailyDownloadUsed, incoming)
 		}
 	}
 	if reservation.MonthlyPeriod != "" {
-		if reservation.UploadReserved > 0 {
+		if reservation.MonthlyUploadReserved > 0 {
 			account.MonthlyUploadUsed = saturatingQuotaAdd(account.MonthlyUploadUsed, outgoing)
 		}
-		if reservation.DownloadReserved > 0 {
+		if reservation.MonthlyDownloadReserved > 0 {
 			account.MonthlyDownloadUsed = saturatingQuotaAdd(account.MonthlyDownloadUsed, incoming)
 		}
 	}
@@ -835,8 +855,8 @@ func scheduleVoucherPeriodQuotaBoundary(v Voucher, sessionToken string, immediat
 		}
 		delay = time.Until(boundary)
 	}
-	if delay < 10*time.Second {
-		delay = 10 * time.Second
+	if delay < 0 {
+		delay = 0
 	}
 
 	voucherPeriodQuotaTimersMu.Lock()
@@ -874,6 +894,77 @@ func scheduleVoucherPeriodQuotaBoundary(v Voucher, sessionToken string, immediat
 	voucherPeriodQuotaTimersMu.Unlock()
 }
 
+func migrateVoucherPeriodQuotaLedgerLocked(vouchers map[int]Voucher) error {
+	if voucherPeriodQuotaLedger == nil {
+		return errors.New("voucher recurring quota ledger is unavailable")
+	}
+	if voucherPeriodQuotaLedger.Version == voucherPeriodQuotaLedgerVersion {
+		return nil
+	}
+	if voucherPeriodQuotaLedger.Version != 1 {
+		return errors.New("voucher recurring quota ledger has an unsupported version")
+	}
+
+	// Migrate into a detached copy and publish it only after the atomic write
+	// succeeds. A failed write must leave the loaded v1 ledger retryable.
+	migrated := &voucherPeriodQuotaLedgerData{
+		Version:  voucherPeriodQuotaLedgerVersion,
+		Accounts: make(map[string]*voucherPeriodQuotaAccount, len(voucherPeriodQuotaLedger.Accounts)),
+	}
+	for key, oldAccount := range voucherPeriodQuotaLedger.Accounts {
+		voucherID, err := strconv.Atoi(key)
+		if err != nil || voucherID <= 0 || oldAccount == nil {
+			return errors.New("legacy recurring quota ledger contains an invalid voucher account")
+		}
+		account := cloneVoucherPeriodQuotaAccount(oldAccount)
+		voucher, exists := vouchers[voucherID]
+		if len(account.Reservations) > 0 && (!exists || !voucherHasRecurringQuota(voucher)) {
+			return fmt.Errorf("cannot migrate active recurring quota reservations for missing/non-recurring voucher %d", voucherID)
+		}
+		if exists {
+			if voucher.DailyUploadLimitMB == 0 {
+				account.DailyUploadUsed = 0
+			}
+			if voucher.DailyDownloadLimitMB == 0 {
+				account.DailyDownloadUsed = 0
+			}
+			if voucher.MonthlyUploadLimitMB == 0 {
+				account.MonthlyUploadUsed = 0
+			}
+			if voucher.MonthlyDownloadLimitMB == 0 {
+				account.MonthlyDownloadUsed = 0
+			}
+		}
+		for tokenHash, reservation := range account.Reservations {
+			if reservation.UploadReserved == 0 && reservation.DownloadReserved == 0 {
+				return fmt.Errorf("cannot safely migrate empty legacy quota reservation for voucher %d", voucherID)
+			}
+			if (voucher.DailyUploadLimitMB > 0 || voucher.DailyDownloadLimitMB > 0) != (reservation.DailyPeriod != "") {
+				return fmt.Errorf("legacy voucher %d daily quota reservation does not match its current policy", voucherID)
+			}
+			if (voucher.MonthlyUploadLimitMB > 0 || voucher.MonthlyDownloadLimitMB > 0) != (reservation.MonthlyPeriod != "") {
+				return fmt.Errorf("legacy voucher %d monthly quota reservation does not match its current policy", voucherID)
+			}
+			reservation.DailyUploadReserved = reservedForEnabledPeriod(voucher.DailyUploadLimitMB, reservation.UploadReserved)
+			reservation.DailyDownloadReserved = reservedForEnabledPeriod(voucher.DailyDownloadLimitMB, reservation.DownloadReserved)
+			reservation.MonthlyUploadReserved = reservedForEnabledPeriod(voucher.MonthlyUploadLimitMB, reservation.UploadReserved)
+			reservation.MonthlyDownloadReserved = reservedForEnabledPeriod(voucher.MonthlyDownloadLimitMB, reservation.DownloadReserved)
+			reservation.UploadReserved = 0
+			reservation.DownloadReserved = 0
+			account.Reservations[tokenHash] = reservation
+		}
+		migrated.Accounts[key] = account
+	}
+
+	previous := voucherPeriodQuotaLedger
+	voucherPeriodQuotaLedger = migrated
+	if err := saveVoucherPeriodQuotaLedgerLocked(); err != nil {
+		voucherPeriodQuotaLedger = previous
+		return fmt.Errorf("persist recurring quota ledger schema migration: %w", err)
+	}
+	return nil
+}
+
 func recoverVoucherPeriodQuotaSessions(vouchers []Voucher) error {
 	voucherByID := make(map[int]Voucher, len(vouchers))
 	for _, voucher := range vouchers {
@@ -887,6 +978,10 @@ func recoverVoucherPeriodQuotaSessions(vouchers []Voucher) error {
 	if err := loadVoucherPeriodQuotaLedgerLocked(); err != nil {
 		voucherPeriodQuotaMu.Unlock()
 		return fmt.Errorf("load recurring quota ledger during startup recovery: %w", err)
+	}
+	if err := migrateVoucherPeriodQuotaLedgerLocked(voucherByID); err != nil {
+		voucherPeriodQuotaMu.Unlock()
+		return fmt.Errorf("migrate recurring quota ledger during startup recovery: %w", err)
 	}
 
 	// Every outstanding reservation must have one matching durable voucher
