@@ -11,14 +11,14 @@ This is the current status record for the release candidate. Older dated status 
 - PR #1: [draft, open, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
 - `main`: `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (unchanged)
 - Source validation for `ef128580...`: [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Go formatting, unit/regression tests, Go vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks, Lua syntax, LuCI transaction tests, voucher serial tests, JSON validation, MIPSLE smoke build and smoke artifact upload passed.
-- Latest recheck: source job passed; package job remains in progress at **Prepare pinned X-WRT packages feed and host tools**. SDK download and ABI verification passed; package source install, Go module prep, three package builds, compatibility reader, inspection and upload are still pending. The active job log endpoint currently returns `BlobNotFound`, so command-level progress cannot be independently read. Previous completed package build: [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+- The report-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) completed successfully: source validation and every package-build/collection step passed. It produced artifact `16037360516` (4,209,502 bytes); [download artifact](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516). Outer ZIP SHA-256: `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`; inner tar.gz SHA-256: `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`.
 
 ## Last completed APK build (application sources at be89ea0)
 
-The completed experimental artifact is GitHub Actions artifact `16034447403`, named `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`. Download through [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+The latest experimental artifact is GitHub Actions artifact `16037360516`, named `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`. Download through [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516). It contains the same r49/r55/r34 application payloads as the previous package build, now with the corrected December 7 BUILD-INFO report.
 
-- Outer ZIP SHA-256: `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`.
-- Inner tar.gz SHA-256: `7053c491fbb8c2e286642139bd4f7fb7cf495402dc782cd7d3a8fdae27c7037f`.
+- Outer ZIP SHA-256: `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`.
+- Inner tar.gz SHA-256: `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`.
 - Internal `SHA256SUMS` verification: all entries passed in the independent local audit.
 - Backend APK `openlink-portal 1.0-r49`, `mipsel_24kc`, 4,128,456 bytes; SHA-256 `1adcc958a3dc89f10d2e0f23a331c1515018e378633fe93b9068f85872a3e483`.
 - LuCI APK `luci-app-openlink 1.0-r55`, `mipsel_24kc`, 68,608 bytes; SHA-256 `0233e3d9f438fb972c7a7bfdc7f0d5a934e4781dd67bcdc36e74a5a68b5f7319`.
@@ -30,7 +30,7 @@ The completed experimental artifact is GitHub Actions artifact `16034447403`, na
 - Backend APK installed-size metadata: 12,257,712 bytes. Backend executable: 11,706,996 bytes.
 - The artifact is **unsigned experimental output**. Static build and package inspection are not firmware certification or installation approval.
 
-The build-report workflow commit `ef128580...` corrects the stale BUILD-INFO lines to include the supplied December 7 inventory, point-in-time RAM figures, candidate binary/package sizes, `/etc/apk/world` pins, and explicit signing/solver gates. The refreshed report is not yet confirmed in an uploaded artifact because run 47765133683 is still building.
+The build-report workflow commit `ef128580...` corrected BUILD-INFO with the supplied December 7 inventory, point-in-time RAM readings, candidate binary/package sizes, `/etc/apk/world` pins and explicit signing/solver gates. The refreshed [artifact 16037360516](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516) was independently downloaded and checked: outer ZIP and inner tar integrity passed; every internal `SHA256SUMS` entry and all three package payload hash manifests passed; the r49/r55/r34 metadata and dependency floors are correct.
 
 ## MIR3 inventory and resource evidence
 
@@ -74,13 +74,13 @@ A user-supplied read-only inventory dated 2026-12-07 reports:
 
 ## Outstanding acceptance gates
 
-1. Complete the in-progress metadata-refresh X-WRT package build and independently inspect its new BUILD-INFO/manifest. This report-refresh does not change application source.
-2. Sign the exact r49/r55/r34 packages on the authorized PVE/build host, verify them against the router's trusted key and record signed artifact hashes.
-3. Collect exact current installed package database/world file and run normal-trust offline forward and reverse solver simulations with networking disabled and no feed update.
-4. Measure temporary transaction storage, steady-state disk delta and candidate runtime RSS on representative hardware.
-5. Validate openNDS v12-beta package/build availability and firmware compatibility separately before expecting the per-client idle override to be enforced.
-6. Implement and test the recurring per-voucher quota ledger/reservation/settlement model before exposing daily/monthly controls.
-7. Complete the previously agreed MIR3 acceptance matrix: voucher lifecycle and browser binding, rates/quotas, service-save CPU, Free Trial expiry/re-prompt, firewall idempotency, dashboard, themes, DHCP/DNS/WAN/guest isolation, reboot/recovery, resource/concurrency and rollback.
+1. Sign the exact r49/r55/r34 packages on the authorized PVE/build host, verify them against the router's trusted key and record signed artifact hashes.
+2. Collect exact current installed package database/world file and run normal-trust offline forward and reverse solver simulations with networking disabled and no feed update.
+3. Measure temporary transaction storage, steady-state disk delta and candidate runtime RSS on representative hardware.
+4. Validate openNDS v12-beta package/build availability and firmware compatibility separately before expecting the per-client idle override to be enforced.
+5. Implement and test the recurring per-voucher quota ledger/reservation/settlement model before exposing daily/monthly controls.
+6. Complete the previously agreed MIR3 acceptance matrix: voucher lifecycle and browser binding, rates/quotas, service-save CPU, Free Trial expiry/re-prompt, firewall idempotency, dashboard, themes, DHCP/DNS/WAN/guest isolation, reboot/recovery, resource/concurrency and rollback.
+7. Only after all evidence is green, prepare an explicitly authorized maintenance window for a controlled router package transaction.
 8. Only after all evidence is green, prepare an explicitly authorized maintenance window for a controlled router package transaction.
 
 ## Safety state
