@@ -145,7 +145,6 @@ func main() {
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
 
-
 	// Validate optional HTTPS management before exposing administrator routes.
 	// A bad certificate, invalid bind or listener error must not take down the
 	// captive portal/FAS server. If HTTPS was requested or its configuration
