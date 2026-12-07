@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-07
 
-The current experimental package set is backend r49, LuCI r55 and meta r34. Source validation and APK build run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed. The artifact is unsigned and not router-certified. Source checks for report-refresh head [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed; its package build was still in progress at the last status check. See [the authoritative status record](IMPLEMENTATION-STATUS-2026-12-07.md).
+The current experimental package set is backend r49, LuCI r55 and meta r34. Source validation, all three package builds, compatibility-reader inspection and artifact upload passed in report-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683); refreshed artifact 16037360516 is linked from the current implementation status. The artifact is unsigned and not router-certified.
 
 ### Still open — requires evidence or implementation
 
