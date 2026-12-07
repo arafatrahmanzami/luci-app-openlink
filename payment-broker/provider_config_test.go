@@ -88,34 +88,97 @@ func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) 
 }
 
 func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
-	acceptedSandbox := ProviderCredentialRecord{
-		Mode: "sandbox", LastTestOK: true, SandboxTestAccepted: true,
+	sandbox := ProviderCredentialRecord{
+		Mode: "sandbox", LastTestOK: true,
+		SSLCommerzStoreID: "store-id", SSLCommerzPassword: "exact-secret",
 	}
+	digest, err := providerCredentialFingerprint("sslcommerz", sandbox)
+	if err != nil { t.Fatal(err) }
+	acceptedSandbox := sandbox
+	acceptedSandbox.SandboxTestAccepted = true
+	acceptedSandbox.SandboxCredentialDigest = digest
+	liveSameCredentials := sandbox
+	liveSameCredentials.Mode = "live"
+	changedCredentials := liveSameCredentials
+	changedCredentials.SSLCommerzPassword = "rotated-secret"
+
 	tests := []struct {
 		name      string
 		exists    bool
 		old       ProviderCredentialRecord
-		nextMode  string
+		next      ProviderCredentialRecord
 		enable    bool
 		attested  bool
 		wantError bool
 	}{
-		{name: "first-time live blocked", exists: false, nextMode: "live", enable: true, attested: true, wantError: true},
-		{name: "sandbox mode can be configured", exists: false, nextMode: "sandbox", enable: true, wantError: false},
-		{name: "sandbox attestation missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: true},
-		{name: "sandbox credential check missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", SandboxTestAccepted: true}, nextMode: "live", enable: true, attested: true, wantError: true},
-		{name: "old live config without sandbox record blocked", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: true},
-		{name: "fully accepted sandbox can transition", exists: true, old: acceptedSandbox, nextMode: "live", enable: true, attested: true, wantError: false},
-		{name: "accepted live config can be revalidated", exists: true, old: ProviderCredentialRecord{Mode: "live", SandboxTestAccepted: true, LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: false},
-		{name: "live provider can always be disabled", exists: true, old: ProviderCredentialRecord{Mode: "live"}, nextMode: "live", enable: false, wantError: false},
+		{name: "first-time live blocked", exists: false, next: liveSameCredentials, enable: true, attested: true, wantError: true},
+		{name: "sandbox mode can be configured", exists: false, next: sandbox, enable: true, wantError: false},
+		{name: "sandbox attestation missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", LastTestOK: true}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
+		{name: "sandbox credential check missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", SandboxTestAccepted: true, SandboxCredentialDigest: digest}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
+		{name: "old live config without sandbox record blocked", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
+		{name: "fully accepted sandbox can transition", exists: true, old: acceptedSandbox, next: liveSameCredentials, enable: true, attested: true, wantError: false},
+		{name: "accepted live config can be revalidated", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true, SandboxTestAccepted: true, SandboxCredentialDigest: digest}, next: liveSameCredentials, enable: true, attested: true, wantError: false},
+		{name: "rotated credentials invalidate sandbox acceptance", exists: true, old: acceptedSandbox, next: changedCredentials, enable: true, attested: true, wantError: true},
+		{name: "live provider can always be disabled", exists: true, old: ProviderCredentialRecord{Mode: "live"}, next: changedCredentials, enable: false, wantError: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateProviderActivationTransition(test.exists, test.old, test.nextMode, test.enable, test.attested)
+			err := validateProviderActivationTransition(test.exists, test.old, test.next, test.enable, test.attested, "sslcommerz")
 			if (err != nil) != test.wantError {
 				t.Fatalf("transition error=%v wantError=%v", err, test.wantError)
 			}
 		})
+	}
+}
+
+func TestSandboxCredentialFingerprintChangesWhenMerchantSecretRotates(t *testing.T) {
+	first := ProviderCredentialRecord{SSLCommerzStoreID: "merchant", SSLCommerzPassword: "secret-one"}
+	second := first
+	second.SSLCommerzPassword = "secret-two"
+	firstDigest, err := providerCredentialFingerprint("sslcommerz", first)
+	if err != nil { t.Fatal(err) }
+	secondDigest, err := providerCredentialFingerprint("sslcommerz", second)
+	if err != nil { t.Fatal(err) }
+	if firstDigest == secondDigest {
+		t.Fatal("credential rotation must change the sandbox acceptance fingerprint")
+	}
+	if strings.Contains(firstDigest, "secret") || strings.Contains(secondDigest, "secret") {
+		t.Fatal("credential fingerprint must not expose the merchant secret")
+	}
+}
+
+func TestProviderConfigStoreRejectsInsecureStoreDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "provider-config")
+	if err := os.Mkdir(dir, 0755); err != nil { t.Fatal(err) }
+	keyPath := filepath.Join(t.TempDir(), "provider-config.key")
+	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
+	if _, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath); err == nil {
+		t.Fatal("provider configuration in a group/world accessible directory was accepted")
+	}
+}
+
+func TestSandboxAcceptanceBindingAndStatusInvalidateOnCredentialRotation(t *testing.T) {
+	record := ProviderCredentialRecord{
+		Mode: "live", Enabled: true, LastTestOK: true, SandboxTestAccepted: true,
+		SSLCommerzStoreID: "merchant", SSLCommerzPassword: "old-secret",
+	}
+	digest, err := providerCredentialFingerprint("sslcommerz", record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.SandboxCredentialDigest = digest
+	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err != nil {
+		t.Fatalf("matching sandbox credential binding rejected: %v", err)
+	}
+	if got := providerStatus("sslcommerz", record); !got.SandboxTestAccepted {
+		t.Fatal("matching sandbox credential binding should appear accepted in status")
+	}
+	record.SSLCommerzPassword = "rotated-secret"
+	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err == nil {
+		t.Fatal("credential rotation did not invalidate sandbox acceptance")
+	}
+	if got := providerStatus("sslcommerz", record); got.SandboxTestAccepted {
+		t.Fatal("status must not report acceptance after credential rotation")
 	}
 }
 
