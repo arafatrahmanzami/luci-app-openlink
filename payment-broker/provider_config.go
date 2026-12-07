@@ -227,6 +227,12 @@ func (s *ProviderConfigStore) load() error {
 		if record.SandboxTestAccepted && record.SandboxProofOrderID == "" {
 			record.SandboxTestAccepted = false
 			record.SandboxCredentialDigest = ""
+			// A legacy live-mode enablement depended only on an operator
+			// checkbox. Preserve its credentials and history, but disable new
+			// live checkouts until a real sandbox order is re-verified.
+			if record.Mode == "live" {
+				record.Enabled = false
+			}
 		}
 		if !validGatewayProvider(provider) || validateProviderRecord(s.fingerprintKey[:], provider, record) != nil {
 			return errors.New("decrypted provider configuration contains an invalid record")
