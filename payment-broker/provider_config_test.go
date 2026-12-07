@@ -104,8 +104,9 @@ func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
 		{name: "sandbox mode can be configured", exists: false, nextMode: "sandbox", enable: true, wantError: false},
 		{name: "sandbox attestation missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: true},
 		{name: "sandbox credential check missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", SandboxTestAccepted: true}, nextMode: "live", enable: true, attested: true, wantError: true},
-		{name: "old mode is live", exists: true, old: ProviderCredentialRecord{Mode: "live", SandboxTestAccepted: true, LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: true},
+		{name: "old live config without sandbox record blocked", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: true},
 		{name: "fully accepted sandbox can transition", exists: true, old: acceptedSandbox, nextMode: "live", enable: true, attested: true, wantError: false},
+		{name: "accepted live config can be revalidated", exists: true, old: ProviderCredentialRecord{Mode: "live", SandboxTestAccepted: true, LastTestOK: true}, nextMode: "live", enable: true, attested: true, wantError: false},
 		{name: "live provider can always be disabled", exists: true, old: ProviderCredentialRecord{Mode: "live"}, nextMode: "live", enable: false, wantError: false},
 	}
 	for _, test := range tests {

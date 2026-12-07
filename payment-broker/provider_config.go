@@ -250,7 +250,8 @@ func validateProviderActivationTransition(exists bool, old ProviderCredentialRec
 	if !enable || nextMode != "live" {
 		return nil
 	}
-	if !exists || old.Mode != "sandbox" || !old.SandboxTestAccepted || !old.LastTestOK || !attestation {
+	if !exists || (old.Mode != "sandbox" && old.Mode != "live") ||
+		!old.SandboxTestAccepted || !old.LastTestOK || !attestation {
 		return errors.New("configure and test the sandbox provider first, complete its acceptance checks, then enable live mode")
 	}
 	return nil
