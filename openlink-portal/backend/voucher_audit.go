@@ -42,19 +42,19 @@ const voucherAuditZeroHash = "00000000000000000000000000000000000000000000000000
 // voucherAuditSnapshot deliberately excludes voucher codes, browser hashes,
 // IP/MAC addresses, session tokens and administrator credentials.
 type voucherAuditSnapshot struct {
-	Name            string  `json:"name,omitempty"`
-	PriceBDT        float64 `json:"price_bdt"`
-	DurationMinutes int     `json:"duration_minutes"`
-	DataLimitMB     int     `json:"data_limit_mb"`
-	UploadKbit      int     `json:"upload_kbit_s"`
+	Name               string  `json:"name,omitempty"`
+	PriceBDT           float64 `json:"price_bdt"`
+	DurationMinutes    int     `json:"duration_minutes"`
+	DataLimitMB        int     `json:"data_limit_mb"`
+	UploadKbit         int     `json:"upload_kbit_s"`
 	DownloadKbit       int     `json:"download_kbit_s"`
 	IdleTimeoutMinutes int     `json:"idle_timeout_minutes,omitempty"`
 	Reusable           bool    `json:"reusable"`
-	MaxDevices      int     `json:"max_devices,omitempty"`
-	PaymentOrderID  string  `json:"payment_order_id,omitempty"`
-	Used            bool    `json:"used"`
-	DataUsedBytes   uint64  `json:"data_used_bytes"`
-	DeviceCount     int     `json:"device_count"`
+	MaxDevices         int     `json:"max_devices,omitempty"`
+	PaymentOrderID     string  `json:"payment_order_id,omitempty"`
+	Used               bool    `json:"used"`
+	DataUsedBytes      uint64  `json:"data_used_bytes"`
+	DeviceCount        int     `json:"device_count"`
 }
 
 // voucherAuditEvent is one append-only JSONL record. Hash is SHA-256 over the

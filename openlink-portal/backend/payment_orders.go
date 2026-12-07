@@ -25,14 +25,14 @@ const maxPaymentOrders = 5000
 const maxPaymentAmountMinor int64 = 1<<53 - 1
 
 type PaymentVoucherSpec struct {
-	Name              string `json:"name,omitempty"`
-	DurationMinutes   int    `json:"duration_minutes"`
-	DataLimitMB       int    `json:"data_limit_mb"`
-	UploadLimitKbit   int    `json:"upload_limit_kbit"`
-	DownloadLimitKbit int    `json:"download_limit_kbit"`
-	IdleTimeoutMinutes int   `json:"idle_timeout_minutes"`
-	Reusable          bool   `json:"reusable"`
-	MaxDevices        int    `json:"max_devices"`
+	Name               string `json:"name,omitempty"`
+	DurationMinutes    int    `json:"duration_minutes"`
+	DataLimitMB        int    `json:"data_limit_mb"`
+	UploadLimitKbit    int    `json:"upload_limit_kbit"`
+	DownloadLimitKbit  int    `json:"download_limit_kbit"`
+	IdleTimeoutMinutes int    `json:"idle_timeout_minutes"`
+	Reusable           bool   `json:"reusable"`
+	MaxDevices         int    `json:"max_devices"`
 }
 
 func normalizePaymentVoucherSpec(spec PaymentVoucherSpec) (PaymentVoucherSpec, error) {
@@ -878,7 +878,7 @@ func fulfillVerifiedPaymentOrderLocked(order PaymentOrder, runtime *nftRuntime) 
 		DataLimit: spec.DataLimitMB, UploadLimit: spec.UploadLimitKbit,
 		DownloadLimit: spec.DownloadLimitKbit, IsReusable: spec.Reusable,
 		IdleTimeout: spec.IdleTimeoutMinutes,
-		MaxDevices: spec.MaxDevices, PaymentOrderID: order.ID,
+		MaxDevices:  spec.MaxDevices, PaymentOrderID: order.ID,
 	}, runtime, "")
 	if err != nil {
 		return order, Voucher{}, fmt.Errorf("create paid voucher: %w", err)
