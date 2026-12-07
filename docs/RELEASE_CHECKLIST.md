@@ -1,40 +1,32 @@
 # OpenLink package and release checklist
 
-## Current candidate checkpoint — 2026-12-04
+## Current candidate checkpoint — 2026-12-07
 
-This checkpoint records the r35/r41/r18 verified baseline, r36/r42/r19 payment fulfilment source update and the pending r37/r43/r20 failed-payment/reconciliation correction.
+Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEMENTATION-STATUS-2026-12-07.md). Older checkpoint sections below are historical and must not be used as current package/signing instructions.
 
-### Completed baseline
+### Completed source and package evidence
 
-- [x] Baseline source commit `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612`.
-- [x] Baseline X-WRT 26.10 package build run `47469937562` produced artifact `15912355021` with backend r35, LuCI r41 and meta r18 APKs; APK 3.0.2-r5 compatibility, dependency, MIPS ELF/bounds and payload checksum checks passed.
-- [x] Provider Pass bounded history and export, payment provider status timeout, and management HTTPS LuCI/fail-closed follow-up are included in that verified baseline.
-- [x] Artifact `15912355021` is retained as unsigned historical baseline material and is superseded by r36/r42/r19.
+- [x] Candidate branch: `release-candidate/mipsle-20261129`; PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
+- [x] Source and backend MIPSLE validation passed on application source head `be89ea020d107634d528a79944983ba6387d23f9` in run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+- [x] X-WRT 26.10 `ramips/mt7620` package build run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) built all three APKs and completed collection/inspection/upload.
+- [x] Verified package revisions are backend r49, LuCI r55, meta r34. LuCI requires backend >=r49; meta requires LuCI >=r55 and backend >=r49.
+- [x] Artifact `16034447403` was independently downloaded; outer ZIP digest, internal tar, all `SHA256SUMS` entries, package payload manifests, architecture, dependency floors and two APK reader extraction checks passed.
+- [x] Backend ELF is MIPS32 little-endian, statically linked and stripped; MIPS soft-float and ELF bounds checks passed.
+- [x] Current source contains per-voucher authenticated idle-timeout policy and OpenNDS optional ninth auth argument. Upstream issue #778 is completed on openNDS 12.0.0beta.
+- [x] The PR description and README now describe the r49/r55/r34 candidate, current payment limitations, OpenNDS #778/#779 status and the December 7 MIR3 evidence.
+- [ ] Metadata-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) must finish its refreshed BUILD-INFO package build and upload. Source tests have passed; at this checkpoint its package build was still running.
 
-### Current source follow-up — pending CI
+### Current device/signing gate — not complete
 
-- [ ] Validate r37/r43/r20 failed-payment terminal acknowledgement (no voucher issuance), plus the already implemented voucher-term snapshot, idempotent verified-payment issuance, crash recovery, refund/reversal retry and admin-only reconciliation.
-- [ ] Build and inspect all three matching r37/r43/r20 APKs with the X-WRT 26.10 ramips/mt7620 SDK and firmware-era APK 3.0.2-r5 reader.
-
-### Still blocking signing, device install and stable publication
-- [ ] Copy /etc/openlink/credential.key separately from the router to private PVE storage; the November 30 config archive lacks it. Keep directory/file permissions 0700/0600 and compare hashes privately without exposing the key or its hash.
-- [ ] Capture a fresh read-only MIR3 inventory and confirm exact firmware/source, kernel, target/ABI/libc, APK variant/version, dependencies, trusted keys, services, conffiles and storage.
-- [ ] Sign separate copies of this exact package set on PVE and verify with normal host key verification.
-- [ ] Verify the exact signed files on the router using its normal trusted-key store.
-- [ ] Recheck r19/r23 rollback packages and hashes.
-- [ ] Complete exact offline forward and reverse APK solver simulations with no unexpected removals.
-- [ ] Confirm conservative transaction peak-space headroom.
-- [ ] Resolve the broad guest-zone firewall policy and prove management-service isolation with OpenNDS/fw4/nftables active.
-- [x] Optional management-only HTTPS listener and LuCI TLS settings controls are implemented in source; [ ] certificate issuance/trust lifecycle, narrow firewall reachability and MIR3 runtime acceptance remain open.
-- [ ] Obtain separate explicit authorization for a single exact router package transaction.
-- [ ] Complete the full MIR3 runtime acceptance matrix: voucher lifecycle/device binding, Trial/Provider Pass save CPU and expiry, quotas/deauthentication, dashboard, all themes, DHCP/DNS/guest isolation/WAN/IPv6, reboot, rollback and 128 MB resource/concurrency tests.
-- [ ] Update final release notes and publish stable assets only after all release/security/runtime gates pass.
-
-No package is approved for router installation. Keep PR #1 draft/open/unmerged and main untouched. Preserve all existing backups, diagnostics, rollback packages and signing keys.
-
-See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/KNOWN-ISSUES.md, docs/MIR3-UPGRADE-RECOVERY.md and docs/QUOTA-ARCHITECTURE.md for the controlling current record.
-
-Do not create a public stable release simply because the Go tests pass. The release must include the matching OpenWrt/X-WRT package build and router verification.
+- [ ] Sign the exact r49/r55/r34 APK files on the authorized PVE/build host using the existing firmware-trusted private key. Do not expose or upload the private key.
+- [ ] Verify those exact signed files with the host key store and actual router `/etc/apk/keys`; record exact signed-file hashes. The old r21/r25/r3 signature checks do not authenticate r49/r55/r34.
+- [ ] Obtain the exact same-snapshot `/etc/apk/db/installed` and `/etc/apk/world`; run forward and reverse/rollback APK solver simulations offline with networking disabled and no mutable feed refresh.
+- [ ] Verify exact SDK/firmware feed provenance. The candidate uses X-WRT 26.10 SDK; the live device is reported as X-WRT/OpenWrt SNAPSHOT r0-d4ebb18. Matching target/architecture/APK version is necessary but not sufficient.
+- [ ] Assess net installed-space and peak temporary extraction/journal headroom. Measure candidate backend runtime RSS and CPU under representative operation; the current point-in-time MemAvailable is low and candidate binary is larger.
+- [ ] Account for the backend post-upgrade voucher service restart and LuCI RPCD/cache reload; prepare an explicit interruption and rollback plan.
+- [ ] Validate openNDS v12 separately before expecting per-client idle-timeout enforcement. Current live openNDS is 11.2.0-r1.
+- [ ] Keep daily/monthly controls hidden. Their ledger, concurrent reservations, BinAuth settlement, timezone/calendar rollover and recovery remain unimplemented; see [QUOTA-ARCHITECTURE.md](QUOTA-ARCHITECTURE.md).
+- [ ] Complete the full MIR3 runtime acceptance matrix before any installation decision. The live router is untouched and no installation is authorized by this checklist.
 
 ## A. Source and CI gate
 
@@ -49,7 +41,7 @@ Do not create a public stable release simply because the Go tests pass. The rele
 
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
-- [ ] Build openlink-portal, luci-app-openlink, and luci-app-openlink-captive-portal at r37/r43/r20 and verify dependency floors from the package Makefiles.
+- [x] Build openlink-portal r49, luci-app-openlink r55, and luci-app-openlink-captive-portal r34; the completed build and metadata checks passed in run 47760716497. Rebuild only when application source or package metadata changes.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.
@@ -76,7 +68,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 - [ ] Custom Provider Pass interval settings work for minutes/hours/days/weeks/months/years, including month-end and leap-year boundaries.
 - [ ] Bangla Business theme is visually checked on mobile and desktop browser clients; provider/business values are escaped and existing voucher/Trial/Pass forms work.
 - [ ] Dashboard live-client statistic is checked against `ndsctl json` and reflects actual OpenNDS sessions, not voucher records alone ([issue #5](https://github.com/arafatrahmanzami/luci-app-openlink/issues/5)).
-- [ ] MFS payment verification remains disabled until a server-owned plan catalogue, official merchant/aggregator API contract, real signature/replay validation, authoritative status lookup, public HTTPS callback listener and signed sandbox callbacks are validated. Source-level voucher fulfilment/revocation is not proof of a live provider integration ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
+- [ ] Keep online payment plans disabled until the broker is deployed securely, SSLCOMMERZ and bKash pass genuine provider sandbox end-to-end acceptance, merchant callbacks and authoritative status/reconciliation are verified, and rollback/duplicate-event cases pass. Current source adapters and mocked tests are not proof of a live provider integration. Direct Nagad/Rocket remain blocked on official merchant-issued contracts.
 - [ ] Free Trial setting saves do not trigger unrelated network restarts; trial duration/expiry and re-prompt behavior are verified with timestamps and OpenNDS state.
 - [ ] Provider Contact Pass renewal and rate limits are verified.
 - [ ] Guest network isolation, DHCP, DNS, firewall forwarding, captive interception, and recovery after network/firewall reload are verified.
@@ -98,7 +90,7 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 
 The current CI workflow's MIPSLE Go binary, when produced, is a **cross-compile smoke-test artifact only**. It is not an APK/IPK package and must not be installed as a replacement for the package built by the matching X-WRT SDK.
 
-The experimental X-WRT 26.10 18-target APK build matrix has passed all 18 SDK jobs and uploaded per-target experimental artifacts. The MIR3 ramips/mt7620 focused package build also passed. These are package-build/inspection results only; all 18 targets remain without device runtime certification, and unsigned CI artifacts require target-firmware signing.
+Historical experimental X-WRT 26.10 18-target matrix results are retained as build evidence only. The current MIR3 ramips/mt7620 candidate package build is r49/r55/r34 (run 47760716497). All artifacts remain unsigned experimental output until signed and verified against the target firmware; no target has runtime certification from these CI builds.
 
 ## Latest MIR3 pre-install evidence checkpoint (2026-12-01)
 
