@@ -23,7 +23,11 @@ func TestSecureSameOriginAdminRequestRequiresHTTPSAndSameOrigin(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest("POST", "https://router.example.test/admin/payments/provider-config", nil)
+			scheme := "https"
+			if !test.tls {
+				scheme = "http"
+			}
+			request := httptest.NewRequest("POST", scheme+"://router.example.test/admin/payments/provider-config", nil)
 			request.Host = test.host
 			if test.origin != "" {
 				request.Header.Set("Origin", test.origin)
