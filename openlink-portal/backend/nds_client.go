@@ -167,6 +167,8 @@ func parseNDSClientListPresence(data []byte, expectedToken string) (ndsClientInf
 
 // resolveNDSClientPresence returns present=false only after a successful,
 // structurally valid full-client-list response proves the exact token absent.
+// OpenNDS 11.2's token-scoped `ndsctl json TOKEN` emits `{}` for a missing client;
+// that response alone is not enough to release a durable voucher reservation.
 func resolveNDSClientPresence(token string) (ndsClientInfo, bool, error) {
 	token, err := validateNDSClientToken(token)
 	if err != nil {
