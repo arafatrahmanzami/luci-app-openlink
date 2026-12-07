@@ -254,19 +254,19 @@ func TestParseNDSClientListPresenceRejectsIncompleteOrAmbiguousList(t *testing.T
 		payload string
 	}{
 		{
-			name: "count mismatch",
+			name:    "count mismatch",
 			payload: `{"client_list_length":"1","clients":{}}`,
 		},
 		{
-			name: "missing clients object",
+			name:    "missing clients object",
 			payload: `{"client_list_length":"0"}`,
 		},
 		{
-			name: "invalid record",
+			name:    "invalid record",
 			payload: `{"client_list_length":"1","clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"bad","token":"other-token-123","state":"Authenticated"}}}`,
 		},
 		{
-			name: "bad JSON",
+			name:    "bad JSON",
 			payload: `{`,
 		},
 	}
