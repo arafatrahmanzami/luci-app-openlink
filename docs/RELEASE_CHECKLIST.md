@@ -14,7 +14,7 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 - [x] Backend ELF is MIPS32 little-endian, statically linked and stripped; MIPS soft-float and ELF bounds checks passed.
 - [x] Current source contains per-voucher authenticated idle-timeout policy and OpenNDS optional ninth auth argument. Upstream issue #778 is completed on openNDS 12.0.0beta.
 - [x] The PR description and README now describe the r49/r55/r34 candidate, current payment limitations, OpenNDS #778/#779 status and the December 7 MIR3 evidence.
-- [ ] Metadata-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) must finish its refreshed BUILD-INFO package build and upload. Source tests have passed; at this checkpoint its package build was still running.
+- [x] Metadata-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) completed source validation, all three package builds, compatibility-reader inspection, package collection and upload. Refreshed artifact `16037360516` outer SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`; see [current status](IMPLEMENTATION-STATUS-2026-12-07.md).
 
 ### Current device/signing gate — not complete
 
