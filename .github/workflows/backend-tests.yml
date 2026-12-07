@@ -74,7 +74,7 @@ jobs:
         working-directory: openlink-portal/backend
         run: |
           set -eu
-          files="database.go main.go nft_integration.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go"
+          files="database.go main.go nft_integration.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go"
           gofmt -w $files
           output="$RUNNER_TEMP/openlink-go-formatted"
           mkdir -p "$output"
@@ -265,6 +265,8 @@ jobs:
             openlink-portal/backend/database.go \
             openlink-portal/backend/main.go \
             openlink-portal/backend/nft_integration.go \
+            openlink-portal/backend/nds_client.go \
+            openlink-portal/backend/nds_client_test.go \
             openlink-portal/backend/voucher_quota_admin.go \
             openlink-portal/backend/voucher_period_quota.go \
             openlink-portal/backend/voucher_period_quota_test.go

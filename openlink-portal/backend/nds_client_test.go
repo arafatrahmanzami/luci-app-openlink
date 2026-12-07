@@ -174,7 +174,6 @@ func TestNDSClientStateSeparation(t *testing.T) {
 	}
 }
 
-
 func TestParseNDSClientListPresenceConfirmsAbsentToken(t *testing.T) {
 	const target = "0123456789abcdef0123456789abcdef"
 	payload := []byte(`{
@@ -220,7 +219,6 @@ func TestParseNDSClientListPresenceFindsTargetToken(t *testing.T) {
 	}
 }
 
-
 func TestParseNDSClientListPresenceAllowsOtherKnownOpenNDSStates(t *testing.T) {
 	const target = "0123456789abcdef0123456789abcdef"
 	payload := []byte(`{
@@ -252,7 +250,7 @@ func TestParseNDSClientListPresenceAllowsOtherKnownOpenNDSStates(t *testing.T) {
 func TestParseNDSClientListPresenceRejectsIncompleteOrAmbiguousList(t *testing.T) {
 	const target = "0123456789abcdef0123456789abcdef"
 	tests := []struct {
-		name string
+		name    string
 		payload string
 	}{
 		{
