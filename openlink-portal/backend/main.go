@@ -132,6 +132,19 @@ func main() {
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
 
+	if existingVouchers, err := getVouchers(); err == nil {
+		if recoveryErr := recoverVoucherPeriodQuotaSessions(existingVouchers); recoveryErr != nil {
+			log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+			setVoucherPeriodQuotaRecoveryError(recoveryErr)
+		} else {
+			setVoucherPeriodQuotaRecoveryError(nil)
+		}
+	} else {
+		recoveryErr := fmt.Errorf("load vouchers for recurring quota recovery: %w", err)
+		log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+		setVoucherPeriodQuotaRecoveryError(recoveryErr)
+	}
+
 	// Validate optional HTTPS management before exposing administrator routes.
 	// A bad certificate, invalid bind or listener error must not take down the
 	// captive portal/FAS server. If HTTPS was requested or its configuration
@@ -326,7 +339,10 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647",
-			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes):
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes),
+			"daily/monthly voucher quota must be between 0 and 2147483647 MB",
+			"a valid IANA timezone is required when daily/monthly quotas are enabled",
+			"voucher quota timezone must be a valid IANA timezone":
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherCodeExists) || errors.Is(err, errVoucherHasActiveClients) {
@@ -359,6 +375,11 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		UploadLimit   *int     `json:"upload_limit"`
 		DownloadLimit *int     `json:"download_limit"`
 		IdleTimeout   *int     `json:"idle_timeout"`
+		DailyUploadLimitMB   *int    `json:"daily_upload_limit_mb"`
+		DailyDownloadLimitMB *int    `json:"daily_download_limit_mb"`
+		MonthlyUploadLimitMB *int    `json:"monthly_upload_limit_mb"`
+		MonthlyDownloadLimitMB *int  `json:"monthly_download_limit_mb"`
+		QuotaTimezone *string `json:"quota_timezone"`
 		IsReusable    *bool    `json:"is_reusable"`
 		MaxDevices    *int     `json:"max_devices"`
 	}
@@ -395,12 +416,19 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	uploadLimit, downloadLimit := 0, 0
 	maxDevices := 0
 	idleTimeout := -1
+	dailyUploadLimitMB, dailyDownloadLimitMB := -1, -1
+	monthlyUploadLimitMB, monthlyDownloadLimitMB := -1, -1
+	var quotaTimezone *string
 	dataMutex.RLock()
 	for _, current := range vouchersCache {
 		if current.ID == payload.ID {
 			uploadLimit = current.UploadLimit
 			downloadLimit = current.DownloadLimit
 			idleTimeout = current.IdleTimeout
+			dailyUploadLimitMB = current.DailyUploadLimitMB
+			dailyDownloadLimitMB = current.DailyDownloadLimitMB
+			monthlyUploadLimitMB = current.MonthlyUploadLimitMB
+			monthlyDownloadLimitMB = current.MonthlyDownloadLimitMB
 			break
 		}
 	}
@@ -417,8 +445,13 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if payload.IdleTimeout != nil {
 		idleTimeout = *payload.IdleTimeout
 	}
+	if payload.DailyUploadLimitMB != nil { dailyUploadLimitMB = *payload.DailyUploadLimitMB }
+	if payload.DailyDownloadLimitMB != nil { dailyDownloadLimitMB = *payload.DailyDownloadLimitMB }
+	if payload.MonthlyUploadLimitMB != nil { monthlyUploadLimitMB = *payload.MonthlyUploadLimitMB }
+	if payload.MonthlyDownloadLimitMB != nil { monthlyDownloadLimitMB = *payload.MonthlyDownloadLimitMB }
+	if payload.QuotaTimezone != nil { value := *payload.QuotaTimezone; quotaTimezone = &value }
 
-	updated, err := updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
+	updated, err := updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
 		payload.ID,
 		payload.Code,
 		payload.Name,
@@ -430,6 +463,8 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		*payload.IsReusable,
 		maxDevices,
 		idleTimeout,
+		dailyUploadLimitMB, dailyDownloadLimitMB, monthlyUploadLimitMB, monthlyDownloadLimitMB,
+		quotaTimezone,
 		newNftRuntime(),
 		"",
 	)
@@ -447,7 +482,10 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
 			"voucher download limit must be between 0 and 2147483647",
-			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes):
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes),
+			"daily/monthly voucher quota must be between 0 and 2147483647 MB",
+			"a valid IANA timezone is required when daily/monthly quotas are enabled",
+			"voucher quota timezone must be a valid IANA timezone":
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherHasActiveClients) {
@@ -813,21 +851,37 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			return errors.New("voucher data limit cannot be negative")
 		}
 
+		if recoveryErr := voucherPeriodQuotaRecoveryError(); recoveryErr != nil && voucherHasRecurringQuota(voucher) {
+			return fmt.Errorf("recurring voucher quota startup recovery is incomplete: %w", recoveryErr)
+		}
 		voucherLimits := selectVoucherNDSAuthLimits(voucher, effectiveLimits)
-		args, err := buildNDSAuthArgs(authTarget, voucher, voucherLimits, deviceHash)
+		periodLimits, releasePeriodReservation, err := reserveVoucherPeriodQuotaForDevice(
+			voucher, deviceHash, ndsClient.Token, voucherLimits, time.Now(),
+		)
 		if err != nil {
+			return fmt.Errorf("reserve voucher recurring quota: %w", err)
+		}
+		args, err := buildNDSAuthArgs(authTarget, voucher, periodLimits, deviceHash)
+		if err != nil {
+			if releasePeriodReservation != nil {
+				if releaseErr := releasePeriodReservation(); releaseErr != nil {
+					log.Printf("Could not release rejected recurring quota reservation: %v", releaseErr)
+				}
+			}
 			return err
 		}
 
-		// Install quota enforcement before granting Internet access.
+		// Install cumulative lifetime quota enforcement before granting access.
 		if voucher.DataLimit > 0 {
 			if recoveryErr := voucherQuotaRecoveryError(); recoveryErr != nil {
+				if releasePeriodReservation != nil { _ = releasePeriodReservation() }
 				return fmt.Errorf("voucher quota runtime has not completed safe startup recovery: %w", recoveryErr)
 			}
 			rollback, mapErr := prepareVoucherQuotaMapping(
 				voucher, deviceHash, clientIP,
 			)
 			if mapErr != nil {
+				if releasePeriodReservation != nil { _ = releasePeriodReservation() }
 				return fmt.Errorf("prepare voucher quota mapping: %w", mapErr)
 			}
 			rollbackQuotaMapping = rollback
@@ -838,16 +892,23 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			ndsClient, args, runNDSCommand, resolveNDSClientAnyState, time.Sleep,
 		)
 		if authorized {
+			scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
 			return nil
 		}
 
 		if !stateVerified {
-			// The client may already be authenticated. Keep its nft quota mapping
-			// in place rather than risk leaving an online client unmetered.
-			log.Printf("OpenNDS voucher authorization outcome is unknown; retaining quota mapping")
+			// The client may already be authenticated. Keep both its lifetime
+			// map and recurring reservation until BinAuth/startup recovery settles it.
+			log.Printf("OpenNDS voucher authorization outcome is unknown; retaining quota reservations")
+			scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
 			return fmt.Errorf("%w: voucher quota binding retained for startup reconciliation", errNDSAuthOutcomeUnknown)
 		}
 
+		if releasePeriodReservation != nil {
+			if releaseErr := releasePeriodReservation(); releaseErr != nil {
+				log.Printf("Could not release rejected recurring quota reservation: %v", releaseErr)
+			}
+		}
 		if rollbackQuotaMapping != nil {
 			if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
 				log.Printf("Could not roll back rejected voucher quota mapping: %v", cleanupErr)

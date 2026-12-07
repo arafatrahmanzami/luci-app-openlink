@@ -318,6 +318,9 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if err := validateVoucherIdleTimeout(voucher.IdleTimeout); err != nil {
 		return Voucher{}, err
 	}
+	if err := validateVoucherPeriodQuotaPolicy(voucher); err != nil {
+		return Voucher{}, err
+	}
 	if voucher.PaymentOrderID != "" && !validPaymentOrderID(voucher.PaymentOrderID) {
 		return Voucher{}, errors.New("invalid payment order link")
 	}
@@ -475,6 +478,27 @@ func updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
 	runtime *nftRuntime,
 	bridge string,
 ) (Voucher, error) {
+	return updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, maxDevices, idleTimeout, -1, -1, -1, -1, nil, runtime, bridge,
+	)
+}
+
+func updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	idleTimeout int,
+	dailyUploadLimitMB, dailyDownloadLimitMB, monthlyUploadLimitMB, monthlyDownloadLimitMB int,
+	quotaTimezone *string,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
 	code = strings.TrimSpace(code)
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
@@ -531,6 +555,15 @@ func updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
 	if maxDevices < activeVoucherDeviceCount(old, time.Now()) {
 		return Voucher{}, fmt.Errorf("%w: disconnect excess voucher devices before reducing the concurrent-device limit", errVoucherHasActiveClients)
 	}
+	if maxDevices != old.MaxDevices {
+		hasReservations, reservationErr := voucherPeriodQuotaHasReservations(id)
+		if reservationErr != nil {
+			return Voucher{}, fmt.Errorf("inspect recurring quota reservations before changing device limit: %w", reservationErr)
+		}
+		if hasReservations {
+			return Voucher{}, fmt.Errorf("%w: recurring quota sessions must be settled before changing the concurrent-device limit", errVoucherHasActiveClients)
+		}
+	}
 	updated := old
 	if code != "" {
 		updated.Code = code
@@ -545,6 +578,30 @@ func updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
 	updated.DownloadLimit = downloadLimit
 	if idleTimeout >= 0 {
 		updated.IdleTimeout = idleTimeout
+	}
+	if dailyUploadLimitMB >= 0 { updated.DailyUploadLimitMB = dailyUploadLimitMB }
+	if dailyDownloadLimitMB >= 0 { updated.DailyDownloadLimitMB = dailyDownloadLimitMB }
+	if monthlyUploadLimitMB >= 0 { updated.MonthlyUploadLimitMB = monthlyUploadLimitMB }
+	if monthlyDownloadLimitMB >= 0 { updated.MonthlyDownloadLimitMB = monthlyDownloadLimitMB }
+	if quotaTimezone != nil { updated.QuotaTimezone = *quotaTimezone }
+	if err := validateVoucherPeriodQuotaPolicy(updated); err != nil { return Voucher{}, err }
+	if old.QuotaTimezone != updated.QuotaTimezone {
+		if err := validateVoucherPeriodQuotaTimezoneChange(id, old, updated.QuotaTimezone, time.Now()); err != nil { return Voucher{}, err }
+	}
+	periodQuotaPolicyChanged := old.DailyUploadLimitMB != updated.DailyUploadLimitMB ||
+		old.DailyDownloadLimitMB != updated.DailyDownloadLimitMB ||
+		old.MonthlyUploadLimitMB != updated.MonthlyUploadLimitMB ||
+		old.MonthlyDownloadLimitMB != updated.MonthlyDownloadLimitMB ||
+		old.QuotaTimezone != updated.QuotaTimezone
+	if periodQuotaPolicyChanged {
+		if voucherHasLiveBinding(old) {
+			return Voucher{}, fmt.Errorf("%w: disconnect voucher clients before changing recurring quota policy", errVoucherHasActiveClients)
+		}
+		hasReservations, reservationErr := voucherPeriodQuotaHasReservations(id)
+		if reservationErr != nil { return Voucher{}, fmt.Errorf("inspect recurring quota reservations: %w", reservationErr) }
+		if hasReservations {
+			return Voucher{}, fmt.Errorf("%w: recurring quota sessions must be settled before changing the policy", errVoucherHasActiveClients)
+		}
 	}
 	updated.IsReusable = reusable
 	updated.MaxDevices = maxDevices

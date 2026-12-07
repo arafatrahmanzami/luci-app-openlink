@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"os/exec"
 	"strings"
 	"sync"
@@ -167,7 +168,7 @@ func initializeVoucherQuotaRuntime() error {
 		func(token string) ([]byte, error) {
 			return runNDSCommand("/usr/bin/ndsctl", "deauth", token)
 		},
-		finalizeVoucherNDSDeauth,
+		finalizeRecoveredVoucherNDSDeauth,
 	)
 }
 
@@ -597,11 +598,45 @@ func isLoopbackRequest(r *http.Request) bool {
 
 func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 	ndsDeauthHandlerWithFinalize(w, r, func(token string) error {
+		incomingText := strings.TrimSpace(r.PostFormValue("incoming"))
+		outgoingText := strings.TrimSpace(r.PostFormValue("outgoing"))
+		hasCounters := incomingText != "" && outgoingText != ""
+		var incoming, outgoing uint64
+		if (incomingText == "") != (outgoingText == "") {
+			return errors.New("OpenNDS deauthentication callback supplied only one byte counter")
+		}
+		if hasCounters {
+			var err error
+			incoming, err = strconv.ParseUint(incomingText, 10, 64)
+			if err != nil { return errors.New("invalid OpenNDS incoming byte counter") }
+			outgoing, err = strconv.ParseUint(outgoingText, 10, 64)
+			if err != nil { return errors.New("invalid OpenNDS outgoing byte counter") }
+		}
+		custom := strings.TrimSpace(r.PostFormValue("custom"))
+		if err := settleVoucherPeriodQuotaDeauth(token, incoming, outgoing, hasCounters, custom); err != nil {
+			// Preserve the voucher binding and lifetime nft mapping when recurring
+			// accounting is uncertain. Access-pass cleanup is independent and safe.
+			if accessErr := finalizeAccessNDSDeauth(token, newNftRuntime()); accessErr != nil {
+				return fmt.Errorf("settle recurring voucher quota: %v; finalize access quota: %w", err, accessErr)
+			}
+			return fmt.Errorf("settle recurring voucher quota: %w", err)
+		}
 		runtime := newNftRuntime()
 		if err := finalizeVoucherNDSDeauth(token, runtime); err != nil {
 			return err
 		}
-		return finalizeAccessNDSDeauth(token, runtime)
+		if err := finalizeAccessNDSDeauth(token, runtime); err != nil {
+			return err
+		}
+		if voucherPeriodQuotaRecoveryError() != nil {
+			vouchers, err := getVouchers()
+			if err != nil {
+				setVoucherPeriodQuotaRecoveryError(fmt.Errorf("reload vouchers after deauthentication recovery: %w", err))
+			} else {
+				setVoucherPeriodQuotaRecoveryError(recoverVoucherPeriodQuotaSessions(vouchers))
+			}
+		}
+		return nil
 	})
 }
 

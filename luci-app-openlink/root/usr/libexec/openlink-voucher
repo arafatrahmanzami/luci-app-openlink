@@ -89,6 +89,11 @@ build_add_body() {
     json_add_boolean is_reusable "$REUSABLE"
     json_add_int max_devices "$MAXDEVICES"
     json_add_int idle_timeout "$IDLETIMEOUT"
+    json_add_int daily_upload_limit_mb "$DAILYUPLOADLIMIT"
+    json_add_int daily_download_limit_mb "$DAILYDOWNLOADLIMIT"
+    json_add_int monthly_upload_limit_mb "$MONTHLYUPLOADLIMIT"
+    json_add_int monthly_download_limit_mb "$MONTHLYDOWNLOADLIMIT"
+    json_add_string quota_timezone "$QUOTATIMEZONE"
     BODY="$(json_dump)"
 
     [ -n "$BODY" ] || {
@@ -148,6 +153,20 @@ valid_idle_timeout() {
         [ "$1" -le 35791394 ] 2>/dev/null
 }
 
+valid_period_quota() {
+    valid_uint "$1" && [ "${#1}" -le 10 ] &&
+        [ "$1" -le 2147483647 ] 2>/dev/null
+}
+
+valid_timezone() {
+    [ -z "$1" ] && return 0
+    [ "${#1}" -le 64 ] || return 1
+    case "$1" in
+        *[!A-Za-z0-9_+./-]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 valid_price() {
     case "$1" in
         ''|*[!0-9.]*|.*|*.*.*|*.) return 1 ;;
@@ -179,6 +198,11 @@ case "$ACTION" in
         DOWNLOADLIMIT="${9:-0}"
         MAXDEVICES="${10:-1}"
         IDLETIMEOUT="${11:-0}"
+        DAILYUPLOADLIMIT="${12:-0}"
+        DAILYDOWNLOADLIMIT="${13:-0}"
+        MONTHLYUPLOADLIMIT="${14:-0}"
+        MONTHLYDOWNLOADLIMIT="${15:-0}"
+        QUOTATIMEZONE="${16:-}"
 
         valid_uint "$DURATION" && [ "${#DURATION}" -le 10 ] &&
             [ "$DURATION" -gt 0 ] 2>/dev/null &&
@@ -211,6 +235,14 @@ case "$ACTION" in
         [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
 
         valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
+        valid_period_quota "$DAILYUPLOADLIMIT" && valid_period_quota "$DAILYDOWNLOADLIMIT" &&
+            valid_period_quota "$MONTHLYUPLOADLIMIT" && valid_period_quota "$MONTHLYDOWNLOADLIMIT" ||
+            { echo "Invalid daily/monthly quota"; exit 1; }
+        valid_timezone "$QUOTATIMEZONE" || { echo "Invalid IANA timezone"; exit 1; }
+        if [ "$DAILYUPLOADLIMIT" -gt 0 ] || [ "$DAILYDOWNLOADLIMIT" -gt 0 ] ||
+            [ "$MONTHLYUPLOADLIMIT" -gt 0 ] || [ "$MONTHLYDOWNLOADLIMIT" -gt 0 ]; then
+            [ -n "$QUOTATIMEZONE" ] || { echo "A timezone is required for recurring quotas"; exit 1; }
+        fi
 
         login || {
             echo "$LOGIN_ERROR"
@@ -240,6 +272,11 @@ case "$ACTION" in
         DOWNLOADLIMIT="${8:-0}"
         MAXDEVICES="${9:-1}"
         IDLETIMEOUT="${10:-0}"
+        DAILYUPLOADLIMIT="${11:-0}"
+        DAILYDOWNLOADLIMIT="${12:-0}"
+        MONTHLYUPLOADLIMIT="${13:-0}"
+        MONTHLYDOWNLOADLIMIT="${14:-0}"
+        QUOTATIMEZONE="${15:-}"
 
         valid_uint "$COUNT" && [ "${#COUNT}" -le 3 ] &&
             [ "$COUNT" -ge 1 ] 2>/dev/null &&
@@ -279,6 +316,14 @@ case "$ACTION" in
         [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
 
         valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
+        valid_period_quota "$DAILYUPLOADLIMIT" && valid_period_quota "$DAILYDOWNLOADLIMIT" &&
+            valid_period_quota "$MONTHLYUPLOADLIMIT" && valid_period_quota "$MONTHLYDOWNLOADLIMIT" ||
+            { echo "Invalid daily/monthly quota"; exit 1; }
+        valid_timezone "$QUOTATIMEZONE" || { echo "Invalid IANA timezone"; exit 1; }
+        if [ "$DAILYUPLOADLIMIT" -gt 0 ] || [ "$DAILYDOWNLOADLIMIT" -gt 0 ] ||
+            [ "$MONTHLYUPLOADLIMIT" -gt 0 ] || [ "$MONTHLYDOWNLOADLIMIT" -gt 0 ]; then
+            [ -n "$QUOTATIMEZONE" ] || { echo "A timezone is required for recurring quotas"; exit 1; }
+        fi
 
         login || {
             echo "Batch creation stopped: $LOGIN_ERROR"
@@ -352,6 +397,11 @@ case "$ACTION" in
         DOWNLOADLIMIT="${10:-0}"
         MAXDEVICES="${11:-1}"
         IDLETIMEOUT="${12:-0}"
+        DAILYUPLOADLIMIT="${13:-0}"
+        DAILYDOWNLOADLIMIT="${14:-0}"
+        MONTHLYUPLOADLIMIT="${15:-0}"
+        MONTHLYDOWNLOADLIMIT="${16:-0}"
+        QUOTATIMEZONE="${17:-}"
 
         case "$ID" in
             ''|*[!0-9]*) echo "Invalid voucher ID"; exit 1 ;;
@@ -383,6 +433,14 @@ case "$ACTION" in
         }
 
         valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
+        valid_period_quota "$DAILYUPLOADLIMIT" && valid_period_quota "$DAILYDOWNLOADLIMIT" &&
+            valid_period_quota "$MONTHLYUPLOADLIMIT" && valid_period_quota "$MONTHLYDOWNLOADLIMIT" ||
+            { echo "Invalid daily/monthly quota"; exit 1; }
+        valid_timezone "$QUOTATIMEZONE" || { echo "Invalid IANA timezone"; exit 1; }
+        if [ "$DAILYUPLOADLIMIT" -gt 0 ] || [ "$DAILYDOWNLOADLIMIT" -gt 0 ] ||
+            [ "$MONTHLYUPLOADLIMIT" -gt 0 ] || [ "$MONTHLYDOWNLOADLIMIT" -gt 0 ]; then
+            [ -n "$QUOTATIMEZONE" ] || { echo "A timezone is required for recurring quotas"; exit 1; }
+        fi
 
         [ -r /usr/share/libubox/jshn.sh ] || {
             echo "Missing /usr/share/libubox/jshn.sh"
@@ -402,6 +460,11 @@ case "$ACTION" in
         json_add_boolean is_reusable "$REUSABLE"
         json_add_int max_devices "$MAXDEVICES"
         json_add_int idle_timeout "$IDLETIMEOUT"
+        json_add_int daily_upload_limit_mb "$DAILYUPLOADLIMIT"
+        json_add_int daily_download_limit_mb "$DAILYDOWNLOADLIMIT"
+        json_add_int monthly_upload_limit_mb "$MONTHLYUPLOADLIMIT"
+        json_add_int monthly_download_limit_mb "$MONTHLYDOWNLOADLIMIT"
+        json_add_string quota_timezone "$QUOTATIMEZONE"
         BODY="$(json_dump)"
 
         login || {

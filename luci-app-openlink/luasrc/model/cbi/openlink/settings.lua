@@ -39,6 +39,55 @@ local function openlink_voucher_snapshot()
     return voucher_snapshot, voucher_snapshot_state
 end
 
+-- Read the private recurring quota ledger once per LuCI render. The ledger is
+-- authoritative for daily/monthly usage; do not infer it from lifetime totals.
+local period_quota_snapshot_loaded = false
+local period_quota_accounts = {}
+local period_quota_snapshot_state = "missing"
+
+local function openlink_voucher_period_quota_snapshot()
+    if period_quota_snapshot_loaded then
+        return period_quota_accounts, period_quota_snapshot_state
+    end
+
+    period_quota_snapshot_loaded = true
+    local file = io.open("/data/voucher_period_quotas.json", "r")
+    if not file then
+        period_quota_snapshot_state = "missing"
+        return period_quota_accounts, period_quota_snapshot_state
+    end
+
+    local size = file:seek("end") or 0
+    if size <= 0 or size > 1024 * 1024 then
+        file:close()
+        period_quota_snapshot_state = "invalid"
+        return period_quota_accounts, period_quota_snapshot_state
+    end
+    file:seek("set", 0)
+    local data = file:read("*a") or ""
+    file:close()
+
+    local ledger = json.parse(data)
+    if type(ledger) ~= "table" or ledger.version ~= 1 or type(ledger.accounts) ~= "table" then
+        period_quota_snapshot_state = "invalid"
+        return period_quota_accounts, period_quota_snapshot_state
+    end
+
+    period_quota_accounts = ledger.accounts
+    period_quota_snapshot_state = "ok"
+    return period_quota_accounts, period_quota_snapshot_state
+end
+
+local function openlink_period_quota_usage_text(used_bytes, limit_mb)
+    limit_mb = tonumber(limit_mb) or 0
+    if limit_mb <= 0 then return nil end
+    used_bytes = tonumber(used_bytes) or 0
+    if used_bytes < 0 or used_bytes ~= used_bytes or used_bytes == math.huge then
+        return translate("Usage unavailable")
+    end
+    return string.format("%.2f / %d MB", used_bytes / 1000000, limit_mb)
+end
+
 -- Read the latest bounded voucher audit history for the dedicated business
 -- history tab. Only the newest 200 JSON-lines records are retained in memory.
 local function openlink_voucher_audit_snapshot(limit)
@@ -288,6 +337,11 @@ if luci.http.formvalue("do_update_voucher") == "1" then
         local reusable = luci.http.formvalue("v_reusable") or ""
         local max_devices_text = luci.http.formvalue("v_max_devices") or "1"
         local idle_timeout_text = luci.http.formvalue("v_idle_timeout") or "0"
+        local daily_upload_text = luci.http.formvalue("v_daily_upload_limit_mb") or "0"
+        local daily_download_text = luci.http.formvalue("v_daily_download_limit_mb") or "0"
+        local monthly_upload_text = luci.http.formvalue("v_monthly_upload_limit_mb") or "0"
+        local monthly_download_text = luci.http.formvalue("v_monthly_download_limit_mb") or "0"
+        local quota_timezone = luci.http.formvalue("v_quota_timezone") or ""
 
         local unit_factors = {
             minutes = 1,
@@ -352,6 +406,20 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("idle timeout must be 0 (global) or 1-35791394 minutes")
             return
         end
+        local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
+        local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
+        local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
+        local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
+        if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
+            reject_update("invalid daily/monthly quota value")
+            return
+        end
+        local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
+        if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
+            (recurring_enabled and quota_timezone == "") then
+            reject_update("a valid IANA timezone is required for recurring quotas")
+            return
+        end
 
         local cmd = "/usr/libexec/openlink-voucher edit " ..
             util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
@@ -359,7 +427,10 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             util.shellquote(dl) .. " " .. util.shellquote(price) .. " " ..
             util.shellquote(reusable) .. " " .. util.shellquote(upload_limit_text) .. " " ..
             util.shellquote(download_limit_text) .. " " .. util.shellquote(max_devices_text) .. " " ..
-            util.shellquote(idle_timeout_text) .. " 2>&1"
+            util.shellquote(idle_timeout_text) .. " " ..
+            util.shellquote(daily_upload_text) .. " " .. util.shellquote(daily_download_text) .. " " ..
+            util.shellquote(monthly_upload_text) .. " " .. util.shellquote(monthly_download_text) .. " " ..
+            util.shellquote(quota_timezone) .. " 2>&1"
 
         local output = luci.sys.exec(cmd ..
             "; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\"") or ""
@@ -438,6 +509,11 @@ if luci.http.formvalue("do_create_voucher") == "1" then
     local reusable = luci.http.formvalue("s_reusable") or ""
     local max_devices_text = luci.http.formvalue("s_max_devices") or "1"
     local idle_timeout_text = luci.http.formvalue("s_idle_timeout") or "0"
+    local daily_upload_text = luci.http.formvalue("s_daily_upload_limit_mb") or "0"
+    local daily_download_text = luci.http.formvalue("s_daily_download_limit_mb") or "0"
+    local monthly_upload_text = luci.http.formvalue("s_monthly_upload_limit_mb") or "0"
+    local monthly_download_text = luci.http.formvalue("s_monthly_download_limit_mb") or "0"
+    local quota_timezone = luci.http.formvalue("s_quota_timezone") or ""
 
     if #code > 64 or code:find("[%c]") then
         reject("custom code must be at most 64 characters and contain no control characters")
@@ -490,12 +566,42 @@ if luci.http.formvalue("do_create_voucher") == "1" then
         reject("idle timeout must be 0 (global) or 1-35791394 minutes")
         return
     end
+    local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
+    local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
+    local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
+    local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
+    if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
+        reject("invalid daily/monthly quota value")
+        return
+    end
+    local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
+    if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
+        (recurring_enabled and quota_timezone == "") then
+        reject("a valid IANA timezone is required for recurring quotas")
+        return
+    end
+    local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
+    local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
+    local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
+    local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
+    if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
+        reject("invalid daily/monthly quota value")
+        return
+    end
+    local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
+    if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
+        (recurring_enabled and quota_timezone == "") then
+        reject("a valid IANA timezone is required for recurring quotas")
+        return
+    end
 
     local ok, output = openlink_run_voucher_helper(
         "create-one", code, name, tostring(duration),
         tostring(data_limit), price, reusable,
         tostring(upload_limit), tostring(download_limit), tostring(max_devices),
-        tostring(idle_timeout)
+        tostring(idle_timeout),
+        tostring(daily_upload), tostring(daily_download),
+        tostring(monthly_upload), tostring(monthly_download), quota_timezone
     )
 
     openlink_redirect_notice(
@@ -524,6 +630,11 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
     local reusable = luci.http.formvalue("c_reusable") or "0"
     local max_devices_text = luci.http.formvalue("c_max_devices") or "1"
     local idle_timeout_text = luci.http.formvalue("c_idle_timeout") or "0"
+    local daily_upload_text = luci.http.formvalue("c_daily_upload_limit_mb") or "0"
+    local daily_download_text = luci.http.formvalue("c_daily_download_limit_mb") or "0"
+    local monthly_upload_text = luci.http.formvalue("c_monthly_upload_limit_mb") or "0"
+    local monthly_download_text = luci.http.formvalue("c_monthly_download_limit_mb") or "0"
+    local quota_timezone = luci.http.formvalue("c_quota_timezone") or ""
 
     if not count then
         reject("batch size must be between 1 and 100")
@@ -574,7 +685,9 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
         "create", tostring(count), tostring(duration),
         tostring(data_limit), price, reusable,
         tostring(upload_limit), tostring(download_limit), tostring(max_devices),
-        tostring(idle_timeout)
+        tostring(idle_timeout),
+        tostring(daily_upload), tostring(daily_download),
+        tostring(monthly_upload), tostring(monthly_download), quota_timezone
     )
 
     openlink_redirect_notice(
@@ -608,6 +721,11 @@ local edit_uploadlimit = "0"
 local edit_downloadlimit = "0"
 local edit_maxdevices = "1"
 local edit_idle_timeout = "0"
+local edit_daily_upload = "0"
+local edit_daily_download = "0"
+local edit_monthly_upload = "0"
+local edit_monthly_download = "0"
+local edit_quota_timezone = ""
 
 if edit_id ~= "" then
     local vouchers = openlink_voucher_snapshot()
@@ -623,6 +741,11 @@ if edit_id ~= "" then
             edit_downloadlimit = tostring(v.download_limit or 0)
             edit_maxdevices = tostring(v.max_devices or 1)
             edit_idle_timeout = tostring(v.idle_timeout or 0)
+            edit_daily_upload = tostring(v.daily_upload_limit_mb or 0)
+            edit_daily_download = tostring(v.daily_download_limit_mb or 0)
+            edit_monthly_upload = tostring(v.monthly_upload_limit_mb or 0)
+            edit_monthly_download = tostring(v.monthly_download_limit_mb or 0)
+            edit_quota_timezone = tostring(v.quota_timezone or "")
             break
         end
     end
@@ -1465,6 +1588,11 @@ o.cfgvalue = function()
             var reusable = editField('action_edit_reusable');
             var maxDevices = editField('action_edit_max_devices');
             var idleTimeout = editField('action_edit_idle_timeout');
+            var dailyUpload = editField('action_edit_daily_upload');
+            var dailyDownload = editField('action_edit_daily_download');
+            var monthlyUpload = editField('action_edit_monthly_upload');
+            var monthlyDownload = editField('action_edit_monthly_download');
+            var quotaTimezone = editField('action_edit_quota_timezone');
 
             if (!/^[1-9][0-9]*$/.test(duration) ||
                 !/^[0-9]+$/.test(dataLimit) ||
@@ -1474,6 +1602,12 @@ o.cfgvalue = function()
                 !/^[01]$/.test(reusable) ||
                 !/^(?:[1-9]|1[0-6])$/.test(maxDevices) ||
                 !/^[0-9]{1,8}$/.test(idleTimeout) || Number(idleTimeout) > 35791394 ||
+                !/^[0-9]{1,10}$/.test(dailyUpload) || Number(dailyUpload) > 2147483647 ||
+                !/^[0-9]{1,10}$/.test(dailyDownload) || Number(dailyDownload) > 2147483647 ||
+                !/^[0-9]{1,10}$/.test(monthlyUpload) || Number(monthlyUpload) > 2147483647 ||
+                !/^[0-9]{1,10}$/.test(monthlyDownload) || Number(monthlyDownload) > 2147483647 ||
+                (quotaTimezone !== '' && (!/^[A-Za-z0-9_+./-]{1,64}$/.test(quotaTimezone))) ||
+                ((Number(dailyUpload) + Number(dailyDownload) + Number(monthlyUpload) + Number(monthlyDownload)) > 0 && quotaTimezone === '') ||
                 (reusable === "0" && maxDevices !== "1"))
                 throw new Error('Please enter valid voucher values');
 
@@ -1490,7 +1624,12 @@ o.cfgvalue = function()
                 v_price: price,
                 v_reusable: reusable,
                 v_max_devices: maxDevices,
-                v_idle_timeout: idleTimeout
+                v_idle_timeout: idleTimeout,
+                v_daily_upload_limit_mb: dailyUpload,
+                v_daily_download_limit_mb: dailyDownload,
+                v_monthly_upload_limit_mb: monthlyUpload,
+                v_monthly_download_limit_mb: monthlyDownload,
+                v_quota_timezone: quotaTimezone
             });
         } catch (e) {
             alert('Voucher update not submitted: ' + e.message);
@@ -1511,6 +1650,11 @@ o.cfgvalue = function()
         var reusable = g('action_single_reusable');
         var maxDevices = g('action_single_max_devices');
         var idleTimeout = g('action_single_idle_timeout');
+        var dailyUpload = g('action_single_daily_upload');
+        var dailyDownload = g('action_single_daily_download');
+        var monthlyUpload = g('action_single_monthly_upload');
+        var monthlyDownload = g('action_single_monthly_download');
+        var quotaTimezone = g('action_single_quota_timezone');
 
         if (!/^[1-9][0-9]*$/.test(duration)) {
             alert('Enter a valid positive duration.');
@@ -1542,6 +1686,16 @@ o.cfgvalue = function()
             return;
         }
 
+        if (!/^[0-9]{1,10}$/.test(dailyUpload) || Number(dailyUpload) > 2147483647 ||
+            !/^[0-9]{1,10}$/.test(dailyDownload) || Number(dailyDownload) > 2147483647 ||
+            !/^[0-9]{1,10}$/.test(monthlyUpload) || Number(monthlyUpload) > 2147483647 ||
+            !/^[0-9]{1,10}$/.test(monthlyDownload) || Number(monthlyDownload) > 2147483647 ||
+            (quotaTimezone !== '' && !/^[A-Za-z0-9_+./-]{1,64}$/.test(quotaTimezone)) ||
+            ((Number(dailyUpload) + Number(dailyDownload) + Number(monthlyUpload) + Number(monthlyDownload)) > 0 && quotaTimezone === '')) {
+            alert('Enter valid recurring quota values and an IANA timezone (for example Asia/Dhaka).');
+            return;
+        }
+
         submitOpenLinkAction({
             do_create_voucher: '1',
             s_code: g('action_single_code'),
@@ -1554,7 +1708,12 @@ o.cfgvalue = function()
             s_price: price,
             s_reusable: reusable,
             s_max_devices: maxDevices,
-            s_idle_timeout: idleTimeout
+            s_idle_timeout: idleTimeout,
+            s_daily_upload_limit_mb: dailyUpload,
+            s_daily_download_limit_mb: dailyDownload,
+            s_monthly_upload_limit_mb: monthlyUpload,
+            s_monthly_download_limit_mb: monthlyDownload,
+            s_quota_timezone: quotaTimezone
         });
     }
 
@@ -1574,7 +1733,12 @@ o.cfgvalue = function()
             c_price: g('c_price') || g('cbid.openlink.settings.action_price') || '0',
             c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0',
             c_max_devices: g('c_max_devices') || g('cbid.openlink.settings.action_max_devices') || '1',
-            c_idle_timeout: g('c_idle_timeout') || g('cbid.openlink.settings.action_idle_timeout') || '0'
+            c_idle_timeout: g('c_idle_timeout') || g('cbid.openlink.settings.action_idle_timeout') || '0',
+            c_daily_upload_limit_mb: g('c_daily_upload_limit_mb') || g('cbid.openlink.settings.action_daily_upload') || '0',
+            c_daily_download_limit_mb: g('c_daily_download_limit_mb') || g('cbid.openlink.settings.action_daily_download') || '0',
+            c_monthly_upload_limit_mb: g('c_monthly_upload_limit_mb') || g('cbid.openlink.settings.action_monthly_upload') || '0',
+            c_monthly_download_limit_mb: g('c_monthly_download_limit_mb') || g('cbid.openlink.settings.action_monthly_download') || '0',
+            c_quota_timezone: g('c_quota_timezone') || g('cbid.openlink.settings.action_quota_timezone') || ''
         });
     }
     function getDurationStr(mins) {
@@ -1666,6 +1830,10 @@ o.cfgvalue = function()
             var dataLimit = Number(v.data_limit) || 0;
             var uploadLimit = Number(v.upload_limit) || 0;
             var downloadLimit = Number(v.download_limit) || 0;
+            var dailyUploadLimit = Number(v.daily_upload_limit_mb) || 0;
+            var dailyDownloadLimit = Number(v.daily_download_limit_mb) || 0;
+            var monthlyUploadLimit = Number(v.monthly_upload_limit_mb) || 0;
+            var monthlyDownloadLimit = Number(v.monthly_download_limit_mb) || 0;
             var limits = d.createElement('div');
             limits.className = 'limits';
 
@@ -1683,6 +1851,25 @@ o.cfgvalue = function()
             downloadLine.textContent = 'Download limit: ' +
                 (downloadLimit === 0 ? 'Global / inherited' : downloadLimit + ' kbit/s');
             limits.appendChild(downloadLine);
+
+            if (dailyUploadLimit > 0 || dailyDownloadLimit > 0) {
+                var dailyLine = d.createElement('p');
+                dailyLine.textContent = 'Daily quota: upload ' +
+                    (dailyUploadLimit > 0 ? dailyUploadLimit + ' MB' : 'unlimited') +
+                    ', download ' +
+                    (dailyDownloadLimit > 0 ? dailyDownloadLimit + ' MB' : 'unlimited') +
+                    ' (' + String(v.quota_timezone || 'timezone unavailable') + ')';
+                limits.appendChild(dailyLine);
+            }
+            if (monthlyUploadLimit > 0 || monthlyDownloadLimit > 0) {
+                var monthlyLine = d.createElement('p');
+                monthlyLine.textContent = 'Monthly quota: upload ' +
+                    (monthlyUploadLimit > 0 ? monthlyUploadLimit + ' MB' : 'unlimited') +
+                    ', download ' +
+                    (monthlyDownloadLimit > 0 ? monthlyDownloadLimit + ' MB' : 'unlimited') +
+                    ' (' + String(v.quota_timezone || 'timezone unavailable') + ')';
+                limits.appendChild(monthlyLine);
+            }
             card.appendChild(limits);
 
            var loginUrl = openlinkPortalBase + '?voucher=' +
@@ -1804,11 +1991,54 @@ o.cfgvalue = function()
             local down_str = down == 0 and translate("Global / inherited") or (down .. " kbit/s")
             local idle = tonumber(v.idle_timeout) or 0
             local idle_str = idle == 0 and translate("Global authidletimeout") or (idle .. " min")
-            local limits_html = '<div style="min-width:190px; white-space:normal; line-height:1.45;">' ..
+
+            local quota_accounts, quota_state = openlink_voucher_period_quota_snapshot()
+            local quota_account = quota_accounts[tostring(v.id)] or {}
+            local daily_upload_text = openlink_period_quota_usage_text(quota_account.daily_upload_used, v.daily_upload_limit_mb)
+            local daily_download_text = openlink_period_quota_usage_text(quota_account.daily_download_used, v.daily_download_limit_mb)
+            local monthly_upload_text = openlink_period_quota_usage_text(quota_account.monthly_upload_used, v.monthly_upload_limit_mb)
+            local monthly_download_text = openlink_period_quota_usage_text(quota_account.monthly_download_used, v.monthly_download_limit_mb)
+
+            local daily_quota_text = ""
+            if (tonumber(v.daily_upload_limit_mb) or 0) > 0 or (tonumber(v.daily_download_limit_mb) or 0) > 0 then
+                if quota_state == "invalid" then
+                    daily_quota_text = translate("Usage unavailable (quota ledger unreadable)")
+                elseif quota_state == "missing" then
+                    daily_quota_text = translate("No usage record yet")
+                else
+                    local parts = {}
+                    if daily_upload_text then parts[#parts + 1] = translate("Up") .. " " .. daily_upload_text end
+                    if daily_download_text then parts[#parts + 1] = translate("Down") .. " " .. daily_download_text end
+                    daily_quota_text = table.concat(parts, ", ") .. " · " ..
+                        tostring(quota_account.daily_period or translate("period not started")) .. " (" ..
+                        tostring(v.quota_timezone or "UTC") .. ")"
+                end
+            end
+
+            local monthly_quota_text = ""
+            if (tonumber(v.monthly_upload_limit_mb) or 0) > 0 or (tonumber(v.monthly_download_limit_mb) or 0) > 0 then
+                if quota_state == "invalid" then
+                    monthly_quota_text = translate("Usage unavailable (quota ledger unreadable)")
+                elseif quota_state == "missing" then
+                    monthly_quota_text = translate("No usage record yet")
+                else
+                    local parts = {}
+                    if monthly_upload_text then parts[#parts + 1] = translate("Up") .. " " .. monthly_upload_text end
+                    if monthly_download_text then parts[#parts + 1] = translate("Down") .. " " .. monthly_download_text end
+                    monthly_quota_text = table.concat(parts, ", ") .. " · " ..
+                        tostring(quota_account.monthly_period or translate("period not started")) .. " (" ..
+                        tostring(v.quota_timezone or "UTC") .. ")"
+                end
+            end
+
+            local limits_html = '<div style="min-width:220px; white-space:normal; line-height:1.45;">' ..
                 '<div><b>' .. translate("Data") .. ':</b> ' .. openlink_html_escape(dl_str) .. '</div>' ..
                 '<div><b>' .. translate("Upload") .. ':</b> ' .. openlink_html_escape(ul_str) .. '</div>' ..
                 '<div><b>' .. translate("Download") .. ':</b> ' .. openlink_html_escape(down_str) .. '</div>' ..
-                '<div><b>' .. translate("Authenticated idle") .. ':</b> ' .. openlink_html_escape(idle_str) .. '</div></div>'
+                '<div><b>' .. translate("Authenticated idle") .. ':</b> ' .. openlink_html_escape(idle_str) .. '</div>' ..
+                (daily_quota_text ~= "" and ('<div><b>' .. translate("Daily") .. ':</b> ' .. openlink_html_escape(daily_quota_text) .. '</div>') or '') ..
+                (monthly_quota_text ~= "" and ('<div><b>' .. translate("Monthly") .. ':</b> ' .. openlink_html_escape(monthly_quota_text) .. '</div>') or '') ..
+                '</div>'
             local status = v.is_used and '<span style="color:#e74c3c; font-weight:bold;">' .. translate("Used") .. '</span>' or '<span style="color:#2ecc71; font-weight:bold;">' .. translate("Unused") .. '</span>'
 
             local expiry = v.expiration
@@ -2041,6 +2271,27 @@ o.datatype = "uinteger"
 set_edit_value(o, edit_downloadlimit)
 o.description = translate("Set an independent download speed for this voucher. Zero inherits the global OpenLink/openNDS policy. Applies on the next authorization; active sessions are not reconfigured.")
 
+o = s:taboption("vouchers_mgmt", Value, "action_edit_daily_upload", translate("Daily Upload Quota (MB, 0 = unlimited)"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_daily_upload)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_daily_download", translate("Daily Download Quota (MB, 0 = unlimited)"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_daily_download)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_monthly_upload", translate("Monthly Upload Quota (MB, 0 = unlimited)"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_monthly_upload)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_monthly_download", translate("Monthly Download Quota (MB, 0 = unlimited)"))
+o.datatype = "uinteger"
+set_edit_value(o, edit_monthly_download)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_quota_timezone", translate("Recurring Quota Timezone (IANA)"))
+o.maxlength = 64
+set_edit_value(o, edit_quota_timezone)
+o.description = translate("Daily resets use local midnight; monthly resets use the first day of the local calendar month. Use an IANA name such as Asia/Dhaka. Changing this policy requires all sessions to be disconnected and settled.")
+
 o = s:taboption("vouchers_mgmt", Value, "action_edit_price", translate("New Price (BDT)"))
 o.datatype = "ufloat"
 o.description = translate("Amount in Bangladeshi taka (BDT), with up to two decimal places. This is price recordkeeping only; it does not collect or verify payment.")
@@ -2131,6 +2382,31 @@ o.default = "0"
 o.datatype = "uinteger"
 o.description = translate("Zero inherits the global OpenLink/openNDS download policy.")
 
+o = s:taboption("vouchers_mgmt", Value, "action_single_daily_upload", translate("Daily Upload Quota (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_single_daily_download", translate("Daily Download Quota (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_single_monthly_upload", translate("Monthly Upload Quota (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_single_monthly_download", translate("Monthly Download Quota (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_single_quota_timezone", translate("Recurring Quota Timezone (IANA)"))
+transient_control(o)
+o.maxlength = 64
+o.description = translate("Daily resets use local midnight; monthly resets use the first day of the local calendar month. Use an IANA name such as Asia/Dhaka. Required when any recurring quota is enabled.")
+
 o = s:taboption("vouchers_mgmt", Value, "action_single_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"
@@ -2191,6 +2467,27 @@ o = s:taboption("vouchers_mgmt", Value, "action_downloadlimit", translate("Downl
 transient_control(o)
 o.default = "0"; o.datatype = "uinteger"
 o.description = translate("Applied to every voucher in this batch. Zero inherits the global download policy.")
+o = s:taboption("vouchers_mgmt", Value, "action_daily_upload", translate("Daily Upload Quota per Voucher (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"; o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_daily_download", translate("Daily Download Quota per Voucher (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"; o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_monthly_upload", translate("Monthly Upload Quota per Voucher (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"; o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_monthly_download", translate("Monthly Download Quota per Voucher (MB, 0 = unlimited)"))
+transient_control(o)
+o.default = "0"; o.datatype = "uinteger"
+
+o = s:taboption("vouchers_mgmt", Value, "action_quota_timezone", translate("Recurring Quota Timezone (IANA)"))
+transient_control(o)
+o.maxlength = 64
+o.description = translate("Applied to every voucher in this batch. Daily resets use local midnight; monthly resets use the first day of the local calendar month. A timezone such as Asia/Dhaka is required when any recurring quota is enabled.")
+
 o = s:taboption("vouchers_mgmt", Value, "action_price", translate("Price (BDT)"))
 transient_control(o)
 o.default = "0"; o.datatype = "ufloat"

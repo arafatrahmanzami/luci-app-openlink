@@ -58,6 +58,11 @@ type Voucher struct {
 	DataLimit      int             `json:"data_limit,omitempty"`
 	UploadLimit    int             `json:"upload_limit,omitempty"`
 	DownloadLimit  int             `json:"download_limit,omitempty"`
+	DailyUploadLimitMB   int    `json:"daily_upload_limit_mb,omitempty"`
+	DailyDownloadLimitMB int    `json:"daily_download_limit_mb,omitempty"`
+	MonthlyUploadLimitMB int    `json:"monthly_upload_limit_mb,omitempty"`
+	MonthlyDownloadLimitMB int  `json:"monthly_download_limit_mb,omitempty"`
+	QuotaTimezone string         `json:"quota_timezone,omitempty"`
 	IdleTimeout    int             `json:"idle_timeout,omitempty"`
 	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
 	IsReusable     bool            `json:"is_reusable"`
@@ -433,6 +438,9 @@ func loadData() error {
 
 	seenPaymentOrders := make(map[string]struct{})
 	for i, voucher := range loadedVouchers {
+		if err := validateVoucherPeriodQuotaPolicy(voucher); err != nil {
+			return fmt.Errorf("voucher %d has an invalid recurring quota policy: %w", voucher.ID, err)
+		}
 		if voucher.PaymentOrderID == "" {
 			continue
 		}
