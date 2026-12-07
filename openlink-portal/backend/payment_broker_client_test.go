@@ -85,7 +85,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 		if r.Method == http.MethodGet {
 			_ = json.NewEncoder(w).Encode(brokerOrderResponse{
 				OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor, Currency: "BDT",
-				Status: "verified", TransactionID: "OL0123456789ABCDEF0123456789", EventID: eventID,
+				Status: "verified", TransactionID: "OL0123456789ABCDEF0123456789", EventID: eventID, PaymentChannel: "Nagad",
 			})
 			return
 		}
@@ -114,7 +114,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Status != "verified" || status.EventID != eventID {
+	if status.Status != "verified" || status.EventID != eventID || status.PaymentChannel != "Nagad" {
 		t.Fatalf("unexpected status result: %#v", status)
 	}
 }
