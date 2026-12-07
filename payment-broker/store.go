@@ -104,7 +104,11 @@ func (s *Store) validateState() error {
 	transactions := make(map[string]struct{}, len(s.state.Orders))
 	for _, order := range s.state.Orders {
 		if len(order.ID) != 32 || order.SiteID == "" || !isToken(order.SiteID) ||
-			!validGatewayProvider(order.Provider) || !isToken(order.Plan) || len(order.Plan) > 64 ||
+			!validGatewayProvider(order.Provider) ||
+			(order.ProviderMode != "" && order.ProviderMode != "sandbox" && order.ProviderMode != "live") ||
+			((order.ProviderMode == "") != (order.ProviderCredentialID == "")) ||
+			(order.ProviderCredentialID != "" && (len(order.ProviderCredentialID) != 64 || !isToken(order.ProviderCredentialID))) ||
+			!isToken(order.Plan) || len(order.Plan) > 64 ||
 			order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
 			!isToken(order.TransactionID) || len(order.TransactionID) > 30 ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
@@ -269,7 +273,9 @@ func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string,
 		provider = "sslcommerz"
 	}
 	order := Order{
-		ID: req.OrderID, SiteID: site, Provider: provider, Plan: req.Plan, AmountMinor: req.AmountMinor,
+		ID: req.OrderID, SiteID: site, Provider: provider,
+		ProviderMode: req.ProviderMode, ProviderCredentialID: req.ProviderCredentialID,
+		Plan: req.Plan, AmountMinor: req.AmountMinor,
 		Currency: req.Currency, VoucherSpec: req.VoucherSpec, TransactionID: transactionID,
 		Status: "pending", CreatedAt: now, UpdatedAt: now,
 	}
@@ -281,6 +287,20 @@ func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string,
 		return Order{}, "", err
 	}
 	return order, token, nil
+}
+
+func (s *Store) GetOrderByProviderTransaction(provider, transactionID string) (Order, error) {
+	if !validGatewayProvider(provider) || transactionID == "" {
+		return Order{}, os.ErrNotExist
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, order := range s.state.Orders {
+		if order.Provider == provider && order.TransactionID == transactionID {
+			return order, nil
+		}
+	}
+	return Order{}, os.ErrNotExist
 }
 
 func (s *Store) GetOrder(site, id string) (Order, error) {

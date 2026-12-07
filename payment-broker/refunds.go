@@ -41,7 +41,7 @@ func (s *Server) refundOrder(w http.ResponseWriter, r *http.Request) {
 		writeRefundOrderResponse(w, http.StatusAccepted, prepared)
 		return
 	}
-	gateway := s.providerFor(prepared.Provider)
+	gateway := s.providerForOrder(prepared)
 	if gateway == nil {
 		_ = s.store.MarkRefundUnknown(site, id)
 		http.Error(w, "the original payment provider is no longer configured; manual merchant review is required", http.StatusServiceUnavailable)

@@ -73,7 +73,13 @@ type brokerProviderConfigStatus struct {
 	Enabled             bool      `json:"enabled"`
 	LastTestOK          bool      `json:"last_test_ok"`
 	LastTestAt          time.Time `json:"last_test_at,omitempty"`
+	SandboxConfigured   bool      `json:"sandbox_configured"`
+	SandboxLastTestOK   bool      `json:"sandbox_last_test_ok"`
+	SandboxLastTestAt   time.Time `json:"sandbox_last_test_at,omitempty"`
 	SandboxTestAccepted bool      `json:"sandbox_test_accepted"`
+	LiveConfigured      bool      `json:"live_configured"`
+	LiveLastTestOK      bool      `json:"live_last_test_ok"`
+	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
 }
 
 type brokerProviderSettingsResponse struct {

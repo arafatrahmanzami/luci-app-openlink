@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/aes"
-	"crypto/sha256"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -20,9 +20,11 @@ import (
 	"time"
 )
 
-const providerConfigAAD = "openlink-payment-provider-config-v1"
+const providerConfigAAD = "openlink-payment-provider-config-v2"
+const providerConfigVersion = 2
 
-// zeroBytes clears transient secret-bearing buffers on a best-effort basis.
+// zeroBytes clears transient byte buffers on a best-effort basis. Go strings
+// and copies held by the runtime cannot be reliably zeroized.
 func zeroBytes(value []byte) {
 	for i := range value {
 		value[i] = 0
@@ -30,32 +32,49 @@ func zeroBytes(value []byte) {
 }
 
 type ProviderConfigureRequest struct {
-	Mode                 string `json:"mode"`
-	Enabled              bool   `json:"enabled"`
-	SandboxTestAccepted  bool   `json:"sandbox_test_accepted"`
-	SSLCommerzStoreID    string `json:"sslcommerz_store_id,omitempty"`
-	SSLCommerzPassword   string `json:"sslcommerz_store_password,omitempty"`
-	BKashUsername        string `json:"bkash_username,omitempty"`
-	BKashPassword        string `json:"bkash_password,omitempty"`
-	BKashAppKey          string `json:"bkash_app_key,omitempty"`
-	BKashAppSecret       string `json:"bkash_app_secret,omitempty"`
+	Mode                string `json:"mode"`
+	Enabled             bool   `json:"enabled"`
+	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
+	SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
+	BKashUsername       string `json:"bkash_username,omitempty"`
+	BKashPassword       string `json:"bkash_password,omitempty"`
+	BKashAppKey         string `json:"bkash_app_key,omitempty"`
+	BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+}
+
+// ProviderCredentialSet holds one environment's credentials. Sandbox and
+// production values are kept separate because merchant systems issue distinct
+// test and live credentials.
+type ProviderCredentialSet struct {
+	SSLCommerzStoreID  string `json:"sslcommerz_store_id,omitempty"`
+	SSLCommerzPassword string `json:"sslcommerz_store_password,omitempty"`
+	BKashUsername      string `json:"bkash_username,omitempty"`
+	BKashPassword      string `json:"bkash_password,omitempty"`
+	BKashAppKey        string `json:"bkash_app_key,omitempty"`
+	BKashAppSecret     string `json:"bkash_app_secret,omitempty"`
 }
 
 // ProviderCredentialRecord is persisted only inside the AES-GCM envelope.
 // Never return this type from an HTTP handler or log it.
+type ProviderCredentialVersion struct {
+	Mode       string                `json:"mode"`
+	Credential ProviderCredentialSet `json:"credential_set"`
+	CreatedAt  time.Time             `json:"created_at"`
+}
+
 type ProviderCredentialRecord struct {
-	Mode                string    `json:"mode"`
-	Enabled             bool      `json:"enabled"`
-	SandboxTestAccepted    bool      `json:"sandbox_test_accepted"`
-	SandboxCredentialDigest string    `json:"sandbox_credential_digest,omitempty"`
-	SSLCommerzStoreID   string    `json:"sslcommerz_store_id,omitempty"`
-	SSLCommerzPassword  string    `json:"sslcommerz_store_password,omitempty"`
-	BKashUsername       string    `json:"bkash_username,omitempty"`
-	BKashPassword       string    `json:"bkash_password,omitempty"`
-	BKashAppKey         string    `json:"bkash_app_key,omitempty"`
-	BKashAppSecret      string    `json:"bkash_app_secret,omitempty"`
-	LastTestAt          time.Time `json:"last_test_at,omitempty"`
-	LastTestOK          bool      `json:"last_test_ok"`
+	Mode                    string                `json:"mode"`
+	CredentialVersions      map[string]ProviderCredentialVersion `json:"credential_versions,omitempty"`
+	Enabled                 bool                  `json:"enabled"`
+	SandboxCredentials      ProviderCredentialSet `json:"sandbox_credentials"`
+	LiveCredentials         ProviderCredentialSet `json:"live_credentials"`
+	SandboxTestAccepted     bool                  `json:"sandbox_test_accepted"`
+	SandboxCredentialDigest string                `json:"sandbox_credential_digest,omitempty"`
+	SandboxLastTestAt       time.Time             `json:"sandbox_last_test_at,omitempty"`
+	SandboxLastTestOK       bool                  `json:"sandbox_last_test_ok"`
+	LiveLastTestAt          time.Time             `json:"live_last_test_at,omitempty"`
+	LiveLastTestOK          bool                  `json:"live_last_test_ok"`
 }
 
 type ProviderConfigStatus struct {
@@ -65,11 +84,17 @@ type ProviderConfigStatus struct {
 	Enabled             bool      `json:"enabled"`
 	LastTestOK          bool      `json:"last_test_ok"`
 	LastTestAt          time.Time `json:"last_test_at,omitempty"`
+	SandboxConfigured   bool      `json:"sandbox_configured"`
+	SandboxLastTestOK   bool      `json:"sandbox_last_test_ok"`
+	SandboxLastTestAt   time.Time `json:"sandbox_last_test_at,omitempty"`
 	SandboxTestAccepted bool      `json:"sandbox_test_accepted"`
+	LiveConfigured      bool      `json:"live_configured"`
+	LiveLastTestOK      bool      `json:"live_last_test_ok"`
+	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
 }
 
 type providerConfigDisk struct {
-	Version   int                                `json:"version"`
+	Version   int                                 `json:"version"`
 	Providers map[string]ProviderCredentialRecord `json:"providers"`
 }
 
@@ -93,7 +118,7 @@ func OpenProviderConfigStore(path, keyPath string) (*ProviderConfigStore, error)
 	}
 	keyInfo, err := os.Lstat(keyPath)
 	if err != nil {
-		return nil, fmt.Errorf("read provider credential encryption key metadata: %w", err)
+		return nil, errors.New("provider credential encryption key metadata could not be read")
 	}
 	if !keyInfo.Mode().IsRegular() || keyInfo.Mode().Perm()&0077 != 0 || keyInfo.Size() != 32 {
 		return nil, errors.New("provider credential encryption key must be a 32-byte regular file with mode 0600 or stricter")
@@ -144,19 +169,20 @@ func (s *ProviderConfigStore) load() error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read encrypted provider configuration metadata: %w", err)
+		return errors.New("encrypted provider configuration metadata could not be read")
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() <= 0 || info.Size() > 128*1024 {
 		return errors.New("encrypted provider configuration must be a private regular file no larger than 128 KiB")
 	}
 	data, err := os.ReadFile(s.path)
 	if err != nil {
-		return fmt.Errorf("read encrypted provider configuration: %w", err)
+		return errors.New("encrypted provider configuration could not be read")
 	}
+	defer zeroBytes(data)
 	var envelope encryptedProviderConfig
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&envelope); err != nil || decoder.Decode(&struct{}{}) != io.EOF || envelope.Version != 1 {
+	if err := decoder.Decode(&envelope); err != nil || decoder.Decode(&struct{}{}) != io.EOF || envelope.Version != 2 {
 		return errors.New("encrypted provider configuration envelope is invalid")
 	}
 	nonce, nonceErr := base64.RawStdEncoding.DecodeString(envelope.Nonce)
@@ -164,6 +190,7 @@ func (s *ProviderConfigStore) load() error {
 	if nonceErr != nil || cipherErr != nil || len(nonce) != s.aead.NonceSize() || len(ciphertext) < s.aead.Overhead() {
 		return errors.New("encrypted provider configuration envelope is invalid")
 	}
+	defer zeroBytes(ciphertext)
 	plain, err := s.aead.Open(nil, nonce, ciphertext, []byte(providerConfigAAD))
 	if err != nil {
 		return errors.New("provider configuration cannot be decrypted; check the mounted encryption key and restore the matching backup")
@@ -172,12 +199,11 @@ func (s *ProviderConfigStore) load() error {
 	var disk providerConfigDisk
 	dec := json.NewDecoder(bytes.NewReader(plain))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&disk); err != nil || dec.Decode(&struct{}{}) != io.EOF || disk.Version != 1 || disk.Providers == nil {
+	if err := dec.Decode(&disk); err != nil || dec.Decode(&struct{}{}) != io.EOF || disk.Version != providerConfigVersion || disk.Providers == nil {
 		return errors.New("decrypted provider configuration is invalid")
 	}
 	for provider, record := range disk.Providers {
-		if !validGatewayProvider(provider) || validateProviderRecord(provider, record) != nil ||
-			validateSandboxAcceptanceBinding(provider, record) != nil {
+		if !validGatewayProvider(provider) || validateProviderRecord(provider, record) != nil {
 			return errors.New("decrypted provider configuration contains an invalid record")
 		}
 		s.records[provider] = record
@@ -197,38 +223,249 @@ func validateProviderSecret(v string, max int) bool {
 	return true
 }
 
+func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) bool {
+	switch provider {
+	case "sslcommerz":
+		return set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != ""
+	case "bkash":
+		return set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
+	default:
+		return false
+	}
+}
+
+func validateProviderCredentialSet(provider string, set ProviderCredentialSet) error {
+	switch provider {
+	case "sslcommerz":
+		if set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" {
+			return errors.New("bKash credentials cannot be stored in an SSLCOMMERZ credential set")
+		}
+		if !validateProviderSecret(set.SSLCommerzStoreID, 30) || !validateProviderSecret(set.SSLCommerzPassword, 30) {
+			return errors.New("incomplete SSLCOMMERZ credentials")
+		}
+	case "bkash":
+		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" {
+			return errors.New("SSLCOMMERZ credentials cannot be stored in a bKash credential set")
+		}
+		if !validateProviderSecret(set.BKashUsername, 128) ||
+			!validateProviderSecret(set.BKashPassword, 256) ||
+			!validateProviderSecret(set.BKashAppKey, 256) ||
+			!validateProviderSecret(set.BKashAppSecret, 256) {
+			return errors.New("incomplete bKash credentials")
+		}
+	default:
+		return errors.New("unsupported payment provider")
+	}
+	return nil
+}
+
+func providerCredentialSetConfigured(provider string, set ProviderCredentialSet) bool {
+	return providerCredentialSetHasAny(provider, set) && validateProviderCredentialSet(provider, set) == nil
+}
+
+func providerCredentialSetForMode(record *ProviderCredentialRecord, mode string) *ProviderCredentialSet {
+	if mode == "sandbox" {
+		return &record.SandboxCredentials
+	}
+	return &record.LiveCredentials
+}
+
+func providerCredentialFingerprint(provider, mode string, set ProviderCredentialSet) (string, error) {
+	var canonical any
+	switch provider {
+	case "sslcommerz":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			StoreID  string `json:"store_id"`
+			Password string `json:"password"`
+		}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword}
+	case "bkash":
+		canonical = struct {
+			Provider  string `json:"provider"`
+			Mode      string `json:"mode"`
+			Username  string `json:"username"`
+			Password  string `json:"password"`
+			AppKey    string `json:"app_key"`
+			AppSecret string `json:"app_secret"`
+		}{provider, mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret}
+	default:
+		return "", errors.New("unsupported payment provider")
+	}
+	encoded, err := json.Marshal(canonical)
+	if err != nil {
+		return "", errors.New("could not fingerprint provider credentials")
+	}
+	defer zeroBytes(encoded)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func rememberCredentialVersion(provider, mode string, record *ProviderCredentialRecord) (string, error) {
+	if record == nil || (mode != "sandbox" && mode != "live") {
+		return "", errors.New("invalid provider credential version")
+	}
+	set := providerCredentialSetForMode(record, mode)
+	if err := validateProviderCredentialSet(provider, *set); err != nil {
+		return "", errors.New("provider credential version is incomplete")
+	}
+	fingerprint, err := providerCredentialFingerprint(provider, mode, *set)
+	if err != nil {
+		return "", err
+	}
+	if record.CredentialVersions == nil {
+		record.CredentialVersions = make(map[string]ProviderCredentialVersion)
+	}
+	if existing, ok := record.CredentialVersions[fingerprint]; ok {
+		if existing.Mode != mode || existing.Credential != *set {
+			return "", errors.New("provider credential version fingerprint collision")
+		}
+		return fingerprint, nil
+	}
+	if len(record.CredentialVersions) >= 32 {
+		return "", errors.New("provider has reached its encrypted credential-version history limit; archive old orders before rotating credentials again")
+	}
+	record.CredentialVersions[fingerprint] = ProviderCredentialVersion{Mode: mode, Credential: *set, CreatedAt: time.Now().UTC()}
+	return fingerprint, nil
+}
+
+func (s *ProviderConfigStore) ActiveCredentialID(provider string) (string, string, error) {
+	if s == nil {
+		return "", "", errors.New("provider configuration is unavailable")
+	}
+	s.mu.RLock()
+	record, ok := s.records[provider]
+	s.mu.RUnlock()
+	if !ok || validateProviderRecord(provider, record) != nil {
+		return "", "", errors.New("provider is not fully configured")
+	}
+	set := providerCredentialSetForMode(&record, record.Mode)
+	fingerprint, err := providerCredentialFingerprint(provider, record.Mode, *set)
+	if err != nil {
+		return "", "", err
+	}
+	version, ok := record.CredentialVersions[fingerprint]
+	if !ok || version.Mode != record.Mode || version.Credential != *set {
+		return "", "", errors.New("active provider credential version is not available")
+	}
+	return record.Mode, fingerprint, nil
+}
+
+func (s *ProviderConfigStore) GatewayForOrder(provider, mode, credentialID string) (PaymentGateway, error) {
+	if s == nil || !validGatewayProvider(provider) || (mode != "sandbox" && mode != "live") || len(credentialID) != 64 {
+		return nil, errors.New("order provider credential reference is invalid")
+	}
+	s.mu.RLock()
+	record, ok := s.records[provider]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, errors.New("provider configuration is unavailable")
+	}
+	version, ok := record.CredentialVersions[credentialID]
+	s.mu.RUnlock()
+	if !ok || version.Mode != mode || version.CreatedAt.IsZero() ||
+		validateProviderCredentialSet(provider, version.Credential) != nil {
+		return nil, errors.New("the original provider credential version is unavailable")
+	}
+	fingerprint, err := providerCredentialFingerprint(provider, mode, version.Credential)
+	if err != nil || fingerprint != credentialID {
+		return nil, errors.New("the original provider credential version failed integrity verification")
+	}
+	return newProviderFromCredentialSet(provider, mode, version.Credential)
+}
+
+func validateSandboxAcceptanceBinding(provider string, record ProviderCredentialRecord) error {
+	if !record.SandboxTestAccepted {
+		if record.SandboxCredentialDigest != "" {
+			return errors.New("unaccepted sandbox configuration contains an acceptance fingerprint")
+		}
+		return nil
+	}
+	if !record.SandboxLastTestOK || !providerCredentialSetConfigured(provider, record.SandboxCredentials) {
+		return errors.New("sandbox credential check is missing")
+	}
+	fingerprint, err := providerCredentialFingerprint(provider, "sandbox", record.SandboxCredentials)
+	if err != nil || record.SandboxCredentialDigest == "" || record.SandboxCredentialDigest != fingerprint {
+		return errors.New("sandbox acceptance does not match the stored sandbox credentials")
+	}
+	version, ok := record.CredentialVersions[fingerprint]
+	if !ok || version.Mode != "sandbox" || version.Credential != record.SandboxCredentials {
+		return errors.New("sandbox credential version is not present in encrypted history")
+	}
+	return nil
+}
+
 func validateProviderRecord(provider string, record ProviderCredentialRecord) error {
 	if record.Mode != "sandbox" && record.Mode != "live" {
 		return errors.New("invalid provider mode")
 	}
-	switch provider {
-	case "sslcommerz":
-		if !validateProviderSecret(record.SSLCommerzStoreID, 30) || !validateProviderSecret(record.SSLCommerzPassword, 30) {
-			return errors.New("incomplete SSLCOMMERZ credentials")
+	if providerCredentialSetHasAny(provider, record.SandboxCredentials) &&
+		!providerCredentialSetConfigured(provider, record.SandboxCredentials) {
+		return errors.New("stored sandbox credentials are incomplete or invalid")
+	}
+	if providerCredentialSetHasAny(provider, record.LiveCredentials) &&
+		!providerCredentialSetConfigured(provider, record.LiveCredentials) {
+		return errors.New("stored live credentials are incomplete or invalid")
+	}
+	active := providerCredentialSetForMode(&record, record.Mode)
+	if !providerCredentialSetConfigured(provider, *active) {
+		return errors.New("active provider credential set is incomplete")
+	}
+	if record.Mode == "sandbox" && !record.SandboxLastTestOK {
+		return errors.New("active sandbox credentials have not passed the provider check")
+	}
+	if record.Mode == "live" && !record.LiveLastTestOK {
+		return errors.New("active live credentials have not passed the provider check")
+	}
+	activeFingerprint, err := providerCredentialFingerprint(provider, record.Mode, *active)
+	if err != nil {
+		return errors.New("active credential fingerprint is invalid")
+	}
+	activeVersion, ok := record.CredentialVersions[activeFingerprint]
+	if !ok || activeVersion.Mode != record.Mode || activeVersion.Credential != *active {
+		return errors.New("active credential version is not present in encrypted history")
+	}
+	for fingerprint, version := range record.CredentialVersions {
+		if len(fingerprint) != 64 || (version.Mode != "sandbox" && version.Mode != "live") ||
+			version.CreatedAt.IsZero() || validateProviderCredentialSet(provider, version.Credential) != nil {
+			return errors.New("encrypted credential history contains an invalid entry")
 		}
-	case "bkash":
-		if !validateProviderSecret(record.BKashUsername, 128) ||
-			!validateProviderSecret(record.BKashPassword, 256) ||
-			!validateProviderSecret(record.BKashAppKey, 256) ||
-			!validateProviderSecret(record.BKashAppSecret, 256) {
-			return errors.New("incomplete bKash credentials")
+		expected, err := providerCredentialFingerprint(provider, version.Mode, version.Credential)
+		if err != nil || expected != fingerprint {
+			return errors.New("encrypted credential history fingerprint mismatch")
 		}
-	default:
-		return errors.New("unsupported provider")
+	}
+	if len(record.CredentialVersions) > 32 {
+		return errors.New("encrypted credential history exceeds its configured limit")
+	}
+	if err := validateSandboxAcceptanceBinding(provider, record); err != nil {
+		return err
+	}
+	if record.Enabled && record.Mode == "live" && !record.SandboxTestAccepted {
+		return errors.New("live provider is enabled without accepted sandbox testing")
 	}
 	return nil
 }
 
 func providerRecordConfigured(provider string, record ProviderCredentialRecord) bool {
-	return validateProviderRecord(provider, record) == nil
+	return providerCredentialSetConfigured(provider, *providerCredentialSetForMode(&record, record.Mode))
 }
 
 func providerStatus(provider string, record ProviderCredentialRecord) ProviderConfigStatus {
-	sandboxAccepted := record.SandboxTestAccepted && validateSandboxAcceptanceBinding(provider, record) == nil
+	active := providerCredentialSetForMode(&record, record.Mode)
+	activeTestOK, activeTestAt := record.LiveLastTestOK, record.LiveLastTestAt
+	if record.Mode == "sandbox" {
+		activeTestOK, activeTestAt = record.SandboxLastTestOK, record.SandboxLastTestAt
+	}
 	return ProviderConfigStatus{
-		Provider: provider, Mode: record.Mode, Configured: providerRecordConfigured(provider, record),
-		Enabled: record.Enabled && record.LastTestOK, LastTestOK: record.LastTestOK,
-		LastTestAt: record.LastTestAt, SandboxTestAccepted: sandboxAccepted,
+		Provider: provider, Mode: record.Mode,
+		Configured: providerCredentialSetConfigured(provider, *active),
+		Enabled: record.Enabled && activeTestOK, LastTestOK: activeTestOK, LastTestAt: activeTestAt,
+		SandboxConfigured: providerCredentialSetConfigured(provider, record.SandboxCredentials),
+		SandboxLastTestOK: record.SandboxLastTestOK, SandboxLastTestAt: record.SandboxLastTestAt,
+		SandboxTestAccepted: record.SandboxTestAccepted && validateSandboxAcceptanceBinding(provider, record) == nil,
+		LiveConfigured: providerCredentialSetConfigured(provider, record.LiveCredentials),
+		LiveLastTestOK: record.LiveLastTestOK, LiveLastTestAt: record.LiveLastTestAt,
 	}
 }
 
@@ -256,79 +493,34 @@ func (s *ProviderConfigStore) Records() map[string]ProviderCredentialRecord {
 	return out
 }
 
-func newProviderFromRecord(provider string, record ProviderCredentialRecord) (PaymentGateway, error) {
-	if err := validateProviderRecord(provider, record); err != nil {
+func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialSet) (PaymentGateway, error) {
+	if err := validateProviderCredentialSet(provider, set); err != nil {
 		return nil, err
 	}
 	switch provider {
 	case "sslcommerz":
-		return NewSSLCommerz(record.Mode, record.SSLCommerzStoreID, record.SSLCommerzPassword)
+		return NewSSLCommerz(mode, set.SSLCommerzStoreID, set.SSLCommerzPassword)
 	case "bkash":
-		return NewBKash(record.Mode, record.BKashUsername, record.BKashPassword, record.BKashAppKey, record.BKashAppSecret)
+		return NewBKash(mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret)
 	default:
 		return nil, errors.New("unsupported payment provider")
 	}
 }
 
-func providerCredentialFingerprint(provider string, record ProviderCredentialRecord) (string, error) {
-	// Keep only a digest of the exact merchant credential set used for sandbox
-	// acceptance. This value remains inside the encrypted config envelope and
-	// is never returned by the status API.
-	var canonical any
-	switch provider {
-	case "sslcommerz":
-		canonical = struct {
-			Provider string `json:"provider"`
-			StoreID string `json:"store_id"`
-			Password string `json:"password"`
-		}{provider, record.SSLCommerzStoreID, record.SSLCommerzPassword}
-	case "bkash":
-		canonical = struct {
-			Provider string `json:"provider"`
-			Username string `json:"username"`
-			Password string `json:"password"`
-			AppKey string `json:"app_key"`
-			AppSecret string `json:"app_secret"`
-		}{provider, record.BKashUsername, record.BKashPassword, record.BKashAppKey, record.BKashAppSecret}
-	default:
-		return "", errors.New("unsupported payment provider")
+func newProviderFromRecord(provider string, record ProviderCredentialRecord) (PaymentGateway, error) {
+	if err := validateProviderRecord(provider, record); err != nil {
+		return nil, err
 	}
-	encoded, err := json.Marshal(canonical)
-	if err != nil {
-		return "", errors.New("could not fingerprint provider credentials")
-	}
-	defer zeroBytes(encoded)
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:]), nil
+	set := providerCredentialSetForMode(&record, record.Mode)
+	return newProviderFromCredentialSet(provider, record.Mode, *set)
 }
 
-func validateSandboxAcceptanceBinding(provider string, record ProviderCredentialRecord) error {
-	fingerprint, err := providerCredentialFingerprint(provider, record)
-	if err != nil {
-		return errors.New("provider credential fingerprint is invalid")
-	}
-	if record.SandboxTestAccepted {
-		if record.SandboxCredentialDigest == "" || record.SandboxCredentialDigest != fingerprint {
-			return errors.New("sandbox acceptance does not match the stored provider credentials")
-		}
-	} else if record.SandboxCredentialDigest != "" {
-		return errors.New("unaccepted sandbox configuration contains an acceptance fingerprint")
-	}
-	return nil
-}
-
-func validateProviderActivationTransition(exists bool, old, next ProviderCredentialRecord, enable bool, attestation bool, provider string) error {
+func validateProviderActivationTransition(exists bool, old, next ProviderCredentialRecord, enable bool, provider string) error {
 	if !enable || next.Mode != "live" {
 		return nil
 	}
-	fingerprint, err := providerCredentialFingerprint(provider, next)
-	if err != nil {
-		return errors.New("could not verify the sandbox credential binding")
-	}
-	if !exists || (old.Mode != "sandbox" && old.Mode != "live") ||
-		!old.SandboxTestAccepted || !old.LastTestOK || !attestation ||
-		old.SandboxCredentialDigest == "" || old.SandboxCredentialDigest != fingerprint {
-		return errors.New("configure and test sandbox using the current credentials, complete its acceptance checks, then enable live mode")
+	if !exists || !old.SandboxTestAccepted || validateSandboxAcceptanceBinding(provider, old) != nil {
+		return errors.New("configure and test sandbox credentials, complete the sandbox acceptance checks, then enable live payments")
 	}
 	return nil
 }
@@ -344,6 +536,13 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 	record, exists := s.records[provider]
 	s.mu.RUnlock()
 	old := record
+	if record.CredentialVersions != nil {
+		versions := make(map[string]ProviderCredentialVersion, len(record.CredentialVersions))
+		for fingerprint, version := range record.CredentialVersions {
+			versions[fingerprint] = version
+		}
+		record.CredentialVersions = versions
+	}
 	mode := strings.ToLower(strings.TrimSpace(request.Mode))
 	if mode == "" && exists {
 		mode = record.Mode
@@ -352,87 +551,122 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		return ProviderConfigStatus{}, nil, errors.New("select sandbox or live mode")
 	}
 	record.Mode = mode
+	set := providerCredentialSetForMode(&record, mode)
+	oldSet := *providerCredentialSetForMode(&old, mode)
 	switch provider {
 	case "sslcommerz":
+		if request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
+		}
 		if request.SSLCommerzStoreID != "" {
-			record.SSLCommerzStoreID = strings.TrimSpace(request.SSLCommerzStoreID)
+			set.SSLCommerzStoreID = strings.TrimSpace(request.SSLCommerzStoreID)
 		}
 		if request.SSLCommerzPassword != "" {
-			record.SSLCommerzPassword = request.SSLCommerzPassword
+			set.SSLCommerzPassword = request.SSLCommerzPassword
 		}
 	case "bkash":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" {
+			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
+		}
 		if request.BKashUsername != "" {
-			record.BKashUsername = strings.TrimSpace(request.BKashUsername)
+			set.BKashUsername = strings.TrimSpace(request.BKashUsername)
 		}
 		if request.BKashPassword != "" {
-			record.BKashPassword = request.BKashPassword
+			set.BKashPassword = request.BKashPassword
 		}
 		if request.BKashAppKey != "" {
-			record.BKashAppKey = request.BKashAppKey
+			set.BKashAppKey = request.BKashAppKey
 		}
 		if request.BKashAppSecret != "" {
-			record.BKashAppSecret = request.BKashAppSecret
+			set.BKashAppSecret = request.BKashAppSecret
 		}
 	}
-	if err := validateProviderRecord(provider, record); err != nil {
-		if !request.Enabled && exists && !providerRecordConfigured(provider, old) {
-			return ProviderConfigStatus{}, nil, errors.New("provider credentials must be completed before configuration can be saved")
-		}
-		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields")
+	if err := validateProviderCredentialSet(provider, *set); err != nil {
+		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields for the selected environment")
 	}
-	credentialSetChanged := !exists ||
-		record.SSLCommerzStoreID != old.SSLCommerzStoreID ||
-		record.SSLCommerzPassword != old.SSLCommerzPassword ||
-		record.BKashUsername != old.BKashUsername || record.BKashPassword != old.BKashPassword ||
-		record.BKashAppKey != old.BKashAppKey || record.BKashAppSecret != old.BKashAppSecret
-	modeChanged := !exists || record.Mode != old.Mode
-	if credentialSetChanged {
-		// Any credential rotation invalidates the old sandbox attestation,
-		// including when credentials are changed while live is disabled.
-		record.SandboxTestAccepted = false
-		record.SandboxCredentialDigest = ""
-	}
+	credentialSetChanged := *set != oldSet
 	if mode == "sandbox" {
-		// Bind operator acceptance to the exact credential set present in the
-		// sandbox configuration. The user must explicitly attest again.
-		record.SandboxTestAccepted = request.SandboxTestAccepted
+		if credentialSetChanged {
+			record.SandboxLastTestOK = false
+			record.SandboxTestAccepted = false
+			record.SandboxCredentialDigest = ""
+		}
+		gateway, err := newProviderFromCredentialSet(provider, mode, *set)
+		if err != nil {
+			return ProviderConfigStatus{}, nil, errors.New("sandbox provider configuration is invalid")
+		}
+		shouldTest := credentialSetChanged || !record.SandboxLastTestOK || request.Enabled
+		if shouldTest {
+			tester, ok := gateway.(interface{ TestCredentials(context.Context) error })
+			if !ok {
+				return ProviderConfigStatus{}, nil, errors.New("provider does not support credential verification")
+			}
+			if err := tester.TestCredentials(ctx); err != nil {
+				return ProviderConfigStatus{}, nil, errors.New("sandbox credential or connectivity check failed; existing configuration was not changed")
+			}
+			record.SandboxLastTestAt = time.Now().UTC()
+			record.SandboxLastTestOK = true
+		}
+		record.SandboxTestAccepted = request.SandboxTestAccepted && !credentialSetChanged
 		record.SandboxCredentialDigest = ""
-		if request.SandboxTestAccepted {
-			fingerprint, err := providerCredentialFingerprint(provider, record)
+		if record.SandboxTestAccepted {
+			if !record.SandboxLastTestOK {
+				return ProviderConfigStatus{}, nil, errors.New("sandbox credentials must pass the provider check before acceptance")
+			}
+			fingerprint, err := rememberCredentialVersion(provider, "sandbox", &record)
 			if err != nil {
-				return ProviderConfigStatus{}, nil, errors.New("could not bind sandbox acceptance to provider credentials")
+				return ProviderConfigStatus{}, nil, errors.New("sandbox credential acceptance could not be bound to credentials")
 			}
 			record.SandboxCredentialDigest = fingerprint
 		}
+		if record.SandboxLastTestOK {
+			if _, err := rememberCredentialVersion(provider, "sandbox", &record); err != nil {
+				return ProviderConfigStatus{}, nil, errors.New("sandbox credential version could not be retained for existing orders")
+			}
+		}
+		record.Enabled = request.Enabled
+		if err := validateSandboxAcceptanceBinding(provider, record); err != nil {
+			return ProviderConfigStatus{}, nil, errors.New("sandbox acceptance does not match the current sandbox credentials")
+		}
+		return s.saveProviderRecord(provider, record, gateway)
 	}
-	if err := validateProviderActivationTransition(exists, old, record, request.Enabled, request.SandboxTestAccepted, provider); err != nil {
-		return ProviderConfigStatus{}, nil, err
+
+	// Live credentials are independent from sandbox credentials. Live activation
+	// is blocked until the separately tested sandbox set has been accepted.
+	if request.Enabled {
+		if err := validateProviderActivationTransition(exists, old, record, true, provider); err != nil {
+			return ProviderConfigStatus{}, nil, err
+		}
 	}
-	if err := validateSandboxAcceptanceBinding(provider, record); err != nil {
-		return ProviderConfigStatus{}, nil, errors.New("sandbox acceptance no longer matches provider credentials; repeat sandbox acceptance")
-	}
-	if mode == "live" && request.Enabled {
-		record.SandboxTestAccepted = true
-	}
-	gateway, err := newProviderFromRecord(provider, record)
+	gateway, err := newProviderFromCredentialSet(provider, mode, *set)
 	if err != nil {
-		return ProviderConfigStatus{}, nil, errors.New("provider configuration is invalid")
+		return ProviderConfigStatus{}, nil, errors.New("live provider configuration is invalid")
 	}
-	shouldTest := credentialSetChanged || modeChanged || request.Enabled || !record.LastTestOK
+	shouldTest := credentialSetChanged || !record.LiveLastTestOK || request.Enabled
 	if shouldTest {
 		tester, ok := gateway.(interface{ TestCredentials(context.Context) error })
 		if !ok {
 			return ProviderConfigStatus{}, nil, errors.New("provider does not support credential verification")
 		}
 		if err := tester.TestCredentials(ctx); err != nil {
-			// Do not include provider response bodies or credential-bearing URLs.
-			return ProviderConfigStatus{}, nil, errors.New("provider credential or connectivity check failed; existing configuration was not changed")
+			return ProviderConfigStatus{}, nil, errors.New("live credential or connectivity check failed; existing configuration was not changed")
 		}
-		record.LastTestAt = time.Now().UTC()
-		record.LastTestOK = true
+		record.LiveLastTestAt = time.Now().UTC()
+		record.LiveLastTestOK = true
+	}
+	if record.LiveLastTestOK {
+		if _, err := rememberCredentialVersion(provider, "live", &record); err != nil {
+			return ProviderConfigStatus{}, nil, errors.New("live credential version could not be retained for existing orders")
+		}
 	}
 	record.Enabled = request.Enabled
+	return s.saveProviderRecord(provider, record, gateway)
+}
 
+func (s *ProviderConfigStore) saveProviderRecord(provider string, record ProviderCredentialRecord, gateway PaymentGateway) (ProviderConfigStatus, PaymentGateway, error) {
+	if err := validateProviderRecord(provider, record); err != nil {
+		return ProviderConfigStatus{}, nil, errors.New("provider configuration could not be validated")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.persistLockedWith(record, provider); err != nil {
@@ -448,7 +682,7 @@ func (s *ProviderConfigStore) persistLockedWith(record ProviderCredentialRecord,
 		next[name] = existing
 	}
 	next[provider] = record
-	plain, err := json.Marshal(providerConfigDisk{Version: 1, Providers: next})
+	plain, err := json.Marshal(providerConfigDisk{Version: providerConfigVersion, Providers: next})
 	if err != nil {
 		return err
 	}
@@ -460,7 +694,7 @@ func (s *ProviderConfigStore) persistLockedWith(record ProviderCredentialRecord,
 	ciphertext := s.aead.Seal(nil, nonce, plain, []byte(providerConfigAAD))
 	defer zeroBytes(ciphertext)
 	envelope, err := json.Marshal(encryptedProviderConfig{
-		Version: 1, Nonce: base64.RawStdEncoding.EncodeToString(nonce),
+		Version: 2, Nonce: base64.RawStdEncoding.EncodeToString(nonce),
 		Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
 	})
 	if err != nil {
@@ -501,4 +735,3 @@ func (s *ProviderConfigStore) persistLockedWith(record ProviderCredentialRecord,
 	defer d.Close()
 	return d.Sync()
 }
-

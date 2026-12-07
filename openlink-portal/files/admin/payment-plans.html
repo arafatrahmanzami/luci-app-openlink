@@ -56,37 +56,65 @@
     <div id="provider-setup-state" class="status" role="status" aria-live="polite">Checking hosted broker configuration…</div>
     <form id="ssl-provider-config" class="provider-config">
       <h3>SSLCOMMERZ</h3>
-      <p id="ssl-config-status" class="status" role="status">Not configured.</p>
+      <p id="ssl-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
       <div class="grid">
-        <div><label for="ssl-mode">Environment</label><select id="ssl-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
-        <div><label for="ssl-store-id">Store ID</label><input id="ssl-store-id" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-        <div><label for="ssl-store-password">Store password</label><input id="ssl-store-password" type="password" maxlength="30" autocomplete="new-password"></div>
+        <div><label for="ssl-mode">Environment to configure</label><select id="ssl-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
       </div>
-      <div class="grid">
-        <label class="check"><input id="ssl-sandbox-accepted" type="checkbox"> I have completed sandbox checkout, callback and server-side status verification for this merchant account</label>
-        <label class="check"><input id="ssl-enabled" type="checkbox"> Enable SSLCOMMERZ for new customer payments</label>
-      </div>
-      <div class="actions"><button type="submit">Save, verify and apply SSLCOMMERZ settings</button></div>
-      <p><small>Live activation requires the sandbox acceptance acknowledgement. The credential check does not replace a real end-to-end merchant sandbox test.</small></p>
+      <fieldset id="ssl-sandbox-fields" class="provider-env">
+        <legend>Sandbox merchant credentials</legend>
+        <div class="grid">
+          <div><label for="ssl-sandbox-store-id">Sandbox store ID</label><input id="ssl-sandbox-store-id" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="ssl-sandbox-store-password">Sandbox store password</label><input id="ssl-sandbox-store-password" type="password" maxlength="30" autocomplete="new-password"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input id="ssl-sandbox-accepted" type="checkbox"> I completed a real sandbox checkout, callback and server-side status verification using these saved sandbox credentials</label>
+          <label class="check"><input id="ssl-sandbox-enabled" type="checkbox"> Enable SSLCOMMERZ sandbox for test purchases</label>
+        </div>
+      </fieldset>
+      <fieldset id="ssl-live-fields" class="provider-env" hidden>
+        <legend>Live / production merchant credentials</legend>
+        <div class="grid">
+          <div><label for="ssl-live-store-id">Live store ID</label><input id="ssl-live-store-id" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="ssl-live-store-password">Live store password</label><input id="ssl-live-store-password" type="password" maxlength="30" autocomplete="new-password"></div>
+        </div>
+        <label class="check"><input id="ssl-live-enabled" type="checkbox"> Enable SSLCOMMERZ live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save, verify and apply selected SSLCOMMERZ environment</button></div>
+      <p><small>Sandbox and production use different merchant credentials. Saving changed sandbox credentials clears the previous sandbox-acceptance record; complete another sandbox checkout and verification before accepting them. Live activation is blocked until the currently saved sandbox credential set has passed the credential check and its acceptance has been recorded.</small></p>
     </form>
     <form id="bkash-provider-config" class="provider-config">
       <h3>Direct bKash</h3>
-      <p id="bkash-config-status" class="status" role="status">Not configured.</p>
+      <p id="bkash-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
       <div class="grid">
-        <div><label for="bkash-mode">Environment</label><select id="bkash-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
-        <div><label for="bkash-username">Merchant API username</label><input id="bkash-username" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-        <div><label for="bkash-password">Merchant API password</label><input id="bkash-password" type="password" maxlength="256" autocomplete="new-password"></div>
-        <div><label for="bkash-app-key">App key</label><input id="bkash-app-key" type="password" maxlength="256" autocomplete="new-password"></div>
-        <div><label for="bkash-app-secret">App secret</label><input id="bkash-app-secret" type="password" maxlength="256" autocomplete="new-password"></div>
+        <div><label for="bkash-mode">Environment to configure</label><select id="bkash-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
       </div>
-      <div class="grid">
-        <label class="check"><input id="bkash-sandbox-accepted" type="checkbox"> I have completed sandbox checkout, callback and server-side status verification for this merchant account</label>
-        <label class="check"><input id="bkash-enabled" type="checkbox"> Enable direct bKash for new customer payments</label>
-      </div>
-      <div class="actions"><button type="submit">Save, verify and apply bKash settings</button></div>
-      <p><small>This adapter is for Tokenized Checkout v1.2.0-beta without-agreement mode. It is not the separate Tokenized Checkout v2 product.</small></p>
+      <fieldset id="bkash-sandbox-fields" class="provider-env">
+        <legend>Sandbox merchant credentials</legend>
+        <div class="grid">
+          <div><label for="bkash-sandbox-username">Sandbox API username</label><input id="bkash-sandbox-username" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="bkash-sandbox-password">Sandbox API password</label><input id="bkash-sandbox-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="bkash-sandbox-app-key">Sandbox app key</label><input id="bkash-sandbox-app-key" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="bkash-sandbox-app-secret">Sandbox app secret</label><input id="bkash-sandbox-app-secret" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input id="bkash-sandbox-accepted" type="checkbox"> I completed a real sandbox checkout, callback and server-side status verification using these saved sandbox credentials</label>
+          <label class="check"><input id="bkash-sandbox-enabled" type="checkbox"> Enable bKash sandbox for test purchases</label>
+        </div>
+      </fieldset>
+      <fieldset id="bkash-live-fields" class="provider-env" hidden>
+        <legend>Live / production merchant credentials</legend>
+        <div class="grid">
+          <div><label for="bkash-live-username">Live API username</label><input id="bkash-live-username" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="bkash-live-password">Live API password</label><input id="bkash-live-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="bkash-live-app-key">Live app key</label><input id="bkash-live-app-key" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="bkash-live-app-secret">Live app secret</label><input id="bkash-live-app-secret" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <label class="check"><input id="bkash-live-enabled" type="checkbox"> Enable direct bKash live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save, verify and apply selected bKash environment</button></div>
+      <p><small>Sandbox and production require separate bKash merchant API credentials. This adapter is for Tokenized Checkout v1.2.0-beta without-agreement mode; it is not the separate Tokenized Checkout v2 product. Changing sandbox credentials clears sandbox acceptance until another complete sandbox test is recorded.</small></p>
     </form>
-    <p><small>Disabling a provider stops new orders but retains its encrypted credentials and adapter for reconciliation of existing transactions. Rotating merchant credentials should be done only after outstanding orders and refunds are settled.</small></p>
+    <p><small>Disabling a provider stops new orders. Every new payment order records the exact environment and credential-version ID used; historical credential versions remain encrypted on the broker so delayed callbacks, status checks and refunds can use the original credentials after rotation. The broker retains up to 32 credential versions per provider and refuses further rotations rather than deleting versions still needed by existing orders.</small></p>
   </section>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
   <section id="plans" aria-label="Current payment plans"></section>
@@ -163,6 +191,11 @@
     renderProviderStatus();
     renderPlans();
   }
+  function setProviderEnvironment(prefix) {
+    const mode=document.getElementById(prefix+'-mode').value;
+    document.getElementById(prefix+'-sandbox-fields').hidden=mode!=='sandbox';
+    document.getElementById(prefix+'-live-fields').hidden=mode!=='live';
+  }
   async function loadProviderSettings() {
     const node=document.getElementById('provider-setup-state');
     try {
@@ -178,16 +211,19 @@
         const item=statuses[provider]||{};
         const prefix=provider==='sslcommerz'?'ssl':'bkash';
         const mode=document.getElementById(prefix+'-mode');
-        const enabled=document.getElementById(prefix+'-enabled');
-        const accepted=document.getElementById(prefix+'-sandbox-accepted');
         if (item.mode==='sandbox'||item.mode==='live') mode.value=item.mode;
-        enabled.checked=item.enabled===true;
-        accepted.checked=item.sandbox_test_accepted===true;
-        const message=provider.toUpperCase()+': '+(item.configured ? (item.mode+' credentials saved; last credential check '+(item.last_test_ok?'passed':'not passed')+(item.enabled?'; enabled for new orders':'; disabled')) : 'not configured');
+        document.getElementById(prefix+'-sandbox-enabled').checked=item.mode==='sandbox' && item.enabled===true;
+        document.getElementById(prefix+'-live-enabled').checked=item.mode==='live' && item.enabled===true;
+        document.getElementById(prefix+'-sandbox-accepted').checked=item.sandbox_test_accepted===true;
+        const sandbox=item.sandbox_configured ? (item.sandbox_last_test_ok?'credentials checked':'credentials saved; check pending') : 'not configured';
+        const live=item.live_configured ? (item.live_last_test_ok?'credentials checked':'credentials saved; check pending') : 'not configured';
+        const accepted=item.sandbox_test_accepted?'sandbox acceptance recorded':'sandbox acceptance required';
+        const message='Sandbox: '+sandbox+'; live: '+live+'; '+accepted+'. Active environment: '+(item.mode||'none')+(item.enabled?' (enabled for new orders)':' (disabled for new orders)');
         const line=document.getElementById(prefix+'-config-status');
         if (line) line.textContent=message;
+        setProviderEnvironment(prefix);
       });
-      node.textContent='Broker configuration is reachable. Secret values are never returned. Enter credentials only when setting up or rotating a provider.';
+      node.textContent='Broker configuration is reachable. Sandbox and production credentials are stored separately; secret values are never returned to this page.';
       node.style.color='#18794e';
     } catch(error) {
       node.textContent=error.message;
@@ -196,41 +232,39 @@
   }
   async function saveProviderSettings(provider) {
     const prefix=provider==='sslcommerz'?'ssl':'bkash';
+    const mode=document.getElementById(prefix+'-mode').value;
     const payload={
       provider,
-      mode:document.getElementById(prefix+'-mode').value,
-      enabled:document.getElementById(prefix+'-enabled').checked,
+      mode,
+      enabled:document.getElementById(prefix+'-'+mode+'-enabled').checked,
       sandbox_test_accepted:document.getElementById(prefix+'-sandbox-accepted').checked
     };
+    const secretIds=[];
     if (provider==='sslcommerz') {
-      payload.sslcommerz_store_id=document.getElementById('ssl-store-id').value;
-      payload.sslcommerz_store_password=document.getElementById('ssl-store-password').value;
+      payload.sslcommerz_store_id=document.getElementById(prefix+'-'+mode+'-store-id').value;
+      payload.sslcommerz_store_password=document.getElementById(prefix+'-'+mode+'-store-password').value;
+      secretIds.push(prefix+'-'+mode+'-store-id',prefix+'-'+mode+'-store-password');
     } else {
-      payload.bkash_username=document.getElementById('bkash-username').value;
-      payload.bkash_password=document.getElementById('bkash-password').value;
-      payload.bkash_app_key=document.getElementById('bkash-app-key').value;
-      payload.bkash_app_secret=document.getElementById('bkash-app-secret').value;
+      payload.bkash_username=document.getElementById(prefix+'-'+mode+'-username').value;
+      payload.bkash_password=document.getElementById(prefix+'-'+mode+'-password').value;
+      payload.bkash_app_key=document.getElementById(prefix+'-'+mode+'-app-key').value;
+      payload.bkash_app_secret=document.getElementById(prefix+'-'+mode+'-app-secret').value;
+      secretIds.push(prefix+'-'+mode+'-username',prefix+'-'+mode+'-password',prefix+'-'+mode+'-app-key',prefix+'-'+mode+'-app-secret');
     }
     try {
-      const status=await request('POST',payload,providerConfigApi);
-      if (!status || status.provider!==provider || status.configured!==true || status.last_test_ok!==true) throw new Error('Broker did not confirm a validated provider configuration.');
-      if (provider==='sslcommerz') {
-        ['ssl-store-id','ssl-store-password'].forEach(id=>{document.getElementById(id).value='';});
-      } else {
-        ['bkash-username','bkash-password','bkash-app-key','bkash-app-secret'].forEach(id=>{document.getElementById(id).value='';});
-      }
-      setStatus(provider.toUpperCase()+' credentials were validated and the broker settings were saved. '+(status.enabled?'Provider enabled.':'Provider remains disabled.'),false);
+      const result=await request('POST',payload,providerConfigApi);
+      if (!result || result.provider!==provider || result.configured!==true || result.last_test_ok!==true) throw new Error('Broker did not confirm a validated credential set for the selected environment.');
+      setStatus(provider.toUpperCase()+' '+mode+' credentials were validated and saved. '+(result.enabled?'Environment enabled for new orders.':'Environment remains disabled for new orders.'),false);
       await loadProviderSettings();
       await loadProviders();
     } catch(error) {
       setStatus(error.message,true);
     } finally {
-      // Best-effort clearing of provider secrets and identifiers from UI memory.
+      // Best-effort clearing of merchant values from input controls and payload references.
+      secretIds.forEach(id=>{document.getElementById(id).value='';});
       if (provider==='sslcommerz') {
-        ['ssl-store-id','ssl-store-password'].forEach(id=>{document.getElementById(id).value='';});
         payload.sslcommerz_store_id=''; payload.sslcommerz_store_password='';
       } else {
-        ['bkash-username','bkash-password','bkash-app-key','bkash-app-secret'].forEach(id=>{document.getElementById(id).value='';});
         payload.bkash_username=''; payload.bkash_password=''; payload.bkash_app_key=''; payload.bkash_app_secret='';
       }
     }
@@ -379,6 +413,10 @@
   });
   document.getElementById('ssl-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('sslcommerz');});
   document.getElementById('bkash-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('bkash');});
+  document.getElementById('ssl-mode').addEventListener('change',()=>setProviderEnvironment('ssl'));
+  document.getElementById('bkash-mode').addEventListener('change',()=>setProviderEnvironment('bkash'));
+  setProviderEnvironment('ssl');
+  setProviderEnvironment('bkash');
   document.getElementById('reload').addEventListener('click',load);
   document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();

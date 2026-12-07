@@ -31,7 +31,56 @@ func writeProviderConfigTestKey(t *testing.T, path string, key []byte, mode os.F
 	}
 }
 
-func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) {
+func testCredentialSet(provider, mode string) ProviderCredentialSet {
+	switch provider {
+	case "sslcommerz":
+		return ProviderCredentialSet{
+			SSLCommerzStoreID: "store-" + mode,
+			SSLCommerzPassword: "password-" + mode,
+		}
+	case "bkash":
+		return ProviderCredentialSet{
+			BKashUsername: "username-" + mode,
+			BKashPassword: "password-" + mode,
+			BKashAppKey: "app-key-" + mode,
+			BKashAppSecret: "app-secret-" + mode,
+		}
+	default:
+		return ProviderCredentialSet{}
+	}
+}
+
+func testProviderRecord(t *testing.T, provider, activeMode string) ProviderCredentialRecord {
+	t.Helper()
+	sandbox := testCredentialSet(provider, "sandbox")
+	live := testCredentialSet(provider, "live")
+	now := time.Now().UTC()
+	sandboxID, err := providerCredentialFingerprint(provider, "sandbox", sandbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveID, err := providerCredentialFingerprint(provider, "live", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ProviderCredentialRecord{
+		Mode: activeMode,
+		SandboxCredentials: sandbox,
+		LiveCredentials: live,
+		SandboxTestAccepted: true,
+		SandboxCredentialDigest: sandboxID,
+		SandboxLastTestOK: true,
+		SandboxLastTestAt: now,
+		LiveLastTestOK: true,
+		LiveLastTestAt: now,
+		CredentialVersions: map[string]ProviderCredentialVersion{
+			sandboxID: {Mode: "sandbox", Credential: sandbox, CreatedAt: now},
+			liveID: {Mode: "live", Credential: live, CreatedAt: now},
+		},
+	}
+}
+
+func TestProviderConfigStoreEncryptsIndependentEnvironmentsAndRequiresMatchingKey(t *testing.T) {
 	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "provider-config.key")
 	storePath := filepath.Join(dir, "providers.enc")
@@ -42,10 +91,8 @@ func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := ProviderCredentialRecord{
-		Mode: "sandbox", Enabled: true, LastTestOK: true, LastTestAt: time.Now().UTC(),
-		SSLCommerzStoreID: "private-store-id", SSLCommerzPassword: "private-store-password",
-	}
+	record := testProviderRecord(t, "sslcommerz", "live")
+	record.Enabled = false
 	store.mu.Lock()
 	if err := store.persistLockedWith(record, "sslcommerz"); err != nil {
 		store.mu.Unlock()
@@ -58,9 +105,15 @@ func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"private-store-id", "private-store-password"} {
+	secrets := []string{
+		record.SandboxCredentials.SSLCommerzStoreID,
+		record.SandboxCredentials.SSLCommerzPassword,
+		record.LiveCredentials.SSLCommerzStoreID,
+		record.LiveCredentials.SSLCommerzPassword,
+	}
+	for _, secret := range secrets {
 		if strings.Contains(string(raw), secret) {
-			t.Fatalf("provider credential %q was persisted as plaintext", secret)
+			t.Fatal("provider credential was persisted as plaintext")
 		}
 	}
 	info, err := os.Stat(storePath)
@@ -76,17 +129,24 @@ func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) 
 		t.Fatal(err)
 	}
 	got := reopened.Records()["sslcommerz"]
-	if got.SSLCommerzStoreID != record.SSLCommerzStoreID ||
-		got.SSLCommerzPassword != record.SSLCommerzPassword ||
-		!got.Enabled || !got.LastTestOK {
+	if got.SandboxCredentials != record.SandboxCredentials ||
+		got.LiveCredentials != record.LiveCredentials ||
+		got.SandboxCredentialDigest != record.SandboxCredentialDigest ||
+		len(got.CredentialVersions) != 2 ||
+		!got.SandboxTestAccepted || !got.SandboxLastTestOK || !got.LiveLastTestOK {
 		t.Fatalf("decrypted provider configuration did not match: %#v", got)
 	}
 	statusJSON, err := json.Marshal(reopened.Statuses())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(statusJSON), "private-store") {
-		t.Fatal("provider status response exposed merchant credentials")
+	for _, secret := range secrets {
+		if strings.Contains(string(statusJSON), secret) {
+			t.Fatal("provider status response exposed merchant credentials")
+		}
+	}
+	if strings.Contains(string(statusJSON), record.SandboxCredentialDigest) {
+		t.Fatal("provider status response exposed the private sandbox credential fingerprint")
 	}
 
 	wrongKeyPath := filepath.Join(dir, "wrong.key")
@@ -96,43 +156,115 @@ func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) 
 	}
 }
 
-func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
-	sandbox := ProviderCredentialRecord{
-		Mode: "sandbox", LastTestOK: true,
-		SSLCommerzStoreID: "store-id", SSLCommerzPassword: "exact-secret",
+func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRotation(t *testing.T) {
+	record := testProviderRecord(t, "sslcommerz", "live")
+	store := &ProviderConfigStore{
+		records: map[string]ProviderCredentialRecord{"sslcommerz": record},
 	}
-	digest, err := providerCredentialFingerprint("sslcommerz", sandbox)
-	if err != nil { t.Fatal(err) }
-	acceptedSandbox := sandbox
-	acceptedSandbox.SandboxTestAccepted = true
-	acceptedSandbox.SandboxCredentialDigest = digest
-	liveSameCredentials := sandbox
-	liveSameCredentials.Mode = "live"
-	changedCredentials := liveSameCredentials
-	changedCredentials.SSLCommerzPassword = "rotated-secret"
+	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", record.SandboxCredentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveID, err := providerCredentialFingerprint("sslcommerz", "live", record.LiveCredentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandboxGateway, err := store.GatewayForOrder("sslcommerz", "sandbox", sandboxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveGateway, err := store.GatewayForOrder("sslcommerz", "live", liveID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sandboxGateway.(*SSLCommerz).baseURL != "https://sandbox.sslcommerz.com" {
+		t.Fatal("sandbox order did not resolve to its original sandbox provider gateway")
+	}
+	if liveGateway.(*SSLCommerz).baseURL != "https://securepay.sslcommerz.com" {
+		t.Fatal("live order did not resolve to its original live provider gateway")
+	}
+	mode, activeID, err := store.ActiveCredentialID("sslcommerz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "live" || activeID != liveID {
+		t.Fatalf("active provider version=(%q,%q), want live/%s", mode, activeID, liveID)
+	}
 
+	rotated := record
+	rotated.LiveCredentials.SSLCommerzPassword = "rotated-production-password"
+	newLiveID, err := providerCredentialFingerprint("sslcommerz", "live", rotated.LiveCredentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newLiveID == liveID {
+		t.Fatal("live credential rotation did not produce a new immutable version ID")
+	}
+	if _, ok := record.CredentialVersions[liveID]; !ok {
+		t.Fatal("original live credential version was not retained for existing orders")
+	}
+}
+
+func TestSandboxAcceptanceIsBoundOnlyToSandboxCredentials(t *testing.T) {
+	record := testProviderRecord(t, "sslcommerz", "live")
+	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err != nil {
+		t.Fatalf("separate live credentials should not invalidate sandbox acceptance: %v", err)
+	}
+	rotatedLive := record
+	rotatedLive.LiveCredentials.SSLCommerzPassword = "rotated-live-secret"
+	if err := validateSandboxAcceptanceBinding("sslcommerz", rotatedLive); err != nil {
+		t.Fatalf("changing production credentials should not invalidate sandbox acceptance: %v", err)
+	}
+	rotatedSandbox := record
+	rotatedSandbox.SandboxCredentials.SSLCommerzPassword = "rotated-sandbox-secret"
+	if err := validateSandboxAcceptanceBinding("sslcommerz", rotatedSandbox); err == nil {
+		t.Fatal("sandbox credential rotation did not invalidate acceptance")
+	}
+	if providerStatus("sslcommerz", rotatedSandbox).SandboxTestAccepted {
+		t.Fatal("status must not report sandbox acceptance after sandbox credential rotation")
+	}
+}
+
+func TestCredentialFingerprintsIncludeProviderAndEnvironment(t *testing.T) {
+	set := testCredentialSet("sslcommerz", "sandbox")
+	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveID, err := providerCredentialFingerprint("sslcommerz", "live", set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bkashID, err := providerCredentialFingerprint("bkash", "sandbox", testCredentialSet("bkash", "sandbox"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sandboxID == liveID || sandboxID == bkashID || len(sandboxID) != 64 {
+		t.Fatal("credential fingerprint must bind provider identity and environment")
+	}
+}
+
+func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
+	acceptedSandbox := testProviderRecord(t, "sslcommerz", "sandbox")
+	liveRecord := acceptedSandbox
+	liveRecord.Mode = "live"
 	tests := []struct {
 		name      string
 		exists    bool
 		old       ProviderCredentialRecord
 		next      ProviderCredentialRecord
 		enable    bool
-		attested  bool
 		wantError bool
 	}{
-		{name: "first-time live blocked", exists: false, next: liveSameCredentials, enable: true, attested: true, wantError: true},
-		{name: "sandbox mode can be configured", exists: false, next: sandbox, enable: true, wantError: false},
-		{name: "sandbox attestation missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", LastTestOK: true}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
-		{name: "sandbox credential check missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox", SandboxTestAccepted: true, SandboxCredentialDigest: digest}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
-		{name: "old live config without sandbox record blocked", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true}, next: liveSameCredentials, enable: true, attested: true, wantError: true},
-		{name: "fully accepted sandbox can transition", exists: true, old: acceptedSandbox, next: liveSameCredentials, enable: true, attested: true, wantError: false},
-		{name: "accepted live config can be revalidated", exists: true, old: ProviderCredentialRecord{Mode: "live", LastTestOK: true, SandboxTestAccepted: true, SandboxCredentialDigest: digest}, next: liveSameCredentials, enable: true, attested: true, wantError: false},
-		{name: "rotated credentials invalidate sandbox acceptance", exists: true, old: acceptedSandbox, next: changedCredentials, enable: true, attested: true, wantError: true},
-		{name: "live provider can always be disabled", exists: true, old: ProviderCredentialRecord{Mode: "live"}, next: changedCredentials, enable: false, wantError: false},
+		{name: "first-time live blocked", exists: false, next: liveRecord, enable: true, wantError: true},
+		{name: "accepted sandbox can transition to separate live credentials", exists: true, old: acceptedSandbox, next: liveRecord, enable: true, wantError: false},
+		{name: "accepted live provider can be revalidated", exists: true, old: liveRecord, next: liveRecord, enable: true, wantError: false},
+		{name: "live provider can always be disabled", exists: true, old: ProviderCredentialRecord{Mode: "live"}, next: liveRecord, enable: false, wantError: false},
+		{name: "sandbox acceptance missing", exists: true, old: ProviderCredentialRecord{Mode: "sandbox"}, next: liveRecord, enable: true, wantError: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateProviderActivationTransition(test.exists, test.old, test.next, test.enable, test.attested, "sslcommerz")
+			err := validateProviderActivationTransition(test.exists, test.old, test.next, test.enable, "sslcommerz")
 			if (err != nil) != test.wantError {
 				t.Fatalf("transition error=%v wantError=%v", err, test.wantError)
 			}
@@ -140,54 +272,64 @@ func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
 	}
 }
 
-func TestSandboxCredentialFingerprintChangesWhenMerchantSecretRotates(t *testing.T) {
-	first := ProviderCredentialRecord{SSLCommerzStoreID: "merchant", SSLCommerzPassword: "secret-one"}
-	second := first
-	second.SSLCommerzPassword = "secret-two"
-	firstDigest, err := providerCredentialFingerprint("sslcommerz", first)
-	if err != nil { t.Fatal(err) }
-	secondDigest, err := providerCredentialFingerprint("sslcommerz", second)
-	if err != nil { t.Fatal(err) }
-	if firstDigest == secondDigest {
-		t.Fatal("credential rotation must change the sandbox acceptance fingerprint")
-	}
-	if strings.Contains(firstDigest, "secret") || strings.Contains(secondDigest, "secret") {
-		t.Fatal("credential fingerprint must not expose the merchant secret")
-	}
-}
-
-func TestProviderConfigStoreRejectsInsecureStoreDirectory(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "provider-config")
-	if err := os.Mkdir(dir, 0755); err != nil { t.Fatal(err) }
-	keyPath := filepath.Join(t.TempDir(), "provider-config.key")
-	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
-	if _, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath); err == nil {
-		t.Fatal("provider configuration in a group/world accessible directory was accepted")
-	}
-}
-
-func TestSandboxAcceptanceBindingAndStatusInvalidateOnCredentialRotation(t *testing.T) {
-	record := ProviderCredentialRecord{
-		Mode: "live", Enabled: true, LastTestOK: true, SandboxTestAccepted: true,
-		SSLCommerzStoreID: "merchant", SSLCommerzPassword: "old-secret",
-	}
-	digest, err := providerCredentialFingerprint("sslcommerz", record)
+func TestOrderStoresImmutableProviderCredentialVersionForCallbacksAndRefunds(t *testing.T) {
+	dir := privateProviderConfigTestDir(t)
+	store, err := OpenStore(filepath.Join(dir, "orders.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.SandboxCredentialDigest = digest
-	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err != nil {
-		t.Fatalf("matching sandbox credential binding rejected: %v", err)
+	defer store.Close()
+
+	providerRecord := testProviderRecord(t, "sslcommerz", "live")
+	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", providerRecord.SandboxCredentials)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := providerStatus("sslcommerz", record); !got.SandboxTestAccepted {
-		t.Fatal("matching sandbox credential binding should appear accepted in status")
+	request := CreateOrderRequest{
+		OrderID: strings.Repeat("a", 32), Provider: "sslcommerz", Plan: "wifi-1h",
+		AmountMinor: 5000, Currency: "BDT",
+		VoucherSpec: VoucherSpec{Name: "1 Hour", DurationMinutes: 60, MaxDevices: 1},
+		ProviderMode: "sandbox", ProviderCredentialID: sandboxID,
 	}
-	record.SSLCommerzPassword = "rotated-secret"
-	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err == nil {
-		t.Fatal("credential rotation did not invalidate sandbox acceptance")
+	order, _, err := store.CreateOrder("site-a", request)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := providerStatus("sslcommerz", record); got.SandboxTestAccepted {
-		t.Fatal("status must not report acceptance after credential rotation")
+	if order.ProviderMode != "sandbox" || order.ProviderCredentialID != sandboxID {
+		t.Fatalf("order did not capture immutable provider credential version: %#v", order)
+	}
+	byTransaction, err := store.GetOrderByProviderTransaction("sslcommerz", order.TransactionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byTransaction.ProviderMode != "sandbox" || byTransaction.ProviderCredentialID != sandboxID {
+		t.Fatal("provider transaction lookup did not retain the original credential version")
+	}
+
+	// A retry with an otherwise identical order request still returns the
+	// original order even if the broker's currently active environment changed.
+	request.ProviderMode = "live"
+	request.ProviderCredentialID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	retried, _, err := store.CreateOrder("site-a", request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.ProviderMode != "sandbox" || retried.ProviderCredentialID != sandboxID {
+		t.Fatal("idempotent order retry overwrote its original credential version")
+	}
+}
+
+func TestProviderCredentialSetsRejectCrossProviderFields(t *testing.T) {
+	if err := validateProviderCredentialSet("sslcommerz", ProviderCredentialSet{
+		SSLCommerzStoreID: "store", SSLCommerzPassword: "password", BKashAppSecret: "unexpected",
+	}); err == nil {
+		t.Fatal("SSLCOMMERZ credential set accepted bKash secret fields")
+	}
+	if err := validateProviderCredentialSet("bkash", ProviderCredentialSet{
+		BKashUsername: "user", BKashPassword: "password", BKashAppKey: "key", BKashAppSecret: "secret",
+		SSLCommerzStoreID: "unexpected",
+	}); err == nil {
+		t.Fatal("bKash credential set accepted SSLCOMMERZ fields")
 	}
 }
 
@@ -202,11 +344,24 @@ func TestValidateProviderSecretDoesNotNormalizeWhitespace(t *testing.T) {
 }
 
 func TestProviderConfigStoreRejectsInsecureEncryptionKeyPermissions(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "provider-config.key")
 	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0644)
 	if _, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath); err == nil {
 		t.Fatal("provider credential key with group/world permissions was accepted")
+	}
+}
+
+func TestProviderConfigStoreRejectsInsecureStoreDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "provider-config")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	keyDir := privateProviderConfigTestDir(t)
+	keyPath := filepath.Join(keyDir, "provider-config.key")
+	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
+	if _, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath); err == nil {
+		t.Fatal("provider configuration in a group/world accessible directory was accepted")
 	}
 }
 
@@ -310,8 +465,9 @@ func TestBrokerStartsWithNoMerchantProviderAndSiteAdminStatusIsSigned(t *testing
 	if signed.Code != http.StatusOK {
 		t.Fatalf("signed admin provider status=%d body=%s", signed.Code, signed.Body.String())
 	}
-	if strings.Contains(signed.Body.String(), "store_password") || strings.Contains(signed.Body.String(), "app_secret") {
-		t.Fatal("provider status endpoint disclosed secret field names or values")
+	if strings.Contains(signed.Body.String(), "store_password") || strings.Contains(signed.Body.String(), "app_secret") ||
+		strings.Contains(signed.Body.String(), "sandbox_credential_digest") {
+		t.Fatal("provider status endpoint disclosed credential fields or private fingerprint")
 	}
 }
 
@@ -338,7 +494,7 @@ func TestSiteProviderConfigurationDoesNotEchoSubmittedSecretsOnFailure(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"mode":"invalid","enabled":true,"sslcommerz_store_id":"submitted-private-id","sslcommerz_store_password":"submitted-private-password"}`)
+	body := []byte(`{"mode":"live","enabled":true,"sslcommerz_store_id":"submitted-private-id","sslcommerz_store_password":"submitted-private-password"}`)
 	path := "/v1/sites/site-a/admin/providers/sslcommerz"
 	recorder := httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, signedRequest(t, key, http.MethodPost, path, body))

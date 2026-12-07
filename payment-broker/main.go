@@ -72,12 +72,14 @@ type VoucherSpec struct {
 }
 
 type CreateOrderRequest struct {
-	OrderID     string      `json:"order_id"`
-	Provider    string      `json:"provider"`
-	Plan        string      `json:"plan"`
-	AmountMinor int64       `json:"amount_minor"`
-	Currency    string      `json:"currency"`
-	VoucherSpec VoucherSpec `json:"voucher_spec"`
+	OrderID              string      `json:"order_id"`
+	Provider             string      `json:"provider"`
+	Plan                 string      `json:"plan"`
+	AmountMinor          int64       `json:"amount_minor"`
+	Currency             string      `json:"currency"`
+	VoucherSpec          VoucherSpec `json:"voucher_spec"`
+	ProviderMode         string      `json:"-"`
+	ProviderCredentialID string      `json:"-"`
 }
 
 type Customer struct {
@@ -93,6 +95,8 @@ type Order struct {
 	ID               string      `json:"id"`
 	SiteID           string      `json:"site_id"`
 	Provider         string      `json:"provider"`
+	ProviderMode     string      `json:"provider_mode,omitempty"`
+	ProviderCredentialID string `json:"provider_credential_id,omitempty"`
 	Plan             string      `json:"plan"`
 	AmountMinor      int64       `json:"amount_minor"`
 	Currency         string      `json:"currency"`
@@ -261,6 +265,23 @@ func (s *Server) providerEnabled(name string) bool {
 	return false
 }
 
+func (s *Server) providerForOrder(order Order) PaymentGateway {
+	if s.config.ProviderConfigs == nil {
+		return s.providerFor(order.Provider)
+	}
+	// New provider-configured orders must carry an immutable environment and
+	// credential-version reference. Do not silently validate or refund an
+	// unversioned order with whichever merchant credentials happen to be active.
+	if order.ProviderCredentialID == "" || order.ProviderMode == "" {
+		return nil
+	}
+	gateway, err := s.config.ProviderConfigs.GatewayForOrder(order.Provider, order.ProviderMode, order.ProviderCredentialID)
+	if err != nil {
+		return nil
+	}
+	return gateway
+}
+
 func (s *Server) configuredProviderNames() []string {
 	if s.config.ProviderConfigs != nil {
 		names := make([]string, 0, 2)
@@ -314,6 +335,7 @@ func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid provider configuration request", http.StatusBadRequest)
 		return
 	}
+	defer zeroBytes(body)
 	if !s.authenticateSite(r, site, body) {
 		http.Error(w, "unauthorized site request", http.StatusUnauthorized)
 		return
@@ -492,7 +514,21 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	if req.Provider == "" {
 		req.Provider = "sslcommerz"
 	}
-	if s.providerFor(req.Provider) == nil || !s.providerEnabled(req.Provider) {
+	if s.providerFor(req.Provider) == nil {
+		http.Error(w, "requested payment provider is unavailable on this broker", http.StatusServiceUnavailable)
+		return
+	}
+	if s.config.ProviderConfigs != nil {
+		// Serialize the enabled-state check with provider reconfiguration and
+		// capture a credential version that remains retained for this order.
+		mode, credentialID, err := s.config.ProviderConfigs.EnabledCredentialID(req.Provider)
+		if err != nil {
+			http.Error(w, "requested payment provider is not enabled on this broker", http.StatusServiceUnavailable)
+			return
+		}
+		req.ProviderMode = mode
+		req.ProviderCredentialID = credentialID
+	} else if !s.providerEnabled(req.Provider) {
 		http.Error(w, "requested payment provider is not enabled on this broker", http.StatusServiceUnavailable)
 		return
 	}
@@ -546,7 +582,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	if (order.Status == "initiating" || order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
 		s.shouldReconcileOrder(order.ID, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		gateway := s.providerFor(order.Provider)
+		gateway := s.providerForOrder(order)
 		var validation ProviderValidation
 		var found bool
 		var queryErr error
@@ -570,7 +606,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if order.RefundStatus == "processing" && order.RefundRefID != "" && s.shouldReconcileOrder("refund:"+order.ID, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		gateway := s.providerFor(order.Provider)
+		gateway := s.providerForOrder(order)
 		var refundStatus RefundStatusResult
 		var queryErr error
 		if querier, ok := gateway.(OrderRefundQuerier); ok {
@@ -721,7 +757,7 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := withProviderURLs(r.Context(), s.config.PublicURL)
-	gateway := s.providerFor(order.Provider)
+	gateway := s.providerForOrder(order)
 	if gateway == nil {
 		_ = s.store.MarkInitiationUnknown(order.ID)
 		http.Error(w, "configured payment provider is unavailable", http.StatusServiceUnavailable)
@@ -762,7 +798,7 @@ func (s *Server) returnPage(w http.ResponseWriter, r *http.Request) {
 	// Provider redirects are navigation only. Some APIs require an explicit
 	// server-side execute/query step before the broker accepts a completed order.
 	if order.Status == "awaiting_payment" {
-		if verifier, ok := s.providerFor(order.Provider).(ReturnPaymentVerifier); ok {
+		if verifier, ok := s.providerForOrder(order).(ReturnPaymentVerifier); ok {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			validation, found, verifyErr := verifier.VerifyReturn(ctx, order)
 			cancel()
@@ -808,9 +844,14 @@ func (s *Server) ipn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing validation or transaction reference", http.StatusBadRequest)
 		return
 	}
-	gateway := s.providerFor("sslcommerz")
+	order, err := s.store.GetOrderByProviderTransaction("sslcommerz", tranID)
+	if err != nil {
+		http.Error(w, "payment transaction reference is not associated with an order", http.StatusConflict)
+		return
+	}
+	gateway := s.providerForOrder(order)
 	if gateway == nil {
-		http.NotFound(w, r)
+		http.Error(w, "original payment credential version is unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	validation, err := gateway.ValidateTransaction(r.Context(), valID)
