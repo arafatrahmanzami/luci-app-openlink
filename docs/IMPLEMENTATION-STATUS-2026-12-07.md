@@ -97,7 +97,7 @@ A user-supplied read-only inventory dated 2026-12-07 reports:
 - [Issue #778](https://github.com/openNDS/openNDS/issues/778) is closed as completed. Maintainer commit [`b70fdc9`](https://github.com/openNDS/openNDS/commit/b70fdc9427c1d37e314a6791e11c17581c38ddc7) implements per-client authenticated idle timeout on `12.0.0beta`. Value 0/unset inherits global `authidletimeout`; `ndsctl auth` accepts the optional last argument and `opennds clients` shows the effective value and source.
 - The pinned X-WRT package feed commit `8d42ff917a63640c9310083c504c94b58455b031` packages openNDS `11.2.0-r1`. The live MIR3 is also on 11.2.0-r1. Therefore OpenLink's optional ninth auth argument is backwards-compatible but not enforced by this installed version. This OpenLink package set does not upgrade OpenNDS.
 - [Issue #779](https://github.com/openNDS/openNDS/issues/779) remains open. The maintainer does not plan native recurring daily/monthly accounting; recommends persistent accounting in FAS/BinAuth and using OpenNDS's existing per-client per-session upload/download quotas for enforcement.
-- Proposed OpenLink design: preserve the existing combined lifetime nftables cap; maintain a durable per-voucher daily/monthly directional ledger in OpenLink; calculate remaining directional allowance before each session and set OpenNDS `uploadquota`/`downloadquota`; use BinAuth's session-end upload/download counters to settle usage. Concurrent sessions need durable quota reservations, idempotent session settlement, boundary handling, timezone semantics, and restart recovery. These are design requirements, **not implemented features**. No daily/monthly fields or controls are exposed.
+- Implemented in the r52/r58/r37 candidate source and packages: preserve the separate combined lifetime nftables cap; maintain a durable mode-0600 per-voucher daily/monthly directional ledger; calculate and reserve each session's remaining upload/download allowance; pass OpenNDS's KiB per-session quotas; and settle BinAuth's upload/download byte counters idempotently. Four period/direction reservations are tracked independently. A one-shot local-calendar boundary handler and full-client-list startup recovery prevent missing or ambiguous sessions from restoring allowance. LuCI exposes the controls on single, batch and edit flows; zero remains disabled/unlimited. These are source/package features, not yet accepted on the MIR3.
 
 ## Payment capability
 
@@ -109,7 +109,7 @@ A user-supplied read-only inventory dated 2026-12-07 reports:
 
 ## Outstanding acceptance gates
 
-1. Sign the exact r49/r55/r34 packages on the authorized PVE/build host, verify them against the router's trusted key and record signed artifact hashes.
+1. Sign the exact r52/r58/r37 packages on the authorized PVE/build host, verify them against the router's trusted key and record signed artifact hashes.
 2. Collect exact current installed package database/world file and run normal-trust offline forward and reverse solver simulations with networking disabled and no feed update.
 3. Measure temporary transaction storage, steady-state disk delta and candidate runtime RSS on representative hardware.
 4. Validate openNDS v12-beta package/build availability and firmware compatibility separately before expecting the per-client idle override to be enforced.
@@ -120,7 +120,7 @@ A user-supplied read-only inventory dated 2026-12-07 reports:
 
 ## Safety state
 
-- No candidate r49/r55/r34 package has been installed or transferred to the live MIR3.
+- No candidate r52/r58/r37 package has been installed or transferred to the live MIR3.
 - No live router UCI, firewall, network, wireless, service, feed, reboot or sysupgrade change has been made.
 - Keep PR #1 draft/open/unmerged and `main` unchanged.
 - Preserve all existing backups, rollback archives and signing material until the agreed portal/voucher acceptance milestone passes.
