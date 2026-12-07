@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-07
 
-The last fully built package set is backend r49, LuCI r55 and meta r34. Those packages predate recurring quotas and remain unsigned historical artifacts from run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Current source versions are r52/r58/r37; source validation passed in run [47799506837](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47799506837), but a fresh current-source package build and hardware acceptance are still required.
+The current experimental package set is backend r52, LuCI r58 and meta r37, built and inspected in run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891), artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362). These APKs are unsigned and not firmware-certified; exact key signing, offline solver, resource and MIR3 acceptance gates remain open.
 
 ### Still open — requires evidence or implementation
 
@@ -12,10 +12,10 @@ The last fully built package set is backend r49, LuCI r55 and meta r34. Those pa
 - Optional separate management-only HTTPS is implemented but disabled by default. Certificate provisioning/trust lifecycle, narrow firewall reachability and MIR3 runtime behavior remain unaccepted.
 - Current per-voucher combined data allowance is an nftables lifetime cap. It blocks forwarding at exhaustion but does not itself guarantee OpenNDS deauthentication or a portal re-prompt.
 - Per-voucher authenticated idle-timeout policy is implemented in OpenLink and uses openNDS's optional final auth argument. Upstream [issue #778](https://github.com/openNDS/openNDS/issues/778) is completed on openNDS 12.0.0beta; live MIR3 openNDS 11.2.0-r1 ignores that argument, so only the global idle timeout is effective there.
-- Recurring daily/monthly directional quotas are implemented in candidate source but not package-built for the latest source or MIR3-accepted. Upstream [issue #779](https://github.com/openNDS/openNDS/issues/779) remains open; OpenLink uses a durable ledger plus OpenNDS per-session directional quotas. Source tests cover period/direction reservation and authoritative full-client-list startup recovery. Remaining evidence includes fresh r51/r57/r36 packages, signing/solver, period-boundary and actual restart/captive re-prompt tests on the router.
+- Recurring daily/monthly directional quotas are implemented in candidate source but not package-built for the latest source or MIR3-accepted. Upstream [issue #779](https://github.com/openNDS/openNDS/issues/779) remains open; OpenLink uses a durable ledger plus OpenNDS per-session directional quotas. Source tests cover period/direction reservation and authoritative full-client-list startup recovery. Remaining evidence includes signing of the r52/r58/r37 packages, signing/solver, period-boundary and actual restart/captive re-prompt tests on the router.
 - Payment source includes SSLCOMMERZ hosted checkout and direct bKash adapters with mocked tests, but no genuine merchant sandbox acceptance; the broker is not deployed with merchant credentials. Direct Nagad/Rocket adapters are not implemented.
 - Mobile captive-assistant/theme testing, portal hostname DNS checks and dashboard comparison with `ndsctl json` remain device/browser acceptance tasks.
-- Candidate r49/r55/r34 APKs remain unsigned; exact router signing, trusted-key verification, offline solver/rollback simulation, peak storage and runtime RSS remain gates.
+- Candidate r52/r58/r37 APKs remain unsigned; exact router signing, trusted-key verification, offline solver/rollback simulation, peak storage and runtime RSS remain gates.
 
 PR #1 stays draft/open/unmerged, `main` remains unchanged, and the live MIR3 remains untouched. Preserve all backups and rollback archives.
 

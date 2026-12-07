@@ -2,6 +2,19 @@
 
 This is the current status record for the release candidate. Older dated status files and historical release drafts are retained for audit traceability; they are not the current package/install instructions.
 
+## Latest recurring-quota package build — 2026-12-07
+
+- [x] Source-validation job and all X-WRT package-build steps passed in [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891).
+- [x] Build source checkpoint: `3c60c1e6da88dec85a9e27b56f3880da63114902`. The current branch head `2d71e3cbce13966d12e33fe1c8af57f9b5e0bdbd` differs only by removal of one blank line in `openlink-portal/backend/main.go`.
+- [x] Built backend `openlink-portal 1.0-r52`, LuCI `luci-app-openlink 1.0-r58`, and meta `luci-app-openlink-captive-portal 1.0-r37`.
+- [x] LuCI dependency floor is backend `>=1.0-r52`; meta dependency floors are LuCI `>=1.0-r58` and backend `>=1.0-r52`.
+- [x] Target `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, APK; X-WRT 26.10 SDK archive SHA-256 is recorded in the artifact.
+- [x] APK 3.0.5-r4 host reader and separately rebuilt APK 3.0.2-r5 compatibility reader completed package metadata/payload inspection.
+- [x] Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
+- [x] Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
+- [x] Backend installed-size metadata: 12,782,493 bytes; `voucher_server` file size: 12,231,348 bytes.
+- [ ] Package signing, strict normal-trust signature verification, exact router database/world solver simulation, storage/RSS measurement and MIR3 acceptance remain incomplete. Public CI signing remains disabled.
+
 ## Recurring daily/monthly voucher quotas — candidate implementation
 
 - [x] Added four separate voucher fields: daily upload, daily download, monthly upload and monthly download, plus an explicit IANA timezone.
@@ -14,14 +27,14 @@ This is the current status record for the release candidate. Older dated status 
 - [x] Hardened restart reconciliation: when exact-token `ndsctl json TOKEN` returns `{}`, the backend validates the full OpenNDS client list (count, MAC/IP, token and Preauthenticated/Authenticated/AuthBlocked/Trusted state) before confirming token absence. A validated absence conservatively settles the outstanding grant; incomplete lists remain blocked.
 - [x] Added regression tests for concurrency, idempotent settlement, counter direction, mixed daily/monthly dimensions, v1 ledger migration, period rollover and conservative recovery.
 - [x] Source validation passed in [run 47799506837](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47799506837), including Go formatting/tests/vet/govulncheck, shell, Lua, LuCI, JSON, MIPSLE smoke build and the confirmed-absent reconciliation integration test.
-- [ ] Build the current backend/LuCI/meta APK revisions r52/r58/r37 with the matching X-WRT SDK. The r49/r55/r34 artifact predates this feature; the r51/r57/r36 package job in run 47798646490 was cancelled before compilation after the final recovery integration was added.
+- [x] Built backend r52, LuCI r58 and meta r37 in run 47801810891; the artifact is linked above and independently checksum-verified.
 
 - [ ] Sign the exact new APKs, verify trust and run offline forward/rollback solver simulations against the exact current router package state.
 - [ ] Validate upload/download counters, calendar boundaries, reboot recovery, captive re-prompt, concurrency, CPU/RAM and storage on a controlled MIR3. No router package/config/service operation has been performed.
 
-## Latest source update after run 47799506837
+## Latest source and package update
 
-The source now adds authoritative OpenNDS full-client-list confirmation before treating a token-specific `{}` response as a missing session. It validates list length, every client IP/MAC/token and all four OpenNDS 11.2 state strings. The lifetime nftables startup reconciler now recognizes the confirmed-absent result and uses the same conservative recurring-quota settlement finalizer, preventing a stale binding from orphaning its reservation. Source validation passed in run 47799506837. Package revisions are r51/r57/r36; run 47798646490 was cancelled before package compilation when this final recovery path was added, so a fresh package run is still required.
+The source adds authoritative OpenNDS full-client-list confirmation before treating a token-specific `{}` response as a missing session. It validates list length, every client IP/MAC/token and all recognized OpenNDS 11.2 state strings. The lifetime nftables startup reconciler uses the same conservative recurring-quota settlement finalizer, preventing a stale binding from orphaning its reservation. Startup order now migrates the recurring ledger and reconciles recurring sessions before the lifetime nftables reconciler can finalize absent clients. Source validation and the r52/r58/r37 package build passed in run 47801810891.
 
 ## Candidate and CI
 
@@ -32,7 +45,7 @@ The source now adds authoritative OpenNDS full-client-list confirmation before t
 - PR #1: [draft, open, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
 - `main`: `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (unchanged)
 - Source validation for `ef128580...`: [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Go formatting, unit/regression tests, Go vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks, Lua syntax, LuCI transaction tests, voucher serial tests, JSON validation, MIPSLE smoke build and smoke artifact upload passed.
-- The report-refresh run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) completed successfully: source validation and every package-build/collection step passed. It produced artifact `16037360516` (4,209,502 bytes); [download artifact](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516). Outer ZIP SHA-256: `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`; inner tar.gz SHA-256: `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`.
+- The latest recurring-quota package run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891) built and inspected all three r52/r58/r37 APKs. Artifact `16053371362` (4,342,828 bytes) is [available here](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362). Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
 
 ## Last completed APK build (application sources at be89ea0)
 

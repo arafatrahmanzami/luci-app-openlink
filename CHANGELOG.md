@@ -12,7 +12,7 @@
 - Startup ordering was corrected so v1-to-v2 recurring-ledger migration and recurring session recovery complete before the lifetime nftables reconciler can finalize absent sessions. This prevents legacy reservations from being cleared before their allowance is conservatively settled.
 - Candidate package revisions advance to backend r52, LuCI r58 and meta r37. The r51/r57/r36 build predates this startup-order correction and is intermediate only.
 - Candidate package revisions advance to backend r51, LuCI r57 and meta r36. The in-progress r50/r56/r35 build is an intermediate artifact and must not be treated as the latest source build.
-- Source validation must pass on the new commit; X-WRT package build, signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
+- Source validation and X-WRT package build passed in run 47801810891; artifact 16053371362 contains backend r52, LuCI r58 and meta r37. Public CI signing is disabled, so signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
 
 ## 2026-12-07 — per-client idle timeout and current MIR3 package candidate
 

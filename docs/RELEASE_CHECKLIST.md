@@ -4,6 +4,17 @@
 
 Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEMENTATION-STATUS-2026-12-07.md). Older checkpoint sections below are historical and must not be used as current package/signing instructions.
 
+### Latest recurring-quota package evidence — 2026-12-07
+
+- [x] Source validation and X-WRT package build passed in [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891).
+- [x] Built backend r52, LuCI r58 and meta r37 for `ramips/mt7620`; APK dependency floors inspected.
+- [x] APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers parsed/extracted package metadata and payloads.
+- [x] Artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362) downloaded independently; outer ZIP and inner tar integrity passed; all archive SHA256SUMS entries passed.
+- [x] Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
+- [x] Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
+- [x] Backend installed-size metadata 12,782,493 bytes; backend ELF file 12,231,348 bytes.
+- [ ] All three APKs remain unsigned; signing, strict trust verification, offline forward/rollback solver tests, storage/RSS measurement and MIR3 runtime acceptance remain incomplete.
+
 ### Completed source and package evidence
 
 - [x] Candidate branch: `release-candidate/mipsle-20261129`; PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
@@ -18,14 +29,14 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 
 ### Current device/signing gate — not complete
 
-- [ ] Sign the exact r49/r55/r34 APK files on the authorized PVE/build host using the existing firmware-trusted private key. Do not expose or upload the private key.
-- [ ] Verify those exact signed files with the host key store and actual router `/etc/apk/keys`; record exact signed-file hashes. The old r21/r25/r3 signature checks do not authenticate r49/r55/r34.
+- [ ] Sign the exact r52/r58/r37 APK files on the authorized PVE/build host using the existing firmware-trusted private key. Do not expose or upload the private key.
+- [ ] Verify those exact signed files with the host key store and actual router `/etc/apk/keys`; record exact signed-file hashes. The previous r21/r25/r3 and unsigned r49/r55/r34 artifacts do not authenticate r52/r58/r37.
 - [ ] Obtain the exact same-snapshot `/etc/apk/db/installed` and `/etc/apk/world`; run forward and reverse/rollback APK solver simulations offline with networking disabled and no mutable feed refresh.
 - [ ] Verify exact SDK/firmware feed provenance. The candidate uses X-WRT 26.10 SDK; the live device is reported as X-WRT/OpenWrt SNAPSHOT r0-d4ebb18. Matching target/architecture/APK version is necessary but not sufficient.
 - [ ] Assess net installed-space and peak temporary extraction/journal headroom. Measure candidate backend runtime RSS and CPU under representative operation; the current point-in-time MemAvailable is low and candidate binary is larger.
 - [ ] Account for the backend post-upgrade voucher service restart and LuCI RPCD/cache reload; prepare an explicit interruption and rollback plan.
 - [ ] Validate openNDS v12 separately before expecting per-client idle-timeout enforcement. Current live openNDS is 11.2.0-r1.
-- [ ] Build and sign the new daily/monthly quota candidate packages (backend r51, LuCI r57, meta r36); the current source validation is green but no package build has yet included this feature.
+- [x] Build the daily/monthly quota candidate packages (backend r52, LuCI r58, meta r37); source and package checks passed in run 47801810891. Signing and device acceptance remain incomplete.
 - [ ] Verify schema migration, independent daily/monthly directional accounting, concurrent reservations, BinAuth settlement, timezone/calendar rollover and startup recovery on a controlled MIR3; see [QUOTA-ARCHITECTURE.md](QUOTA-ARCHITECTURE.md). The candidate controls are present but default to zero and must remain disabled on the live router until these gates pass.
 - [ ] Complete the full MIR3 runtime acceptance matrix before any installation decision. The live router is untouched and no installation is authorized by this checklist.
 
@@ -43,7 +54,7 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
 - [x] Build openlink-portal r49, luci-app-openlink r55, and luci-app-openlink-captive-portal r34; the December 7 metadata-refresh run 47765133683 passed. This artifact predates recurring quota code.
-- [ ] Build openlink-portal r51, luci-app-openlink r57 and luci-app-openlink-captive-portal r36 from the latest full-list recovery source; do not treat the previous r49/r55/r34 artifact as the new feature build. The prior r52/r58/r37 run 47798646490 was cancelled before package compilation.
+- [x] Build openlink-portal r52, luci-app-openlink r58 and luci-app-openlink-captive-portal r37 from the latest full-list recovery source in run 47801810891. Previous r49/r55/r34 packages are historical and do not contain recurring quotas.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.

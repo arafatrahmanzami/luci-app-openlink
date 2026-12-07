@@ -5,10 +5,10 @@
 ## Current candidate and CI state
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
-- Current application source checkpoint `be89ea0...` and build-report refresh `ef128580...` are historical. Recurring-quota source was added after those commits; the current candidate package revisions are backend r52, LuCI r58 and meta r37, subject to a fresh build.
+- Current application source checkpoint `be89ea0...` and build-report refresh `ef128580...` are historical. Recurring-quota source was added after those commits; the current candidate package revisions are backend r52, LuCI r58 and meta r37; all three were built and inspected in run 47801810891.
 - PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
 - Source and package run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) completed successfully.
-- Last completed package artifact: backend `1.0-r49`, LuCI `1.0-r55`, meta `1.0-r34`; it predates recurring quotas and is not valid for the new source. An intermediate run for r52/r58/r37 (run 47798646490) was cancelled before package compilation when the final startup-recovery path was added. Current source revisions remain backend r51, LuCI r57 and meta r36, with LuCI requiring backend r51 and meta requiring LuCI r57/backend r51. Source validation passed on the latest recovery code in run 47799506837; no final r51/r57/r36 artifact is yet verified.
+- Latest completed package artifact: backend `1.0-r52`, LuCI `1.0-r58`, meta `1.0-r37`, built in [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891). LuCI requires backend `>=1.0-r52`; meta requires LuCI `>=1.0-r58` and backend `>=1.0-r52`.
 - Artifact `16034447403`, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. Independent download and internal checksum-manifest validation passed; package metadata and payloads were parsed with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
 - The backend is a statically linked, stripped ELF32 MIPSLE MIPS32 binary; soft-float and ELF bounds checks passed. Installed-size metadata is 12,257,712 bytes and the backend executable is 11,706,996 bytes.
 - Public CI package signing is disabled. This artifact is unsigned experimental output, not installable release material.
@@ -22,19 +22,19 @@ The candidate is built with X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramip
 
 Prior source audit found the live firmware's APK 3.0.5-r4 recipe and X-WRT SDK APK source/patch recipe share the same pinned APK source identifiers. This is APK-tool format provenance only, not proof that all firmware packages or the entire SDK build are identical.
 
-The inventory reports exact local-file identity-hash pins for the installed OpenLink packages in `/etc/apk/world`. The candidate's dependencies are:
+The inventory reports exact local-file identity-hash pins for the installed OpenLink packages in `/etc/apk/world`. The current r52/r58/r37 candidate's dependencies are:
 - backend: `ca-bundle`, `curl`, `libc`, `nftables-json`, `opennds>=11.2.0-r1`;
-- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, backend r49+, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`;
-- meta: `curl`, `libc`, LuCI r55+, backend r49+, `opennds`.
+- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, backend r52+, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`;
+- meta: `curl`, `libc`, LuCI r58+, backend r49+, `opennds`.
 
-The December 7 inventory reports 27,656 KiB free overlay; `MemAvailable` was 12,488 KiB and 8,480 KiB in separate measurements, no swap. Existing `voucher_server` was 8,040 KiB on disk and RSS 5,012 KiB. The candidate executable is about 11,432 KiB; its runtime RSS and peak transaction scratch space are unmeasured. The backend upgrade hook restarts the running voucher service; LuCI reloads RPCD and invalidates the LuCI route cache.
+The December 7 inventory reports 27,656 KiB free overlay; `MemAvailable` was 12,488 KiB and 8,480 KiB in separate measurements, no swap. Existing `voucher_server` was 8,040 KiB on disk and RSS 5,012 KiB. The r52 candidate backend installed-size metadata is 12,782,493 bytes and its executable is 12,231,348 bytes. Runtime RSS and peak transaction scratch space are unmeasured. The backend upgrade hook restarts the running voucher service; LuCI reloads RPCD and invalidates the LuCI route cache.
 
 ## Signing and solver status
 
-Older package revisions were previously signed with a firmware-matched key whose recorded public-key fingerprint is `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`. This historic fingerprint and those signatures do not authenticate r49/r55/r34.
+Older package revisions were previously signed with a firmware-matched key whose recorded public-key fingerprint is `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`. This historic fingerprint and those signatures do not authenticate r52/r58/r37.
 
 Before an installation decision:
-1. Sign separate copies of the exact r49/r55/r34 APKs on the authorized PVE/build host with the existing trusted private key. Never upload, print, or commit the private key.
+1. Sign separate copies of the exact r52/r58/r37 APKs on the authorized PVE/build host with the existing trusted private key. Never upload, print, or commit the private key.
 2. Verify those exact files with normal host verification and the actual router `/etc/apk/keys`; record their signed-file hashes.
 3. Use the exact current `/etc/apk/db/installed` and `/etc/apk/world` to run normal-trust offline forward and reverse solver simulations with networking disabled and no feed refresh.
 4. Measure transaction temporary space, net installed-space delta and candidate runtime RSS/CPU.
