@@ -209,7 +209,6 @@ func TestVoucherPeriodQuotaLedgerReloadRetainsReservations(t *testing.T) {
 		t.Fatal("reservation was not recovered from the durable ledger")
 	}
 }
-\n
 func TestVoucherPeriodQuotaCustomAcceptsRawNDSCTLAndBase64FASValues(t *testing.T) {
 	device := strings.Repeat("a", 64)
 	raw := "ol1:83:" + device

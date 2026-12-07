@@ -108,8 +108,7 @@ func validateVoucherPeriodQuotaPolicy(v Voucher) error {
 	}
 	if v.QuotaTimezone == "" || len(v.QuotaTimezone) > 64 ||
 		strings.TrimSpace(v.QuotaTimezone) != v.QuotaTimezone ||
-		strings.ContainsAny(v.QuotaTimezone, "
-	 ") {
+		strings.ContainsAny(v.QuotaTimezone, " \t\r\n") {
 		return errors.New("a valid IANA timezone is required when daily/monthly quotas are enabled")
 	}
 	if _, err := time.LoadLocation(v.QuotaTimezone); err != nil {
