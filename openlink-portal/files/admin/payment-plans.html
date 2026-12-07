@@ -137,6 +137,7 @@
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
       <div><label for="plan-upload">Upload limit (kbit/s; 0 = unlimited)</label><input id="plan-upload" required type="number" min="0" max="2147483647" value="0"></div>
       <div><label for="plan-download">Download limit (kbit/s; 0 = unlimited)</label><input id="plan-download" required type="number" min="0" max="2147483647" value="0"></div>
+      <div><label for="plan-idle-timeout">Authenticated idle timeout (minutes; 0 = global)</label><input id="plan-idle-timeout" required type="number" min="0" max="35791394" value="0"></div>
       <div><label for="plan-devices">Maximum devices (1–16)</label><input id="plan-devices" required type="number" min="1" max="16" value="1"></div>
     </div>
     <div class="grid">
@@ -145,7 +146,7 @@
     </div>
     <div class="actions"><button type="submit">Add plan and save</button><button type="button" class="secondary" id="reload">Reload saved plans</button></div>
   </form>
-  <p><small>Amount limits follow the payment provider contract. A saved plan affects new orders only; each payment order keeps its own immutable price and voucher-term snapshot.</small></p>
+  <p><small>Amount limits follow the payment provider contract. A saved plan affects new orders only; each payment order keeps its own immutable price and voucher-term snapshot. An idle timeout of 0 inherits the gateway-wide authidletimeout. Per-client enforcement requires openNDS 12; openNDS 11.2 continues using the global timeout.</small></p>
 </main>
 <script>
 (() => {
@@ -293,7 +294,9 @@
       const title = el('h3', plan.name + ' — ৳' + paisaToMoney(plan.amount_minor)); card.appendChild(title);
       const provider=plan.provider || 'sslcommerz';
       const configured=providerIsConfigured(provider);
-      const details = el('p', plan.id + ' · ' + provider + ' (' + (configured ? 'configured' : 'not configured / unavailable') + ') · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
+      const idleTimeout = Number(plan.voucher_spec.idle_timeout_minutes || 0);
+      const idleLabel = idleTimeout === 0 ? 'global idle timeout' : idleTimeout + ' min idle timeout';
+      const details = el('p', plan.id + ' · ' + provider + ' (' + (configured ? 'configured' : 'not configured / unavailable') + ') · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + idleLabel + ' · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
       card.appendChild(details);
       const actions = el('div'); actions.className = 'actions';
       const toggle = el('button', plan.enabled ? 'Disable plan' : 'Enable plan'); toggle.type='button'; toggle.className='secondary';
@@ -325,9 +328,9 @@
       if (!['sslcommerz','bkash'].includes(provider)) throw new Error('Unsupported payment provider.');
       const enabled=document.getElementById('plan-enabled').checked;
       if (enabled && !providerIsConfigured(provider)) throw new Error('This provider is not confirmed as configured on the broker. Save the plan disabled or configure the broker first.');
-      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),reusable,max_devices:integer('plan-devices',16,1)}};
+      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),idle_timeout_minutes:integer('plan-idle-timeout',35791394,0),reusable,max_devices:integer('plan-devices',16,1)}};
       await save([...plans,plan]);
-      event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
+      event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-idle-timeout').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
   });
   function renderOrders(orders) {

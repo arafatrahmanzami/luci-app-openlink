@@ -58,6 +58,7 @@ type Voucher struct {
 	DataLimit      int             `json:"data_limit,omitempty"`
 	UploadLimit    int             `json:"upload_limit,omitempty"`
 	DownloadLimit  int             `json:"download_limit,omitempty"`
+	IdleTimeout    int             `json:"idle_timeout,omitempty"`
 	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
 	IsReusable     bool            `json:"is_reusable"`
 	MaxDevices     int             `json:"max_devices,omitempty"`
@@ -538,6 +539,9 @@ func setupDatabase() error {
 
 func addVoucher(voucher Voucher) error {
 	if err := validateVoucherBDTPrice(voucher.Price); err != nil {
+		return err
+	}
+	if err := validateVoucherIdleTimeout(voucher.IdleTimeout); err != nil {
 		return err
 	}
 	dataMutex.Lock()

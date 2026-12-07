@@ -18,7 +18,7 @@ func TestPaymentPlanCataloguePersistsPrivateAndCanonicalPlans(t *testing.T) {
 	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", path)
 	plans := []paymentPlan{{
 		ID: "wifi-1h", Name: "1 hour", AmountMinor: 5000, Enabled: true,
-		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1, IdleTimeoutMinutes: 35},
 	}}
 	if err := savePaymentPlans(plans); err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestPaymentPlanCataloguePersistsPrivateAndCanonicalPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded) != 1 || loaded[0].ID != "wifi-1h" || loaded[0].Provider != "sslcommerz" || loaded[0].AmountMinor != 5000 || loaded[0].VoucherSpec.MaxDevices != 1 {
+	if len(loaded) != 1 || loaded[0].ID != "wifi-1h" || loaded[0].Provider != "sslcommerz" || loaded[0].AmountMinor != 5000 || loaded[0].VoucherSpec.MaxDevices != 1 || loaded[0].VoucherSpec.IdleTimeoutMinutes != 35 {
 		t.Fatalf("unexpected stored plan: %#v", loaded)
 	}
 	info, err := os.Stat(path)
@@ -45,6 +45,7 @@ func TestPaymentPlanCatalogueRejectsInvalidAndDuplicatePlans(t *testing.T) {
 		"duplicate IDs":         {valid, valid},
 		"below gateway minimum": {{ID: "tiny", Name: "Tiny", AmountMinor: 999, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 1}}},
 		"invalid duration":      {{ID: "zero", Name: "Zero", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 0}}},
+		"idle timeout overflow": {{ID: "idle", Name: "Idle", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 30, IdleTimeoutMinutes: maxNDSIdleTimeoutMinutes + 1}}},
 		"invalid ID":            {{ID: "bad id", Name: "Bad", AmountMinor: 1000, VoucherSpec: PaymentVoucherSpec{DurationMinutes: 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {

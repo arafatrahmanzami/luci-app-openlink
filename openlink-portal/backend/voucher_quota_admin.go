@@ -18,6 +18,13 @@ var (
 const voucherCodeGenerationAttempts = 10
 const maxVoucherConcurrentDevices = 16
 
+func validateVoucherIdleTimeout(minutes int) error {
+	if minutes < 0 || minutes > maxNDSIdleTimeoutMinutes {
+		return fmt.Errorf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes)
+	}
+	return nil
+}
+
 func validateVoucherDevicePolicy(reusable bool, maxDevices int) error {
 	if maxDevices < 1 || maxDevices > maxVoucherConcurrentDevices {
 		return fmt.Errorf("voucher concurrent device limit must be between 1 and %d", maxVoucherConcurrentDevices)
@@ -308,6 +315,9 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return Voucher{}, err
 	}
+	if err := validateVoucherIdleTimeout(voucher.IdleTimeout); err != nil {
+		return Voucher{}, err
+	}
 	if voucher.PaymentOrderID != "" && !validPaymentOrderID(voucher.PaymentOrderID) {
 		return Voucher{}, errors.New("invalid payment order link")
 	}
@@ -444,6 +454,27 @@ func updateVoucherWithQuotaRatesAndDevices(
 	runtime *nftRuntime,
 	bridge string,
 ) (Voucher, error) {
+	return updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, maxDevices, -1, runtime, bridge,
+	)
+}
+
+// updateVoucherWithQuotaRatesDevicesAndIdleTimeout changes the timeout policy
+// in the existing database, nft-quota and audit transaction. -1 preserves it.
+func updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	idleTimeout int,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
 	code = strings.TrimSpace(code)
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
@@ -459,6 +490,9 @@ func updateVoucherWithQuotaRatesAndDevices(
 		DownloadLimit: downloadLimit,
 	}); err != nil {
 		return Voucher{}, err
+	}
+	if idleTimeout < -1 || idleTimeout > maxNDSIdleTimeoutMinutes {
+		return Voucher{}, fmt.Errorf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes)
 	}
 	if err := validateVoucherBDTPrice(price); err != nil {
 		return Voucher{}, err
@@ -509,6 +543,9 @@ func updateVoucherWithQuotaRatesAndDevices(
 	updated.DataLimit = dataLimit
 	updated.UploadLimit = uploadLimit
 	updated.DownloadLimit = downloadLimit
+	if idleTimeout >= 0 {
+		updated.IdleTimeout = idleTimeout
+	}
 	updated.IsReusable = reusable
 	updated.MaxDevices = maxDevices
 

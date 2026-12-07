@@ -287,6 +287,7 @@ if luci.http.formvalue("do_update_voucher") == "1" then
         local price = luci.http.formvalue("v_price") or ""
         local reusable = luci.http.formvalue("v_reusable") or ""
         local max_devices_text = luci.http.formvalue("v_max_devices") or "1"
+        local idle_timeout_text = luci.http.formvalue("v_idle_timeout") or "0"
 
         local unit_factors = {
             minutes = 1,
@@ -346,13 +347,19 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("concurrent device limit must be 1-16; single-use vouchers must use 1")
             return
         end
+        local idle_timeout = openlink_parse_uint(idle_timeout_text, 0, 35791394)
+        if idle_timeout == nil then
+            reject_update("idle timeout must be 0 (global) or 1-35791394 minutes")
+            return
+        end
 
         local cmd = "/usr/libexec/openlink-voucher edit " ..
             util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
             util.shellquote(name) .. " " .. util.shellquote(dur) .. " " ..
             util.shellquote(dl) .. " " .. util.shellquote(price) .. " " ..
             util.shellquote(reusable) .. " " .. util.shellquote(upload_limit_text) .. " " ..
-            util.shellquote(download_limit_text) .. " " .. util.shellquote(max_devices_text) .. " 2>&1"
+            util.shellquote(download_limit_text) .. " " .. util.shellquote(max_devices_text) .. " " ..
+            util.shellquote(idle_timeout_text) .. " 2>&1"
 
         local output = luci.sys.exec(cmd ..
             "; _ol_rc=$?; printf '\\n__OPENLINK_EXIT:%s\\n' \"$_ol_rc\"") or ""
@@ -430,6 +437,7 @@ if luci.http.formvalue("do_create_voucher") == "1" then
     local price = luci.http.formvalue("s_price") or ""
     local reusable = luci.http.formvalue("s_reusable") or ""
     local max_devices_text = luci.http.formvalue("s_max_devices") or "1"
+    local idle_timeout_text = luci.http.formvalue("s_idle_timeout") or "0"
 
     if #code > 64 or code:find("[%c]") then
         reject("custom code must be at most 64 characters and contain no control characters")
@@ -477,11 +485,17 @@ if luci.http.formvalue("do_create_voucher") == "1" then
         reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
         return
     end
+    local idle_timeout = openlink_parse_uint(idle_timeout_text, 0, 35791394)
+    if idle_timeout == nil then
+        reject("idle timeout must be 0 (global) or 1-35791394 minutes")
+        return
+    end
 
     local ok, output = openlink_run_voucher_helper(
         "create-one", code, name, tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
+        tostring(upload_limit), tostring(download_limit), tostring(max_devices),
+        tostring(idle_timeout)
     )
 
     openlink_redirect_notice(
@@ -509,6 +523,7 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
     local price = luci.http.formvalue("c_price") or "0"
     local reusable = luci.http.formvalue("c_reusable") or "0"
     local max_devices_text = luci.http.formvalue("c_max_devices") or "1"
+    local idle_timeout_text = luci.http.formvalue("c_idle_timeout") or "0"
 
     if not count then
         reject("batch size must be between 1 and 100")
@@ -549,11 +564,17 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
         reject("concurrent device limit must be 1-16; single-use vouchers must use 1")
         return
     end
+    local idle_timeout = openlink_parse_uint(idle_timeout_text, 0, 35791394)
+    if idle_timeout == nil then
+        reject("idle timeout must be 0 (global) or 1-35791394 minutes")
+        return
+    end
 
     local ok, output = openlink_run_voucher_helper(
         "create", tostring(count), tostring(duration),
         tostring(data_limit), price, reusable,
-        tostring(upload_limit), tostring(download_limit), tostring(max_devices)
+        tostring(upload_limit), tostring(download_limit), tostring(max_devices),
+        tostring(idle_timeout)
     )
 
     openlink_redirect_notice(
@@ -586,6 +607,7 @@ local edit_datalimit = "0"
 local edit_uploadlimit = "0"
 local edit_downloadlimit = "0"
 local edit_maxdevices = "1"
+local edit_idle_timeout = "0"
 
 if edit_id ~= "" then
     local vouchers = openlink_voucher_snapshot()
@@ -600,6 +622,7 @@ if edit_id ~= "" then
             edit_uploadlimit = tostring(v.upload_limit or 0)
             edit_downloadlimit = tostring(v.download_limit or 0)
             edit_maxdevices = tostring(v.max_devices or 1)
+            edit_idle_timeout = tostring(v.idle_timeout or 0)
             break
         end
     end
@@ -1441,6 +1464,7 @@ o.cfgvalue = function()
             var price = editField('action_edit_price');
             var reusable = editField('action_edit_reusable');
             var maxDevices = editField('action_edit_max_devices');
+            var idleTimeout = editField('action_edit_idle_timeout');
 
             if (!/^[1-9][0-9]*$/.test(duration) ||
                 !/^[0-9]+$/.test(dataLimit) ||
@@ -1449,6 +1473,7 @@ o.cfgvalue = function()
                 !/^(0|[0-9]+)(\.[0-9]{1,2})?$/.test(price) ||
                 !/^[01]$/.test(reusable) ||
                 !/^(?:[1-9]|1[0-6])$/.test(maxDevices) ||
+                !/^[0-9]{1,8}$/.test(idleTimeout) || Number(idleTimeout) > 35791394 ||
                 (reusable === "0" && maxDevices !== "1"))
                 throw new Error('Please enter valid voucher values');
 
@@ -1464,7 +1489,8 @@ o.cfgvalue = function()
                 v_download_limit: downloadLimit,
                 v_price: price,
                 v_reusable: reusable,
-                v_max_devices: maxDevices
+                v_max_devices: maxDevices,
+                v_idle_timeout: idleTimeout
             });
         } catch (e) {
             alert('Voucher update not submitted: ' + e.message);
@@ -1484,6 +1510,7 @@ o.cfgvalue = function()
         var price = g('action_single_price');
         var reusable = g('action_single_reusable');
         var maxDevices = g('action_single_max_devices');
+        var idleTimeout = g('action_single_idle_timeout');
 
         if (!/^[1-9][0-9]*$/.test(duration)) {
             alert('Enter a valid positive duration.');
@@ -1510,6 +1537,10 @@ o.cfgvalue = function()
             alert('Use a concurrent device limit from 1 to 16; single-use vouchers must use 1.');
             return;
         }
+        if (!/^[0-9]{1,8}$/.test(idleTimeout) || Number(idleTimeout) > 35791394) {
+            alert('Idle timeout must be 0 (global) or 1-35791394 minutes.');
+            return;
+        }
 
         submitOpenLinkAction({
             do_create_voucher: '1',
@@ -1522,7 +1553,8 @@ o.cfgvalue = function()
             s_download_limit: downloadLimit,
             s_price: price,
             s_reusable: reusable,
-            s_max_devices: maxDevices
+            s_max_devices: maxDevices,
+            s_idle_timeout: idleTimeout
         });
     }
 
@@ -1541,7 +1573,8 @@ o.cfgvalue = function()
             c_download_limit: g('c_download_limit') || g('cbid.openlink.settings.action_downloadlimit') || '0',
             c_price: g('c_price') || g('cbid.openlink.settings.action_price') || '0',
             c_reusable: g('c_reusable') || g('cbid.openlink.settings.action_reusable') || '0',
-            c_max_devices: g('c_max_devices') || g('cbid.openlink.settings.action_max_devices') || '1'
+            c_max_devices: g('c_max_devices') || g('cbid.openlink.settings.action_max_devices') || '1',
+            c_idle_timeout: g('c_idle_timeout') || g('cbid.openlink.settings.action_idle_timeout') || '0'
         });
     }
     function getDurationStr(mins) {
@@ -1743,7 +1776,7 @@ o.cfgvalue = function()
                  '<th class="th" style="padding:10px;">' .. translate("Name") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Price (BDT)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Duration") .. '</th>' ..
-                 '<th class="th" style="padding:10px; min-width:175px;">' .. translate("Limits (Data / Upload / Download)") .. '</th>' ..
+                 '<th class="th" style="padding:10px; min-width:175px;">' .. translate("Limits (Data / Upload / Download / Idle)") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Type") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Status") .. '</th>' ..
                  '<th class="th" style="padding:10px;">' .. translate("Expiry") .. '</th>' ..
@@ -1769,10 +1802,13 @@ o.cfgvalue = function()
             local down = tonumber(v.download_limit) or 0
             local ul_str = ul == 0 and translate("Global / inherited") or (ul .. " kbit/s")
             local down_str = down == 0 and translate("Global / inherited") or (down .. " kbit/s")
-            local limits_html = '<div style="min-width:165px; white-space:normal; line-height:1.45;">' ..
+            local idle = tonumber(v.idle_timeout) or 0
+            local idle_str = idle == 0 and translate("Global authidletimeout") or (idle .. " min")
+            local limits_html = '<div style="min-width:190px; white-space:normal; line-height:1.45;">' ..
                 '<div><b>' .. translate("Data") .. ':</b> ' .. openlink_html_escape(dl_str) .. '</div>' ..
                 '<div><b>' .. translate("Upload") .. ':</b> ' .. openlink_html_escape(ul_str) .. '</div>' ..
-                '<div><b>' .. translate("Download") .. ':</b> ' .. openlink_html_escape(down_str) .. '</div></div>'
+                '<div><b>' .. translate("Download") .. ':</b> ' .. openlink_html_escape(down_str) .. '</div>' ..
+                '<div><b>' .. translate("Authenticated idle") .. ':</b> ' .. openlink_html_escape(idle_str) .. '</div></div>'
             local status = v.is_used and '<span style="color:#e74c3c; font-weight:bold;">' .. translate("Used") .. '</span>' or '<span style="color:#2ecc71; font-weight:bold;">' .. translate("Unused") .. '</span>'
 
             local expiry = v.expiration
@@ -1946,6 +1982,7 @@ if edit_id ~= "" then
                     '<tr><td><b>' .. translate("Current Data Limit") .. ':</b></td><td>' .. (dl == 0 and translate("Unlimited") or (dl .. " MB")) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Upload Limit") .. ':</b></td><td>' .. (ul == 0 and translate("Global / inherited") or (ul .. " kbit/s")) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Current Download Limit") .. ':</b></td><td>' .. (down == 0 and translate("Global / inherited") or (down .. " kbit/s")) .. '</td></tr>' ..
+                    '<tr><td><b>' .. translate("Authenticated Idle Timeout") .. ':</b></td><td>' .. ((tonumber(v.idle_timeout) or 0) == 0 and translate("Global authidletimeout") or ((tonumber(v.idle_timeout) or 0) .. " minutes")) .. '</td></tr>' ..
                     '<tr><td><b>' .. translate("Status") .. ':</b></td><td>' .. (v.is_used and translate("Used") or translate("Unused")) .. '</td></tr>' ..
                     '</table></div>'
             end
@@ -2013,6 +2050,11 @@ o = s:taboption("vouchers_mgmt", ListValue, "action_edit_reusable", translate("V
 o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 set_edit_value(o, edit_reusable)
+
+o = s:taboption("vouchers_mgmt", Value, "action_edit_idle_timeout", translate("Authenticated Idle Timeout (minutes, 0 = global)"))
+o.datatype = "range(0, 35791394)"
+set_edit_value(o, edit_idle_timeout)
+o.description = translate("Per-voucher authenticated inactivity timeout in minutes, applied on the next authorization. 0 inherits OpenNDS authidletimeout. Requires openNDS 12 for enforcement; openNDS 11.2 ignores this override and retains the global timeout.")
 
 o = s:taboption("vouchers_mgmt", Value, "action_edit_max_devices", translate("Concurrent Device Limit (1-16)"))
 o.datatype = "range(1, 16)"
@@ -2101,6 +2143,12 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
 
+o = s:taboption("vouchers_mgmt", Value, "action_single_idle_timeout", translate("Authenticated Idle Timeout (minutes, 0 = global)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "range(0, 35791394)"
+o.description = translate("Per-voucher authenticated inactivity timeout for new authorizations. 0 inherits OpenNDS authidletimeout. Requires openNDS 12 for enforcement; openNDS 11.2 keeps using the global timeout.")
+
 o = s:taboption("vouchers_mgmt", Value, "action_single_max_devices", translate("Concurrent Device Limit (1-16)"))
 transient_control(o)
 o.default = "1"
@@ -2154,6 +2202,12 @@ o:value("0", translate("Single Use"))
 o:value("1", translate("Reusable"))
 o.default = "0"
 o.description = translate("Applies to all vouchers in this batch.")
+
+o = s:taboption("vouchers_mgmt", Value, "action_idle_timeout", translate("Authenticated Idle Timeout per Voucher (minutes, 0 = global)"))
+transient_control(o)
+o.default = "0"
+o.datatype = "range(0, 35791394)"
+o.description = translate("Applied to every voucher in this batch, for new authorizations. 0 inherits OpenNDS authidletimeout. Requires openNDS 12 for enforcement; openNDS 11.2 keeps using the global timeout.")
 
 o = s:taboption("vouchers_mgmt", Value, "action_max_devices", translate("Concurrent Device Limit per Voucher (1-16)"))
 transient_control(o)
@@ -2223,6 +2277,7 @@ o.cfgvalue = function()
             <li><b>Portal IP Address:</b> The gateway IP for the isolated guest network (e.g., <a href="http://%s/" target="_blank" style="color: #4da6ff; text-decoration: underline;"><code style="color: inherit; background: none; border: none; padding: 0;">%s</code></a>).</li>
             <li><b>Wireless Passwords:</b> Set separate passwords for 2.4 GHz and 5 GHz networks.</li>
             <li><b>Bandwidth Limits:</b> Set aggregate download and upload limits in kbit/s (0 = unlimited). These are global limits per interface.</li>
+            <li><b>Authenticated Idle Timeout:</b> Vouchers may override the global authenticated inactivity timeout in minutes. 0 inherits global <code>authidletimeout</code>. Per-client enforcement requires openNDS 12; openNDS 11.2 ignores the override and continues using the global timeout.</li>
         </ul>
 
         <h3 style="margin-top:20px; border-bottom:1px solid var(--border-color); padding-bottom:5px;">2. Timeouts, DHCP & Firewall</h3>

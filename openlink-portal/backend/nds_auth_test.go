@@ -72,7 +72,7 @@ func TestSelectNDSAuthLimitsPreservesDefaults(t *testing.T) {
 
 func TestBuildNDSAuthArgsIncludesVoucherIdentityAndAllLimits(t *testing.T) {
 	hash := strings.Repeat("a", 64)
-	voucher := Voucher{ID: 27, Duration: 90}
+	voucher := Voucher{ID: 27, Duration: 90, IdleTimeout: 45}
 	limits := ndsAuthLimits{
 		UploadRate:    128,
 		DownloadRate:  256,
@@ -94,9 +94,21 @@ func TestBuildNDSAuthArgsIncludesVoucherIdentityAndAllLimits(t *testing.T) {
 		"1024",
 		"2048",
 		"ol1:27:" + hash,
+		"45",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("arguments mismatch:\ngot:  %#v\nwant: %#v", got, want)
+	}
+}
+
+func TestBuildNDSAuthArgsUsesZeroForGlobalIdleTimeout(t *testing.T) {
+	hash := strings.Repeat("d", 64)
+	got, err := buildNDSAuthArgs("valid-token", Voucher{ID: 9, Duration: 60}, ndsAuthLimits{}, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 9 || got[8] != "0" {
+		t.Fatalf("zero idle timeout must be ninth argument for global inheritance: %#v", got)
 	}
 }
 
@@ -119,6 +131,8 @@ func TestBuildNDSAuthArgsRejectsInvalidValues(t *testing.T) {
 		{"negative upload rate", "valid-token", validVoucher, ndsAuthLimits{UploadRate: -1}, hash},
 		{"rate exceeds C int", "valid-token", validVoucher, ndsAuthLimits{DownloadRate: 2147483648}, hash},
 		{"negative quota", "valid-token", validVoucher, ndsAuthLimits{UploadQuota: -1}, hash},
+		{"negative idle timeout", "valid-token", Voucher{ID: 1, Duration: 60, IdleTimeout: -1}, validLimits, hash},
+		{"idle timeout seconds overflow", "valid-token", Voucher{ID: 1, Duration: 60, IdleTimeout: maxNDSIdleTimeoutMinutes + 1}, validLimits, hash},
 	}
 
 	for _, tt := range tests {

@@ -14,6 +14,9 @@ import (
 
 const ndsAuthAttempts = 3
 
+// OpenNDS 12 stores the timeout as seconds in a signed C int.
+const maxNDSIdleTimeoutMinutes = 2147483647 / 60
+
 var errNDSAuthOutcomeUnknown = errors.New("OpenNDS authorization outcome could not be verified")
 
 // ndsctlClientCommandSucceeded parses the formatted affirmative response
@@ -375,6 +378,9 @@ func buildNDSAuthArgsAt(
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return nil, err
 	}
+	if err := validateVoucherIdleTimeout(voucher.IdleTimeout); err != nil {
+		return nil, err
+	}
 	if len(deviceHash) != 64 {
 		return nil, errors.New("invalid device hash")
 	}
@@ -401,5 +407,7 @@ func buildNDSAuthArgsAt(
 		strconv.FormatInt(limits.UploadQuota, 10),
 		strconv.FormatInt(limits.DownloadQuota, 10),
 		custom,
+		// openNDS 12 consumes the trailing ninth argument. openNDS 11.2 ignores it.
+		strconv.Itoa(voucher.IdleTimeout),
 	}, nil
 }

@@ -88,6 +88,7 @@ build_add_body() {
     json_add_double price "$PRICE"
     json_add_boolean is_reusable "$REUSABLE"
     json_add_int max_devices "$MAXDEVICES"
+    json_add_int idle_timeout "$IDLETIMEOUT"
     BODY="$(json_dump)"
 
     [ -n "$BODY" ] || {
@@ -142,6 +143,11 @@ valid_device_limit() {
         [ "$1" -ge 1 ] && [ "$1" -le 16 ] 2>/dev/null
 }
 
+valid_idle_timeout() {
+    valid_uint "$1" && [ "${#1}" -le 8 ] &&
+        [ "$1" -le 35791394 ] 2>/dev/null
+}
+
 valid_price() {
     case "$1" in
         ''|*[!0-9.]*|.*|*.*.*|*.) return 1 ;;
@@ -172,6 +178,7 @@ case "$ACTION" in
         UPLOADLIMIT="${8:-0}"
         DOWNLOADLIMIT="${9:-0}"
         MAXDEVICES="${10:-1}"
+        IDLETIMEOUT="${11:-0}"
 
         valid_uint "$DURATION" && [ "${#DURATION}" -le 10 ] &&
             [ "$DURATION" -gt 0 ] 2>/dev/null &&
@@ -203,6 +210,8 @@ case "$ACTION" in
         valid_device_limit "$MAXDEVICES" || { echo "Concurrent device limit must be between 1 and 16"; exit 1; }
         [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
 
+        valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
+
         login || {
             echo "$LOGIN_ERROR"
             exit 1
@@ -230,6 +239,7 @@ case "$ACTION" in
         UPLOADLIMIT="${7:-0}"
         DOWNLOADLIMIT="${8:-0}"
         MAXDEVICES="${9:-1}"
+        IDLETIMEOUT="${10:-0}"
 
         valid_uint "$COUNT" && [ "${#COUNT}" -le 3 ] &&
             [ "$COUNT" -ge 1 ] 2>/dev/null &&
@@ -267,6 +277,8 @@ case "$ACTION" in
         esac
         valid_device_limit "$MAXDEVICES" || { echo "Concurrent device limit must be between 1 and 16"; exit 1; }
         [ "$REUSABLE" = "1" ] || [ "$MAXDEVICES" = "1" ] || { echo "Single-use vouchers must use a concurrent device limit of 1"; exit 1; }
+
+        valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
 
         login || {
             echo "Batch creation stopped: $LOGIN_ERROR"
@@ -339,6 +351,7 @@ case "$ACTION" in
         UPLOADLIMIT="${9:-0}"
         DOWNLOADLIMIT="${10:-0}"
         MAXDEVICES="${11:-1}"
+        IDLETIMEOUT="${12:-0}"
 
         case "$ID" in
             ''|*[!0-9]*) echo "Invalid voucher ID"; exit 1 ;;
@@ -369,6 +382,8 @@ case "$ACTION" in
             exit 1
         }
 
+        valid_idle_timeout "$IDLETIMEOUT" || { echo "Idle timeout must be 0 (global) or 1-35791394 minutes"; exit 1; }
+
         [ -r /usr/share/libubox/jshn.sh ] || {
             echo "Missing /usr/share/libubox/jshn.sh"
             exit 1
@@ -386,6 +401,7 @@ case "$ACTION" in
         json_add_int download_limit "$DOWNLOADLIMIT"
         json_add_boolean is_reusable "$REUSABLE"
         json_add_int max_devices "$MAXDEVICES"
+        json_add_int idle_timeout "$IDLETIMEOUT"
         BODY="$(json_dump)"
 
         login || {

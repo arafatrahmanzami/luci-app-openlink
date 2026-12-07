@@ -109,7 +109,7 @@ func TestVerifiedPaymentWebhookFulfillsOnceAndRetriesRefundRevocation(t *testing
 	isolateVoucherDatabase(t)
 	spec := PaymentVoucherSpec{
 		Name: "Paid customer", DurationMinutes: 60, DataLimitMB: 0,
-		Reusable: true, MaxDevices: 2,
+		IdleTimeoutMinutes: 18, Reusable: true, MaxDevices: 2,
 	}
 	order, err := createPaymentOrderWithVoucherSpec("sandbox", "plan-60m", 2500, "fulfil-order-key-001", spec, time.Now())
 	if err != nil {
@@ -148,7 +148,7 @@ func TestVerifiedPaymentWebhookFulfillsOnceAndRetriesRefundRevocation(t *testing
 	}
 	issued := vouchers[0]
 	if issued.PaymentOrderID != order.ID || issued.Duration != 60 || issued.Price != 25 ||
-		issued.MaxDevices != 2 || issued.DataLimit != 0 {
+		issued.MaxDevices != 2 || issued.DataLimit != 0 || issued.IdleTimeout != 18 {
 		t.Fatalf("issued voucher does not match verified order: %#v", issued)
 	}
 	linked, err := loadPaymentOrder(order.ID)

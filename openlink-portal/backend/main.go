@@ -325,7 +325,8 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 			"voucher concurrent device limit must be between 1 and 16",
 			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
-			"voucher download limit must be between 0 and 2147483647":
+			"voucher download limit must be between 0 and 2147483647",
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes):
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherCodeExists) || errors.Is(err, errVoucherHasActiveClients) {
@@ -357,6 +358,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		DataLimit     *int     `json:"data_limit"`
 		UploadLimit   *int     `json:"upload_limit"`
 		DownloadLimit *int     `json:"download_limit"`
+		IdleTimeout   *int     `json:"idle_timeout"`
 		IsReusable    *bool    `json:"is_reusable"`
 		MaxDevices    *int     `json:"max_devices"`
 	}
@@ -392,11 +394,13 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	// The updater preserves omitted device limits while holding its write lock.
 	uploadLimit, downloadLimit := 0, 0
 	maxDevices := 0
+	idleTimeout := -1
 	dataMutex.RLock()
 	for _, current := range vouchersCache {
 		if current.ID == payload.ID {
 			uploadLimit = current.UploadLimit
 			downloadLimit = current.DownloadLimit
+			idleTimeout = current.IdleTimeout
 			break
 		}
 	}
@@ -410,8 +414,11 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if payload.DownloadLimit != nil {
 		downloadLimit = *payload.DownloadLimit
 	}
+	if payload.IdleTimeout != nil {
+		idleTimeout = *payload.IdleTimeout
+	}
 
-	updated, err := updateVoucherWithQuotaRatesAndDevices(
+	updated, err := updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
 		payload.ID,
 		payload.Code,
 		payload.Name,
@@ -422,6 +429,7 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		downloadLimit,
 		*payload.IsReusable,
 		maxDevices,
+		idleTimeout,
 		newNftRuntime(),
 		"",
 	)
@@ -438,7 +446,8 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 			"voucher concurrent device limit must be between 1 and 16",
 			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
-			"voucher download limit must be between 0 and 2147483647":
+			"voucher download limit must be between 0 and 2147483647",
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes):
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherHasActiveClients) {

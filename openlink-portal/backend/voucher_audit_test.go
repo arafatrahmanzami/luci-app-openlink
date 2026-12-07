@@ -159,6 +159,51 @@ func TestAdminVoucherAuditHandlerIsReadOnlyAndBounded(t *testing.T) {
 	}
 }
 
+func TestAdminUpdatePreservesExistingIdleTimeoutWhenFieldIsOmitted(t *testing.T) {
+	isolateVoucherDatabase(t)
+	if err := addVoucher(Voucher{Code: "IDLE-PRESERVE", Name: "Idle preserve", Duration: 60, IdleTimeout: 22}); err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"id":1,"duration":90,"price":0,"data_limit":0,"is_reusable":false}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/update", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	adminUpdateHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update without idle_timeout status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	vouchers, err := getVouchers()
+	if err != nil || len(vouchers) != 1 {
+		t.Fatalf("read updated voucher: %#v %v", vouchers, err)
+	}
+	if vouchers[0].IdleTimeout != 22 {
+		t.Fatalf("omitting idle_timeout changed policy to %d; want 22", vouchers[0].IdleTimeout)
+	}
+
+	body = `{"id":1,"duration":90,"price":0,"data_limit":0,"is_reusable":false,"idle_timeout":0}`
+	req = httptest.NewRequest(http.MethodPost, "/admin/update", strings.NewReader(body))
+	rec = httptest.NewRecorder()
+	adminUpdateHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update with idle_timeout=0 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	vouchers, err = getVouchers()
+	if err != nil || len(vouchers) != 1 || vouchers[0].IdleTimeout != 0 {
+		t.Fatalf("explicit zero did not reset to global inheritance: %#v %v", vouchers, err)
+	}
+}
+
+func TestVoucherAuditSnapshotIncludesPerClientIdleTimeout(t *testing.T) {
+	override := makeVoucherAuditSnapshot(Voucher{ID: 77, Duration: 120, IdleTimeout: 25})
+	if override.IdleTimeoutMinutes != 25 {
+		t.Fatalf("audit idle timeout=%d, want 25", override.IdleTimeoutMinutes)
+	}
+	inherited := makeVoucherAuditSnapshot(Voucher{ID: 78, Duration: 60})
+	if inherited.IdleTimeoutMinutes != 0 {
+		t.Fatalf("unset idle timeout should remain zero/global, got %d", inherited.IdleTimeoutMinutes)
+	}
+}
+
 func TestVoucherAuditRejectsCorruptLedger(t *testing.T) {
 	isolateVoucherDatabase(t)
 	if err := os.WriteFile(voucherAuditPath, []byte("{not-json}\n"), 0600); err != nil {

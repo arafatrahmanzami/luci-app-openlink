@@ -47,8 +47,9 @@ type voucherAuditSnapshot struct {
 	DurationMinutes int     `json:"duration_minutes"`
 	DataLimitMB     int     `json:"data_limit_mb"`
 	UploadKbit      int     `json:"upload_kbit_s"`
-	DownloadKbit    int     `json:"download_kbit_s"`
-	Reusable        bool    `json:"reusable"`
+	DownloadKbit       int     `json:"download_kbit_s"`
+	IdleTimeoutMinutes int     `json:"idle_timeout_minutes,omitempty"`
+	Reusable           bool    `json:"reusable"`
 	MaxDevices      int     `json:"max_devices,omitempty"`
 	PaymentOrderID  string  `json:"payment_order_id,omitempty"`
 	Used            bool    `json:"used"`
@@ -131,7 +132,7 @@ func makeVoucherAuditSnapshot(v Voucher) *voucherAuditSnapshot {
 	return &voucherAuditSnapshot{
 		Name: v.Name, PriceBDT: v.Price, DurationMinutes: v.Duration,
 		DataLimitMB: v.DataLimit, UploadKbit: v.UploadLimit,
-		DownloadKbit: v.DownloadLimit, Reusable: v.IsReusable,
+		DownloadKbit: v.DownloadLimit, IdleTimeoutMinutes: v.IdleTimeout, Reusable: v.IsReusable,
 		MaxDevices: func() int {
 			if v.MaxDevices > 0 {
 				return v.MaxDevices
