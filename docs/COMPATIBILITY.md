@@ -1,4 +1,4 @@
- # Current authoritative status — 2026-12-07
+# Current authoritative status — 2026-12-07
 
 > This section is the current release/install checkpoint. Historical sections below retain earlier package hashes, signatures and inventories for audit only. Do not reuse old package files or signatures.
 
