@@ -6,11 +6,12 @@ This is the current status record for the release candidate. Older dated status 
 
 - Repository: `arafatrahmanzami/luci-app-openlink`
 - Branch: `release-candidate/mipsle-20261129`
-- Candidate head at this checkpoint: `ef128580fe464a72dd780bf62173cd23336a4e98`
+- Application/package source checkpoint: `be89ea020d107634d528a79944983ba6387d23f9`.
+- Build-report workflow commit: `ef128580fe464a72dd780bf62173cd23336a4e98`; subsequent release-candidate commits through the current docs refresh are documentation-only and do not change the application package inputs.
 - PR #1: [draft, open, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
 - `main`: `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (unchanged)
 - Source validation for `ef128580...`: [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Go formatting, unit/regression tests, Go vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks, Lua syntax, LuCI transaction tests, voucher serial tests, JSON validation, MIPSLE smoke build and smoke artifact upload passed.
-- At the time of this checkpoint, the same run's X-WRT package job was still in progress at SDK download. The previous completed package build is [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+- Latest recheck: source job passed; package job remains in progress at **Prepare pinned X-WRT packages feed and host tools**. SDK download and ABI verification passed; package source install, Go module prep, three package builds, compatibility reader, inspection and upload are still pending. The active job log endpoint currently returns `BlobNotFound`, so command-level progress cannot be independently read. Previous completed package build: [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
 
 ## Last completed APK build (application sources at be89ea0)
 
@@ -29,7 +30,7 @@ The completed experimental artifact is GitHub Actions artifact `16034447403`, na
 - Backend APK installed-size metadata: 12,257,712 bytes. Backend executable: 11,706,996 bytes.
 - The artifact is **unsigned experimental output**. Static build and package inspection are not firmware certification or installation approval.
 
-The current source branch adds a build-report refresh at `ef128580...` because the prior artifact's BUILD-INFO incorrectly referenced the November 30 inventory. The new build report will carry the December 7 data and explicit signing/solver gates after the in-progress run succeeds.
+The build-report workflow commit `ef128580...` corrects the stale BUILD-INFO lines to include the supplied December 7 inventory, point-in-time RAM figures, candidate binary/package sizes, `/etc/apk/world` pins, and explicit signing/solver gates. The refreshed report is not yet confirmed in an uploaded artifact because run 47765133683 is still building.
 
 ## MIR3 inventory and resource evidence
 
