@@ -12,6 +12,9 @@ PKG_MAINTAINER:=OpenLink Project Maintainers
 # Payment credentials are runtime values entered through authenticated LuCI
 # setup and encrypted by the hosted broker, never build-time parameters or
 # router files. Preserve secrets exactly; omit them from all SDK artifacts.
+# Voucher idle_timeout is passed to openNDS as the ninth ndsctl auth argument.
+# openNDS 12 enforces this per-client value; 11.2 ignores the trailing argument
+# and continues to enforce the gateway-wide authidletimeout.
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 GO_HOST_VERSION:=1.27
