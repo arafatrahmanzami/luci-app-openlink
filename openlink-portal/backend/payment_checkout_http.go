@@ -413,7 +413,7 @@ func paymentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"status":              status,
 		"refund_status":       order.RefundStatus,
 		"refund_amount_minor": order.RefundAmountMinor,
-		"payment_channel":      order.PaymentChannel,
+		"payment_channel":     order.PaymentChannel,
 	}
 	if voucher.Code != "" {
 		response["voucher_code"] = voucher.Code
