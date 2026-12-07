@@ -93,7 +93,7 @@ func TestSSLCommerzValidatesAgainstServerAPIAndChecksMerchant(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"VALID","val_id":"VAL-001","tran_id":"OL0123456789ABCDEF0123456789","amount":"25.70","currency_type":"BDT","risk_level":"0","store_id":"store-01","APIConnect":"DONE"}`))
+		_, _ = w.Write([]byte(`{"status":"VALID","val_id":"VAL-001","tran_id":"OL0123456789ABCDEF0123456789","amount":"25.70","currency_type":"BDT","risk_level":"0","card_type":"Nagad","store_id":"store-01","APIConnect":"DONE"}`))
 	}))
 	defer mock.Close()
 	client := &SSLCommerz{
@@ -105,7 +105,7 @@ func TestSSLCommerzValidatesAgainstServerAPIAndChecksMerchant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ValID != "VAL-001" || got.TranID != "OL0123456789ABCDEF0123456789" ||
-		got.AmountMinor != 2570 || got.Currency != "BDT" || got.Status != "VALID" || got.RiskLevel != "0" {
+		got.AmountMinor != 2570 || got.Currency != "BDT" || got.Status != "VALID" || got.RiskLevel != "0" || got.PaymentChannel != "Nagad" {
 		t.Fatalf("unexpected validation result: %#v", got)
 	}
 }
@@ -144,7 +144,7 @@ func TestSSLCommerzQueryTransactionRevalidatesSuccessfulResult(t *testing.T) {
 		case "/validator/api/validationserverAPI.php":
 			validationCalls++
 			if r.URL.Query().Get("val_id") != "VAL-100" { t.Errorf("validation val_id=%q", r.URL.Query().Get("val_id")) }
-			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"VALID","val_id":"VAL-100","tran_id":"`+tranID+`","amount":"25.70","currency":"BDT","currency_type":"BDT","bank_tran_id":"BANK-100","risk_level":"0","store_id":"store-01"}`))
+			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"VALID","val_id":"VAL-100","tran_id":"`+tranID+`","amount":"25.70","currency":"BDT","currency_type":"BDT","bank_tran_id":"BANK-100","risk_level":"0","card_type":"Rocket","store_id":"store-01"}`))
 		default:
 			t.Errorf("unexpected provider endpoint %s", r.URL.Path)
 			http.NotFound(w,r)
@@ -154,7 +154,7 @@ func TestSSLCommerzQueryTransactionRevalidatesSuccessfulResult(t *testing.T) {
 	c := &SSLCommerz{storeID:"store-01",password:"server-only",baseURL:mock.URL,client:mock.Client()}
 	got, found, err := c.QueryTransaction(context.Background(),tranID)
 	if err != nil { t.Fatal(err) }
-	if !found || got.Status!="VALID" || got.TranID!=tranID || got.ValID!="VAL-100" || got.AmountMinor!=2570 || got.Currency!="BDT" || got.BankTransactionID!="BANK-100" {
+	if !found || got.Status!="VALID" || got.TranID!=tranID || got.ValID!="VAL-100" || got.AmountMinor!=2570 || got.Currency!="BDT" || got.BankTransactionID!="BANK-100" || got.PaymentChannel!="Rocket" {
 		t.Fatalf("unexpected reconciled validation: found=%v result=%#v",found,got)
 	}
 	if queryCalls!=1 || validationCalls!=1 { t.Fatalf("query calls=%d validation calls=%d",queryCalls,validationCalls) }
