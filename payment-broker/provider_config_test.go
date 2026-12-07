@@ -162,6 +162,44 @@ func TestProviderConfigStoreEncryptsIndependentEnvironmentsAndRequiresMatchingKe
 	}
 }
 
+func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *testing.T) {
+	dir := privateProviderConfigTestDir(t)
+	keyPath := filepath.Join(dir, "provider-config.key")
+	key := []byte("0123456789abcdef0123456789abcdef")
+	writeProviderConfigTestKey(t, keyPath, key, 0600)
+	path := filepath.Join(dir, "providers.enc")
+	store, err := OpenProviderConfigStore(path, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := testProviderRecord(t, "sslcommerz", "live")
+	legacy.SandboxProofOrderID = ""
+	legacy.Enabled = true
+	if err := store.persistLockedWith(legacy, "sslcommerz"); err != nil {
+		t.Fatalf("write legacy encrypted fixture: %v", err)
+	}
+
+	reopened, err := OpenProviderConfigStore(path, keyPath)
+	if err != nil {
+		t.Fatalf("legacy provider config must load fail-closed: %v", err)
+	}
+	statuses := reopened.Statuses()
+	if len(statuses) != 2 || statuses[0].Provider != "sslcommerz" {
+		t.Fatalf("unexpected provider statuses: %#v", statuses)
+	}
+	got := statuses[0]
+	if got.Enabled || got.SandboxTestAccepted {
+		t.Fatalf("legacy checkbox-only acceptance remained active: %#v", got)
+	}
+	record := reopened.Records()["sslcommerz"]
+	if record.LiveCredentials != legacy.LiveCredentials || record.SandboxCredentials != legacy.SandboxCredentials {
+		t.Fatal("legacy migration discarded merchant credentials instead of preserving them disabled")
+	}
+	if len(record.CredentialVersions) != len(legacy.CredentialVersions) {
+		t.Fatal("legacy migration discarded historical credential versions")
+	}
+}
+
 func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRotation(t *testing.T) {
 	record := testProviderRecord(t, "sslcommerz", "live")
 	store := &ProviderConfigStore{
