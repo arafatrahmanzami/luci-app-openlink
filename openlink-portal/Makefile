@@ -9,6 +9,8 @@ PKG_MAINTAINER:=OpenLink Project Maintainers
 # Use the X-WRT staged Go host compiler. The packages feed's Go values
 # framework derives the target GOOS/GOARCH and CPU/float ABI from this SDK's
 # ARCH and Kconfig values (GO_ARM, GO_ARM64, GO_MIPS, etc.).
+# Provider merchant credentials and the broker's encryption key are runtime
+# hosted-service secrets; never package them into the router image or SDK.
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 GO_HOST_VERSION:=1.27
