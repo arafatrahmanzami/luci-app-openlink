@@ -355,6 +355,34 @@ func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer zeroProviderConfigureRequest(&request)
+
+	mode := strings.ToLower(strings.TrimSpace(request.Mode))
+	if request.SandboxTestAccepted {
+		if mode != "sandbox" {
+			http.Error(w, "sandbox acceptance must be recorded while configuring the sandbox environment", http.StatusBadRequest)
+			return
+		}
+		credentialID, err := s.config.ProviderConfigs.SandboxCredentialFingerprint(provider, request)
+		if err != nil {
+			http.Error(w, "sandbox acceptance requires the saved provider credentials", http.StatusBadRequest)
+			return
+		}
+		proofOrder, ok := s.store.FindVerifiedSandboxOrder(provider, credentialID)
+		if !ok {
+			http.Error(w, "sandbox acceptance requires a completed sandbox checkout with provider-verified status using these exact credentials", http.StatusBadRequest)
+			return
+		}
+		request.SandboxProofOrderID = proofOrder.ID
+	}
+
+	if mode == "live" && request.Enabled {
+		credentialID, proofOrderID, accepted := s.config.ProviderConfigs.SandboxAcceptanceProof(provider)
+		if !accepted || !s.store.HasVerifiedSandboxOrder(provider, proofOrderID, credentialID) {
+			http.Error(w, "live payments require a matching provider-verified sandbox order; complete the sandbox checkout and status checks first", http.StatusBadRequest)
+			return
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	status, gateway, err := s.config.ProviderConfigs.Configure(ctx, provider, request)
