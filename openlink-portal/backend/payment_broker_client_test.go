@@ -124,7 +124,6 @@ func TestBrokerProviderListRejectsUnknownAndDuplicateProviders(t *testing.T) {
 	for name, payload := range map[string]string{
 		"unknown provider":    `{"status":"ok","providers":["sslcommerz","nagad"]}`,
 		"duplicate provider":  `{"status":"ok","providers":["bkash","bkash"]}`,
-		"empty provider list": `{"status":"ok","providers":[]}`,
 		"bad status":          `{"status":"down","providers":["sslcommerz"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -140,6 +139,25 @@ func TestBrokerProviderListRejectsUnknownAndDuplicateProviders(t *testing.T) {
 				t.Fatal("invalid provider capability response was accepted")
 			}
 		})
+	}
+}
+
+func TestBrokerProviderListAcceptsEmptyProviderSet(t *testing.T) {
+	key := bytes.Repeat([]byte{0x33}, 32)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"status":"ok","providers":[]}`)
+	}))
+	defer server.Close()
+	client := &paymentBrokerClient{baseURL: server.URL, siteID: "mir3-lab", key: key, client: server.Client()}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	providers, err := client.configuredProviders(ctx)
+	if err != nil {
+		t.Fatalf("empty configured provider set should be valid: %v", err)
+	}
+	if len(providers) != 0 {
+		t.Fatalf("empty configured provider set returned %#v", providers)
 	}
 }
 

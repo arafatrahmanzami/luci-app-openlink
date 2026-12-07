@@ -66,6 +66,33 @@ type brokerProviderListResponse struct {
 	Providers []string `json:"providers"`
 }
 
+type brokerProviderConfigStatus struct {
+	Provider            string    `json:"provider"`
+	Mode                string    `json:"mode,omitempty"`
+	Configured          bool      `json:"configured"`
+	Enabled             bool      `json:"enabled"`
+	LastTestOK          bool      `json:"last_test_ok"`
+	LastTestAt          time.Time `json:"last_test_at,omitempty"`
+	SandboxTestAccepted bool      `json:"sandbox_test_accepted"`
+}
+
+type brokerProviderSettingsResponse struct {
+	Status    string                         `json:"status"`
+	Providers []brokerProviderConfigStatus   `json:"providers"`
+}
+
+type brokerProviderConfigureRequest struct {
+	Mode                string `json:"mode"`
+	Enabled             bool   `json:"enabled"`
+	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
+	SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
+	BKashUsername       string `json:"bkash_username,omitempty"`
+	BKashPassword       string `json:"bkash_password,omitempty"`
+	BKashAppKey         string `json:"bkash_app_key,omitempty"`
+	BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+}
+
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
 	info, err := os.Stat(paymentBrokerConfigPath)
 	if err != nil {
@@ -171,7 +198,7 @@ func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string
 	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
 		return nil, err
 	}
-	if response.Status != "ok" || len(response.Providers) == 0 || len(response.Providers) > 8 {
+	if response.Status != "ok" || len(response.Providers) > 8 {
 		return nil, errors.New("payment broker returned an invalid provider capability response")
 	}
 	seen := make(map[string]struct{}, len(response.Providers))
@@ -185,6 +212,170 @@ func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string
 		seen[provider] = struct{}{}
 	}
 	return append([]string(nil), response.Providers...), nil
+}
+
+func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerProviderConfigStatus, error) {
+	if c == nil || !validPaymentToken(c.siteID, 2, 64) {
+		return nil, errors.New("payment broker client is not initialized")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/admin/providers"
+	var response brokerProviderSettingsResponse
+	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Status != "ok" || len(response.Providers) != 2 {
+		return nil, errors.New("payment broker returned invalid provider configuration status")
+	}
+	seen := make(map[string]bool, 2)
+	for _, item := range response.Providers {
+		if item.Provider != "sslcommerz" && item.Provider != "bkash" {
+			return nil, errors.New("payment broker returned an unsupported provider status")
+		}
+		if seen[item.Provider] {
+			return nil, errors.New("payment broker returned duplicate provider status")
+		}
+		seen[item.Provider] = true
+		if item.Enabled && (!item.Configured || !item.LastTestOK) {
+			return nil, errors.New("payment broker returned an unsafe provider activation state")
+		}
+	}
+	if !seen["sslcommerz"] || !seen["bkash"] {
+		return nil, errors.New("payment broker omitted a supported provider status")
+	}
+	return response.Providers, nil
+}
+
+func (c *paymentBrokerClient) configureProvider(ctx context.Context, provider string, request brokerProviderConfigureRequest) (brokerProviderConfigStatus, error) {
+	if c == nil || (provider != "sslcommerz" && provider != "bkash") {
+		return brokerProviderConfigStatus{}, errors.New("unsupported payment provider")
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return brokerProviderConfigStatus{}, errors.New("could not encode provider configuration")
+	}
+	defer zeroPaymentBrokerBytes(body)
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/admin/providers/" + url.PathEscape(provider)
+	var response brokerProviderConfigStatus
+	if err := c.signedRequest(ctx, http.MethodPost, path, body, &response); err != nil {
+		return brokerProviderConfigStatus{}, err
+	}
+	if response.Provider != provider || !response.Configured || !response.LastTestOK ||
+		(response.Enabled && response.Mode == "live" && !response.SandboxTestAccepted) {
+		return brokerProviderConfigStatus{}, errors.New("payment broker returned an invalid provider activation result")
+	}
+	return response, nil
+}
+
+func zeroPaymentBrokerBytes(value []byte) {
+	for i := range value {
+		value[i] = 0
+	}
+}
+
+func secureSameOriginAdminRequest(r *http.Request) bool {
+	if r == nil || r.TLS == nil {
+		return false
+	}
+	origin, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil ||
+		origin.RawQuery != "" || origin.Fragment != "" || origin.Host != r.Host {
+		return false
+	}
+	return true
+}
+
+func zeroBrokerProviderConfigureRequest(request *brokerProviderConfigureRequest) {
+	if request == nil { return }
+	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
+	request.BKashUsername, request.BKashPassword = "", ""
+	request.BKashAppKey, request.BKashAppSecret = "", ""
+}
+
+func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		client, err := loadPaymentBrokerClient()
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"reachable": false, "providers": []brokerProviderConfigStatus{}})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+		statuses, err := client.providerSettings(ctx)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"reachable": false, "providers": []brokerProviderConfigStatus{}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"reachable": true, "providers": statuses})
+	case http.MethodPost:
+		if !secureSameOriginAdminRequest(r) {
+			http.Error(w, `{"error":"Provider credentials can only be submitted by an administrator over same-origin HTTPS"}`, http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, `{"error":"Invalid provider configuration request"}`, http.StatusBadRequest)
+			return
+		}
+		defer zeroPaymentBrokerBytes(body)
+		var payload struct {
+			Provider            string `json:"provider"`
+			Mode                string `json:"mode"`
+			Enabled             bool   `json:"enabled"`
+			SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+			SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
+			SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
+			BKashUsername       string `json:"bkash_username,omitempty"`
+			BKashPassword       string `json:"bkash_password,omitempty"`
+			BKashAppKey         string `json:"bkash_app_key,omitempty"`
+			BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+			(payload.Provider != "sslcommerz" && payload.Provider != "bkash") {
+			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+			payload.BKashUsername, payload.BKashPassword = "", ""
+			payload.BKashAppKey, payload.BKashAppSecret = "", ""
+			http.Error(w, `{"error":"Invalid provider configuration request"}`, http.StatusBadRequest)
+			return
+		}
+		defer func() {
+			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+			payload.BKashUsername, payload.BKashPassword = "", ""
+			payload.BKashAppKey, payload.BKashAppSecret = "", ""
+		}()
+		config := brokerProviderConfigureRequest{
+			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
+			SSLCommerzStoreID: payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
+			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
+			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,
+		}
+		client, err := loadPaymentBrokerClient()
+		if err != nil {
+			zeroBrokerProviderConfigureRequest(&config)
+			http.Error(w, `{"error":"Configure the hosted payment broker connection first"}`, http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		status, err := client.configureProvider(ctx, payload.Provider, config)
+		zeroBrokerProviderConfigureRequest(&config)
+		payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+		payload.BKashUsername, payload.BKashPassword = "", ""
+		payload.BKashAppKey, payload.BKashAppSecret = "", ""
+		if err != nil {
+			http.Error(w, `{"error":"Provider credentials could not be validated or saved; existing settings were preserved"}`, http.StatusBadGateway)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(status)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+	}
 }
 
 func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {

@@ -183,6 +183,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/provider-pass/history/export", adminNetworkOnly(authMiddleware(adminProviderPassHistoryExportHandler)))
 	mux.Handle("/admin/payments/plans", adminNetworkOnly(authMiddleware(adminPaymentPlansHandler)))
 	mux.Handle("/admin/payments/providers", adminNetworkOnly(authMiddleware(adminPaymentProvidersHandler)))
+	mux.Handle("/admin/payments/provider-config", adminNetworkOnly(authMiddleware(adminPaymentProviderConfigHandler)))
 	mux.Handle("/admin/payments/broker-config", adminNetworkOnly(authMiddleware(adminPaymentBrokerConfigHandler)))
 	mux.Handle("/admin/payments/orders", adminNetworkOnly(authMiddleware(adminPaymentOrdersHandler)))
 	mux.Handle("/admin/payments/orders/create", adminNetworkOnly(authMiddleware(adminCreatePaymentOrderHandler)))

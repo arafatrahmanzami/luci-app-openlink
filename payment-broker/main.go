@@ -16,6 +16,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +58,7 @@ type Config struct {
 	SiteReturnURLs map[string]string
 	Providers      map[string]PaymentGateway
 	Provider       PaymentGateway // legacy single-SSLCOMMERZ test/config field
+	ProviderConfigs *ProviderConfigStore
 }
 
 type VoucherSpec struct {
@@ -134,6 +136,7 @@ type SiteOrderResponse struct {
 type Server struct {
 	config       Config
 	store        *Store
+	providerMu   sync.RWMutex
 	nonceMu      sync.Mutex
 	nonces       map[string]time.Time
 	reconcileMu  sync.Mutex
@@ -144,11 +147,23 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 	if store == nil {
 		return nil, errors.New("payment broker requires a store")
 	}
-	if len(cfg.Providers) == 0 && cfg.Provider != nil {
-		cfg.Providers = map[string]PaymentGateway{"sslcommerz": cfg.Provider}
+	if cfg.Providers == nil {
+		cfg.Providers = make(map[string]PaymentGateway)
 	}
-	if len(cfg.Providers) == 0 {
-		return nil, errors.New("payment broker requires at least one configured provider")
+	if len(cfg.Providers) == 0 && cfg.Provider != nil {
+		cfg.Providers["sslcommerz"] = cfg.Provider
+	}
+	if cfg.ProviderConfigs != nil {
+		for name, record := range cfg.ProviderConfigs.Records() {
+			gateway, err := newProviderFromRecord(name, record)
+			if err != nil {
+				return nil, errors.New("stored provider configuration is invalid")
+			}
+			cfg.Providers[name] = gateway
+		}
+	}
+	if len(cfg.Providers) == 0 && cfg.ProviderConfigs == nil {
+		return nil, errors.New("payment broker requires a provider configuration store")
 	}
 	for name, provider := range cfg.Providers {
 		if !validGatewayProvider(name) || provider == nil {
@@ -174,6 +189,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /v1/sites/{site}/providers", s.siteProviders)
+	mux.HandleFunc("GET /v1/sites/{site}/admin/providers", s.siteAdminProviders)
+	mux.HandleFunc("POST /v1/sites/{site}/admin/providers/{provider}", s.siteConfigureProvider)
 	mux.HandleFunc("POST /v1/sites/{site}/orders", s.createOrder)
 	mux.HandleFunc("GET /v1/sites/{site}/orders/{id}", s.getOrder)
 	mux.HandleFunc("POST /v1/sites/{site}/orders/{id}/refund", s.refundOrder)
@@ -224,16 +241,108 @@ func (s *Server) providerFor(name string) PaymentGateway {
 	if s == nil {
 		return nil
 	}
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	return s.config.Providers[name]
 }
 
+func (s *Server) providerEnabled(name string) bool {
+	if s == nil || !validGatewayProvider(name) {
+		return false
+	}
+	if s.config.ProviderConfigs == nil {
+		return s.providerFor(name) != nil
+	}
+	for _, status := range s.config.ProviderConfigs.Statuses() {
+		if status.Provider == name {
+			return status.Configured && status.Enabled
+		}
+	}
+	return false
+}
+
 func (s *Server) configuredProviderNames() []string {
+	if s.config.ProviderConfigs != nil {
+		names := make([]string, 0, 2)
+		for _, status := range s.config.ProviderConfigs.Statuses() {
+			if status.Configured && status.Enabled {
+				names = append(names, status.Provider)
+			}
+		}
+		sort.Strings(names)
+		return names
+	}
+	s.providerMu.RLock()
+	defer s.providerMu.RUnlock()
 	names := make([]string, 0, len(s.config.Providers))
 	for name := range s.config.Providers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names
+}
+
+func (s *Server) siteAdminProviders(w http.ResponseWriter, r *http.Request) {
+	site := r.PathValue("site")
+	if !s.authenticateSite(r, site, nil) {
+		http.Error(w, "unauthorized site request", http.StatusUnauthorized)
+		return
+	}
+	if s.config.ProviderConfigs == nil {
+		http.Error(w, "provider configuration is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "providers": s.config.ProviderConfigs.Statuses()})
+}
+
+func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
+	if request == nil { return }
+	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
+	request.BKashUsername, request.BKashPassword = "", ""
+	request.BKashAppKey, request.BKashAppSecret = "", ""
+}
+
+func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
+	site, provider := r.PathValue("site"), r.PathValue("provider")
+	if !validGatewayProvider(provider) {
+		http.Error(w, "unsupported payment provider", http.StatusBadRequest)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "invalid provider configuration request", http.StatusBadRequest)
+		return
+	}
+	if !s.authenticateSite(r, site, body) {
+		http.Error(w, "unauthorized site request", http.StatusUnauthorized)
+		return
+	}
+	if s.config.ProviderConfigs == nil {
+		http.Error(w, "encrypted provider configuration is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var request ProviderConfigureRequest
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		zeroProviderConfigureRequest(&request)
+		http.Error(w, "invalid provider configuration request", http.StatusBadRequest)
+		return
+	}
+	defer zeroProviderConfigureRequest(&request)
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	status, gateway, err := s.config.ProviderConfigs.Configure(ctx, provider, request)
+	if err != nil {
+		// Provider error details and submitted secrets are deliberately not returned.
+		http.Error(w, "provider configuration could not be validated or saved", http.StatusBadRequest)
+		return
+	}
+	s.providerMu.Lock()
+	s.config.Providers[provider] = gateway
+	s.providerMu.Unlock()
+	writeJSON(w, http.StatusOK, status)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -383,8 +492,8 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	if req.Provider == "" {
 		req.Provider = "sslcommerz"
 	}
-	if s.providerFor(req.Provider) == nil {
-		http.Error(w, "requested payment provider is not configured on this broker", http.StatusServiceUnavailable)
+	if s.providerFor(req.Provider) == nil || !s.providerEnabled(req.Provider) {
+		http.Error(w, "requested payment provider is not enabled on this broker", http.StatusServiceUnavailable)
 		return
 	}
 	order, token, err := s.store.CreateOrder(site, req)
@@ -797,39 +906,35 @@ func loadConfig() (Config, error) {
 			return Config{}, fmt.Errorf("OPENLINK_SITE_RETURN_URLS must configure site %q", site)
 		}
 	}
-	providers := make(map[string]PaymentGateway)
-	sslMode := strings.TrimSpace(os.Getenv("SSLCOMMERZ_MODE"))
-	if sslMode != "" && !strings.EqualFold(sslMode, "disabled") {
-		provider, providerErr := NewSSLCommerzFromEnv()
-		if providerErr != nil {
-			return Config{}, providerErr
-		}
-		providers["sslcommerz"] = provider
+	listenAddr := os.Getenv("PAYMENT_BROKER_LISTEN_ADDR")
+	if listenAddr == "" {
+		listenAddr = "127.0.0.1:8443"
 	}
-	bkash, bkashErr := NewBKashFromEnv()
-	if bkashErr != nil {
-		return Config{}, bkashErr
+	storePath := strings.TrimSpace(os.Getenv("PAYMENT_BROKER_STORE_PATH"))
+	if storePath == "" {
+		storePath = "./data/payment-broker.json"
 	}
-	if bkash != nil {
-		providers["bkash"] = bkash
+	providerConfigPath := strings.TrimSpace(os.Getenv("PAYMENT_BROKER_PROVIDER_CONFIG_PATH"))
+	if providerConfigPath == "" {
+		providerConfigPath = filepath.Join(filepath.Dir(storePath), "providers.enc")
 	}
-	if len(providers) == 0 {
-		return Config{}, errors.New("no payment gateways configured")
+	credentialKeyFile := strings.TrimSpace(os.Getenv("PAYMENT_BROKER_CREDENTIAL_KEY_FILE"))
+	if credentialKeyFile == "" {
+		return Config{}, errors.New("PAYMENT_BROKER_CREDENTIAL_KEY_FILE is required; mount a separate 32-byte secret key file")
+	}
+	providerConfigs, err := OpenProviderConfigStore(providerConfigPath, credentialKeyFile)
+	if err != nil {
+		return Config{}, err
 	}
 	cfg := Config{
-		ListenAddr: os.Getenv("PAYMENT_BROKER_LISTEN_ADDR"),
+		ListenAddr: listenAddr,
 		PublicURL: os.Getenv("PAYMENT_BROKER_PUBLIC_URL"),
-		StorePath: os.Getenv("PAYMENT_BROKER_STORE_PATH"),
+		StorePath: storePath,
 		TLSCertFile: os.Getenv("PAYMENT_BROKER_TLS_CERT"),
 		TLSKeyFile: os.Getenv("PAYMENT_BROKER_TLS_KEY"),
 		SiteKeys: keys, SiteReturnURLs: returnURLs,
-		Providers: providers,
-	}
-	if cfg.ListenAddr == "" {
-		cfg.ListenAddr = "127.0.0.1:8443"
-	}
-	if cfg.StorePath == "" {
-		cfg.StorePath = "./data/payment-broker.json"
+		Providers: make(map[string]PaymentGateway),
+		ProviderConfigs: providerConfigs,
 	}
 	if cfg.PublicURL == "" || cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
 		return Config{}, errors.New("PAYMENT_BROKER_PUBLIC_URL, TLS certificate and TLS key are required")

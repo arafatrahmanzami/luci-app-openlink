@@ -37,36 +37,46 @@ Until those checks pass, keep direct Nagad/Rocket unavailable and do not claim a
 
 ## Configuration
 
-All values are environment variables. Leave each provider disabled or unset unless that merchant account has been approved and its API access has been provisioned. Do not commit a real .env file or merchant credentials.
+The broker can start with **no merchant providers configured**. Merchant credentials are entered later from the authenticated OpenLink LuCI payment-provider setup screen, when the operator is ready to configure or enable a provider. They are not environment variables.
+
+The service requires a separate 32-byte encryption key for provider credentials. Generate it once on the broker host and keep it outside the persistent data volume:
+
+    umask 077
+    openssl rand -out provider-config.key 32
+    sudo chown 65532:65532 provider-config.key
+    sudo chmod 0400 provider-config.key
+
+Mount this file read-only at `/run/secrets/provider-config.key`. Configure:
 
 ```dotenv
 PAYMENT_BROKER_LISTEN_ADDR=:8443
 PAYMENT_BROKER_PUBLIC_URL=https://pay.example.com
 PAYMENT_BROKER_STORE_PATH=/var/lib/openlink-payment-broker/payment-broker.json
+PAYMENT_BROKER_PROVIDER_CONFIG_PATH=/var/lib/openlink-payment-broker/providers.enc
 PAYMENT_BROKER_TLS_CERT=/run/secrets/tls.crt
 PAYMENT_BROKER_TLS_KEY=/run/secrets/tls.key
-
-SSLCOMMERZ_MODE=disabled
-SSLCOMMERZ_STORE_ID=
-SSLCOMMERZ_STORE_PASSWORD=
-
-BKASH_MODE=disabled
-BKASH_USERNAME=
-BKASH_PASSWORD=
-BKASH_APP_KEY=
-BKASH_APP_SECRET=
+PAYMENT_BROKER_CREDENTIAL_KEY_FILE=/run/secrets/provider-config.key
 
 OPENLINK_SITE_KEYS=mir3-lab=REPLACE_WITH_64_OR_MORE_HEX_CHARACTERS
 OPENLINK_SITE_RETURN_URLS=mir3-lab=http://192.168.254.1:7891/payment/return
 ```
 
-Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates the router; it is not a payment-provider credential. Each provider's merchant credentials are separate and stay on the broker.
+The provider configuration file is encrypted using AES-256-GCM with a fresh nonce for each write and authenticated associated data. The encryption key is not stored beside the ciphertext. The encrypted file is created with mode `0600`; its temporary write is synced before atomic replacement. Restrict the host directory and mounted key. Back up the encrypted configuration and the matching key separately in protected storage. Losing or replacing the key makes the existing provider credentials unrecoverable; restoring ciphertext without the matching key must fail closed.
+
+From LuCI, an authenticated administrator must use HTTPS to submit credentials. The router forwards them to the broker over HTTPS using that site's signed HMAC request. The router never writes merchant credentials to UCI or its payment-broker connection file. The broker tests the provider credentials before saving; provider secrets are never returned by status APIs or written to logs. Empty secret fields during an update retain the existing value. Disabling a provider prevents new orders but retains its encrypted configuration and adapter for reconciliation of existing orders.
+
+Sandbox mode can be enabled after its credential check. Live activation also requires the administrator to attest that the provider's sandbox checkout, callback and server-side status verification have been completed. This acknowledgement is an operator attestation, not automated proof of merchant approval or settlement. Complete the provider's current merchant onboarding and acceptance process before live use. Merchant registration, contracts, identity checks and production credentials must be handled by an appropriately authorized adult/business representative. Never place merchant secrets in source control, CI, router config, chat or ordinary environment files.
+
+The old `SSLCOMMERZ_*` and `BKASH_*` environment variables are no longer used to configure providers. Provider setup is now managed through the encrypted runtime configuration.
+
+Each site key must be at least 32 random bytes. Use different keys per site and environment. The key authenticates that router site; it is not a payment-provider credential.
+
 ## HTTPS deployment
 
 The service terminates TLS itself. Mount a certificate and private key readable only by the service. Expose the configured listener on the public HTTPS port via a firewall/NAT mapping that preserves TLS. Do not publish the service over plaintext HTTP. The container example stores the database in a persistent volume and runs as a non-root user.
 
     docker build -t openlink-payment-broker:dev -f payment-broker/Dockerfile .
-    docker run --detach --name openlink-payment-broker --restart unless-stopped       --publish 443:8443       --volume openlink-payment-data:/var/lib/openlink-payment-broker       --mount type=bind,src=/secure/path/tls.crt,dst=/run/secrets/tls.crt,readonly       --mount type=bind,src=/secure/path/tls.key,dst=/run/secrets/tls.key,readonly       --env-file /secure/path/openlink-payment-broker.env       openlink-payment-broker:dev
+    docker run --detach --name openlink-payment-broker --restart unless-stopped       --publish 443:8443       --volume openlink-payment-data:/var/lib/openlink-payment-broker       --mount type=bind,src=/secure/path/tls.crt,dst=/run/secrets/tls.crt,readonly       --mount type=bind,src=/secure/path/tls.key,dst=/run/secrets/tls.key,readonly       --mount type=bind,src=/secure/path/provider-config.key,dst=/run/secrets/provider-config.key,readonly       --env-file /secure/path/openlink-payment-broker.env       openlink-payment-broker:dev
 
 Before exposing it publicly, restrict access to the persistent data volume and secret files, configure a firewall, verify certificate renewal, backups, monitoring and restore procedures, and run the full provider sandbox acceptance. The current JSON store intentionally supports only one broker process/instance; do not scale horizontally or run active-active replicas against the same file.
 
@@ -92,7 +102,9 @@ Endpoints:
 
 - POST /v1/sites/{site}/orders: create or retrieve an idempotent hosted checkout order. JSON contains the exact local order ID, provider ID, server-selected plan, amount in paisa, BDT currency and immutable voucher terms. Returns an opaque checkout URL.
 - GET /v1/sites/{site}/orders/{order-id}: return site-scoped broker status, transaction ID and validation/risk details. It never accepts a payment status from the router.
-- GET /healthz: liveness plus the names of configured provider adapters only; it discloses no merchant credentials or order data.
+- GET /healthz: public liveness only; it does not disclose configured provider names, merchant credentials or order data.
+- GET /v1/sites/{site}/admin/providers: signed site-authenticated provider setup status; never returns secret values.
+- POST /v1/sites/{site}/admin/providers/{provider}: signed site-authenticated credential save, provider connectivity check and enable/disable operation.
 - GET /checkout/{opaque-token} and POST /checkout/{opaque-token}/start: customer checkout.
 - POST /ipn/sslcommerz: public SSLCOMMERZ notification; provider API validation is mandatory.
 - bKash uses the broker return callback at /return/{opaque-token}; the broker executes and queries the stored bKash payment ID before it can mark the order verified.\n- POST /v1/sites/{site}/orders/{order-id}/refund: signed, site-scoped full-refund request; the broker persists the refund transaction ID before calling SSLCOMMERZ.\n- A signed GET /v1/sites/{site}/orders/{order-id} also reconciles an outstanding refund against the provider status API. Refund processing does not revoke a voucher; OpenLink acts only when the provider reports `refunded`. A provider `cancelled` refund status is held for manual merchant review and cannot be automatically retried or treated as a completed refund.

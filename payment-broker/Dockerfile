@@ -13,5 +13,6 @@ RUN apk add --no-cache ca-certificates && \
 COPY --from=build /out/openlink-payment-broker /usr/local/bin/openlink-payment-broker
 USER 65532:65532
 VOLUME ["/var/lib/openlink-payment-broker"]
+ENV PAYMENT_BROKER_CREDENTIAL_KEY_FILE=/run/secrets/provider-config.key
 EXPOSE 8443
 ENTRYPOINT ["/usr/local/bin/openlink-payment-broker"]

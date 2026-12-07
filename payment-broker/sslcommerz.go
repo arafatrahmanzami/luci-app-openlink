@@ -60,18 +60,26 @@ type validationResponse struct {
 }
 
 func NewSSLCommerzFromEnv() (*SSLCommerz, error) {
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv("SSLCOMMERZ_MODE")))
+	return NewSSLCommerz(
+		strings.ToLower(strings.TrimSpace(os.Getenv("SSLCOMMERZ_MODE"))),
+		strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_ID")),
+		strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_PASSWORD")),
+	)
+}
+
+// NewSSLCommerz constructs an adapter from decrypted broker-side credentials.
+func NewSSLCommerz(mode, storeID, password string) (*SSLCommerz, error) {
 	var baseURL, host string
-	switch mode {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "sandbox":
 		baseURL, host = "https://sandbox.sslcommerz.com", "sandbox.sslcommerz.com"
 	case "live":
 		baseURL, host = "https://securepay.sslcommerz.com", "securepay.sslcommerz.com"
 	default:
-		return nil, errors.New("SSLCOMMERZ_MODE must be sandbox or live")
+		return nil, errors.New("SSLCOMMERZ mode must be sandbox or live")
 	}
-	storeID := strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_ID"))
-	password := strings.TrimSpace(os.Getenv("SSLCOMMERZ_STORE_PASSWORD"))
+	storeID = strings.TrimSpace(storeID)
+	password = strings.TrimSpace(password)
 	if storeID == "" || password == "" || len(storeID) > 30 || len(password) > 30 {
 		return nil, errors.New("SSLCOMMERZ store ID and password are required")
 	}
@@ -82,6 +90,48 @@ func NewSSLCommerzFromEnv() (*SSLCommerz, error) {
 		},
 	}
 	return &SSLCommerz{storeID: storeID, password: password, baseURL: baseURL, host: host, client: client}, nil
+}
+
+// TestCredentials uses the documented transaction-ID query endpoint with a
+// freshly generated, non-existent ID. It creates no charge or payment session;
+// APIConnect is checked to distinguish bad credentials from a successful
+// merchant-authenticated query.
+func (c *SSLCommerz) TestCredentials(ctx context.Context) error {
+	probeID, err := newTransactionID()
+	if err != nil {
+		return errors.New("could not generate credential-check reference")
+	}
+	query := url.Values{}
+	query.Set("tran_id", probeID)
+	query.Set("store_id", c.storeID)
+	query.Set("store_passwd", c.password)
+	query.Set("v", "1")
+	query.Set("format", "json")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/validator/api/merchantTransIDvalidationAPI.php?"+query.Encode(), nil)
+	if err != nil {
+		return errors.New("could not create SSLCOMMERZ credential check")
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return errors.New("SSLCOMMERZ credential check request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("SSLCOMMERZ credential check returned HTTP %d", resp.StatusCode)
+	}
+	var result transactionQueryResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32*1024)).Decode(&result); err != nil {
+		return errors.New("SSLCOMMERZ credential check returned invalid data")
+	}
+	if result.APIConnect != "DONE" {
+		return errors.New("SSLCOMMERZ did not authenticate the supplied merchant credentials")
+	}
+	if result.NoOfTransFound != 0 || len(result.Element) != 0 {
+		return errors.New("SSLCOMMERZ credential check returned an unexpected transaction")
+	}
+	return nil
 }
 
 func tlsConfig() *tls.Config {

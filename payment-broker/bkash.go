@@ -63,21 +63,29 @@ func NewBKashFromEnv() (*BKash, error) {
 	if mode == "" || mode == "disabled" {
 		return nil, nil
 	}
+	return NewBKash(
+		mode,
+		strings.TrimSpace(os.Getenv("BKASH_USERNAME")),
+		strings.TrimSpace(os.Getenv("BKASH_PASSWORD")),
+		strings.TrimSpace(os.Getenv("BKASH_APP_KEY")),
+		strings.TrimSpace(os.Getenv("BKASH_APP_SECRET")),
+	)
+}
+
+// NewBKash constructs an adapter from decrypted broker-side credentials.
+func NewBKash(mode, username, password, appKey, appSecret string) (*BKash, error) {
 	var baseURL string
-	switch mode {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "sandbox":
 		baseURL = "https://tokenized.sandbox.bka.sh/v1.2.0-beta/tokenized/checkout"
 	case "live":
 		baseURL = "https://tokenized.pay.bka.sh/v1.2.0-beta/tokenized/checkout"
 	default:
-		return nil, errors.New("BKASH_MODE must be sandbox, live or disabled")
+		return nil, errors.New("bKash mode must be sandbox or live")
 	}
-	username := strings.TrimSpace(os.Getenv("BKASH_USERNAME"))
-	password := strings.TrimSpace(os.Getenv("BKASH_PASSWORD"))
-	appKey := strings.TrimSpace(os.Getenv("BKASH_APP_KEY"))
-	appSecret := strings.TrimSpace(os.Getenv("BKASH_APP_SECRET"))
-	if username == "" || password == "" || appKey == "" || appSecret == "" {
-		return nil, errors.New("bKash mode is enabled but merchant API credentials are incomplete")
+	if strings.TrimSpace(username) == "" || strings.TrimSpace(password) == "" ||
+		strings.TrimSpace(appKey) == "" || strings.TrimSpace(appSecret) == "" {
+		return nil, errors.New("bKash merchant API credentials are incomplete")
 	}
 	client := &http.Client{
 		Timeout: 30 * time.Second,
@@ -89,6 +97,15 @@ func NewBKashFromEnv() (*BKash, error) {
 		baseURL: baseURL, username: username, password: password,
 		appKey: appKey, appSecret: appSecret, client: client,
 	}, nil
+}
+
+// TestCredentials requests an API access token but does not create a payment.
+func (c *BKash) TestCredentials(ctx context.Context) error {
+	token, err := c.accessToken(ctx)
+	if err != nil || token == "" {
+		return errors.New("bKash credential check failed")
+	}
+	return nil
 }
 
 func (c *BKash) requestToken(ctx context.Context, path string, body map[string]string) (bkashTokenResponse, error) {
