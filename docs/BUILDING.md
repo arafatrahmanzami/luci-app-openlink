@@ -1,10 +1,12 @@
 # Building OpenLink
 
-## Verified router baseline and current candidate
+## Current MIR3 candidate and package evidence
 
-The live Xiaomi Mi Router R3 / X-WRT MIR3 baseline is backend `1.0-r19`, LuCI `1.0-r23`, on `ramips/mt7620` / `mipsel_24kc`. The current release-candidate source contains backend `1.0-r22`, LuCI `1.0-r26`, and convenience meta-package `1.0-r3`. The earlier r21/r25 signed candidates are superseded. The r22/r26 focused MIR3 package build and refreshed 18-target matrix are in progress; only completed package artifacts may be signed and considered for installation.
+The latest completed experimental package set is backend `openlink-portal 1.0-r49`, LuCI `luci-app-openlink 1.0-r55`, and convenience meta-package `luci-app-openlink-captive-portal 1.0-r34`. The candidate branch remains draft/unmerged. The matching X-WRT 26.10 `ramips/mt7620` build [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed package construction and static inspection; its APKs are unsigned experimental outputs, not installation approval.
 
-Copy the three package directories into the `package/` directory of the matching X-WRT build tree. Use that target's own SDK, Go host compiler and package feeds; do not copy an APK/IPK between architectures or ABI variants.
+The report-refresh source validation [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed. Its package build was still in progress at the last checkpoint. Consult [the authoritative December 7 status](IMPLEMENTATION-STATUS-2026-12-07.md) for artifact digests, current router inventory, signing gates and exact outstanding acceptance work.
+
+The supplied live Xiaomi Mi Router 3 inventory reports firmware snapshot `r0-d4ebb18`, `ramips/mt7620`, `mipsel_24kc`, musl, APK 3.0.5-r4 and openNDS 11.2.0-r1. The build uses X-WRT 26.10 SDK. Target/architecture align, but the exact package transaction, trusted signature and runtime behavior remain unverified. Do not install based on build success.
 
 ## SDK-local single-target build
 
