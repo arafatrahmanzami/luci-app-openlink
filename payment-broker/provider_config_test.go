@@ -12,6 +12,15 @@ import (
 	"time"
 )
 
+func privateProviderConfigTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func writeProviderConfigTestKey(t *testing.T, path string, key []byte, mode os.FileMode) {
 	t.Helper()
 	if err := os.WriteFile(path, key, mode); err != nil {
@@ -23,7 +32,7 @@ func writeProviderConfigTestKey(t *testing.T, path string, key []byte, mode os.F
 }
 
 func TestProviderConfigStoreEncryptsSecretsAndRequiresMatchingKey(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "provider-config.key")
 	storePath := filepath.Join(dir, "providers.enc")
 	key := []byte("0123456789abcdef0123456789abcdef")
@@ -252,7 +261,7 @@ func TestBKashCredentialCheckOnlyObtainsAccessToken(t *testing.T) {
 }
 
 func TestBrokerStartsWithNoMerchantProviderAndSiteAdminStatusIsSigned(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "key")
 	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
 	providerConfigs, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath)
@@ -307,7 +316,7 @@ func TestBrokerStartsWithNoMerchantProviderAndSiteAdminStatusIsSigned(t *testing
 }
 
 func TestSiteProviderConfigurationDoesNotEchoSubmittedSecretsOnFailure(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "key")
 	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
 	providerConfigs, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath)
