@@ -35,6 +35,9 @@ type ProviderConfigureRequest struct {
 	Mode                string `json:"mode"`
 	Enabled             bool   `json:"enabled"`
 	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	// SandboxProofOrderID is assigned by the authenticated broker handler only.
+	// It is deliberately excluded from JSON so a site cannot self-assert proof.
+	SandboxProofOrderID string `json:"-"`
 	SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
 	SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
 	BKashUsername       string `json:"bkash_username,omitempty"`
@@ -71,6 +74,7 @@ type ProviderCredentialRecord struct {
 	LiveCredentials         ProviderCredentialSet `json:"live_credentials"`
 	SandboxTestAccepted     bool                  `json:"sandbox_test_accepted"`
 	SandboxCredentialDigest string                `json:"sandbox_credential_digest,omitempty"`
+	SandboxProofOrderID     string                `json:"sandbox_proof_order_id,omitempty"`
 	SandboxLastTestAt       time.Time             `json:"sandbox_last_test_at,omitempty"`
 	SandboxLastTestOK       bool                  `json:"sandbox_last_test_ok"`
 	LiveLastTestAt          time.Time             `json:"live_last_test_at,omitempty"`
@@ -217,6 +221,13 @@ func (s *ProviderConfigStore) load() error {
 		return errors.New("decrypted provider configuration is invalid")
 	}
 	for provider, record := range disk.Providers {
+		// Version-2 records only carried an administrator checkbox and a
+		// credential digest. They did not bind acceptance to a verified order.
+		// Preserve credentials, but invalidate that legacy attestation.
+		if record.SandboxTestAccepted && record.SandboxProofOrderID == "" {
+			record.SandboxTestAccepted = false
+			record.SandboxCredentialDigest = ""
+		}
 		if !validGatewayProvider(provider) || validateProviderRecord(s.fingerprintKey[:], provider, record) != nil {
 			return errors.New("decrypted provider configuration contains an invalid record")
 		}
@@ -415,12 +426,78 @@ func (s *ProviderConfigStore) GatewayForOrder(provider, mode, credentialID strin
 	return newProviderFromCredentialSet(provider, mode, version.Credential)
 }
 
+func validSandboxProofOrderID(value string) bool {
+	if len(value) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, request ProviderConfigureRequest) (string, error) {
+	if s == nil || !validGatewayProvider(provider) {
+		return "", errors.New("unsupported payment provider")
+	}
+	s.mu.RLock()
+	record := s.records[provider]
+	s.mu.RUnlock()
+	set := record.SandboxCredentials
+	switch provider {
+	case "sslcommerz":
+		if request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			return "", errors.New("request contains credentials for a different provider")
+		}
+		if request.SSLCommerzStoreID != "" {
+			set.SSLCommerzStoreID = strings.TrimSpace(request.SSLCommerzStoreID)
+		}
+		if request.SSLCommerzPassword != "" {
+			set.SSLCommerzPassword = request.SSLCommerzPassword
+		}
+	case "bkash":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" {
+			return "", errors.New("request contains credentials for a different provider")
+		}
+		if request.BKashUsername != "" {
+			set.BKashUsername = strings.TrimSpace(request.BKashUsername)
+		}
+		if request.BKashPassword != "" {
+			set.BKashPassword = request.BKashPassword
+		}
+		if request.BKashAppKey != "" {
+			set.BKashAppKey = request.BKashAppKey
+		}
+		if request.BKashAppSecret != "" {
+			set.BKashAppSecret = request.BKashAppSecret
+		}
+	}
+	if err := validateProviderCredentialSet(provider, set); err != nil {
+		return "", errors.New("complete the sandbox merchant credentials before recording acceptance")
+	}
+	return providerCredentialFingerprint(s.fingerprintKey[:], provider, "sandbox", set)
+}
+
+func (s *ProviderConfigStore) SandboxAcceptanceProof(provider string) (string, string, bool) {
+	if s == nil || !validGatewayProvider(provider) {
+		return "", "", false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	record, ok := s.records[provider]
+	if !ok || validateSandboxAcceptanceBinding(s.fingerprintKey[:], provider, record) != nil {
+		return "", "", false
+	}
+	return record.SandboxCredentialDigest, record.SandboxProofOrderID, true
+}
+
 func validateSandboxAcceptanceBinding(fingerprintKey []byte, provider string, record ProviderCredentialRecord) error {
 	if !record.SandboxTestAccepted {
-		if record.SandboxCredentialDigest != "" {
-			return errors.New("unaccepted sandbox configuration contains an acceptance fingerprint")
+		if record.SandboxCredentialDigest != "" || record.SandboxProofOrderID != "" {
+			return errors.New("unaccepted sandbox configuration contains acceptance evidence")
 		}
 		return nil
+	}
+	if !validSandboxProofOrderID(record.SandboxProofOrderID) {
+		return errors.New("sandbox acceptance is missing a verified sandbox order")
 	}
 	if !record.SandboxLastTestOK || !providerCredentialSetConfigured(provider, record.SandboxCredentials) {
 		return errors.New("sandbox credential check is missing")
@@ -650,7 +727,12 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		}
 		record.SandboxTestAccepted = request.SandboxTestAccepted && !credentialSetChanged
 		record.SandboxCredentialDigest = ""
+		record.SandboxProofOrderID = ""
 		if record.SandboxTestAccepted {
+			if !validSandboxProofOrderID(request.SandboxProofOrderID) {
+				return ProviderConfigStatus{}, nil, errors.New("sandbox acceptance requires a broker-verified sandbox payment order")
+			}
+			record.SandboxProofOrderID = request.SandboxProofOrderID
 			if !record.SandboxLastTestOK {
 				return ProviderConfigStatus{}, nil, errors.New("sandbox credentials must pass the provider check before acceptance")
 			}
