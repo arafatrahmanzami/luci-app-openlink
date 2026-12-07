@@ -531,7 +531,7 @@ func TestStoreFindsOnlyProviderVerifiedSandboxOrdersBoundToCredentialVersion(t *
 	credentialID := strings.Repeat("d", 64)
 	request := CreateOrderRequest{
 		OrderID: strings.Repeat("c", 32), Provider: "sslcommerz", ProviderMode: "sandbox",
-		ProviderCredentialID: credentialID, Plan: "sandbox-test", AmountMinor: 100,
+		ProviderCredentialID: credentialID, Plan: "sandbox-test", AmountMinor: 1000,
 		Currency: "BDT", VoucherSpec: VoucherSpec{DurationMinutes: 10, MaxDevices: 1},
 	}
 	order, _, err := store.CreateOrder("site-a", request)
