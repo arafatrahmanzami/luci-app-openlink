@@ -33,10 +33,11 @@ type ProviderValidation struct {
 	ValID             string
 	TranID            string
 	BankTransactionID string
+	PaymentChannel    string
 	AmountMinor       int64
 	Currency          string
 	Status            string
-	RiskLevel          string
+	RiskLevel         string
 }
 
 type sessionResponse struct {
@@ -54,6 +55,7 @@ type validationResponse struct {
 	CurrencyType string `json:"currency_type"`
 	Currency     string `json:"currency"`
 	RiskLevel    string `json:"risk_level"`
+	CardType     string `json:"card_type"`
 	BankTranID   string `json:"bank_tran_id"`
 	StoreID      string `json:"store_id"`
 	APIConnect   string `json:"APIConnect"`
@@ -296,6 +298,7 @@ func (c *SSLCommerz) ValidateTransaction(ctx context.Context, valID string) (Pro
 	}
 	return ProviderValidation{
 		Provider: "sslcommerz", ValID: result.ValID, TranID: result.TranID, BankTransactionID: result.BankTranID,
+		PaymentChannel: strings.TrimSpace(result.CardType),
 		AmountMinor: amount, Currency: currency, Status: result.Status, RiskLevel: result.RiskLevel,
 	}, nil
 }
