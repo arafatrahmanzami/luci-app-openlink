@@ -42,7 +42,7 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release-candidate branch remains **open, draft and unmerged**. The latest completed source and X-WRT package build is [run #47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497). The candidate's current head is `ef128580fe464a72dd780bf62173cd23336a4e98`; a follow-up build-report refresh [run #47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) has passed source validation and is rebuilding the experimental APK bundle.
+The release-candidate branch remains **open, draft and unmerged**. The latest completed source and X-WRT package build is [run #47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Application/package inputs are from source checkpoint `be89ea020d107634d528a79944983ba6387d23f9`; commit `ef128580fe464a72dd780bf62173cd23336a4e98` refreshes the build report. Refreshed artifact [#16037360516](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516) has outer SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`.
 
 | Component | Candidate package revision | Target |
 |---|---:|---|
@@ -50,7 +50,7 @@ The release-candidate branch remains **open, draft and unmerged**. The latest co
 | LuCI application — luci-app-openlink | 1.0-r55 | `mipsel_24kc` |
 | Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r34 | `noarch` |
 
-**Build evidence:** X-WRT 26.10 `ramips/mt7620` SDK, GCC 15.3.0, musl and MIPSLE soft-float. Run #47760716497 built all three packages and checked dependency floors, APK metadata, payload modes, checksums, MIPS ELF architecture and bounds. Both APK 3.0.5-r4 and a rebuilt APK 3.0.2-r5 compatibility reader parsed and extracted the packages. Artifact #16034447403 is unsigned experimental output, not installation approval. The new run #47765133683 refreshes the BUILD-INFO inventory/signing summary; check [the run](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) for its final artifact and verification.
+**Build evidence:** X-WRT 26.10 `ramips/mt7620` SDK, GCC 15.3.0, musl and MIPSLE soft-float. Run #47765133683 built all three packages and checked dependency floors, APK metadata, payload modes, checksums, MIPS ELF architecture and bounds. Both APK 3.0.5-r4 and the rebuilt APK 3.0.2-r5 compatibility reader parsed and extracted the packages. Refreshed artifact #16037360516 includes the corrected December 7 inventory, point-in-time RAM figures and signing/solver gates. It is unsigned experimental output, not installation approval.
 
 **Payments are optional.** Candidate source includes SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011). The broker is not deployed with merchant credentials and neither adapter has completed a genuine merchant sandbox end-to-end transaction. Direct Nagad and Rocket adapters are not implemented or selectable. See the [payment integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md).
 
