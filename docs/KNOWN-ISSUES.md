@@ -1,22 +1,27 @@
 # Known issues and diagnostic status
 
-## Current candidate checkpoint — 2026-12-04
+## Current candidate checkpoint — 2026-12-07
 
-Current candidate base commit `75897cb2a9b92a2ab37fb61d0da3568b7622fbe7` passed source validation run `47469937612` and APK build run `47469937562`; artifact `15912355021` contains unsigned r35/r41/r18. The r36/r42/r19 baseline passed source Go formatting/tests/vet and source checks in run `47478942462`; matching APK build `47478942461` is still in progress. The failed-payment acknowledgement follow-up advances the candidate to backend r37, LuCI r43 and meta r20 and requires fresh CI. Public packages remain unsigned; no router installation or runtime certification has been performed.
+The current experimental package set is backend r49, LuCI r55 and meta r34. Source validation and APK build run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed. The artifact is unsigned and not router-certified. Source checks for report-refresh head [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed; its package build was still in progress at the last status check. See [the authoritative status record](IMPLEMENTATION-STATUS-2026-12-07.md).
 
-- Free Trial Save latency/prolonged CPU and duration/re-prompt behavior remain open pending timestamped MIR3 measurements.
-- Duplicate firewall/UCI/nftables entries remain open pending comparison of UCI sections with active fw4/nftables state.
-- Current source stages broad OpenLink zone ACCEPT policies and a router-access rule; guest reachability to LuCI/SSH/HTTP/HTTPS must be measured with OpenNDS v11.2 rules active before least-privilege redesign.
-- The optional separate management-only HTTPS listener is implemented but disabled by default; LuCI General Settings exposes the local bind/certificate/key paths. When enabled or requested with invalid configuration, HTTP admin routes remain blocked while FAS/portal HTTP continues. Certificate provisioning/trust lifecycle and MIR3 runtime behavior still require acceptance; when the listener is disabled, the existing HTTP management exposure remains.
-- Portal hostname and provider Copy controls are implemented in source, but require DNS/mobile-captive-assistant and real-browser validation.
-- Data quota exhaustion blocks traffic but does not guarantee immediate OpenNDS deauthentication or a portal re-prompt.
-- The order layer now snapshots voucher terms and implements idempotent voucher fulfilment after provider-authoritative verification plus refund/reversal revocation after confirmed OpenNDS deauthentication. No adapter is registered, no credentials or public HTTPS callback listener are configured, and no customer checkout/plan catalogue exists; these are not live online payments.
-- The next r33/r39/r16 source/package set is awaiting fresh CI and has no trusted release signature. The r32/r38/r15 artifact is only an earlier unsigned baseline. The separate credential.key backup, fresh inventory, trust checks and solver simulations remain open.
+### Still open — requires evidence or implementation
 
-See docs/IMPLEMENTATION-STATUS-2026-12-04.md, docs/RELEASE_CHECKLIST.md and docs/QUOTA-ARCHITECTURE.md for the current source/CI state and exact remaining gates. The historical issue notes below remain source-level analysis and must not be interpreted as completed runtime validation.
+- Free Trial Save latency/prolonged CPU and session expiry/re-prompt behavior require timestamped MIR3 measurements.
+- Duplicate firewall/UCI/nftables entries and guest-zone isolation require comparison of the exact UCI sections with active fw4/nftables state.
+- The current source stages broad OpenLink zone ACCEPT policies and router-access rules; least-privilege guest reachability must be measured with OpenNDS 11.2 active.
+- Optional separate management-only HTTPS is implemented but disabled by default. Certificate provisioning/trust lifecycle, narrow firewall reachability and MIR3 runtime behavior remain unaccepted.
+- Current per-voucher combined data allowance is an nftables lifetime cap. It blocks forwarding at exhaustion but does not itself guarantee OpenNDS deauthentication or a portal re-prompt.
+- Per-voucher authenticated idle-timeout policy is implemented in OpenLink and uses openNDS's optional final auth argument. Upstream [issue #778](https://github.com/openNDS/openNDS/issues/778) is completed on openNDS 12.0.0beta; live MIR3 openNDS 11.2.0-r1 ignores that argument, so only the global idle timeout is effective there.
+- Recurring daily/monthly directional quotas are not implemented. Upstream [issue #779](https://github.com/openNDS/openNDS/issues/779) remains open; the maintainer recommends ledger accounting in FAS/BinAuth and OpenNDS per-session directional quotas rather than native calendar accounting. Concurrent reservation, settlement idempotency, calendar boundaries and restart recovery remain required.
+- Payment source includes SSLCOMMERZ hosted checkout and direct bKash adapters with mocked tests, but no genuine merchant sandbox acceptance; the broker is not deployed with merchant credentials. Direct Nagad/Rocket adapters are not implemented.
+- Mobile captive-assistant/theme testing, portal hostname DNS checks and dashboard comparison with `ndsctl json` remain device/browser acceptance tasks.
+- Candidate r49/r55/r34 APKs remain unsigned; exact router signing, trusted-key verification, offline solver/rollback simulation, peak storage and runtime RSS remain gates.
 
-This file distinguishes confirmed source behavior from router reports that still require runtime evidence. A passing Go test suite does not mark these items resolved.
+PR #1 stays draft/open/unmerged, `main` remains unchanged, and the live MIR3 remains untouched. Preserve all backups and rollback archives.
 
+See [current implementation status](IMPLEMENTATION-STATUS-2026-12-07.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), and [quota architecture](QUOTA-ARCHITECTURE.md).
+
+## 1. Free Internet Trial: slow save, CPU load, and session expiry
 ## 1. Free Internet Trial: slow save, CPU load, and session expiry
 
 Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2).
