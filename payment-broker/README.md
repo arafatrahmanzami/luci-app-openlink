@@ -124,7 +124,7 @@ Configure a plan using the authenticated `/admin/payments/plans` API. Example re
 
     [{"id":"wifi-1h","name":"1 hour","amount_minor":5000,"enabled":true,"voucher_spec":{"name":"1 Hour","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"reusable":false,"max_devices":1}}]
 
-The example creates a BDT 50.00 SSLCOMMERZ plan for a 60-minute voucher. For a direct bKash v1.2.0-beta without-agreement plan, add "provider":"bkash"; the broker must also have BKASH_MODE enabled with the merchant's own approved credentials and the matching Checkout v1.2.0-beta product access. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
+The example creates a BDT 50.00 SSLCOMMERZ plan for a 60-minute voucher. For a direct bKash v1.2.0-beta without-agreement plan, add "provider":"bkash"; first configure and credential-check the approved merchant account in the LuCI provider setup screen, then enable the provider on the hosted broker with the matching Checkout v1.2.0-beta product access. Merchant credentials are not configured through environment variables. A zero data or rate limit means unlimited in the current OpenLink voucher model. Plans are disabled unless `enabled` is true. The plan API requires the existing OpenLink administrator session; do not expose it publicly without that authentication.
 
 ## Status handling
 
