@@ -22,7 +22,6 @@ PR #1 stays draft/open/unmerged, `main` remains unchanged, and the live MIR3 rem
 See [current implementation status](IMPLEMENTATION-STATUS-2026-12-07.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), and [quota architecture](QUOTA-ARCHITECTURE.md).
 
 ## 1. Free Internet Trial: slow save, CPU load, and session expiry
-## 1. Free Internet Trial: slow save, CPU load, and session expiry
 
 Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlink/issues/2).
 
@@ -82,7 +81,14 @@ The candidate includes a fifth selectable theme with editable business name, tag
 
 Tracking: [GitHub issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4).
 
-**Status: foundation only; live payment processing is not implemented.** Manual bKash/Nagad/Rocket details remain display-only. Automatic payment initiation, provider-specific verification, authoritative status reconciliation, customer checkout, a server-owned plan catalogue and voucher issuance after verified payment require an agreed plan catalogue and authorized merchant/aggregator sandbox credentials.
+**Status: source adapters and order/fulfilment foundation implemented; genuine provider acceptance and deployment remain incomplete.**
+
+- SSLCOMMERZ hosted-checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011) adapters are present in candidate source with automated/mock tests.
+- The broker is not deployed with merchant credentials. Neither adapter has completed a genuine merchant sandbox end-to-end transaction. The broker's provider capability status indicates configuration only; it is not proof of merchant approval, transaction success or settlement.
+- Direct Nagad and direct Rocket adapters are not implemented or selectable. The exact merchant-issued API specification, sandbox access, authoritative status/reversal semantics and provider approval are prerequisites. Any SSLCOMMERZ `dbblmobilebanking` channel must be confirmed for the specific merchant account before treating it as a possible Rocket route.
+- Source order handling requires provider-authoritative status verification before voucher issuance and supports idempotency/reconciliation paths. That source functionality is not a live payment integration until the hosted broker, callbacks, secrets, and merchant acceptance tests are in place.
+- Merchant onboarding, identity checks and provider secrets must be handled by an authorized adult/business representative. Do not store credentials in the repository, issues, chat or CI.
+
 
 ## 7. Administrator live-client count
 
