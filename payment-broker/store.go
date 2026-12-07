@@ -321,8 +321,8 @@ func (s *Store) FindVerifiedSandboxOrder(provider, credentialID string) (Order, 
 	if s == nil || !validGatewayProvider(provider) || len(credentialID) != 64 || !isToken(credentialID) {
 		return Order{}, false
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var best Order
 	found := false
 	for _, order := range s.state.Orders {
@@ -343,8 +343,8 @@ func (s *Store) HasVerifiedSandboxOrder(provider, orderID, credentialID string) 
 		len(credentialID) != 64 || !isToken(credentialID) {
 		return false
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, order := range s.state.Orders {
 		if order.ID == orderID && order.Provider == provider && order.ProviderMode == "sandbox" &&
 			order.ProviderCredentialID == credentialID && order.Status == "verified" &&
