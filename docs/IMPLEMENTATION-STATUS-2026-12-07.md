@@ -13,6 +13,7 @@ This is the current status record for the release candidate. Older dated status 
 - [x] Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
 - [x] Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
 - [x] Backend installed-size metadata: 12,782,493 bytes; `voucher_server` file size: 12,231,348 bytes.
+- [x] Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
 - [ ] Package signing, strict normal-trust signature verification, exact router database/world solver simulation, storage/RSS measurement and MIR3 acceptance remain incomplete. Public CI signing remains disabled.
 
 ## Recurring daily/monthly voucher quotas — candidate implementation
@@ -40,16 +41,16 @@ The source adds authoritative OpenNDS full-client-list confirmation before treat
 
 - Repository: `arafatrahmanzami/luci-app-openlink`
 - Branch: `release-candidate/mipsle-20261129`
-- Application/package source checkpoint: `be89ea020d107634d528a79944983ba6387d23f9`.
-- Build-report workflow commit: `ef128580fe464a72dd780bf62173cd23336a4e98`; subsequent release-candidate commits through the current docs refresh are documentation-only and do not change the application package inputs.
+- Historical baseline source checkpoint: `be89ea020d107634d528a79944983ba6387d23f9`; historical build-report refresh: `ef128580fe464a72dd780bf62173cd23336a4e98`.
+- Current recurring-quota application source built in run 47801810891: `3c60c1e6da88dec85a9e27b56f3880da63114902`. Current branch head `2d71e3cbce13966d12e33fe1c8af57f9b5e0bdbd` contains only a subsequent blank-line formatting change in `main.go`, followed by documentation-only commits.
 - PR #1: [draft, open, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
 - `main`: `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (unchanged)
 - Source validation for `ef128580...`: [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Go formatting, unit/regression tests, Go vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks, Lua syntax, LuCI transaction tests, voucher serial tests, JSON validation, MIPSLE smoke build and smoke artifact upload passed.
 - The latest recurring-quota package run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891) built and inspected all three r52/r58/r37 APKs. Artifact `16053371362` (4,342,828 bytes) is [available here](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362). Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
 
-## Last completed APK build (application sources at be89ea0)
+## Previous APK build — historical baseline (application sources at be89ea0)
 
-The latest experimental artifact is GitHub Actions artifact `16037360516`, named `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`. Download through [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516). It contains the same r49/r55/r34 application payloads as the previous package build, now with the corrected December 7 BUILD-INFO report.
+The previous experimental artifact is GitHub Actions artifact `16037360516`, named `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`. Download through [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683/artifacts/16037360516). It contains the same r49/r55/r34 application payloads as the previous package build, now with the corrected December 7 BUILD-INFO report.
 
 - Outer ZIP SHA-256: `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`.
 - Inner tar.gz SHA-256: `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`.

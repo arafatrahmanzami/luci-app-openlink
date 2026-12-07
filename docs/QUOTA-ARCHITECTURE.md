@@ -116,9 +116,9 @@ Lifetime nftables exhaustion blocks forwarding independently. Daily/monthly dire
 
 ## Release gate
 
-Before enabling recurring quotas on a live MIR3, complete these release gates:
+Before enabling recurring quotas on a live MIR3, complete these remaining release gates:
 
-1. Build the new r52/r58/r37 packages with the matching X-WRT SDK and verify package metadata, dependencies and hashes;
+1. [x] Build backend r52, LuCI r58 and meta r37 with the matching X-WRT SDK. Run 47801810891 and artifact 16053371362 passed metadata, dependency and archive checks;
 2. sign the exact APKs with the firmware-trusted key and complete normal-trust offline forward/rollback solver simulations;
 3. test reset, restart recovery, callback loss/duplication, timezone changes and active-session rollover across interruption points;
 4. verify the exhaustion-to-deauthentication bridge and actual captive re-prompt on openNDS 11.2.0-r1 without an expensive polling loop;

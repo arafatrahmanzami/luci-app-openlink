@@ -2,6 +2,15 @@
 
 > This section is the current release/install checkpoint. Historical sections below retain earlier package hashes, signatures and inventories for audit only. Do not reuse old package files or signatures.
 
+## Current candidate package evidence
+
+- Latest successful source and X-WRT build: [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891); artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362).
+- Package versions: backend r52, LuCI r58, meta r37. Target ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl, APK.
+- Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
+- Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
+- Backend installed-size metadata: 12,782,493 bytes; backend executable: 12,231,348 bytes.
+- Artifact ZIP/tar checks and every top-level SHA256SUMS entry passed independently. Package metadata and payload/mode inspections passed in the build workflow with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
+- CI signing is disabled; these are unsigned experimental packages, not approved for installation.
 ## Current candidate and CI state
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
@@ -10,7 +19,7 @@
 - Source and package run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) completed successfully.
 - Latest completed package artifact: backend `1.0-r52`, LuCI `1.0-r58`, meta `1.0-r37`, built in [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891). LuCI requires backend `>=1.0-r52`; meta requires LuCI `>=1.0-r58` and backend `>=1.0-r52`.
 - Artifact `16034447403`, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. Independent download and internal checksum-manifest validation passed; package metadata and payloads were parsed with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
-- The backend is a statically linked, stripped ELF32 MIPSLE MIPS32 binary; soft-float and ELF bounds checks passed. Installed-size metadata is 12,257,712 bytes and the backend executable is 11,706,996 bytes.
+- The previous r49 backend (historical artifact) was a statically linked stripped ELF32 MIPSLE binary with a 12,257,712-byte installed-size entry and 11,706,996-byte executable. Current r52 sizing is listed above; it remains larger and its runtime RSS is unmeasured.
 - Public CI package signing is disabled. This artifact is unsigned experimental output, not installable release material.
 - Source tests and all X-WRT package build/collection steps passed on metadata-refresh head `ef128580...` in run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Refreshed artifact `16037360516` was independently downloaded and checked; outer ZIP SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`, inner tar SHA-256 `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`. The corrected BUILD-INFO is present in the uploaded artifact.
 
@@ -18,7 +27,7 @@
 
 The supplied read-only inventory dated 2026-12-07 reports Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`), X-WRT/OpenWrt snapshot `r0-d4ebb18`, target `ramips/mt7620`, kernel `6.18.55`, musl, `/etc/apk/arch=mipsel_24kc`, APK 3.0.5 and installed variant `apk-openssl 3.0.5-r4`; `apk --print-arch` reports `mipsel`, a discrepancy that remains recorded. Installed OpenNDS is 11.2.0-r1; installed OpenLink package versions are backend r23, LuCI r28 and meta r4.
 
-The candidate is built with X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, package-feed commit `8d42ff917a63640c9310083c504c94b58455b031`, target `ramips/mt7620`, MIPSLE soft-float, musl, GCC 15.3.0 and APK. The pinned feed's openNDS Makefile is version 11.2.0-r1. The live device target/architecture, APK version and named runtime dependency providers align with the candidate; exact full firmware/feed provenance and solver transaction still need proof.
+The current r52/r58/r37 candidate is built with X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, package-feed commit `8d42ff917a63640c9310083c504c94b58455b031`, target `ramips/mt7620`, MIPSLE soft-float, musl, GCC 15.3.0 and APK. The pinned feed's openNDS Makefile is version 11.2.0-r1. The live device target/architecture, APK version and named runtime dependency providers align with the candidate; exact full firmware/feed provenance and solver transaction still need proof.
 
 Prior source audit found the live firmware's APK 3.0.5-r4 recipe and X-WRT SDK APK source/patch recipe share the same pinned APK source identifiers. This is APK-tool format provenance only, not proof that all firmware packages or the entire SDK build are identical.
 
