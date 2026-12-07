@@ -9,6 +9,8 @@
 - Recovery now checks the exact token first, and when OpenNDS returns {}, validates the entire ndsctl json client list—including count, client IP/MAC, token and all four OpenNDS client states—before declaring the session absent and charging the outstanding reservation conservatively. An incomplete or ambiguous list remains fail-closed.
 - Added regression coverage for mixed daily/monthly directions, concurrent sessions, duplicate settlement, lost callbacks, schema migration, absent-token confirmation and known unrelated OpenNDS states.
 - Full-client-list absence confirmation is now shared by both recurring-ledger and lifetime nftables startup recovery. A verified absent token is conservatively settled and finalized without retrying an expected-to-fail deauth command; ambiguous results remain fail-closed. Source regression coverage passed in run 47799506837.
+- Startup ordering was corrected so v1-to-v2 recurring-ledger migration and recurring session recovery complete before the lifetime nftables reconciler can finalize absent sessions. This prevents legacy reservations from being cleared before their allowance is conservatively settled.
+- Candidate package revisions advance to backend r52, LuCI r58 and meta r37. The r51/r57/r36 build predates this startup-order correction and is intermediate only.
 - Candidate package revisions advance to backend r51, LuCI r57 and meta r36. The in-progress r50/r56/r35 build is an intermediate artifact and must not be treated as the latest source build.
 - Source validation must pass on the new commit; X-WRT package build, signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
 

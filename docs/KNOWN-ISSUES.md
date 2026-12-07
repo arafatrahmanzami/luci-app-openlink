@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-07
 
-The last fully built package set is backend r49, LuCI r55 and meta r34. Those packages predate recurring quotas and remain unsigned historical artifacts from run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Current source versions are r51/r57/r36; source validation passed in run [47799506837](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47799506837), but a fresh current-source package build and hardware acceptance are still required.
+The last fully built package set is backend r49, LuCI r55 and meta r34. Those packages predate recurring quotas and remain unsigned historical artifacts from run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Current source versions are r52/r58/r37; source validation passed in run [47799506837](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47799506837), but a fresh current-source package build and hardware acceptance are still required.
 
 ### Still open — requires evidence or implementation
 

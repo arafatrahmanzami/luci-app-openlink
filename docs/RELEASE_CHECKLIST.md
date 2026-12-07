@@ -43,7 +43,7 @@ Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEME
 For the currently documented baseline, use the matching X-WRT build tree/SDK and its staged Go toolchain. Do not substitute a generic Go binary smoke build for an OpenWrt package build.
 
 - [x] Build openlink-portal r49, luci-app-openlink r55, and luci-app-openlink-captive-portal r34; the December 7 metadata-refresh run 47765133683 passed. This artifact predates recurring quota code.
-- [ ] Build openlink-portal r51, luci-app-openlink r57 and luci-app-openlink-captive-portal r36 from the latest full-list recovery source; do not treat the previous r49/r55/r34 artifact as the new feature build. The prior r51/r57/r36 run 47798646490 was cancelled before package compilation.
+- [ ] Build openlink-portal r51, luci-app-openlink r57 and luci-app-openlink-captive-portal r36 from the latest full-list recovery source; do not treat the previous r49/r55/r34 artifact as the new feature build. The prior r52/r58/r37 run 47798646490 was cancelled before package compilation.
 - [ ] Record the exact X-WRT commit, target, subtarget, profile, architecture/ABI, libc, package-manager format, OpenNDS version, Go host-toolchain version, package revisions, and build date.
 - [ ] Inspect each APK/IPK package's control metadata, dependencies, file list, permissions, scripts, and architecture.
 - [ ] Confirm the package contains all required Go executable, theme, admin assets, UCI defaults, init scripts, LuCI controller/model/view, Ucode provider/worker, helpers, and ACL files.

@@ -111,6 +111,19 @@ func main() {
 		log.Fatalf("Failed to setup database: %v", err)
 	}
 
+	if existingVouchers, err := getVouchers(); err == nil {
+		if recoveryErr := recoverVoucherPeriodQuotaSessions(existingVouchers); recoveryErr != nil {
+			log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+			setVoucherPeriodQuotaRecoveryError(recoveryErr)
+		} else {
+			setVoucherPeriodQuotaRecoveryError(nil)
+		}
+	} else {
+		recoveryErr := fmt.Errorf("load vouchers for recurring quota recovery: %w", err)
+		log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+		setVoucherPeriodQuotaRecoveryError(recoveryErr)
+	}
+
 	if err := initializeVoucherQuotaRuntime(); err != nil {
 		setVoucherQuotaRecoveryError(err)
 		log.Printf("OpenLink nft quota initialization failed; limited voucher authorization will remain blocked until recovery succeeds: %v", err)
@@ -132,18 +145,6 @@ func main() {
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
 
-	if existingVouchers, err := getVouchers(); err == nil {
-		if recoveryErr := recoverVoucherPeriodQuotaSessions(existingVouchers); recoveryErr != nil {
-			log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
-			setVoucherPeriodQuotaRecoveryError(recoveryErr)
-		} else {
-			setVoucherPeriodQuotaRecoveryError(nil)
-		}
-	} else {
-		recoveryErr := fmt.Errorf("load vouchers for recurring quota recovery: %w", err)
-		log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
-		setVoucherPeriodQuotaRecoveryError(recoveryErr)
-	}
 
 	// Validate optional HTTPS management before exposing administrator routes.
 	// A bad certificate, invalid bind or listener error must not take down the
