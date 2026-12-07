@@ -2,7 +2,7 @@
 
 > **STATUS: package build/static inspection passed for backend r49, LuCI r55 and meta r34. The public CI APKs are unsigned. No package has been transferred to or installed on the live MIR3. Installation is not authorized.**
 
-> The latest completed APK artifact is run 47760716497, artifact 16034447403, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. A report-refresh build on head `ef128580...` passed source checks and was still building packages at the last checkpoint. See [the current status record](IMPLEMENTATION-STATUS-2026-12-07.md) for the newest run and hashes.
+> The latest completed APK artifact is run 47765133683, artifact 16037360516, outer ZIP SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`. Its inner tar.gz SHA-256 is `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`; see [the current status record](IMPLEMENTATION-STATUS-2026-12-07.md) for package hashes and the full inventory.
 
 > This runbook is an inventory/recovery gate, not permission to modify a router. No package transfer/install, feed refresh, service restart, UCI edit, firewall reload, network change or firmware operation is authorized here. A separate explicit approval is required for one exact transaction.
 
@@ -12,7 +12,7 @@
 - Branch: `release-candidate/mipsle-20261129`
 - Application package checkpoint: backend r49, LuCI r55, meta r34; LuCI dependency floor r49; meta dependency floors r55/r49.
 - PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
-- Source validation and package build run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed. Source validation on metadata-refresh head [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed; its package job must be checked for final upload.
+- Source validation and package build run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed. The refreshed report/build run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) also passed every package-build and upload step; artifact `16037360516`, outer SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`.
 - X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK 3.0.5-r4.
 
 ## 2. Mandatory gates before any router transaction
