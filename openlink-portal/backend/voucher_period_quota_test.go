@@ -25,7 +25,9 @@ func isolateVoucherPeriodQuotaLedger(t *testing.T) {
 	t.Cleanup(func() {
 		voucherPeriodQuotaLedgerPath, voucherPeriodQuotaLedgerLoaded, voucherPeriodQuotaLedger = oldPath, oldLoaded, oldLedger
 		voucherPeriodQuotaTimersMu.Lock()
-		for _, timer := range voucherPeriodQuotaTimers { timer.Stop() }
+		for _, timer := range voucherPeriodQuotaTimers {
+			timer.Stop()
+		}
 		voucherPeriodQuotaTimers = oldTimers
 		voucherPeriodQuotaTimersMu.Unlock()
 	})
@@ -40,95 +42,146 @@ func testPeriodVoucher() Voucher {
 }
 
 func TestVoucherPeriodQuotaPolicyValidation(t *testing.T) {
-	tests := []struct{name string; voucher Voucher; wantErr bool}{
-		{"disabled without timezone", Voucher{ID:1}, false},
-		{"enabled without timezone", Voucher{DailyUploadLimitMB:1}, true},
-		{"invalid timezone", Voucher{DailyUploadLimitMB:1,QuotaTimezone:"Mars/Olympus"}, true},
-		{"negative limit", Voucher{DailyUploadLimitMB:-1,QuotaTimezone:"UTC"}, true},
+	tests := []struct {
+		name    string
+		voucher Voucher
+		wantErr bool
+	}{
+		{"disabled without timezone", Voucher{ID: 1}, false},
+		{"enabled without timezone", Voucher{DailyUploadLimitMB: 1}, true},
+		{"invalid timezone", Voucher{DailyUploadLimitMB: 1, QuotaTimezone: "Mars/Olympus"}, true},
+		{"negative limit", Voucher{DailyUploadLimitMB: -1, QuotaTimezone: "UTC"}, true},
 		{"valid daily monthly", testPeriodVoucher(), false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name,func(t *testing.T){
-			err:=validateVoucherPeriodQuotaPolicy(tt.voucher)
-			if (err!=nil)!=tt.wantErr { t.Fatalf("error=%v wantErr=%v",err,tt.wantErr) }
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateVoucherPeriodQuotaPolicy(tt.voucher)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error=%v wantErr=%v", err, tt.wantErr)
+			}
 		})
 	}
 }
 
 func TestVoucherPeriodQuotaGrantUsesSmallestEnabledAllowance(t *testing.T) {
 	got, reserved, err := quotaGrantForDirection(10, 50, 2_000_000, 1_000_000, 8_000_000, 0, 0, 1)
-	if err!=nil { t.Fatal(err) }
-	if got!=6835 || reserved!=6_999_040 { t.Fatalf("grant=%d KiB, reserved=%d bytes",got,reserved) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 6835 || reserved != 6_999_040 {
+		t.Fatalf("grant=%d KiB, reserved=%d bytes", got, reserved)
+	}
 
 	got, reserved, err = quotaGrantForDirection(0, 50, 0, 0, 8_000_000, 0, 2000, 1)
-	if err!=nil { t.Fatal(err) }
-	if got!=2000 || reserved!=2_048_000 { t.Fatalf("inherited cap grant=%d KiB reserved=%d bytes",got,reserved) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 2000 || reserved != 2_048_000 {
+		t.Fatalf("inherited cap grant=%d KiB reserved=%d bytes", got, reserved)
+	}
 }
 
 func TestVoucherPeriodQuotaReservationsPreventConcurrentOvergrant(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
-	now:=time.Date(2026,12,7,10,0,0,0,time.UTC)
-	v:=testPeriodVoucher()
-	first, releaseFirst, err:=reserveVoucherPeriodQuotaForDevice(v,strings.Repeat("a",64),"session-token-0001",ndsAuthLimits{},now)
-	if err!=nil { t.Fatal(err) }
-	if first.UploadQuota!=4882 || first.DownloadQuota!=9765 { t.Fatalf("first quotas: %#v",first) }
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	v := testPeriodVoucher()
+	first, releaseFirst, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("a", 64), "session-token-0001", ndsAuthLimits{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.UploadQuota != 4882 || first.DownloadQuota != 9765 {
+		t.Fatalf("first quotas: %#v", first)
+	}
 
-	second, releaseSecond, err:=reserveVoucherPeriodQuotaForDevice(v,strings.Repeat("b",64),"session-token-0002",ndsAuthLimits{},now)
-	if err!=nil { t.Fatal(err) }
-	if second.UploadQuota!=4883 || second.DownloadQuota!=9766 { t.Fatalf("second quotas should receive the remaining half: %#v",second) }
-	if err:=releaseFirst(); err!=nil { t.Fatal(err) }
-	if err:=releaseSecond(); err!=nil { t.Fatal(err) }
+	second, releaseSecond, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("b", 64), "session-token-0002", ndsAuthLimits{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.UploadQuota != 4883 || second.DownloadQuota != 9766 {
+		t.Fatalf("second quotas should receive the remaining half: %#v", second)
+	}
+	if err := releaseFirst(); err != nil {
+		t.Fatal(err)
+	}
+	if err := releaseSecond(); err != nil {
+		t.Fatal(err)
+	}
 
-	third, releaseThird, err:=reserveVoucherPeriodQuotaForDevice(v,strings.Repeat("c",64),"session-token-0003",ndsAuthLimits{},now)
-	if err!=nil { t.Fatal(err) }
-	if third.UploadQuota!=4882 { t.Fatalf("released reservation not restored: %#v",third) }
-	if err:=releaseThird(); err!=nil { t.Fatal(err) }
+	third, releaseThird, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("c", 64), "session-token-0003", ndsAuthLimits{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.UploadQuota != 4882 {
+		t.Fatalf("released reservation not restored: %#v", third)
+	}
+	if err := releaseThird(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestVoucherPeriodQuotaSettlementIsIdempotentAndUsesOpenNDSCounters(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
-	now:=time.Date(2026,12,7,10,0,0,0,time.UTC)
-	v:=testPeriodVoucher()
-	token:="session-token-settlement-01"
-	device:=strings.Repeat("d",64)
-	_,_,err:=reserveVoucherPeriodQuotaForDevice(v,device,token,ndsAuthLimits{},now)
-	if err!=nil { t.Fatal(err) }
-	custom:="ol1:81:"+device
-	if err:=settleVoucherPeriodQuotaDeauth(token,1_250_000,2_500_000,true,custom); err!=nil { t.Fatal(err) }
-	if err:=settleVoucherPeriodQuotaDeauth(token,1_250_000,2_500_000,true,custom); err!=nil { t.Fatal(err) }
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	v := testPeriodVoucher()
+	token := "session-token-settlement-01"
+	device := strings.Repeat("d", 64)
+	_, _, err := reserveVoucherPeriodQuotaForDevice(v, device, token, ndsAuthLimits{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := "ol1:81:" + device
+	if err := settleVoucherPeriodQuotaDeauth(token, 1_250_000, 2_500_000, true, custom); err != nil {
+		t.Fatal(err)
+	}
+	if err := settleVoucherPeriodQuotaDeauth(token, 1_250_000, 2_500_000, true, custom); err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
-	account:=voucherPeriodQuotaLedger.Accounts["81"]
+	account := voucherPeriodQuotaLedger.Accounts["81"]
 	voucherPeriodQuotaMu.Unlock()
-	if account.DailyUploadUsed!=2_500_000 || account.DailyDownloadUsed!=1_250_000 ||
-		account.MonthlyUploadUsed!=2_500_000 || account.MonthlyDownloadUsed!=1_250_000 {
-		t.Fatalf("incorrect settled usage: %#v",account)
+	if account.DailyUploadUsed != 2_500_000 || account.DailyDownloadUsed != 1_250_000 ||
+		account.MonthlyUploadUsed != 2_500_000 || account.MonthlyDownloadUsed != 1_250_000 {
+		t.Fatalf("incorrect settled usage: %#v", account)
 	}
-	if len(account.Reservations)!=0 || len(account.Settled)!=1 { t.Fatalf("reservation/settlement state: %#v",account) }
+	if len(account.Reservations) != 0 || len(account.Settled) != 1 {
+		t.Fatalf("reservation/settlement state: %#v", account)
+	}
 }
 
 func TestVoucherPeriodQuotaRolloverWaitsForActiveSession(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
-	v:=testPeriodVoucher()
-	day1:=time.Date(2026,12,7,10,0,0,0,time.UTC)
-	_,_,err:=reserveVoucherPeriodQuotaForDevice(v,strings.Repeat("e",64),"session-token-rollover",ndsAuthLimits{},day1)
-	if err!=nil { t.Fatal(err) }
-	_,_,err=reserveVoucherPeriodQuotaForDevice(v,strings.Repeat("f",64),"session-token-next",ndsAuthLimits{},day1.Add(24*time.Hour))
-	if err==nil || !strings.Contains(err.Error(),"rollover") { t.Fatalf("expected rollover block, got %v",err) }
+	v := testPeriodVoucher()
+	day1 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	_, _, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("e", 64), "session-token-rollover", ndsAuthLimits{}, day1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("f", 64), "session-token-next", ndsAuthLimits{}, day1.Add(24*time.Hour))
+	if err == nil || !strings.Contains(err.Error(), "rollover") {
+		t.Fatalf("expected rollover block, got %v", err)
+	}
 }
 
 func TestVoucherPeriodQuotaUnknownCounterAndWrongCustomDataFailClosed(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
-	v:=testPeriodVoucher()
-	token:="session-token-failclosed"
-	device:=strings.Repeat("9",64)
-	_,_,err:=reserveVoucherPeriodQuotaForDevice(v,device,token,ndsAuthLimits{},time.Now())
-	if err!=nil { t.Fatal(err) }
-	if err:=settleVoucherPeriodQuotaDeauth(token,0,0,false,""); err==nil { t.Fatal("missing counters accepted") }
-	if err:=settleVoucherPeriodQuotaDeauth(token,0,0,true,base64.StdEncoding.EncodeToString([]byte("ol1:82:"+device))); err==nil { t.Fatal("wrong voucher custom data accepted") }
-	if !voucherPeriodQuotaReservationExists(token) { t.Fatal("failed settlement released reservation") }
+	v := testPeriodVoucher()
+	token := "session-token-failclosed"
+	device := strings.Repeat("9", 64)
+	_, _, err := reserveVoucherPeriodQuotaForDevice(v, device, token, ndsAuthLimits{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settleVoucherPeriodQuotaDeauth(token, 0, 0, false, ""); err == nil {
+		t.Fatal("missing counters accepted")
+	}
+	if err := settleVoucherPeriodQuotaDeauth(token, 0, 0, true, base64.StdEncoding.EncodeToString([]byte("ol1:82:"+device))); err == nil {
+		t.Fatal("wrong voucher custom data accepted")
+	}
+	if !voucherPeriodQuotaReservationExists(token) {
+		t.Fatal("failed settlement released reservation")
+	}
 }
-
 
 func TestVoucherPeriodQuotaKiBRoundingNeverOvergrants(t *testing.T) {
 	got, reserved, err := quotaGrantForDirection(0, 0, 0, 0, 0, 0, 77, 1)
@@ -150,19 +203,19 @@ func TestVoucherPeriodQuotaSettlementIgnoresUnreservedTrialCustomData(t *testing
 
 func TestVoucherPeriodQuotaDailyAndMonthlyCountersRemainIndependent(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		voucher Voucher
-		wantDaily bool
+		name        string
+		voucher     Voucher
+		wantDaily   bool
 		wantMonthly bool
 	}{
 		{
-			name: "daily only",
-			voucher: Voucher{ID: 91, DailyUploadLimitMB: 5, QuotaTimezone: "Asia/Dhaka"},
+			name:      "daily only",
+			voucher:   Voucher{ID: 91, DailyUploadLimitMB: 5, QuotaTimezone: "Asia/Dhaka"},
 			wantDaily: true,
 		},
 		{
-			name: "monthly only",
-			voucher: Voucher{ID: 92, MonthlyDownloadLimitMB: 5, QuotaTimezone: "Asia/Dhaka"},
+			name:        "monthly only",
+			voucher:     Voucher{ID: 92, MonthlyDownloadLimitMB: 5, QuotaTimezone: "Asia/Dhaka"},
 			wantMonthly: true,
 		},
 	} {
@@ -172,9 +225,13 @@ func TestVoucherPeriodQuotaDailyAndMonthlyCountersRemainIndependent(t *testing.T
 			device := strings.Repeat("a", 64)
 			token := "session-token-" + strings.ReplaceAll(tc.name, " ", "-")
 			_, _, err := reserveVoucherPeriodQuotaForDevice(tc.voucher, device, token, ndsAuthLimits{}, time.Now())
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			custom := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("ol1:%d:%s", tc.voucher.ID, device)))
-			if err := settleVoucherPeriodQuotaDeauth(token, 1024, 2048, true, custom); err != nil { t.Fatal(err) }
+			if err := settleVoucherPeriodQuotaDeauth(token, 1024, 2048, true, custom); err != nil {
+				t.Fatal(err)
+			}
 
 			voucherPeriodQuotaMu.Lock()
 			account := voucherPeriodQuotaLedger.Accounts[strconv.Itoa(tc.voucher.ID)]
@@ -199,7 +256,9 @@ func TestVoucherPeriodQuotaLedgerReloadRetainsReservations(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
 	v := testPeriodVoucher()
 	_, _, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("b", 64), "session-token-persist", ndsAuthLimits{}, time.Now())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
 	voucherPeriodQuotaLedgerLoaded = false
@@ -223,15 +282,18 @@ func TestVoucherPeriodQuotaCustomAcceptsRawNDSCTLAndBase64FASValues(t *testing.T
 	}
 }
 
-
 func TestVoucherPeriodQuotaRecoveryChargesUnsettledReservationConservatively(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
 	v := testPeriodVoucher()
 	token := "session-token-recovery-spent"
 	device := strings.Repeat("c", 64)
 	limits, _, err := reserveVoucherPeriodQuotaForDevice(v, device, token, ndsAuthLimits{}, time.Now())
-	if err != nil { t.Fatal(err) }
-	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
 	account := voucherPeriodQuotaLedger.Accounts[strconv.Itoa(v.ID)]
@@ -262,16 +324,22 @@ func TestVoucherPeriodQuotaTimezoneChangeRequiresNoReservationOrCurrentUse(t *te
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	token := "session-token-timezone-change"
 	_, _, err := reserveVoucherPeriodQuotaForDevice(v, strings.Repeat("d", 64), token, ndsAuthLimits{}, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := validateVoucherPeriodQuotaTimezoneChange(v.ID, v, "UTC", now); !errors.Is(err, errVoucherHasActiveClients) {
 		t.Fatalf("timezone change with active reservation should conflict, got %v", err)
 	}
-	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil { t.Fatal(err) }
+	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil {
+		t.Fatal(err)
+	}
 	if err := validateVoucherPeriodQuotaTimezoneChange(v.ID, v, "UTC", now); !errors.Is(err, errVoucherHasActiveClients) {
 		t.Fatalf("timezone change during a used quota period should conflict, got %v", err)
 	}
 }
 
 func TestVoucherPeriodQuotaOverflowSaturates(t *testing.T) {
-	if got:=saturatingQuotaAdd(math.MaxUint64-1,2); got!=math.MaxUint64 { t.Fatalf("got %d",got) }
+	if got := saturatingQuotaAdd(math.MaxUint64-1, 2); got != math.MaxUint64 {
+		t.Fatalf("got %d", got)
+	}
 }

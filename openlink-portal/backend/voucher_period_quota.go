@@ -2,13 +2,13 @@ package main
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,39 +26,39 @@ const (
 )
 
 var (
-	voucherPeriodQuotaRecoveryMu sync.RWMutex
-	voucherPeriodQuotaRecoveryErr error
-	voucherPeriodQuotaMu sync.Mutex
-	voucherPeriodQuotaLedgerPath string
+	voucherPeriodQuotaRecoveryMu   sync.RWMutex
+	voucherPeriodQuotaRecoveryErr  error
+	voucherPeriodQuotaMu           sync.Mutex
+	voucherPeriodQuotaLedgerPath   string
 	voucherPeriodQuotaLedgerLoaded bool
-	voucherPeriodQuotaLedger *voucherPeriodQuotaLedgerData
-	voucherPeriodQuotaTimersMu sync.Mutex
-	voucherPeriodQuotaTimers = map[string]*time.Timer{}
+	voucherPeriodQuotaLedger       *voucherPeriodQuotaLedgerData
+	voucherPeriodQuotaTimersMu     sync.Mutex
+	voucherPeriodQuotaTimers       = map[string]*time.Timer{}
 )
 
 type voucherPeriodQuotaLedgerData struct {
-	Version  int                                      `json:"version"`
+	Version  int                                   `json:"version"`
 	Accounts map[string]*voucherPeriodQuotaAccount `json:"accounts"`
 }
 
 type voucherPeriodQuotaAccount struct {
-	DailyPeriod        string                                  `json:"daily_period,omitempty"`
-	MonthlyPeriod      string                                  `json:"monthly_period,omitempty"`
-	DailyUploadUsed    uint64                                  `json:"daily_upload_used,omitempty"`
-	DailyDownloadUsed  uint64                                  `json:"daily_download_used,omitempty"`
-	MonthlyUploadUsed  uint64                                  `json:"monthly_upload_used,omitempty"`
-	MonthlyDownloadUsed uint64                                 `json:"monthly_download_used,omitempty"`
-	Reservations       map[string]voucherPeriodQuotaReservation `json:"reservations,omitempty"`
-	Settled            map[string]time.Time                    `json:"settled,omitempty"`
+	DailyPeriod         string                                   `json:"daily_period,omitempty"`
+	MonthlyPeriod       string                                   `json:"monthly_period,omitempty"`
+	DailyUploadUsed     uint64                                   `json:"daily_upload_used,omitempty"`
+	DailyDownloadUsed   uint64                                   `json:"daily_download_used,omitempty"`
+	MonthlyUploadUsed   uint64                                   `json:"monthly_upload_used,omitempty"`
+	MonthlyDownloadUsed uint64                                   `json:"monthly_download_used,omitempty"`
+	Reservations        map[string]voucherPeriodQuotaReservation `json:"reservations,omitempty"`
+	Settled             map[string]time.Time                     `json:"settled,omitempty"`
 }
 
 type voucherPeriodQuotaReservation struct {
-	DeviceHash      string    `json:"device_hash"`
-	DailyPeriod     string    `json:"daily_period,omitempty"`
-	MonthlyPeriod   string    `json:"monthly_period,omitempty"`
-	UploadReserved  uint64    `json:"upload_reserved,omitempty"`
-	DownloadReserved uint64   `json:"download_reserved,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
+	DeviceHash       string    `json:"device_hash"`
+	DailyPeriod      string    `json:"daily_period,omitempty"`
+	MonthlyPeriod    string    `json:"monthly_period,omitempty"`
+	UploadReserved   uint64    `json:"upload_reserved,omitempty"`
+	DownloadReserved uint64    `json:"download_reserved,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 func setVoucherPeriodQuotaRecoveryError(err error) {
@@ -351,8 +351,12 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 	if !voucherHasRecurringQuota(v) {
 		return inherited, nil, nil
 	}
-	if len(deviceHash) != 64 { return ndsAuthLimits{}, nil, errors.New("invalid voucher device hash") }
-	if _, err := hex.DecodeString(deviceHash); err != nil { return ndsAuthLimits{}, nil, errors.New("invalid voucher device hash") }
+	if len(deviceHash) != 64 {
+		return ndsAuthLimits{}, nil, errors.New("invalid voucher device hash")
+	}
+	if _, err := hex.DecodeString(deviceHash); err != nil {
+		return ndsAuthLimits{}, nil, errors.New("invalid voucher device hash")
+	}
 	tokenHash, err := voucherPeriodQuotaTokenHash(sessionToken)
 	if err != nil {
 		return ndsAuthLimits{}, nil, err
@@ -383,22 +387,30 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 		return ndsAuthLimits{}, nil, errors.New("OpenNDS session was already settled and cannot be authorized again")
 	}
 	maxDevices := v.MaxDevices
-	if maxDevices < 1 { maxDevices = 1 }
+	if maxDevices < 1 {
+		maxDevices = 1
+	}
 	if len(account.Reservations) >= maxDevices {
-		if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+		if createdAccount {
+			delete(voucherPeriodQuotaLedger.Accounts, key)
+		}
 		return ndsAuthLimits{}, nil, errors.New("voucher concurrent session reservations are exhausted")
 	}
 	sessionSlots := maxDevices - len(account.Reservations)
 	if v.DailyUploadLimitMB > 0 || v.DailyDownloadLimitMB > 0 {
 		if err := ensureVoucherQuotaPeriod(account, dailyPeriod, true); err != nil {
-			if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+			if createdAccount {
+				delete(voucherPeriodQuotaLedger.Accounts, key)
+			}
 			return ndsAuthLimits{}, nil, err
 		}
 	}
 	if v.MonthlyUploadLimitMB > 0 || v.MonthlyDownloadLimitMB > 0 {
 		if err := ensureVoucherQuotaPeriod(account, monthlyPeriod, false); err != nil {
 			*account = *oldAccount
-			if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+			if createdAccount {
+				delete(voucherPeriodQuotaLedger.Accounts, key)
+			}
 			return ndsAuthLimits{}, nil, err
 		}
 	}
@@ -416,7 +428,9 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 		)
 		if err != nil {
 			*account = *oldAccount
-			if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+			if createdAccount {
+				delete(voucherPeriodQuotaLedger.Accounts, key)
+			}
 			return ndsAuthLimits{}, nil, err
 		}
 	}
@@ -429,7 +443,9 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 		)
 		if err != nil {
 			*account = *oldAccount
-			if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+			if createdAccount {
+				delete(voucherPeriodQuotaLedger.Accounts, key)
+			}
 			return ndsAuthLimits{}, nil, err
 		}
 	}
@@ -443,7 +459,9 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 	}
 	if err := saveVoucherPeriodQuotaLedgerLocked(); err != nil {
 		*account = *oldAccount
-		if createdAccount { delete(voucherPeriodQuotaLedger.Accounts, key) }
+		if createdAccount {
+			delete(voucherPeriodQuotaLedger.Accounts, key)
+		}
 		return ndsAuthLimits{}, nil, err
 	}
 	rollback := func() error { return releaseVoucherPeriodQuotaReservation(sessionToken) }
@@ -451,12 +469,16 @@ func reserveVoucherPeriodQuota(v Voucher, deviceHash, sessionToken string, inher
 }
 
 func dailyPeriodIfEnabled(v Voucher, period string) string {
-	if v.DailyUploadLimitMB > 0 || v.DailyDownloadLimitMB > 0 { return period }
+	if v.DailyUploadLimitMB > 0 || v.DailyDownloadLimitMB > 0 {
+		return period
+	}
 	return ""
 }
 
 func monthlyPeriodIfEnabled(v Voucher, period string) string {
-	if v.MonthlyUploadLimitMB > 0 || v.MonthlyDownloadLimitMB > 0 { return period }
+	if v.MonthlyUploadLimitMB > 0 || v.MonthlyDownloadLimitMB > 0 {
+		return period
+	}
 	return ""
 }
 
@@ -466,12 +488,18 @@ func reserveVoucherPeriodQuotaForDevice(v Voucher, deviceHash, sessionToken stri
 
 func releaseVoucherPeriodQuotaReservation(sessionToken string) error {
 	tokenHash, err := voucherPeriodQuotaTokenHash(sessionToken)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	voucherPeriodQuotaMu.Lock()
 	defer voucherPeriodQuotaMu.Unlock()
-	if err := loadVoucherPeriodQuotaLedgerLocked(); err != nil { return err }
+	if err := loadVoucherPeriodQuotaLedgerLocked(); err != nil {
+		return err
+	}
 	for _, account := range voucherPeriodQuotaLedger.Accounts {
-		if _, exists := account.Reservations[tokenHash]; !exists { continue }
+		if _, exists := account.Reservations[tokenHash]; !exists {
+			continue
+		}
 		old := cloneVoucherPeriodQuotaAccount(account)
 		delete(account.Reservations, tokenHash)
 		if err := saveVoucherPeriodQuotaLedgerLocked(); err != nil {
@@ -658,19 +686,27 @@ func settleVoucherPeriodQuotaDeauth(sessionToken string, incoming, outgoing uint
 func pruneVoucherPeriodSettlements(account *voucherPeriodQuotaAccount, now time.Time) {
 	cutoff := now.Add(-90 * 24 * time.Hour)
 	for hash, settledAt := range account.Settled {
-		if settledAt.Before(cutoff) { delete(account.Settled, hash) }
+		if settledAt.Before(cutoff) {
+			delete(account.Settled, hash)
+		}
 	}
-	if len(account.Settled) <= voucherPeriodQuotaSettledKeep { return }
-	type entry struct { hash string; at time.Time }
+	if len(account.Settled) <= voucherPeriodQuotaSettledKeep {
+		return
+	}
+	type entry struct {
+		hash string
+		at   time.Time
+	}
 	entries := make([]entry, 0, len(account.Settled))
-	for hash, at := range account.Settled { entries = append(entries, entry{hash, at}) }
+	for hash, at := range account.Settled {
+		entries = append(entries, entry{hash, at})
+	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
 	for len(entries) > voucherPeriodQuotaSettledKeep {
 		delete(account.Settled, entries[0].hash)
 		entries = entries[1:]
 	}
 }
-
 
 func validateVoucherPeriodQuotaTimezoneChange(voucherID int, previous Voucher, newTimezone string, now time.Time) error {
 	if voucherID <= 0 || previous.QuotaTimezone == newTimezone {
@@ -714,30 +750,44 @@ func validateVoucherPeriodQuotaTimezoneChange(voucherID int, previous Voucher, n
 }
 
 func voucherPeriodQuotaHasReservations(voucherID int) (bool, error) {
-	if voucherID <= 0 { return false, errors.New("invalid voucher ID") }
+	if voucherID <= 0 {
+		return false, errors.New("invalid voucher ID")
+	}
 	voucherPeriodQuotaMu.Lock()
 	defer voucherPeriodQuotaMu.Unlock()
-	if err := loadVoucherPeriodQuotaLedgerLocked(); err != nil { return false, err }
+	if err := loadVoucherPeriodQuotaLedgerLocked(); err != nil {
+		return false, err
+	}
 	account := voucherPeriodQuotaLedger.Accounts[strconv.Itoa(voucherID)]
 	return account != nil && len(account.Reservations) > 0, nil
 }
 
 func voucherPeriodQuotaReservationExists(sessionToken string) bool {
 	tokenHash, err := voucherPeriodQuotaTokenHash(sessionToken)
-	if err != nil { return false }
+	if err != nil {
+		return false
+	}
 	voucherPeriodQuotaMu.Lock()
 	defer voucherPeriodQuotaMu.Unlock()
-	if loadVoucherPeriodQuotaLedgerLocked() != nil { return true }
+	if loadVoucherPeriodQuotaLedgerLocked() != nil {
+		return true
+	}
 	for _, account := range voucherPeriodQuotaLedger.Accounts {
-		if _, ok := account.Reservations[tokenHash]; ok { return true }
+		if _, ok := account.Reservations[tokenHash]; ok {
+			return true
+		}
 	}
 	return false
 }
 
 func nextVoucherPeriodBoundary(v Voucher, now time.Time) (time.Time, error) {
-	if err := validateVoucherPeriodQuotaPolicy(v); err != nil { return time.Time{}, err }
+	if err := validateVoucherPeriodQuotaPolicy(v); err != nil {
+		return time.Time{}, err
+	}
 	loc, err := time.LoadLocation(v.QuotaTimezone)
-	if err != nil { return time.Time{}, err }
+	if err != nil {
+		return time.Time{}, err
+	}
 	local := now.In(loc)
 	var next time.Time
 	if v.DailyUploadLimitMB > 0 || v.DailyDownloadLimitMB > 0 {
@@ -748,9 +798,13 @@ func nextVoucherPeriodBoundary(v Voucher, now time.Time) (time.Time, error) {
 	if v.MonthlyUploadLimitMB > 0 || v.MonthlyDownloadLimitMB > 0 {
 		y, m, _ := local.Date()
 		candidate := time.Date(y, m+1, 1, 0, 0, 0, 0, loc)
-		if next.IsZero() || candidate.Before(next) { next = candidate }
+		if next.IsZero() || candidate.Before(next) {
+			next = candidate
+		}
 	}
-	if next.IsZero() { return time.Time{}, errors.New("voucher has no recurring quota boundary") }
+	if next.IsZero() {
+		return time.Time{}, errors.New("voucher has no recurring quota boundary")
+	}
 	return next, nil
 }
 
@@ -764,19 +818,31 @@ func cancelVoucherPeriodQuotaBoundary(tokenHash string) {
 }
 
 func scheduleVoucherPeriodQuotaBoundary(v Voucher, sessionToken string, immediate bool) {
-	if !voucherHasRecurringQuota(v) { return }
+	if !voucherHasRecurringQuota(v) {
+		return
+	}
 	tokenHash, err := voucherPeriodQuotaTokenHash(sessionToken)
-	if err != nil { log.Printf("OpenLink recurring quota timer skipped: %v", err); return }
+	if err != nil {
+		log.Printf("OpenLink recurring quota timer skipped: %v", err)
+		return
+	}
 	delay := time.Duration(0)
 	if !immediate {
 		boundary, boundaryErr := nextVoucherPeriodBoundary(v, time.Now())
-		if boundaryErr != nil { log.Printf("OpenLink recurring quota boundary invalid for voucher %d: %v", v.ID, boundaryErr); return }
+		if boundaryErr != nil {
+			log.Printf("OpenLink recurring quota boundary invalid for voucher %d: %v", v.ID, boundaryErr)
+			return
+		}
 		delay = time.Until(boundary)
 	}
-	if delay < 10*time.Second { delay = 10 * time.Second }
+	if delay < 10*time.Second {
+		delay = 10 * time.Second
+	}
 
 	voucherPeriodQuotaTimersMu.Lock()
-	if existing := voucherPeriodQuotaTimers[tokenHash]; existing != nil { existing.Stop() }
+	if existing := voucherPeriodQuotaTimers[tokenHash]; existing != nil {
+		existing.Stop()
+	}
 	attempt := 0
 	var run func()
 	run = func() {

@@ -579,14 +579,28 @@ func updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
 	if idleTimeout >= 0 {
 		updated.IdleTimeout = idleTimeout
 	}
-	if dailyUploadLimitMB >= 0 { updated.DailyUploadLimitMB = dailyUploadLimitMB }
-	if dailyDownloadLimitMB >= 0 { updated.DailyDownloadLimitMB = dailyDownloadLimitMB }
-	if monthlyUploadLimitMB >= 0 { updated.MonthlyUploadLimitMB = monthlyUploadLimitMB }
-	if monthlyDownloadLimitMB >= 0 { updated.MonthlyDownloadLimitMB = monthlyDownloadLimitMB }
-	if quotaTimezone != nil { updated.QuotaTimezone = *quotaTimezone }
-	if err := validateVoucherPeriodQuotaPolicy(updated); err != nil { return Voucher{}, err }
+	if dailyUploadLimitMB >= 0 {
+		updated.DailyUploadLimitMB = dailyUploadLimitMB
+	}
+	if dailyDownloadLimitMB >= 0 {
+		updated.DailyDownloadLimitMB = dailyDownloadLimitMB
+	}
+	if monthlyUploadLimitMB >= 0 {
+		updated.MonthlyUploadLimitMB = monthlyUploadLimitMB
+	}
+	if monthlyDownloadLimitMB >= 0 {
+		updated.MonthlyDownloadLimitMB = monthlyDownloadLimitMB
+	}
+	if quotaTimezone != nil {
+		updated.QuotaTimezone = *quotaTimezone
+	}
+	if err := validateVoucherPeriodQuotaPolicy(updated); err != nil {
+		return Voucher{}, err
+	}
 	if old.QuotaTimezone != updated.QuotaTimezone {
-		if err := validateVoucherPeriodQuotaTimezoneChange(id, old, updated.QuotaTimezone, time.Now()); err != nil { return Voucher{}, err }
+		if err := validateVoucherPeriodQuotaTimezoneChange(id, old, updated.QuotaTimezone, time.Now()); err != nil {
+			return Voucher{}, err
+		}
 	}
 	periodQuotaPolicyChanged := old.DailyUploadLimitMB != updated.DailyUploadLimitMB ||
 		old.DailyDownloadLimitMB != updated.DailyDownloadLimitMB ||
@@ -598,7 +612,9 @@ func updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
 			return Voucher{}, fmt.Errorf("%w: disconnect voucher clients before changing recurring quota policy", errVoucherHasActiveClients)
 		}
 		hasReservations, reservationErr := voucherPeriodQuotaHasReservations(id)
-		if reservationErr != nil { return Voucher{}, fmt.Errorf("inspect recurring quota reservations: %w", reservationErr) }
+		if reservationErr != nil {
+			return Voucher{}, fmt.Errorf("inspect recurring quota reservations: %w", reservationErr)
+		}
 		if hasReservations {
 			return Voucher{}, fmt.Errorf("%w: recurring quota sessions must be settled before changing the policy", errVoucherHasActiveClients)
 		}

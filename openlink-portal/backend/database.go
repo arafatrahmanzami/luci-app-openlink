@@ -48,32 +48,32 @@ type DeviceBinding struct {
 }
 
 type Voucher struct {
-	ID             int             `json:"id"`
-	Code           string          `json:"code"`
-	Name           string          `json:"name"`
-	Duration       int             `json:"duration"`
-	Price          float64         `json:"price,omitempty"`
-	CreatedAt      time.Time       `json:"created_at,omitempty"`
-	Expiration     time.Time       `json:"expiration,omitempty"`
-	DataLimit      int             `json:"data_limit,omitempty"`
-	UploadLimit    int             `json:"upload_limit,omitempty"`
-	DownloadLimit  int             `json:"download_limit,omitempty"`
-	DailyUploadLimitMB   int    `json:"daily_upload_limit_mb,omitempty"`
-	DailyDownloadLimitMB int    `json:"daily_download_limit_mb,omitempty"`
-	MonthlyUploadLimitMB int    `json:"monthly_upload_limit_mb,omitempty"`
-	MonthlyDownloadLimitMB int  `json:"monthly_download_limit_mb,omitempty"`
-	QuotaTimezone string         `json:"quota_timezone,omitempty"`
-	IdleTimeout    int             `json:"idle_timeout,omitempty"`
-	DataUsedBytes  uint64          `json:"data_used_bytes,omitempty"`
-	IsReusable     bool            `json:"is_reusable"`
-	MaxDevices     int             `json:"max_devices,omitempty"`
-	PaymentOrderID string          `json:"payment_order_id,omitempty"`
-	IsUsed         bool            `json:"is_used"`
-	StartTime      time.Time       `json:"start_time,omitempty"`
-	UserIP         string          `json:"user_ip,omitempty"`
-	UserMAC        string          `json:"user_mac,omitempty"`
-	DeviceHashes   []string        `json:"device_hashes,omitempty"`
-	DeviceBindings []DeviceBinding `json:"device_bindings,omitempty"`
+	ID                     int             `json:"id"`
+	Code                   string          `json:"code"`
+	Name                   string          `json:"name"`
+	Duration               int             `json:"duration"`
+	Price                  float64         `json:"price,omitempty"`
+	CreatedAt              time.Time       `json:"created_at,omitempty"`
+	Expiration             time.Time       `json:"expiration,omitempty"`
+	DataLimit              int             `json:"data_limit,omitempty"`
+	UploadLimit            int             `json:"upload_limit,omitempty"`
+	DownloadLimit          int             `json:"download_limit,omitempty"`
+	DailyUploadLimitMB     int             `json:"daily_upload_limit_mb,omitempty"`
+	DailyDownloadLimitMB   int             `json:"daily_download_limit_mb,omitempty"`
+	MonthlyUploadLimitMB   int             `json:"monthly_upload_limit_mb,omitempty"`
+	MonthlyDownloadLimitMB int             `json:"monthly_download_limit_mb,omitempty"`
+	QuotaTimezone          string          `json:"quota_timezone,omitempty"`
+	IdleTimeout            int             `json:"idle_timeout,omitempty"`
+	DataUsedBytes          uint64          `json:"data_used_bytes,omitempty"`
+	IsReusable             bool            `json:"is_reusable"`
+	MaxDevices             int             `json:"max_devices,omitempty"`
+	PaymentOrderID         string          `json:"payment_order_id,omitempty"`
+	IsUsed                 bool            `json:"is_used"`
+	StartTime              time.Time       `json:"start_time,omitempty"`
+	UserIP                 string          `json:"user_ip,omitempty"`
+	UserMAC                string          `json:"user_mac,omitempty"`
+	DeviceHashes           []string        `json:"device_hashes,omitempty"`
+	DeviceBindings         []DeviceBinding `json:"device_bindings,omitempty"`
 }
 
 // redeemVoucher serializes voucher validation, openNDS authorization, and

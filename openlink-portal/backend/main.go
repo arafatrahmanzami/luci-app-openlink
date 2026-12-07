@@ -366,22 +366,22 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload struct {
-		ID            int      `json:"id"`
-		Code          string   `json:"code"`
-		Name          string   `json:"name"`
-		Duration      *int     `json:"duration"`
-		Price         *float64 `json:"price"`
-		DataLimit     *int     `json:"data_limit"`
-		UploadLimit   *int     `json:"upload_limit"`
-		DownloadLimit *int     `json:"download_limit"`
-		IdleTimeout   *int     `json:"idle_timeout"`
-		DailyUploadLimitMB   *int    `json:"daily_upload_limit_mb"`
-		DailyDownloadLimitMB *int    `json:"daily_download_limit_mb"`
-		MonthlyUploadLimitMB *int    `json:"monthly_upload_limit_mb"`
-		MonthlyDownloadLimitMB *int  `json:"monthly_download_limit_mb"`
-		QuotaTimezone *string `json:"quota_timezone"`
-		IsReusable    *bool    `json:"is_reusable"`
-		MaxDevices    *int     `json:"max_devices"`
+		ID                     int      `json:"id"`
+		Code                   string   `json:"code"`
+		Name                   string   `json:"name"`
+		Duration               *int     `json:"duration"`
+		Price                  *float64 `json:"price"`
+		DataLimit              *int     `json:"data_limit"`
+		UploadLimit            *int     `json:"upload_limit"`
+		DownloadLimit          *int     `json:"download_limit"`
+		IdleTimeout            *int     `json:"idle_timeout"`
+		DailyUploadLimitMB     *int     `json:"daily_upload_limit_mb"`
+		DailyDownloadLimitMB   *int     `json:"daily_download_limit_mb"`
+		MonthlyUploadLimitMB   *int     `json:"monthly_upload_limit_mb"`
+		MonthlyDownloadLimitMB *int     `json:"monthly_download_limit_mb"`
+		QuotaTimezone          *string  `json:"quota_timezone"`
+		IsReusable             *bool    `json:"is_reusable"`
+		MaxDevices             *int     `json:"max_devices"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
@@ -445,11 +445,22 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if payload.IdleTimeout != nil {
 		idleTimeout = *payload.IdleTimeout
 	}
-	if payload.DailyUploadLimitMB != nil { dailyUploadLimitMB = *payload.DailyUploadLimitMB }
-	if payload.DailyDownloadLimitMB != nil { dailyDownloadLimitMB = *payload.DailyDownloadLimitMB }
-	if payload.MonthlyUploadLimitMB != nil { monthlyUploadLimitMB = *payload.MonthlyUploadLimitMB }
-	if payload.MonthlyDownloadLimitMB != nil { monthlyDownloadLimitMB = *payload.MonthlyDownloadLimitMB }
-	if payload.QuotaTimezone != nil { value := *payload.QuotaTimezone; quotaTimezone = &value }
+	if payload.DailyUploadLimitMB != nil {
+		dailyUploadLimitMB = *payload.DailyUploadLimitMB
+	}
+	if payload.DailyDownloadLimitMB != nil {
+		dailyDownloadLimitMB = *payload.DailyDownloadLimitMB
+	}
+	if payload.MonthlyUploadLimitMB != nil {
+		monthlyUploadLimitMB = *payload.MonthlyUploadLimitMB
+	}
+	if payload.MonthlyDownloadLimitMB != nil {
+		monthlyDownloadLimitMB = *payload.MonthlyDownloadLimitMB
+	}
+	if payload.QuotaTimezone != nil {
+		value := *payload.QuotaTimezone
+		quotaTimezone = &value
+	}
 
 	updated, err := updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
 		payload.ID,
@@ -874,14 +885,18 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		// Install cumulative lifetime quota enforcement before granting access.
 		if voucher.DataLimit > 0 {
 			if recoveryErr := voucherQuotaRecoveryError(); recoveryErr != nil {
-				if releasePeriodReservation != nil { _ = releasePeriodReservation() }
+				if releasePeriodReservation != nil {
+					_ = releasePeriodReservation()
+				}
 				return fmt.Errorf("voucher quota runtime has not completed safe startup recovery: %w", recoveryErr)
 			}
 			rollback, mapErr := prepareVoucherQuotaMapping(
 				voucher, deviceHash, clientIP,
 			)
 			if mapErr != nil {
-				if releasePeriodReservation != nil { _ = releasePeriodReservation() }
+				if releasePeriodReservation != nil {
+					_ = releasePeriodReservation()
+				}
 				return fmt.Errorf("prepare voucher quota mapping: %w", mapErr)
 			}
 			rollbackQuotaMapping = rollback

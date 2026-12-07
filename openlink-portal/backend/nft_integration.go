@@ -7,8 +7,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strconv"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -608,9 +608,13 @@ func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 		if hasCounters {
 			var err error
 			incoming, err = strconv.ParseUint(incomingText, 10, 64)
-			if err != nil { return errors.New("invalid OpenNDS incoming byte counter") }
+			if err != nil {
+				return errors.New("invalid OpenNDS incoming byte counter")
+			}
 			outgoing, err = strconv.ParseUint(outgoingText, 10, 64)
-			if err != nil { return errors.New("invalid OpenNDS outgoing byte counter") }
+			if err != nil {
+				return errors.New("invalid OpenNDS outgoing byte counter")
+			}
 		}
 		custom := strings.TrimSpace(r.PostFormValue("custom"))
 		if err := settleVoucherPeriodQuotaDeauth(token, incoming, outgoing, hasCounters, custom); err != nil {
