@@ -248,6 +248,12 @@ func syncBrokerPaymentOrder(orderID string) (PaymentOrder, Voucher, string, erro
 		}
 		return order, Voucher{}, "unavailable", err
 	}
+	if providerOrder.PaymentChannel != "" {
+		order, err = updatePaymentOrderPaymentChannel(order.ID, providerOrder.PaymentChannel)
+		if err != nil {
+			return order, Voucher{}, "unavailable", err
+		}
+	}
 	if providerOrder.RefundStatus != "" && providerOrder.RefundStatus != "refunded" {
 		order, err = updatePaymentOrderRefundStatus(order.ID, providerOrder.RefundStatus, providerOrder.RefundAmountMinor)
 		if err != nil {
@@ -407,6 +413,7 @@ func paymentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"status":              status,
 		"refund_status":       order.RefundStatus,
 		"refund_amount_minor": order.RefundAmountMinor,
+		"payment_channel":      order.PaymentChannel,
 	}
 	if voucher.Code != "" {
 		response["voucher_code"] = voucher.Code
