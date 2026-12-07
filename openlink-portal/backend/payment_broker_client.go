@@ -57,8 +57,7 @@ type brokerOrderResponse struct {
 	RefundAmountMinor int64     `json:"refund_amount_minor,omitempty"`
 	CheckoutURL       string    `json:"checkout_url,omitempty"`
 	ValidationID      string    `json:"validation_id,omitempty"`
-	// PaymentChannel is SSLCOMMERZ card_type attribution only; it is never settlement proof.
-	PaymentChannel string `json:"payment_channel,omitempty"`
+	PaymentChannel    string    `json:"payment_channel,omitempty"`
 	RiskLevel         string    `json:"risk_level,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
