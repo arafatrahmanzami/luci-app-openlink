@@ -1,0 +1,90 @@
+# OpenLink implementation status — 2026-12-07
+
+This is the current status record for the release candidate. Older dated status files and historical release drafts are retained for audit traceability; they are not the current package/install instructions.
+
+## Candidate and CI
+
+- Repository: `arafatrahmanzami/luci-app-openlink`
+- Branch: `release-candidate/mipsle-20261129`
+- Candidate head at this checkpoint: `ef128580fe464a72dd780bf62173cd23336a4e98`
+- PR #1: [draft, open, unmerged](https://github.com/arafatrahmanzami/luci-app-openlink/pull/1)
+- `main`: `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec` (unchanged)
+- Source validation for `ef128580...`: [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Go formatting, unit/regression tests, Go vet, vulnerability scan, shell/BinAuth/theme/sysupgrade checks, Lua syntax, LuCI transaction tests, voucher serial tests, JSON validation, MIPSLE smoke build and smoke artifact upload passed.
+- At the time of this checkpoint, the same run's X-WRT package job was still in progress at SDK download. The previous completed package build is [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+
+## Last completed APK build (application sources at be89ea0)
+
+The completed experimental artifact is GitHub Actions artifact `16034447403`, named `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`. Download through [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497).
+
+- Outer ZIP SHA-256: `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`.
+- Inner tar.gz SHA-256: `7053c491fbb8c2e286642139bd4f7fb7cf495402dc782cd7d3a8fdae27c7037f`.
+- Internal `SHA256SUMS` verification: all entries passed in the independent local audit.
+- Backend APK `openlink-portal 1.0-r49`, `mipsel_24kc`, 4,128,456 bytes; SHA-256 `1adcc958a3dc89f10d2e0f23a331c1515018e378633fe93b9068f85872a3e483`.
+- LuCI APK `luci-app-openlink 1.0-r55`, `mipsel_24kc`, 68,608 bytes; SHA-256 `0233e3d9f438fb972c7a7bfdc7f0d5a934e4781dd67bcdc36e74a5a68b5f7319`.
+- Meta APK `luci-app-openlink-captive-portal 1.0-r34`, `noarch`, 747 bytes; SHA-256 `11cb1a13f9daeafdd2889832db852fa8d53d1c88572c3200634634233d390b18`.
+- Dependency floors: LuCI requires `openlink-portal>=1.0-r49`; meta requires `luci-app-openlink>=1.0-r55` and `openlink-portal>=1.0-r49`.
+- Runtime deps in the package metadata: backend `ca-bundle`, `curl`, `libc`, `nftables-json`, `opennds>=11.2.0-r1`; LuCI `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, backend r49+, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, and the listed Ucode modules; meta also requires `curl`, `libc`, `opennds`.
+- APK 3.0.5-r4 and a separately rebuilt APK 3.0.2-r5 reader parsed/extracted the package metadata and payloads. Payload manifests, modes and checksums passed.
+- Backend ELF: stripped, statically linked ELF32 MIPS little-endian MIPS32; MIPS soft-float and program/section bounds checks passed.
+- Backend APK installed-size metadata: 12,257,712 bytes. Backend executable: 11,706,996 bytes.
+- The artifact is **unsigned experimental output**. Static build and package inspection are not firmware certification or installation approval.
+
+The current source branch adds a build-report refresh at `ef128580...` because the prior artifact's BUILD-INFO incorrectly referenced the November 30 inventory. The new build report will carry the December 7 data and explicit signing/solver gates after the in-progress run succeeds.
+
+## MIR3 inventory and resource evidence
+
+A user-supplied read-only inventory dated 2026-12-07 reports:
+
+- Xiaomi Mi Router 3, `xiaomi,miwifi-r3`; X-WRT/OpenWrt SNAPSHOT `r0-d4ebb18`; target `ramips/mt7620`; kernel `6.18.55`.
+- `/etc/apk/arch` is `mipsel_24kc`; `apk --print-arch` reports `mipsel` (keep this discrepancy visible).
+- APK 3.0.5; installed package variant reported as `apk-openssl 3.0.5-r4`.
+- openNDS `11.2.0-r1`; installed OpenLink backend r23, LuCI r28, meta r4.
+- The named runtime package dependencies from the candidate metadata were present in the supplied inventory. This is not a full ABI/provenance match.
+- `/etc/apk/world` reportedly pins all three installed OpenLink packages by exact local-file identity hashes.
+- Overlay free: 27,656 KiB. `MemAvailable` readings: 12,488 KiB and 8,480 KiB in separate observations, no swap.
+- Existing `voucher_server`: file size 8,040 KiB, RSS 5,012 KiB, VmData 43,504 KiB. Virtual address-space figures are not resident RAM.
+- Candidate backend file is about 11,432 KiB, materially larger than the existing executable; candidate runtime RSS has not been measured.
+- Backend package metadata installed size is about 11,970 KiB. It cannot be treated as peak transaction scratch-space usage or net upgrade delta.
+- The backend post-upgrade hook restarts the running voucher service; LuCI reloads RPCD and invalidates the LuCI route cache, so an authorized upgrade would interrupt portal service briefly.
+- The router reports OpenWrt SNAPSHOT and snapshot feed URLs, while this package was built with the X-WRT 26.10 SDK. Target, CPU architecture and APK generation are aligned, but exact SDK/firmware/feed provenance and solver behavior are not proved.
+
+## Signing and offline solver gates
+
+- Older package revisions were previously signed and verified against the router's trusted key. The recorded public-key fingerprint was `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`. That historic verification does not apply to the new r49/r55/r34 APK contents.
+- Public CI signing is disabled. The new APKs must be signed on the authorized PVE/build host using the existing firmware-trusted private key; do not upload, print, commit or paste the private key.
+- Verify the exact signed files with the host's trusted-key store and router `/etc/apk/keys`, then compare signed-file hashes.
+- Offline upgrade and reverse/rollback solver simulations have not been run for r49/r55/r34 against the exact current router state. They require the complete `/etc/apk/db/installed` and `/etc/apk/world` from the same inventory plus the exact signed APKs. Do not refresh mutable feeds or contact repositories during the solver simulation.
+- No evidence currently establishes peak temporary extraction/journal headroom or runtime memory of the candidate binary. Both must be measured before any install approval.
+
+## OpenNDS integration
+
+- [Issue #778](https://github.com/openNDS/openNDS/issues/778) is closed as completed. Maintainer commit [`b70fdc9`](https://github.com/openNDS/openNDS/commit/b70fdc9427c1d37e314a6791e11c17581c38ddc7) implements per-client authenticated idle timeout on `12.0.0beta`. Value 0/unset inherits global `authidletimeout`; `ndsctl auth` accepts the optional last argument and `opennds clients` shows the effective value and source.
+- The pinned X-WRT package feed commit `8d42ff917a63640c9310083c504c94b58455b031` packages openNDS `11.2.0-r1`. The live MIR3 is also on 11.2.0-r1. Therefore OpenLink's optional ninth auth argument is backwards-compatible but not enforced by this installed version. This OpenLink package set does not upgrade OpenNDS.
+- [Issue #779](https://github.com/openNDS/openNDS/issues/779) remains open. The maintainer does not plan native recurring daily/monthly accounting; recommends persistent accounting in FAS/BinAuth and using OpenNDS's existing per-client per-session upload/download quotas for enforcement.
+- Proposed OpenLink design: preserve the existing combined lifetime nftables cap; maintain a durable per-voucher daily/monthly directional ledger in OpenLink; calculate remaining directional allowance before each session and set OpenNDS `uploadquota`/`downloadquota`; use BinAuth's session-end upload/download counters to settle usage. Concurrent sessions need durable quota reservations, idempotent session settlement, boundary handling, timezone semantics, and restart recovery. These are design requirements, **not implemented features**. No daily/monthly fields or controls are exposed.
+
+## Payment capability
+
+- SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011) adapters exist in candidate source with automated/mock tests.
+- No genuine merchant sandbox end-to-end acceptance has been completed; broker is not deployed with merchant credentials.
+- Direct Nagad and Rocket adapters are not implemented/selectable; the authoritative merchant-issued API contracts and sandbox tests are prerequisites.
+- Any Rocket channel through SSLCOMMERZ must be confirmed for the actual merchant account; `dbblmobilebanking` alone does not prove Rocket wallet coverage.
+- Provider merchant onboarding, KYC and secrets must be handled by an authorized adult/business representative. Never place merchant credentials in source, issues, chat, or CI.
+
+## Outstanding acceptance gates
+
+1. Complete the in-progress metadata-refresh X-WRT package build and independently inspect its new BUILD-INFO/manifest. This report-refresh does not change application source.
+2. Sign the exact r49/r55/r34 packages on the authorized PVE/build host, verify them against the router's trusted key and record signed artifact hashes.
+3. Collect exact current installed package database/world file and run normal-trust offline forward and reverse solver simulations with networking disabled and no feed update.
+4. Measure temporary transaction storage, steady-state disk delta and candidate runtime RSS on representative hardware.
+5. Validate openNDS v12-beta package/build availability and firmware compatibility separately before expecting the per-client idle override to be enforced.
+6. Implement and test the recurring per-voucher quota ledger/reservation/settlement model before exposing daily/monthly controls.
+7. Complete the previously agreed MIR3 acceptance matrix: voucher lifecycle and browser binding, rates/quotas, service-save CPU, Free Trial expiry/re-prompt, firewall idempotency, dashboard, themes, DHCP/DNS/WAN/guest isolation, reboot/recovery, resource/concurrency and rollback.
+8. Only after all evidence is green, prepare an explicitly authorized maintenance window for a controlled router package transaction.
+
+## Safety state
+
+- No candidate r49/r55/r34 package has been installed or transferred to the live MIR3.
+- No live router UCI, firewall, network, wireless, service, feed, reboot or sysupgrade change has been made.
+- Keep PR #1 draft/open/unmerged and `main` unchanged.
+- Preserve all existing backups, rollback archives and signing material until the agreed portal/voucher acceptance milestone passes.
