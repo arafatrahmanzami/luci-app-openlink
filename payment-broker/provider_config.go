@@ -282,20 +282,20 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 			record.SSLCommerzStoreID = strings.TrimSpace(request.SSLCommerzStoreID)
 		}
 		if request.SSLCommerzPassword != "" {
-			record.SSLCommerzPassword = strings.TrimSpace(request.SSLCommerzPassword)
+			record.SSLCommerzPassword = request.SSLCommerzPassword
 		}
 	case "bkash":
 		if request.BKashUsername != "" {
 			record.BKashUsername = strings.TrimSpace(request.BKashUsername)
 		}
 		if request.BKashPassword != "" {
-			record.BKashPassword = strings.TrimSpace(request.BKashPassword)
+			record.BKashPassword = request.BKashPassword
 		}
 		if request.BKashAppKey != "" {
-			record.BKashAppKey = strings.TrimSpace(request.BKashAppKey)
+			record.BKashAppKey = request.BKashAppKey
 		}
 		if request.BKashAppSecret != "" {
-			record.BKashAppSecret = strings.TrimSpace(request.BKashAppSecret)
+			record.BKashAppSecret = request.BKashAppSecret
 		}
 	}
 	if err := validateProviderRecord(provider, record); err != nil {

@@ -119,6 +119,16 @@ func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
 	}
 }
 
+func TestValidateProviderSecretDoesNotNormalizeWhitespace(t *testing.T) {
+	secret := "  exact-provider-secret  "
+	if !validateProviderSecret(secret, 128) {
+		t.Fatal("provider secret with intentional leading/trailing spaces should be preserved")
+	}
+	if strings.TrimSpace(secret) == secret {
+		t.Fatal("test fixture must contain surrounding whitespace")
+	}
+}
+
 func TestProviderConfigStoreRejectsInsecureEncryptionKeyPermissions(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "provider-config.key")

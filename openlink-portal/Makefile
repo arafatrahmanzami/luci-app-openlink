@@ -10,8 +10,8 @@ PKG_MAINTAINER:=OpenLink Project Maintainers
 # framework derives the target GOOS/GOARCH and CPU/float ABI from this SDK's
 # ARCH and Kconfig values (GO_ARM, GO_ARM64, GO_MIPS, etc.).
 # Provider merchant credentials and the broker's AES key are runtime
-# hosted-service secrets configured later from LuCI; never package them into
-# the router image, UCI defaults, build arguments or SDK artifacts.
+# hosted-service secrets configured later from LuCI; preserve submitted secret
+# values exactly and never package them into router images or SDK artifacts.
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 GO_HOST_VERSION:=1.27
