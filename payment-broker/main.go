@@ -109,6 +109,7 @@ type Order struct {
 	GatewayURL       string      `json:"-"`
 	ValidationID     string      `json:"validation_id,omitempty"`
 	BankTransactionID string     `json:"bank_transaction_id,omitempty"`
+	PaymentChannel   string      `json:"payment_channel,omitempty"`
 	RefundTransID string          `json:"refund_transaction_id,omitempty"`
 	RefundRefID string            `json:"refund_reference_id,omitempty"`
 	RefundAmountMinor int64       `json:"refund_amount_minor,omitempty"`
@@ -132,6 +133,7 @@ type SiteOrderResponse struct {
 	RefundAmountMinor int64 `json:"refund_amount_minor,omitempty"`
 	CheckoutURL    string    `json:"checkout_url,omitempty"`
 	ValidationID   string    `json:"validation_id,omitempty"`
+	PaymentChannel string    `json:"payment_channel,omitempty"`
 	RiskLevel      string    `json:"risk_level,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -542,7 +544,7 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		CheckoutURL: strings.TrimRight(s.config.PublicURL, "/") + "/checkout/" + token,
-		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
+		ValidationID: order.ValidationID, PaymentChannel: order.PaymentChannel, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
 	}
 	writeJSON(w, http.StatusCreated, resp)
@@ -629,7 +631,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
 		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
-		ValidationID: order.ValidationID, RiskLevel: order.RiskLevel,
+		ValidationID: order.ValidationID, PaymentChannel: order.PaymentChannel, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
 	})
 }
