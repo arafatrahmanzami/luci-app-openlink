@@ -30,7 +30,7 @@ The append-only Provider Pass history /data/provider_pass_history.jsonl is desig
 
 ### Payment orders
 
-/data/payment_orders.json stores provider slug, plan key, integer BDT minor amount, currency, idempotency key, status, provider transaction/event IDs, voucher linkage (reserved for future fulfilment) and timestamps. Do not share this database publicly. Live provider adapters and automatic voucher fulfilment are not enabled.
+/data/payment_orders.json stores provider slug, plan key, integer BDT minor amount, currency, idempotency key, status, provider transaction/event IDs, immutable voucher-term snapshot, voucher linkage and timestamps. Do not share this database publicly. Candidate source includes SSLCOMMERZ and direct bKash adapters plus verified voucher fulfilment/reconciliation paths, but the broker is not deployed with merchant credentials and no genuine merchant sandbox acceptance has been completed. Direct Nagad/Rocket adapters are not implemented.
 
 ### Logs
 
