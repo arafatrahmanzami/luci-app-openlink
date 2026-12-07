@@ -49,7 +49,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -68,8 +68,8 @@ jobs:
           cache: true
           cache-dependency-path: openlink-portal/backend/go.sum
 
-      # Format only the CI checkout and upload the exact result for review.
-      # The formatted source must still be committed and retested separately.
+      # Format the CI checkout, validate it, then commit only these Go formatting changes
+      # on the release-candidate push. Pull-request builds never push.
       - name: Prepare formatted Go source artifact
         working-directory: openlink-portal/backend
         run: |
@@ -254,6 +254,26 @@ jobs:
             ${{ runner.temp }}/openlink-mipsle/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Commit gofmt changes on release-candidate only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release-candidate/mipsle-20261129'
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            openlink-portal/backend/database.go \
+            openlink-portal/backend/main.go \
+            openlink-portal/backend/nft_integration.go \
+            openlink-portal/backend/voucher_quota_admin.go \
+            openlink-portal/backend/voucher_period_quota.go \
+            openlink-portal/backend/voucher_period_quota_test.go
+          if git diff --cached --quiet; then
+            echo "No gofmt changes remain."
+            exit 0
+          fi
+          git commit -m "Apply gofmt to recurring voucher quota implementation"
+          git push origin "HEAD:refs/heads/release-candidate/mipsle-20261129"
 
   # Package builds are intentionally not run for every source commit.
   # They run on an explicit manual dispatch, or on a deliberately marked
