@@ -522,6 +522,76 @@ func TestBKashCredentialCheckOnlyObtainsAccessToken(t *testing.T) {
 	}
 }
 
+func TestSandboxAcceptanceRequiresAndRecordsAProviderVerifiedOrder(t *testing.T) {
+	dir := privateProviderConfigTestDir(t)
+	keyPath := filepath.Join(dir, "key")
+	writeProviderConfigTestKey(t, keyPath, []byte("0123456789abcdef0123456789abcdef"), 0600)
+	providerConfigs, err := OpenProviderConfigStore(filepath.Join(dir, "providers.enc"), keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := testProviderRecord(t, "sslcommerz", "sandbox")
+	record.Enabled = false
+	record.SandboxTestAccepted = false
+	record.SandboxCredentialDigest = ""
+	record.SandboxProofOrderID = ""
+	providerConfigs.records["sslcommerz"] = record
+	if err := providerConfigs.persistLockedWith(record, "sslcommerz"); err != nil {
+		t.Fatal(err)
+	}
+	credentialID, err := providerCredentialFingerprint(providerConfigs.fingerprintKey[:], "sslcommerz", "sandbox", record.SandboxCredentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	orderStore, err := OpenStore(filepath.Join(dir, "orders.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer orderStore.Close()
+	orderRequest := CreateOrderRequest{
+		OrderID: strings.Repeat("a", 32), Provider: "sslcommerz", ProviderMode: "sandbox",
+		ProviderCredentialID: credentialID, Plan: "sandbox-verification", AmountMinor: 1000,
+		Currency: "BDT", VoucherSpec: VoucherSpec{DurationMinutes: 10, MaxDevices: 1},
+	}
+	order, _, err := orderStore.CreateOrder("site-a", orderRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orderStore.ApplyValidation(ProviderValidation{
+		Provider: "sslcommerz", TranID: order.TransactionID, AmountMinor: order.AmountMinor,
+		Currency: "BDT", Status: "VALID", ValID: "sandbox-provider-validation",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	key := []byte(strings.Repeat("s", 32))
+	server, err := NewServer(Config{
+		ListenAddr: "127.0.0.1:0", PublicURL: "https://pay.example.test",
+		SiteKeys: map[string][]byte{"site-a": key},
+		SiteReturnURLs: map[string]string{"site-a": "http://192.168.254.1:7891/payment/return"},
+		ProviderConfigs: providerConfigs,
+	}, orderStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"mode":"sandbox","enabled":false,"sandbox_test_accepted":true}`)
+	path := "/v1/sites/site-a/admin/providers/sslcommerz"
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, signedRequest(t, key, http.MethodPost, path, body))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("verified sandbox acceptance status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	statuses := providerConfigs.Statuses()
+	if len(statuses) != 2 || !statuses[0].SandboxTestAccepted || statuses[0].Enabled {
+		t.Fatalf("provider did not record proof-bound sandbox acceptance safely: %#v", statuses)
+	}
+	stored := providerConfigs.Records()["sslcommerz"]
+	if stored.SandboxProofOrderID != order.ID || stored.SandboxCredentialDigest != credentialID {
+		t.Fatalf("sandbox acceptance was not bound to exact order and credentials: %#v", stored)
+	}
+}
+
 func TestSandboxAcceptanceCannotBeSelfAttestedWithoutVerifiedProviderOrder(t *testing.T) {
 	dir := privateProviderConfigTestDir(t)
 	keyPath := filepath.Join(dir, "key")
