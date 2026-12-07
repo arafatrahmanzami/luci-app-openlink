@@ -18,7 +18,7 @@ It is designed for routers and small network deployments where voucher access, c
   - [Voucher management](#2-voucher-management)
   - [Free Internet Trial](#3-optional-free-internet-trial)
   - [Provider Contact Pass](#4-provider-contact-pass)
-  - [Provider information and manual payments](#5-provider-information-and-manual-payment-instructions)
+  - [Provider information and optional online checkout](#5-provider-information-and-optional-online-checkout)
   - [Guest network and wireless configuration](#6-guest-network-wireless-dhcp-and-firewall-configuration)
   - [LuCI management](#7-luci-management-and-service-health)
   - [Web administrator panel](#8-browser-based-administrator-panel)
@@ -26,7 +26,8 @@ It is designed for routers and small network deployments where voucher access, c
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Current candidate r22/r26 release notes](docs/releases/CANDIDATE-r22-r26-DRAFT.md)
+- [Current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-07.md)
+- [Historical candidate r22/r26 notes](docs/releases/CANDIDATE-r22-r26-DRAFT.md)
 - [Feature parity and security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md)
 - [Historical r19/r23 baseline notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
 - [Package dependencies and runtime locations](#package-dependencies-and-runtime-locations)
@@ -41,25 +42,25 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release-candidate branch remains **open, draft and unmerged**. The latest source-validation and X-WRT SDK package-build run completed successfully on 6 December 2026 (GitHub Actions run [#47610252477](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47610252477)). The package build produced and audited all three candidate APKs.
+The release-candidate branch remains **open, draft and unmerged**. The latest completed source and X-WRT package build is [run #47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497). The candidate's current head is `ef128580fe464a72dd780bf62173cd23336a4e98`; a follow-up build-report refresh [run #47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) has passed source validation and is rebuilding the experimental APK bundle.
 
 | Component | Candidate package revision | Target |
 |---|---:|---|
-| Go backend and portal assets — openlink-portal | 1.0-r45 | `mipsel_24kc` |
-| LuCI application — luci-app-openlink | 1.0-r52 | `mipsel_24kc` |
-| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r29 | `noarch` |
+| Go backend and portal assets — openlink-portal | 1.0-r49 | `mipsel_24kc` |
+| LuCI application — luci-app-openlink | 1.0-r55 | `mipsel_24kc` |
+| Convenience meta-package — luci-app-openlink-captive-portal | 1.0-r34 | `noarch` |
 
-**Build evidence:** X-WRT 26.10 `ramips/mt7620` SDK, GCC 15.3.0, musl and MIPSLE soft-float. APK metadata and dependency floors, payload/mode manifests, hashes, MIPS ELF architecture and bounds checks passed. Both APK 3.0.5-r4 and the rebuilt APK 3.0.2-r5 compatibility reader extracted and inspected the packages. Artifact `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental` is attached to run #47610252477. The artifact is unsigned experimental output, not installation approval.
+**Build evidence:** X-WRT 26.10 `ramips/mt7620` SDK, GCC 15.3.0, musl and MIPSLE soft-float. Run #47760716497 built all three packages and checked dependency floors, APK metadata, payload modes, checksums, MIPS ELF architecture and bounds. Both APK 3.0.5-r4 and a rebuilt APK 3.0.2-r5 compatibility reader parsed and extracted the packages. Artifact #16034447403 is unsigned experimental output, not installation approval. The new run #47765133683 refreshes the BUILD-INFO inventory/signing summary; check [the run](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) for its final artifact and verification.
 
-**Payments remain optional and disabled by default.** Implemented adapters are SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011). The broker is not deployed, no merchant credentials are configured, and neither provider has passed a genuine merchant sandbox end-to-end test.
+**Payments are optional.** Candidate source includes SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011). The broker is not deployed with merchant credentials and neither adapter has completed a genuine merchant sandbox end-to-end transaction. Direct Nagad and Rocket adapters are not implemented or selectable. See the [payment integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md).
 
-**Nagad:** no direct adapter is implemented or selectable. Nagad's current merchant integration guide is not publicly published; third-party implementations report a merchant-issued guide (v3.3) for initialize/place-order/status-check flows, but that material is not a substitute for the exact guide and sandbox contract issued to the authorized merchant. Refund support is not to be assumed.
+**Per-client idle timeout:** openNDS upstream issue [#778](https://github.com/openNDS/openNDS/issues/778) is completed on the openNDS 12.0.0beta branch. OpenLink stores a per-voucher idle-timeout policy and passes the optional ninth `ndsctl auth` argument. The live MIR3 runs openNDS 11.2.0-r1, which ignores that new argument and continues to use the global timeout. A compatible openNDS v12 build must be separately validated before this policy is enforced on the MIR3.
 
-**Rocket:** no direct DBBL/Rocket adapter is implemented or selectable. DBBL's public Rocket merchant-payment flow is merchant-initiated and does not document an automated server-to-server e-commerce API. SSLCOMMERZ's official hosted-checkout docs list a `dbblmobilebanking` channel, labelled “DBBL Mobile Banking”; this is a possible aggregator route to investigate, **not proof that Rocket is enabled for a particular merchant**. The merchant must confirm the precise wallet/channel mapping with SSLCOMMERZ and test it in that merchant's sandbox. Any such transaction remains an SSLCOMMERZ order, not a direct Rocket integration.
+**Recurring daily/monthly quotas:** upstream issue [#779](https://github.com/openNDS/openNDS/issues/779) remains open, but the maintainer does not plan native recurring accounting. The intended division is for OpenLink to persist calendar-period usage and reservations, while openNDS enforces per-session directional upload/download quotas. This feature is not implemented; no daily/monthly controls are exposed.
 
-**MIR3 installation remains blocked.** The last supplied router inventory is dated 2026-11-30. A fresh read-only inventory, trusted package-signing-key verification, offline dependency/upgrade/rollback solver checks, storage headroom and controlled MIR3 acceptance are still required. No candidate package has been transferred or installed; no router configuration, network, Wi-Fi, firewall, service, reboot or sysupgrade operation has been performed. Existing backups and rollback archives remain protected until the previously agreed r8 portal and voucher-authentication acceptance tests pass.
+**MIR3 installation remains blocked.** A read-only router inventory was supplied on 2026-12-07. The current APK set still requires signing with the firmware-trusted private key, strict signature verification, offline upgrade and rollback solver simulations against the exact installed database/world file, and measured storage/RAM headroom. The candidate backend binary is larger than the installed one, and candidate runtime RSS is not yet measured. The package post-upgrade hook restarts the voucher service. No candidate package has been transferred or installed; no router configuration, network, Wi-Fi, firewall, service, feed, reboot or sysupgrade operation has been performed. Existing backups and rollback archives remain protected until the previously agreed r8 portal and voucher-authentication acceptance tests pass.
 
-PR #1 remains draft/open/unmerged, `main` is unchanged, and the live MIR3 remains untouched. See the payment [integration roadmap](docs/PAYMENT-INTEGRATION-ROADMAP.md), [broker deployment and security notes](payment-broker/README.md), and [MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md).
+PR #1 remains draft/open/unmerged, `main` is unchanged, and the live MIR3 remains untouched. See [the current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-07.md), [the release checklist](docs/RELEASE_CHECKLIST.md), [broker deployment and security notes](payment-broker/README.md), and [the MIR3 recovery runbook](docs/MIR3-UPGRADE-RECOVERY.md).
 
 ## Features
 
@@ -85,7 +86,9 @@ Manage vouchers from the LuCI **Voucher Management** and **Vouchers List** tabs.
 - Delete a voucher or delete a selected ID range.
 - View voucher records and print selected vouchers in a compact, low-ink layout with locally generated QR codes.
 - Apply a per-voucher upload and download speed limit independently. A value of **0** inherits the global OpenLink/OpenNDS policy.
+- Set an optional per-voucher authenticated idle timeout in minutes. A value of **0** inherits the global OpenNDS timeout. Enforcement requires openNDS 12; openNDS 11.2 ignores the optional per-client argument.
 - Set an optional per-voucher data allowance in decimal MB. A value of **0** means unlimited.
+- Daily/monthly directional upload/download limits are not yet implemented and are not exposed as controls.
 
 Per-voucher data allowances are enforced using OpenLink's nftables quota table and kernel quota counters; they do not require a separate traffic-accounting polling daemon. The upload and download directions use OpenNDS authorization limits. A rate limit affects the next authorization; changing it does not automatically reconfigure an already active session.
 
@@ -120,7 +123,7 @@ Each successful renewal cycle receives a separate nftables quota counter. On exh
 
 Legacy daily/monthly/yearly choices use router-local calendar boundaries. Custom intervals run from the previous successful claim; months and years use calendar arithmetic with month-end dates clamped to the final day of the target month.
 
-### 5. Provider information and manual payment instructions
+### 5. Provider information and optional online checkout
 
 Administrators can optionally display provider information on the customer portal:
 
@@ -128,9 +131,14 @@ Administrators can optionally display provider information on the customer porta
 - Contact email and phone.
 - WhatsApp contact.
 - bKash, Nagad, and Rocket payment details.
-- Free-text payment instructions displayed as plain text.\n- Each public provider/payment field has an individual Copy control; this does not verify or process a payment.
+- Free-text payment instructions displayed as plain text.
+- Each public provider/payment field has an individual Copy control. Copying these details is informational and does not verify a payment.
 
-Payment details are **manual information only**. This release does not initiate MFS transactions, receive payment callbacks, or automatically verify payments ([issue #4](https://github.com/arafatrahmanzami/luci-app-openlink/issues/4)).
+The separate hosted-checkout feature supports SSLCOMMERZ and direct bKash adapters in candidate source. It is available only when a separately hosted payment broker, an enabled plan and merchant configuration are present. Provider callbacks are not trusted by themselves; the broker must verify the transaction with the provider, and the router must reconcile the authoritative order state before voucher issuance.
+
+**Payment acceptance is incomplete:** no genuine merchant sandbox end-to-end transaction has been completed for SSLCOMMERZ or bKash, and the broker is not deployed with merchant credentials. Direct Nagad and Rocket adapters are not implemented. A possible Rocket wallet channel through SSLCOMMERZ requires confirmation for the actual merchant account. Manual provider information can still be displayed independently of online checkout.
+
+Merchant onboarding, identity checks, business contracts and provider credentials must be managed by an authorized adult/business representative. Never place merchant secrets in this repository, chat, screenshots or CI artifacts.
 
 ### 6. Guest network, wireless, DHCP, and firewall configuration
 
@@ -250,7 +258,7 @@ Use the package manager belonging to the firmware image:
 
 The backend is compiled for the target architecture by the build system; no Go compiler is needed on the router. The current backend Makefile expects the X-WRT-staged Go 1.27 host toolchain and builds MIPSLE soft-float.
 
-The GitHub Actions workflow runs backend tests, Go vet, shell syntax checks, JSON validation, and a MIPSLE cross-compile smoke build. It uploads a short-lived CI artifact for inspection. **That artifact is only the Go backend executable; it is not an APK/IPK package and is not a complete router installation.** Installable packages still have to be built and checked using the matching X-WRT SDK/build tree.
+The GitHub Actions workflows run backend tests, Go vet, vulnerability checks, shell/Lua/JSON validation, LuCI transaction tests and a MIPSLE cross-compile smoke build. A separate X-WRT SDK workflow builds the backend, LuCI and convenience APKs, inspects package metadata/payloads with current and compatibility APK readers, and uploads a short-lived experimental bundle. The MIPSLE smoke binary is not an APK. Neither artifact is firmware certification or installation approval; unsigned APKs must be signed and verified against the target firmware's trusted keys.
 
 ### Run backend tests
 
@@ -263,7 +271,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The candidate has [draft r21/r25 release notes](docs/releases/CANDIDATE-r21-r25-DRAFT.md); the earlier [r19/r23 notes](docs/releases/BASELINE-r19-r23-DRAFT.md) describe the previously installed baseline. Neither is a published release.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-07.md](docs/IMPLEMENTATION-STATUS-2026-12-07.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
 
 ## Package dependencies and runtime locations
 
@@ -339,17 +347,21 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 
 ## Known limitations and active work
 
-- **No router certification yet:** the r25/r29/r6 APKs build successfully for X-WRT 26.10 ramips/mt7620, but the current router has not had a fresh inventory, router-side trust verification, transaction simulation or installation test for this package set.
+- **MIR3 install gate:** the latest completed experimental APKs are backend r49, LuCI r55 and meta r34. They build and pass static APK inspection, but remain unsigned and have not passed exact router-trust verification, normal-trust offline solver simulation, transaction headroom or hardware acceptance.
+- **Resource headroom:** the supplied MIR3 inventory reports about 27,656 KiB free overlay and 8,480 KiB MemAvailable in one sample. The candidate backend is about 11.7 MB versus an installed executable around 8.0 MiB; candidate runtime RSS and peak package transaction storage are not measured. Do not assume suitability from package-build success.
+- **Firmware provenance:** the candidate is built with X-WRT 26.10 SDK for ramips/mt7620, MIPSLE, musl and APK. Those target properties align with the supplied MIR3 inventory, but identical firmware/feed provenance and APK solver behaviour have not been proved.
+- **OpenNDS per-client idle timeout:** implemented upstream on openNDS 12.0.0beta and integrated in OpenLink source. Current MIR3 openNDS 11.2.0-r1 does not enforce the new per-client argument; global timeout behavior remains until a compatible OpenNDS v12 build is separately validated.
+- **Daily/monthly directional quotas:** not implemented. The current voucher data cap is a combined lifetime nftables quota. The proposed recurring ledger, concurrent-session reservation, session settlement and calendar-boundary recovery are documented in [QUOTA-ARCHITECTURE.md](docs/QUOTA-ARCHITECTURE.md).
 - **Free Trial behavior:** reported slow Save/prolonged CPU and duration/re-prompt behavior remain open until measured with timestamps, CPU snapshots and OpenNDS state on the MIR3.
-- **Firewall and guest isolation:** duplicate firewall entries have been reported. The current source also stages broad ACCEPT zone policies and a portal access rule; exact guest reachability must be verified against OpenNDS and fw4/nftables before tightening.
-- **Administrator transport:** OpenLink admin routes deny direct guest-subnet requests, but the Go app still serves admin over the shared HTTP listener on port 7891. HTTP does not encrypt the password or cookies. A separate management-only HTTPS design is an outstanding security gate.
-- **Trial/pass quotas:** nftables drops traffic after quota exhaustion, but immediate OpenNDS deauthentication or portal re-prompt is not guaranteed.
-- **Device identity:** Trial/Pass claim identity is browser-profile based, not a tamper-proof hardware identity.
-- **MFS payments:** bKash/Nagad/Rocket values are manual provider information only. There is no merchant callback verification, payment reconciliation or automatic voucher issuance.
+- **Firewall and guest isolation:** duplicate firewall entries have been reported. Exact guest reachability, rule idempotency and least-privilege isolation still require runtime verification against OpenNDS/fw4/nftables.
+- **Administrator transport:** an optional separate management-only HTTPS listener is implemented and disabled by default. Certificate issuance/trust, narrow firewall reachability and MIR3 runtime acceptance remain open; HTTP does not encrypt administrator credentials or cookies.
+- **Quota exhaustion and portal re-prompt:** nftables can block traffic after the combined quota is exhausted, but this alone does not prove immediate OpenNDS deauthentication or a captive-portal re-prompt.
+- **Payments:** SSLCOMMERZ and direct bKash adapters exist in source with mocked tests, but neither has completed a genuine merchant sandbox acceptance test. Direct Nagad and Rocket adapters are not implemented. Manual provider information is not payment verification.
+- **Device identity:** Trial/Pass identity uses a random browser-profile value hashed by the backend; it is not a hardware ID or tamper-proof device identity.
 - **Music theme audio:** the visual theme exists, but no playable licensed MP3 is included.
-- **Other targets:** only the MIPSLE ramips/mt7620 SDK package build is covered by this candidate. Other targets require their own SDK build and device tests.
+- **Other targets:** only the MIPSLE ramips/mt7620 SDK package build is covered by this candidate. Other targets require their own SDK builds and device tests.
 
-These limitations remain visible because source tests and a clean APK build do not replace real-device acceptance. See [the current status and acceptance plan](docs/STATUS-2026-12-03.md), [Known-issue diagnosis](docs/KNOWN-ISSUES.md), and [the security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md).
+These limitations remain visible because source tests and a clean APK build do not replace real-device acceptance. See [the current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-07.md), [Known-issue diagnosis](docs/KNOWN-ISSUES.md), [the security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md), and [the quota architecture decision record](docs/QUOTA-ARCHITECTURE.md).
 
 ## Project lineage
 
