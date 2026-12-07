@@ -339,11 +339,20 @@ func (s *Store) FindVerifiedSandboxOrder(provider, credentialID string) (Order, 
 }
 
 func (s *Store) HasVerifiedSandboxOrder(provider, orderID, credentialID string) bool {
-	if !validSandboxProofOrderID(orderID) {
+	if s == nil || !validGatewayProvider(provider) || !validSandboxProofOrderID(orderID) ||
+		len(credentialID) != 64 || !isToken(credentialID) {
 		return false
 	}
-	order, ok := s.FindVerifiedSandboxOrder(provider, credentialID)
-	return ok && order.ID == orderID
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, order := range s.state.Orders {
+		if order.ID == orderID && order.Provider == provider && order.ProviderMode == "sandbox" &&
+			order.ProviderCredentialID == credentialID && order.Status == "verified" &&
+			order.ValidationID != "" && order.RefundStatus == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) GetByToken(token string) (Order, error) {
