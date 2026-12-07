@@ -31,12 +31,12 @@ var (
 	voucherPeriodQuotaMu sync.Mutex
 	voucherPeriodQuotaLedgerPath string
 	voucherPeriodQuotaLedgerLoaded bool
-	voucherPeriodQuotaLedger *voucherPeriodQuotaLedger
+	voucherPeriodQuotaLedger *voucherPeriodQuotaLedgerData
 	voucherPeriodQuotaTimersMu sync.Mutex
 	voucherPeriodQuotaTimers = map[string]*time.Timer{}
 )
 
-type voucherPeriodQuotaLedger struct {
+type voucherPeriodQuotaLedgerData struct {
 	Version  int                                      `json:"version"`
 	Accounts map[string]*voucherPeriodQuotaAccount `json:"accounts"`
 }
@@ -172,7 +172,7 @@ func loadVoucherPeriodQuotaLedgerLocked() error {
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read voucher recurring quota ledger: %w", err)
 	}
-	ledger := &voucherPeriodQuotaLedger{
+	ledger := &voucherPeriodQuotaLedgerData{
 		Version:  voucherPeriodQuotaLedgerVersion,
 		Accounts: make(map[string]*voucherPeriodQuotaAccount),
 	}
