@@ -104,6 +104,7 @@ type PaymentOrder struct {
 	Status                string              `json:"status"`
 	ProviderTransactionID string              `json:"provider_transaction_id,omitempty"`
 	ProviderEventIDs      []string            `json:"provider_event_ids,omitempty"`
+	PaymentChannel        string              `json:"payment_channel,omitempty"`
 	CheckoutURL           string              `json:"checkout_url,omitempty"`
 	RefundStatus          string              `json:"refund_status,omitempty"`
 	RefundAmountMinor     int64               `json:"refund_amount_minor,omitempty"`
@@ -207,7 +208,8 @@ func loadPaymentOrdersLocked() ([]PaymentOrder, error) {
 			!validPaymentOrderStatus(order.Status) ||
 			order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() ||
 			len(order.CheckoutURL) > 2048 || (order.CheckoutURL != "" && !strings.HasPrefix(order.CheckoutURL, "https://")) ||
-			order.VoucherID < 0 || len(order.ProviderEventIDs) > 128 {
+			order.VoucherID < 0 || len(order.ProviderEventIDs) > 128 ||
+			!validPaymentChannelLabel(order.PaymentChannel) {
 			return nil, fmt.Errorf("payment order %d is invalid", i)
 		}
 		if _, exists := ids[order.ID]; exists {
@@ -293,6 +295,57 @@ func savePaymentOrdersLocked(orders []PaymentOrder) error {
 		return fmt.Errorf("persist payment orders: %w", err)
 	}
 	return nil
+}
+
+func validPaymentChannelLabel(value string) bool {
+	if len(value) > 80 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func updatePaymentOrderPaymentChannel(orderID, channel string) (PaymentOrder, error) {
+	if !validPaymentOrderID(orderID) || channel == "" || !validPaymentChannelLabel(channel) {
+		return PaymentOrder{}, errors.New("invalid payment channel update")
+	}
+	paymentOrdersMu.Lock()
+	defer paymentOrdersMu.Unlock()
+	orders, err := loadPaymentOrdersLocked()
+	if err != nil {
+		return PaymentOrder{}, err
+	}
+	index := -1
+	for i := range orders {
+		if orders[i].ID == orderID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return PaymentOrder{}, errors.New("payment order not found")
+	}
+	order := orders[index]
+	if order.Provider != "sslcommerz" {
+		return PaymentOrder{}, errors.New("payment channel attribution is only supported for SSLCOMMERZ orders")
+	}
+	if order.PaymentChannel != "" && order.PaymentChannel != channel {
+		return PaymentOrder{}, errors.New("payment order already has different provider channel attribution")
+	}
+	if order.PaymentChannel == channel {
+		return order, nil
+	}
+	order.PaymentChannel = channel
+	order.UpdatedAt = time.Now().UTC()
+	orders[index] = order
+	if err := savePaymentOrdersLocked(orders); err != nil {
+		return PaymentOrder{}, err
+	}
+	return order, nil
 }
 
 func updatePaymentOrderRefundStatus(orderID, status string, amountMinor int64) (PaymentOrder, error) {
