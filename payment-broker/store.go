@@ -429,6 +429,14 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 	if v.BankTransactionID != "" && (len(v.BankTransactionID) > 80 || !isToken(v.BankTransactionID)) {
 		return errors.New("invalid provider bank transaction ID")
 	}
+	if len(v.PaymentChannel) > 80 {
+		return errors.New("provider payment channel is too long")
+	}
+	for _, r := range v.PaymentChannel {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("provider payment channel contains a control character")
+		}
+	}
 	return s.mutateByProviderTransaction(v.Provider, v.TranID, func(order *Order) error {
 		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
 			return errors.New("validated provider amount or currency does not match order")
@@ -451,6 +459,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 			}
 			order.ValidationID = v.ValID
 			order.BankTransactionID = v.BankTransactionID
+			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.RiskLevel = v.RiskLevel
 			if v.RiskLevel == "1" {
 				order.Status = "risk_review"
@@ -464,6 +473,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 			}
 			order.ValidationID = v.ValID
 			order.BankTransactionID = v.BankTransactionID
+			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.Status = "failed"
 		case "CANCELLED":
 			if order.Status != "pending" && order.Status != "initiating" &&
@@ -472,6 +482,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 			}
 			order.ValidationID = v.ValID
 			order.BankTransactionID = v.BankTransactionID
+			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.Status = "cancelled"
 		default:
 			return fmt.Errorf("unsupported provider status %q", v.Status)
