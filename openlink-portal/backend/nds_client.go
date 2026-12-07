@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
 const (
 	ndsStatePreauthenticated = "Preauthenticated"
 	ndsStateAuthenticated    = "Authenticated"
+	ndsStateAuthBlocked      = "AuthBlocked"
+	ndsStateTrusted          = "Trusted"
 )
 
 type ndsClientInfo struct {
@@ -93,16 +96,108 @@ func parseNDSClientJSONState(data []byte, expectedToken, expectedState string) (
 	return client, nil
 }
 
-func resolveNDSClientAnyState(token string) (ndsClientInfo, error) {
+// parseNDSClientListPresence validates the complete OpenNDS client list and
+// distinguishes an authoritative missing token from a failed/ambiguous lookup.
+// OpenNDS 11.2 returns {} for an exact token lookup when the client is absent.
+func parseNDSClientListPresence(data []byte, expectedToken string) (ndsClientInfo, bool, error) {
+	token, err := validateNDSClientToken(expectedToken)
+	if err != nil {
+		return ndsClientInfo{}, false, err
+	}
+	if len(data) == 0 || len(data) > 1024*1024 {
+		return ndsClientInfo{}, false, errors.New("invalid OpenNDS client-list response size")
+	}
+
+	var response struct {
+		ClientListLength string                     `json:"client_list_length"`
+		Clients          map[string]json.RawMessage `json:"clients"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		return ndsClientInfo{}, false, fmt.Errorf("decode OpenNDS client list: %w", err)
+	}
+	if response.Clients == nil {
+		return ndsClientInfo{}, false, errors.New("OpenNDS client list has no clients object")
+	}
+	count, err := strconv.Atoi(response.ClientListLength)
+	if err != nil || count < 0 || count != len(response.Clients) {
+		return ndsClientInfo{}, false, errors.New("OpenNDS client-list length does not match its client records")
+	}
+
+	var matched ndsClientInfo
+	matches := 0
+	for macKey, raw := range response.Clients {
+		var record ndsClientInfo
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return ndsClientInfo{}, false, fmt.Errorf("decode OpenNDS client record: %w", err)
+		}
+		ip := net.ParseIP(strings.TrimSpace(record.IP))
+		if ip == nil || ip.To4() == nil {
+			return ndsClientInfo{}, false, errors.New("OpenNDS client list contains an invalid IPv4 address")
+		}
+		mac, err := net.ParseMAC(strings.TrimSpace(record.MAC))
+		if err != nil || len(mac) != 6 || !strings.EqualFold(mac.String(), strings.TrimSpace(macKey)) {
+			return ndsClientInfo{}, false, errors.New("OpenNDS client list contains an invalid or mismatched MAC address")
+		}
+		if record.State != ndsStatePreauthenticated && record.State != ndsStateAuthenticated &&
+			record.State != ndsStateAuthBlocked && record.State != ndsStateTrusted {
+			return ndsClientInfo{}, false, fmt.Errorf("OpenNDS client list contains an unknown state %q", record.State)
+		}
+		if record.Token != "" && record.Token != "none" {
+			if _, err := validateNDSClientToken(record.Token); err != nil {
+				return ndsClientInfo{}, false, errors.New("OpenNDS client list contains an invalid session token")
+			}
+		}
+		if record.Token == token {
+			matches++
+			matched = ndsClientInfo{
+				MAC:   strings.ToLower(mac.String()),
+				IP:    ip.To4().String(),
+				Token: token,
+				State: record.State,
+			}
+		}
+	}
+	if matches > 1 {
+		return ndsClientInfo{}, false, errors.New("OpenNDS client list contains the session token more than once")
+	}
+	return matched, matches == 1, nil
+}
+
+// resolveNDSClientPresence returns present=false only after a successful,
+// structurally valid full-client-list response proves the exact token absent.
+func resolveNDSClientPresence(token string) (ndsClientInfo, bool, error) {
 	token, err := validateNDSClientToken(token)
 	if err != nil {
-		return ndsClientInfo{}, fmt.Errorf("missing or invalid openNDS token: %w", err)
+		return ndsClientInfo{}, false, fmt.Errorf("missing or invalid openNDS token: %w", err)
 	}
 	output, err := runNDSCommand("/usr/bin/ndsctl", "json", token)
 	if err != nil {
-		return ndsClientInfo{}, fmt.Errorf("ndsctl json failed: %w", err)
+		return ndsClientInfo{}, false, fmt.Errorf("ndsctl json failed: %w", err)
 	}
-	return parseNDSClientJSONAnyState(output, token)
+	if strings.TrimSpace(string(output)) != "{}" {
+		client, parseErr := parseNDSClientJSONAnyState(output, token)
+		if parseErr != nil {
+			return ndsClientInfo{}, false, parseErr
+		}
+		return client, true, nil
+	}
+
+	all, err := runNDSCommand("/usr/bin/ndsctl", "json")
+	if err != nil {
+		return ndsClientInfo{}, false, fmt.Errorf("ndsctl full client-list lookup failed: %w", err)
+	}
+	return parseNDSClientListPresence(all, token)
+}
+
+func resolveNDSClientAnyState(token string) (ndsClientInfo, error) {
+	client, present, err := resolveNDSClientPresence(token)
+	if err != nil {
+		return ndsClientInfo{}, err
+	}
+	if !present {
+		return ndsClientInfo{}, errors.New("OpenNDS confirms the session token is not present")
+	}
+	return client, nil
 }
 
 func resolveNDSClientState(token, expectedState string) (ndsClientInfo, error) {

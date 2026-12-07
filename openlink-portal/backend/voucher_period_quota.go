@@ -1060,7 +1060,7 @@ func recoverVoucherPeriodQuotaSessions(vouchers []Voucher) error {
 				return fmt.Errorf("voucher %d recurring quota reservation device does not match its active binding", voucher.ID)
 			}
 
-			client, resolveErr := resolveNDSClientAnyState(token)
+			client, present, resolveErr := resolveNDSClientPresence(token)
 			if resolveErr != nil {
 				output, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", token)
 				if deauthErr == nil && ndsctlDeauthSucceeded(output) {
@@ -1074,11 +1074,19 @@ func recoverVoucherPeriodQuotaSessions(vouchers []Voucher) error {
 					voucher.ID, resolveErr, strings.TrimSpace(string(output)), deauthErr,
 				)
 			}
+			if !present {
+				// The complete OpenNDS client list was validated and proves this
+				// exact session token is gone. Charge the full grant conservatively.
+				if err := finalizeRecoveredVoucherNDSDeauth(token, newNftRuntime()); err != nil {
+					return fmt.Errorf("settle and finalize absent voucher %d session: %w", voucher.ID, err)
+				}
+				continue
+			}
 			if client.Token != token {
 				return fmt.Errorf("voucher %d resolver returned a different OpenNDS session token", voucher.ID)
 			}
 			switch client.State {
-			case ndsStateAuthenticated:
+			case ndsStateAuthenticated, ndsStateAuthBlocked:
 				daily, monthly, periodErr := voucherPeriodQuotaPeriodIDs(voucher, time.Now())
 				stale := periodErr != nil
 				if periodErr == nil {

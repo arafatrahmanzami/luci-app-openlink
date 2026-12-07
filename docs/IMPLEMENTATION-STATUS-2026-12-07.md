@@ -11,11 +11,16 @@ This is the current status record for the release candidate. Older dated status 
 - [x] Confirmed the OpenNDS 11.2 contract: ndsctl auth upload/download quotas are KiB; BinAuth bytes_outgoing counts upload and bytes_incoming counts download. Byte grants are rounded down to enforceable KiB.
 - [x] Added BinAuth deauthentication data and raw/base64 custom parsing. Settlements are idempotent and validated against the exact voucher/device/session. If a lost callback is recovered after confirmed deauthentication without final counters, the full granted reservation is conservatively charged.
 - [x] Added one-shot local calendar boundary deauthentication and startup recovery; ambiguous reservations retain the fail-closed state.
+- [x] Hardened restart reconciliation: when exact-token `ndsctl json TOKEN` returns `{}`, the backend validates the full OpenNDS client list (count, MAC/IP, token and Preauthenticated/Authenticated/AuthBlocked/Trusted state) before confirming token absence. A validated absence conservatively settles the outstanding grant; incomplete lists remain blocked.
 - [x] Added regression tests for concurrency, idempotent settlement, counter direction, mixed daily/monthly dimensions, v1 ledger migration, period rollover and conservative recovery.
-- [x] Source validation passed in [run 47794827908](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47794827908), including Go tests/vet/govulncheck, shell, Lua, LuCI, JSON and MIPSLE smoke checks.
-- [ ] Build the new backend/LuCI/meta APK revisions with the matching X-WRT SDK. The previous r49/r55/r34 artifact predates this feature; run 47794827908 intentionally skipped package generation.
+- [x] Source validation passed in [run 47796403326](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47796403326), including Go tests/vet/govulncheck, shell, Lua, LuCI, JSON and MIPSLE smoke checks for the r50/r56/r35 source checkpoint. The subsequent full-list recovery fix is awaiting its own source validation.
+- [ ] Build the current backend/LuCI/meta APK revisions r51/r57/r36 with the matching X-WRT SDK. The r49/r55/r34 artifact predates this feature; the r50/r56/r35 build is an intermediate source checkpoint and does not include the final full-list recovery hardening.
 - [ ] Sign the exact new APKs, verify trust and run offline forward/rollback solver simulations against the exact current router package state.
 - [ ] Validate upload/download counters, calendar boundaries, reboot recovery, captive re-prompt, concurrency, CPU/RAM and storage on a controlled MIR3. No router package/config/service operation has been performed.
+
+## Latest source update after run 47796403326
+
+The latest source change adds authoritative OpenNDS full-client-list confirmation before treating a token-specific `{}` response as a missing session. It validates list length, every client IP/MAC/token and all four OpenNDS 11.2 state strings. The corresponding branch commit and source validation are pending. Package revisions are being advanced to r51/r57/r36; the current SDK job for r50/r56/r35 predates this last fix and is an intermediate output only.
 
 ## Candidate and CI
 

@@ -5,10 +5,10 @@
 ## Current candidate and CI state
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
-- Current application source/package checkpoint: `be89ea020d107634d528a79944983ba6387d23f9`. The later `ef128580...` commit updates build-report metadata only; following commits update documentation.
+- Current application source checkpoint `be89ea0...` and build-report refresh `ef128580...` are historical. Recurring-quota source was added after those commits; the current candidate package revisions are backend r51, LuCI r57 and meta r36, subject to a fresh build.
 - PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
 - Source and package run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) completed successfully.
-- Built package revisions: backend `1.0-r49` (`mipsel_24kc`), LuCI `1.0-r55` (`mipsel_24kc`), meta `1.0-r34` (`noarch`). Dependency floors are exact: LuCI requires backend r49; meta requires LuCI r55 and backend r49.
+- Last completed package artifact: backend `1.0-r49`, LuCI `1.0-r55`, meta `1.0-r34`; it predates recurring quotas and is not valid for the new source. Intermediate build revisions r50/r56/r35 are being built from the earlier quota commit. Current source revisions are backend r51, LuCI r57 and meta r36, with LuCI requiring backend r51 and meta requiring LuCI r57/backend r51. No final r51/r57/r36 artifact is yet verified.
 - Artifact `16034447403`, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. Independent download and internal checksum-manifest validation passed; package metadata and payloads were parsed with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
 - The backend is a statically linked, stripped ELF32 MIPSLE MIPS32 binary; soft-float and ELF bounds checks passed. Installed-size metadata is 12,257,712 bytes and the backend executable is 11,706,996 bytes.
 - Public CI package signing is disabled. This artifact is unsigned experimental output, not installable release material.

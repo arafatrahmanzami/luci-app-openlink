@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-07 — recurring directional voucher quotas and recovery hardening
+
+- Added separate per-voucher daily upload/download and monthly upload/download limits with an explicit IANA timezone. LuCI exposes the fields on single creation, batch creation and voucher editing; zero remains disabled/unlimited.
+- Added a durable mode-0600 ledger at /data/voucher_period_quotas.json, schema v2, with an atomic fail-closed migration path for pre-release v1 reservations.
+- Added independent per-direction/per-period session reservations, OpenNDS 11.2 KiB quota conversion, BinAuth byte-counter settlement, idempotent callbacks, one-shot local-calendar boundary deauthentication and conservative restart recovery.
+- Confirmed OpenNDS 11.2 counter mapping: bytes_outgoing is upload; bytes_incoming is download. Direct ndsctl custom data is raw; FAS base64 custom data is also accepted.
+- Recovery now checks the exact token first, and when OpenNDS returns {}, validates the entire ndsctl json client list—including count, client IP/MAC, token and all four OpenNDS client states—before declaring the session absent and charging the outstanding reservation conservatively. An incomplete or ambiguous list remains fail-closed.
+- Added regression coverage for mixed daily/monthly directions, concurrent sessions, duplicate settlement, lost callbacks, schema migration, absent-token confirmation and known unrelated OpenNDS states.
+- Candidate package revisions advance to backend r51, LuCI r57 and meta r36. The in-progress r50/r56/r35 build is an intermediate artifact and must not be treated as the latest source build.
+- Source validation must pass on the new commit; X-WRT package build, signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
+
 ## 2026-12-07 — per-client idle timeout and current MIR3 package candidate
 
 - OpenLink source adds per-voucher authenticated idle-timeout policy, defaulting to 0/inherit, through voucher persistence, admin API, single/batch LuCI management, payment-plan voucher snapshots, audit snapshots, and regression tests.
