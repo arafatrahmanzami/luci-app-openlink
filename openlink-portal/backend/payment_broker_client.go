@@ -56,6 +56,7 @@ type brokerOrderResponse struct {
 	RefundAmountMinor int64     `json:"refund_amount_minor,omitempty"`
 	CheckoutURL       string    `json:"checkout_url,omitempty"`
 	ValidationID      string    `json:"validation_id,omitempty"`
+	PaymentChannel    string    `json:"payment_channel,omitempty"`
 	RiskLevel         string    `json:"risk_level,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
@@ -426,6 +427,9 @@ func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) 
 	}
 	if response.EventID != "" && !validPaymentToken(response.EventID, 16, 128) {
 		return brokerOrderResponse{}, errors.New("payment broker returned an invalid provider event ID")
+	}
+	if !validPaymentChannelLabel(response.PaymentChannel) {
+		return brokerOrderResponse{}, errors.New("payment broker returned invalid payment channel metadata")
 	}
 	return response, nil
 }
