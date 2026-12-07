@@ -159,7 +159,7 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 	}
 	if cfg.ProviderConfigs != nil {
 		for name, record := range cfg.ProviderConfigs.Records() {
-			gateway, err := newProviderFromRecord(name, record)
+			gateway, err := newProviderFromRecord(cfg.ProviderConfigs.fingerprintKey[:], name, record)
 			if err != nil {
 				return nil, errors.New("stored provider configuration is invalid")
 			}

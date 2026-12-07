@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+func testProviderFingerprintKey() []byte {
+	key := deriveProviderFingerprintKey([]byte("0123456789abcdef0123456789abcdef"))
+	return key[:]
+}
+
 func privateProviderConfigTestDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -55,11 +60,11 @@ func testProviderRecord(t *testing.T, provider, activeMode string) ProviderCrede
 	sandbox := testCredentialSet(provider, "sandbox")
 	live := testCredentialSet(provider, "live")
 	now := time.Now().UTC()
-	sandboxID, err := providerCredentialFingerprint(provider, "sandbox", sandbox)
+	sandboxID, err := providerCredentialFingerprint(testProviderFingerprintKey(), provider, "sandbox", sandbox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveID, err := providerCredentialFingerprint(provider, "live", live)
+	liveID, err := providerCredentialFingerprint(testProviderFingerprintKey(), provider, "live", live)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,13 +164,14 @@ func TestProviderConfigStoreEncryptsIndependentEnvironmentsAndRequiresMatchingKe
 func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRotation(t *testing.T) {
 	record := testProviderRecord(t, "sslcommerz", "live")
 	store := &ProviderConfigStore{
+		fingerprintKey: deriveProviderFingerprintKey([]byte("0123456789abcdef0123456789abcdef")),
 		records: map[string]ProviderCredentialRecord{"sslcommerz": record},
 	}
-	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", record.SandboxCredentials)
+	sandboxID, err := providerCredentialFingerprint(testProviderFingerprintKey(), "sslcommerz", "sandbox", record.SandboxCredentials)
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveID, err := providerCredentialFingerprint("sslcommerz", "live", record.LiveCredentials)
+	liveID, err := providerCredentialFingerprint(testProviderFingerprintKey(), "sslcommerz", "live", record.LiveCredentials)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +199,7 @@ func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRot
 
 	rotated := record
 	rotated.LiveCredentials.SSLCommerzPassword = "rotated-production-password"
-	newLiveID, err := providerCredentialFingerprint("sslcommerz", "live", rotated.LiveCredentials)
+	newLiveID, err := providerCredentialFingerprint(testProviderFingerprintKey(), "sslcommerz", "live", rotated.LiveCredentials)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,40 +213,49 @@ func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRot
 
 func TestSandboxAcceptanceIsBoundOnlyToSandboxCredentials(t *testing.T) {
 	record := testProviderRecord(t, "sslcommerz", "live")
-	if err := validateSandboxAcceptanceBinding("sslcommerz", record); err != nil {
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", record); err != nil {
 		t.Fatalf("separate live credentials should not invalidate sandbox acceptance: %v", err)
 	}
 	rotatedLive := record
 	rotatedLive.LiveCredentials.SSLCommerzPassword = "rotated-live-secret"
-	if err := validateSandboxAcceptanceBinding("sslcommerz", rotatedLive); err != nil {
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", rotatedLive); err != nil {
 		t.Fatalf("changing production credentials should not invalidate sandbox acceptance: %v", err)
 	}
 	rotatedSandbox := record
 	rotatedSandbox.SandboxCredentials.SSLCommerzPassword = "rotated-sandbox-secret"
-	if err := validateSandboxAcceptanceBinding("sslcommerz", rotatedSandbox); err == nil {
+	if err := validateSandboxAcceptanceBinding(testProviderFingerprintKey(), "sslcommerz", rotatedSandbox); err == nil {
 		t.Fatal("sandbox credential rotation did not invalidate acceptance")
 	}
-	if providerStatus("sslcommerz", rotatedSandbox).SandboxTestAccepted {
+	if providerStatus(testProviderFingerprintKey(), "sslcommerz", rotatedSandbox).SandboxTestAccepted {
 		t.Fatal("status must not report sandbox acceptance after sandbox credential rotation")
 	}
 }
 
-func TestCredentialFingerprintsIncludeProviderAndEnvironment(t *testing.T) {
+func TestCredentialFingerprintsIncludeProviderEnvironmentAndSecretKey(t *testing.T) {
 	set := testCredentialSet("sslcommerz", "sandbox")
-	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", set)
+	fingerprintKey := testProviderFingerprintKey()
+	sandboxID, err := providerCredentialFingerprint(fingerprintKey, "sslcommerz", "sandbox", set)
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveID, err := providerCredentialFingerprint("sslcommerz", "live", set)
+	liveID, err := providerCredentialFingerprint(fingerprintKey, "sslcommerz", "live", set)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bkashID, err := providerCredentialFingerprint("bkash", "sandbox", testCredentialSet("bkash", "sandbox"))
+	bkashID, err := providerCredentialFingerprint(fingerprintKey, "bkash", "sandbox", testCredentialSet("bkash", "sandbox"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sandboxID == liveID || sandboxID == bkashID || len(sandboxID) != 64 {
 		t.Fatal("credential fingerprint must bind provider identity and environment")
+	}
+	otherMasterKey := deriveProviderFingerprintKey([]byte("abcdef0123456789abcdef0123456789"))
+	otherID, err := providerCredentialFingerprint(otherMasterKey[:], "sslcommerz", "sandbox", set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sandboxID == otherID {
+		t.Fatal("order credential fingerprint must be keyed and must not permit offline guessing without the separate broker key")
 	}
 }
 
@@ -264,7 +279,7 @@ func TestLiveProviderEnableRequiresPreviouslyAcceptedSandbox(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateProviderActivationTransition(test.exists, test.old, test.next, test.enable, "sslcommerz")
+			err := validateProviderActivationTransition(testProviderFingerprintKey(), test.exists, test.old, test.next, test.enable, "sslcommerz")
 			if (err != nil) != test.wantError {
 				t.Fatalf("transition error=%v wantError=%v", err, test.wantError)
 			}
@@ -281,7 +296,7 @@ func TestOrderStoresImmutableProviderCredentialVersionForCallbacksAndRefunds(t *
 	defer store.Close()
 
 	providerRecord := testProviderRecord(t, "sslcommerz", "live")
-	sandboxID, err := providerCredentialFingerprint("sslcommerz", "sandbox", providerRecord.SandboxCredentials)
+	sandboxID, err := providerCredentialFingerprint(testProviderFingerprintKey(), "sslcommerz", "sandbox", providerRecord.SandboxCredentials)
 	if err != nil {
 		t.Fatal(err)
 	}

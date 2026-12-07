@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -104,11 +105,22 @@ type encryptedProviderConfig struct {
 }
 
 type ProviderConfigStore struct {
-	mu      sync.RWMutex
-	opMu    sync.Mutex
-	path    string
-	aead    cipher.AEAD
-	records map[string]ProviderCredentialRecord
+	mu             sync.RWMutex
+	opMu           sync.Mutex
+	path           string
+	aead           cipher.AEAD
+	fingerprintKey [32]byte
+	records        map[string]ProviderCredentialRecord
+}
+
+func deriveProviderFingerprintKey(masterKey []byte) [32]byte {
+	var derived [32]byte
+	mac := hmac.New(sha256.New, masterKey)
+	_, _ = mac.Write([]byte("OpenLink payment credential-version HMAC key v1"))
+	sum := mac.Sum(nil)
+	copy(derived[:], sum)
+	zeroBytes(sum)
+	return derived
 }
 
 func OpenProviderConfigStore(path, keyPath string) (*ProviderConfigStore, error) {
@@ -136,7 +148,10 @@ func OpenProviderConfigStore(path, keyPath string) (*ProviderConfigStore, error)
 	if err != nil {
 		return nil, errors.New("provider credential encryption could not be initialized")
 	}
-	store := &ProviderConfigStore{path: path, aead: aead, records: make(map[string]ProviderCredentialRecord)}
+	store := &ProviderConfigStore{
+		path: path, aead: aead, fingerprintKey: deriveProviderFingerprintKey(key),
+		records: make(map[string]ProviderCredentialRecord),
+	}
 	if err := store.load(); err != nil {
 		return nil, err
 	}
@@ -202,7 +217,7 @@ func (s *ProviderConfigStore) load() error {
 		return errors.New("decrypted provider configuration is invalid")
 	}
 	for provider, record := range disk.Providers {
-		if !validGatewayProvider(provider) || validateProviderRecord(provider, record) != nil {
+		if !validGatewayProvider(provider) || validateProviderRecord(s.fingerprintKey[:], provider, record) != nil {
 			return errors.New("decrypted provider configuration contains an invalid record")
 		}
 		s.records[provider] = record
@@ -269,7 +284,7 @@ func providerCredentialSetForMode(record *ProviderCredentialRecord, mode string)
 	return &record.LiveCredentials
 }
 
-func providerCredentialFingerprint(provider, mode string, set ProviderCredentialSet) (string, error) {
+func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string, set ProviderCredentialSet) (string, error) {
 	var canonical any
 	switch provider {
 	case "sslcommerz":
@@ -296,11 +311,14 @@ func providerCredentialFingerprint(provider, mode string, set ProviderCredential
 		return "", errors.New("could not fingerprint provider credentials")
 	}
 	defer zeroBytes(encoded)
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:]), nil
+	mac := hmac.New(sha256.New, fingerprintKey)
+	_, _ = mac.Write(encoded)
+	sum := mac.Sum(nil)
+	defer zeroBytes(sum)
+	return hex.EncodeToString(sum), nil
 }
 
-func rememberCredentialVersion(provider, mode string, record *ProviderCredentialRecord) (string, error) {
+func rememberCredentialVersion(fingerprintKey []byte, provider, mode string, record *ProviderCredentialRecord) (string, error) {
 	if record == nil || (mode != "sandbox" && mode != "live") {
 		return "", errors.New("invalid provider credential version")
 	}
@@ -308,7 +326,7 @@ func rememberCredentialVersion(provider, mode string, record *ProviderCredential
 	if err := validateProviderCredentialSet(provider, *set); err != nil {
 		return "", errors.New("provider credential version is incomplete")
 	}
-	fingerprint, err := providerCredentialFingerprint(provider, mode, *set)
+	fingerprint, err := providerCredentialFingerprint(fingerprintKey, provider, mode, *set)
 	if err != nil {
 		return "", err
 	}
@@ -335,11 +353,11 @@ func (s *ProviderConfigStore) ActiveCredentialID(provider string) (string, strin
 	s.mu.RLock()
 	record, ok := s.records[provider]
 	s.mu.RUnlock()
-	if !ok || validateProviderRecord(provider, record) != nil {
+	if !ok || validateProviderRecord(s.fingerprintKey[:], provider, record) != nil {
 		return "", "", errors.New("provider is not fully configured")
 	}
 	set := providerCredentialSetForMode(&record, record.Mode)
-	fingerprint, err := providerCredentialFingerprint(provider, record.Mode, *set)
+	fingerprint, err := providerCredentialFingerprint(s.fingerprintKey[:], provider, record.Mode, *set)
 	if err != nil {
 		return "", "", err
 	}
@@ -359,11 +377,11 @@ func (s *ProviderConfigStore) EnabledCredentialID(provider string) (string, stri
 	s.mu.RLock()
 	record, ok := s.records[provider]
 	s.mu.RUnlock()
-	if !ok || !record.Enabled || validateProviderRecord(provider, record) != nil {
+	if !ok || !record.Enabled || validateProviderRecord(s.fingerprintKey[:], provider, record) != nil {
 		return "", "", errors.New("provider is not enabled with a valid credential set")
 	}
 	set := providerCredentialSetForMode(&record, record.Mode)
-	fingerprint, err := providerCredentialFingerprint(provider, record.Mode, *set)
+	fingerprint, err := providerCredentialFingerprint(s.fingerprintKey[:], provider, record.Mode, *set)
 	if err != nil {
 		return "", "", err
 	}
@@ -390,14 +408,14 @@ func (s *ProviderConfigStore) GatewayForOrder(provider, mode, credentialID strin
 		validateProviderCredentialSet(provider, version.Credential) != nil {
 		return nil, errors.New("the original provider credential version is unavailable")
 	}
-	fingerprint, err := providerCredentialFingerprint(provider, mode, version.Credential)
+	fingerprint, err := providerCredentialFingerprint(s.fingerprintKey[:], provider, mode, version.Credential)
 	if err != nil || fingerprint != credentialID {
 		return nil, errors.New("the original provider credential version failed integrity verification")
 	}
 	return newProviderFromCredentialSet(provider, mode, version.Credential)
 }
 
-func validateSandboxAcceptanceBinding(provider string, record ProviderCredentialRecord) error {
+func validateSandboxAcceptanceBinding(fingerprintKey []byte, provider string, record ProviderCredentialRecord) error {
 	if !record.SandboxTestAccepted {
 		if record.SandboxCredentialDigest != "" {
 			return errors.New("unaccepted sandbox configuration contains an acceptance fingerprint")
@@ -407,7 +425,7 @@ func validateSandboxAcceptanceBinding(provider string, record ProviderCredential
 	if !record.SandboxLastTestOK || !providerCredentialSetConfigured(provider, record.SandboxCredentials) {
 		return errors.New("sandbox credential check is missing")
 	}
-	fingerprint, err := providerCredentialFingerprint(provider, "sandbox", record.SandboxCredentials)
+	fingerprint, err := providerCredentialFingerprint(fingerprintKey, provider, "sandbox", record.SandboxCredentials)
 	if err != nil || record.SandboxCredentialDigest == "" || record.SandboxCredentialDigest != fingerprint {
 		return errors.New("sandbox acceptance does not match the stored sandbox credentials")
 	}
@@ -418,7 +436,7 @@ func validateSandboxAcceptanceBinding(provider string, record ProviderCredential
 	return nil
 }
 
-func validateProviderRecord(provider string, record ProviderCredentialRecord) error {
+func validateProviderRecord(fingerprintKey []byte, provider string, record ProviderCredentialRecord) error {
 	if record.Mode != "sandbox" && record.Mode != "live" {
 		return errors.New("invalid provider mode")
 	}
@@ -440,7 +458,7 @@ func validateProviderRecord(provider string, record ProviderCredentialRecord) er
 	if record.Mode == "live" && !record.LiveLastTestOK {
 		return errors.New("active live credentials have not passed the provider check")
 	}
-	activeFingerprint, err := providerCredentialFingerprint(provider, record.Mode, *active)
+	activeFingerprint, err := providerCredentialFingerprint(fingerprintKey, provider, record.Mode, *active)
 	if err != nil {
 		return errors.New("active credential fingerprint is invalid")
 	}
@@ -453,7 +471,7 @@ func validateProviderRecord(provider string, record ProviderCredentialRecord) er
 			version.CreatedAt.IsZero() || validateProviderCredentialSet(provider, version.Credential) != nil {
 			return errors.New("encrypted credential history contains an invalid entry")
 		}
-		expected, err := providerCredentialFingerprint(provider, version.Mode, version.Credential)
+		expected, err := providerCredentialFingerprint(fingerprintKey, provider, version.Mode, version.Credential)
 		if err != nil || expected != fingerprint {
 			return errors.New("encrypted credential history fingerprint mismatch")
 		}
@@ -461,7 +479,7 @@ func validateProviderRecord(provider string, record ProviderCredentialRecord) er
 	if len(record.CredentialVersions) > 32 {
 		return errors.New("encrypted credential history exceeds its configured limit")
 	}
-	if err := validateSandboxAcceptanceBinding(provider, record); err != nil {
+	if err := validateSandboxAcceptanceBinding(fingerprintKey, provider, record); err != nil {
 		return err
 	}
 	if record.Enabled && record.Mode == "live" && !record.SandboxTestAccepted {
@@ -474,7 +492,7 @@ func providerRecordConfigured(provider string, record ProviderCredentialRecord) 
 	return providerCredentialSetConfigured(provider, *providerCredentialSetForMode(&record, record.Mode))
 }
 
-func providerStatus(provider string, record ProviderCredentialRecord) ProviderConfigStatus {
+func providerStatus(fingerprintKey []byte, provider string, record ProviderCredentialRecord) ProviderConfigStatus {
 	active := providerCredentialSetForMode(&record, record.Mode)
 	activeTestOK, activeTestAt := record.LiveLastTestOK, record.LiveLastTestAt
 	if record.Mode == "sandbox" {
@@ -486,7 +504,7 @@ func providerStatus(provider string, record ProviderCredentialRecord) ProviderCo
 		Enabled: record.Enabled && activeTestOK, LastTestOK: activeTestOK, LastTestAt: activeTestAt,
 		SandboxConfigured: providerCredentialSetConfigured(provider, record.SandboxCredentials),
 		SandboxLastTestOK: record.SandboxLastTestOK, SandboxLastTestAt: record.SandboxLastTestAt,
-		SandboxTestAccepted: record.SandboxTestAccepted && validateSandboxAcceptanceBinding(provider, record) == nil,
+		SandboxTestAccepted: record.SandboxTestAccepted && validateSandboxAcceptanceBinding(fingerprintKey, provider, record) == nil,
 		LiveConfigured: providerCredentialSetConfigured(provider, record.LiveCredentials),
 		LiveLastTestOK: record.LiveLastTestOK, LiveLastTestAt: record.LiveLastTestAt,
 	}
@@ -498,7 +516,7 @@ func (s *ProviderConfigStore) Statuses() []ProviderConfigStatus {
 	statuses := make([]ProviderConfigStatus, 0, 2)
 	for _, provider := range []string{"sslcommerz", "bkash"} {
 		if record, ok := s.records[provider]; ok {
-			statuses = append(statuses, providerStatus(provider, record))
+			statuses = append(statuses, providerStatus(s.fingerprintKey[:], provider, record))
 		} else {
 			statuses = append(statuses, ProviderConfigStatus{Provider: provider})
 		}
@@ -530,19 +548,19 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 	}
 }
 
-func newProviderFromRecord(provider string, record ProviderCredentialRecord) (PaymentGateway, error) {
-	if err := validateProviderRecord(provider, record); err != nil {
+func newProviderFromRecord(fingerprintKey []byte, provider string, record ProviderCredentialRecord) (PaymentGateway, error) {
+	if err := validateProviderRecord(fingerprintKey, provider, record); err != nil {
 		return nil, err
 	}
 	set := providerCredentialSetForMode(&record, record.Mode)
 	return newProviderFromCredentialSet(provider, record.Mode, *set)
 }
 
-func validateProviderActivationTransition(exists bool, old, next ProviderCredentialRecord, enable bool, provider string) error {
+func validateProviderActivationTransition(fingerprintKey []byte, exists bool, old, next ProviderCredentialRecord, enable bool, provider string) error {
 	if !enable || next.Mode != "live" {
 		return nil
 	}
-	if !exists || !old.SandboxTestAccepted || validateSandboxAcceptanceBinding(provider, old) != nil {
+	if !exists || !old.SandboxTestAccepted || validateSandboxAcceptanceBinding(fingerprintKey, provider, old) != nil {
 		return errors.New("configure and test sandbox credentials, complete the sandbox acceptance checks, then enable live payments")
 	}
 	return nil
@@ -636,19 +654,19 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 			if !record.SandboxLastTestOK {
 				return ProviderConfigStatus{}, nil, errors.New("sandbox credentials must pass the provider check before acceptance")
 			}
-			fingerprint, err := rememberCredentialVersion(provider, "sandbox", &record)
+			fingerprint, err := rememberCredentialVersion(s.fingerprintKey[:], provider, "sandbox", &record)
 			if err != nil {
 				return ProviderConfigStatus{}, nil, errors.New("sandbox credential acceptance could not be bound to credentials")
 			}
 			record.SandboxCredentialDigest = fingerprint
 		}
 		if record.SandboxLastTestOK {
-			if _, err := rememberCredentialVersion(provider, "sandbox", &record); err != nil {
+			if _, err := rememberCredentialVersion(s.fingerprintKey[:], provider, "sandbox", &record); err != nil {
 				return ProviderConfigStatus{}, nil, errors.New("sandbox credential version could not be retained for existing orders")
 			}
 		}
 		record.Enabled = request.Enabled
-		if err := validateSandboxAcceptanceBinding(provider, record); err != nil {
+		if err := validateSandboxAcceptanceBinding(s.fingerprintKey[:], provider, record); err != nil {
 			return ProviderConfigStatus{}, nil, errors.New("sandbox acceptance does not match the current sandbox credentials")
 		}
 		return s.saveProviderRecord(provider, record, gateway)
@@ -657,7 +675,7 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 	// Live credentials are independent from sandbox credentials. Live activation
 	// is blocked until the separately tested sandbox set has been accepted.
 	if request.Enabled {
-		if err := validateProviderActivationTransition(exists, old, record, true, provider); err != nil {
+		if err := validateProviderActivationTransition(s.fingerprintKey[:], exists, old, record, true, provider); err != nil {
 			return ProviderConfigStatus{}, nil, err
 		}
 	}
@@ -678,7 +696,7 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		record.LiveLastTestOK = true
 	}
 	if record.LiveLastTestOK {
-		if _, err := rememberCredentialVersion(provider, "live", &record); err != nil {
+		if _, err := rememberCredentialVersion(s.fingerprintKey[:], provider, "live", &record); err != nil {
 			return ProviderConfigStatus{}, nil, errors.New("live credential version could not be retained for existing orders")
 		}
 	}
@@ -687,7 +705,7 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 }
 
 func (s *ProviderConfigStore) saveProviderRecord(provider string, record ProviderCredentialRecord, gateway PaymentGateway) (ProviderConfigStatus, PaymentGateway, error) {
-	if err := validateProviderRecord(provider, record); err != nil {
+	if err := validateProviderRecord(s.fingerprintKey[:], provider, record); err != nil {
 		return ProviderConfigStatus{}, nil, errors.New("provider configuration could not be validated")
 	}
 	s.mu.Lock()
@@ -696,7 +714,7 @@ func (s *ProviderConfigStore) saveProviderRecord(provider string, record Provide
 		return ProviderConfigStatus{}, nil, errors.New("encrypted provider configuration could not be saved")
 	}
 	s.records[provider] = record
-	return providerStatus(provider, record), gateway, nil
+	return providerStatus(s.fingerprintKey[:], provider, record), gateway, nil
 }
 
 func (s *ProviderConfigStore) persistLockedWith(record ProviderCredentialRecord, provider string) error {
