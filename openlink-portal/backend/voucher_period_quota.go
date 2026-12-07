@@ -53,17 +53,17 @@ type voucherPeriodQuotaAccount struct {
 }
 
 type voucherPeriodQuotaReservation struct {
-	DeviceHash            string    `json:"device_hash"`
-	DailyPeriod           string    `json:"daily_period,omitempty"`
-	MonthlyPeriod         string    `json:"monthly_period,omitempty"`
-	DailyUploadReserved   uint64    `json:"daily_upload_reserved,omitempty"`
-	DailyDownloadReserved uint64    `json:"daily_download_reserved,omitempty"`
-	MonthlyUploadReserved uint64    `json:"monthly_upload_reserved,omitempty"`
-	MonthlyDownloadReserved uint64  `json:"monthly_download_reserved,omitempty"`
+	DeviceHash              string `json:"device_hash"`
+	DailyPeriod             string `json:"daily_period,omitempty"`
+	MonthlyPeriod           string `json:"monthly_period,omitempty"`
+	DailyUploadReserved     uint64 `json:"daily_upload_reserved,omitempty"`
+	DailyDownloadReserved   uint64 `json:"daily_download_reserved,omitempty"`
+	MonthlyUploadReserved   uint64 `json:"monthly_upload_reserved,omitempty"`
+	MonthlyDownloadReserved uint64 `json:"monthly_download_reserved,omitempty"`
 	// Legacy v1 fields are read only for safe startup migration.
-	UploadReserved        uint64    `json:"upload_reserved,omitempty"`
-	DownloadReserved      uint64    `json:"download_reserved,omitempty"`
-	CreatedAt             time.Time `json:"created_at"`
+	UploadReserved   uint64    `json:"upload_reserved,omitempty"`
+	DownloadReserved uint64    `json:"download_reserved,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 func setVoucherPeriodQuotaRecoveryError(err error) {

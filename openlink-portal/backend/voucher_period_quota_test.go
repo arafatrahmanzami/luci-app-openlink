@@ -255,16 +255,18 @@ func TestVoucherPeriodQuotaDailyAndMonthlyCountersRemainIndependent(t *testing.T
 func TestVoucherPeriodQuotaMixedPeriodsKeepDirectionsIndependent(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
 	v := Voucher{
-		ID: 84,
+		ID:                   84,
 		DailyDownloadLimitMB: 5,
 		MonthlyUploadLimitMB: 10,
-		MaxDevices: 1,
-		QuotaTimezone: "Asia/Dhaka",
+		MaxDevices:           1,
+		QuotaTimezone:        "Asia/Dhaka",
 	}
 	device := strings.Repeat("8", 64)
 	token := "session-token-mixed-direction-periods"
 	limits, release, err := reserveVoucherPeriodQuotaForDevice(v, device, token, ndsAuthLimits{}, time.Now())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if limits.UploadQuota != 9765 || limits.DownloadQuota != 4882 {
 		t.Fatalf("mixed-direction limits are wrong: %#v", limits)
 	}
@@ -286,7 +288,9 @@ func TestVoucherPeriodQuotaMixedPeriodsKeepDirectionsIndependent(t *testing.T) {
 		t.Fatalf("reservation totals mixed period/direction dimensions: daily=(%d,%d), monthly=(%d,%d)", dailyUp, dailyDown, monthlyUp, monthlyDown)
 	}
 	custom := "ol1:84:" + device
-	if err := settleVoucherPeriodQuotaDeauth(token, 1024, 2048, true, custom); err != nil { t.Fatal(err) }
+	if err := settleVoucherPeriodQuotaDeauth(token, 1024, 2048, true, custom); err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
 	account = voucherPeriodQuotaLedger.Accounts["84"]
@@ -300,25 +304,30 @@ func TestVoucherPeriodQuotaMixedPeriodsKeepDirectionsIndependent(t *testing.T) {
 func mustVoucherPeriodQuotaTokenHash(t *testing.T, token string) string {
 	t.Helper()
 	hash, err := voucherPeriodQuotaTokenHash(token)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return hash
 }
-
 
 func TestVoucherPeriodQuotaConservativeRecoveryPreservesDirections(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
 	v := Voucher{
-		ID: 86,
+		ID:                   86,
 		DailyDownloadLimitMB: 5,
 		MonthlyUploadLimitMB: 10,
-		MaxDevices: 1,
-		QuotaTimezone: "Asia/Dhaka",
+		MaxDevices:           1,
+		QuotaTimezone:        "Asia/Dhaka",
 	}
 	device := strings.Repeat("6", 64)
 	token := "session-token-recovery-directional"
 	limits, _, err := reserveVoucherPeriodQuotaForDevice(v, device, token, ndsAuthLimits{}, time.Now())
-	if err != nil { t.Fatal(err) }
-	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settleVoucherPeriodQuotaReservationAsSpent(token); err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
 	account := voucherPeriodQuotaLedger.Accounts["86"]
@@ -332,11 +341,11 @@ func TestVoucherPeriodQuotaConservativeRecoveryPreservesDirections(t *testing.T)
 func TestVoucherPeriodQuotaLegacyLedgerMigrationSeparatesDimensions(t *testing.T) {
 	isolateVoucherPeriodQuotaLedger(t)
 	v := Voucher{
-		ID: 85,
+		ID:                   85,
 		DailyDownloadLimitMB: 5,
 		MonthlyUploadLimitMB: 10,
-		MaxDevices: 1,
-		QuotaTimezone: "Asia/Dhaka",
+		MaxDevices:           1,
+		QuotaTimezone:        "Asia/Dhaka",
 	}
 	token := "session-token-legacy-migration"
 	hash := mustVoucherPeriodQuotaTokenHash(t, token)
@@ -344,15 +353,17 @@ func TestVoucherPeriodQuotaLegacyLedgerMigrationSeparatesDimensions(t *testing.T
 	account.DailyPeriod = "2026-12-07"
 	account.MonthlyPeriod = "2026-12"
 	account.Reservations[hash] = voucherPeriodQuotaReservation{
-		DeviceHash: strings.Repeat("7", 64),
-		DailyPeriod: account.DailyPeriod,
-		MonthlyPeriod: account.MonthlyPeriod,
-		UploadReserved: 9_999_360,
+		DeviceHash:       strings.Repeat("7", 64),
+		DailyPeriod:      account.DailyPeriod,
+		MonthlyPeriod:    account.MonthlyPeriod,
+		UploadReserved:   9_999_360,
 		DownloadReserved: 4_999_168,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt:        time.Now().UTC(),
 	}
 	legacy := voucherPeriodQuotaLedgerData{Version: 1, Accounts: map[string]*voucherPeriodQuotaAccount{"85": account}}
-	if err := writeJSONAtomic(voucherPeriodQuotaPath(), legacy, 0600); err != nil { t.Fatal(err) }
+	if err := writeJSONAtomic(voucherPeriodQuotaPath(), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	voucherPeriodQuotaMu.Lock()
 	voucherPeriodQuotaLedgerLoaded = false
