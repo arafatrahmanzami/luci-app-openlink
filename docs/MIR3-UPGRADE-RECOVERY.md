@@ -45,7 +45,6 @@ The supplied 2026-12-07 inventory reports Xiaomi Mi Router 3 `xiaomi,miwifi-r3`,
 Controlled MIR3 testing must verify voucher create/batch/edit/device binding and expiry; OpenNDS auth/deauth and per-session policy; existing lifetime quota both directions and re-prompt; Free Trial/Provider Pass save latency, CPU and expiry; firewall idempotency; DNS/DHCP/WAN/guest isolation; dashboard counts; all themes and captive-assistant behavior; reboot/recovery; memory/storage/CPU under concurrency; and exact package rollback. Do not treat a successful package build or solver simulation as runtime acceptance.
 
 ## Historical audit trail
-## Historical audit trail
 
 
 The sections below preserve previous router snapshots, package sets and testing notes. Package revisions, hashes, storage figures and readiness statements in those sections are historical and must not override the current candidate checkpoint above.
