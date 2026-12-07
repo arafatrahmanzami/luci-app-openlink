@@ -43,6 +43,7 @@ type brokerOrderRequest struct {
 	VoucherSpec PaymentVoucherSpec `json:"voucher_spec"`
 }
 
+// brokerOrderResponse includes SSLCOMMERZ payment-channel attribution; that field is audit metadata, not settlement proof.
 type brokerOrderResponse struct {
 	OrderID           string    `json:"order_id"`
 	Provider          string    `json:"provider"`
