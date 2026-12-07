@@ -50,6 +50,34 @@ func setupPaymentOrderTest(t *testing.T) {
 	})
 }
 
+func TestPaymentOrderPersistsSSLCOMMERZPaymentChannel(t *testing.T) {
+	setupPaymentOrderTest(t)
+	order, err := createPaymentOrder("sslcommerz", "wifi-plan", 1500, "channel-order-key-0001", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := updatePaymentOrderPaymentChannel(order.ID, "Nagad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.PaymentChannel != "Nagad" {
+		t.Fatalf("payment channel was not attached to the order: %#v", updated)
+	}
+	reloaded, err := loadPaymentOrder(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.PaymentChannel != "Nagad" {
+		t.Fatalf("payment channel was not persisted: %#v", reloaded)
+	}
+	if _, err := updatePaymentOrderPaymentChannel(order.ID, "Rocket"); err == nil {
+		t.Fatal("conflicting payment channel attribution was accepted")
+	}
+	if _, err := updatePaymentOrderPaymentChannel(order.ID, "Nagad\nforged-log-entry"); err == nil {
+		t.Fatal("control characters in payment channel attribution were accepted")
+	}
+}
+
 func TestPaymentVoucherSpecIsSnapshottedAndIncludedInIdempotency(t *testing.T) {
 	setupPaymentOrderTest(t)
 	now := time.Now().UTC()
