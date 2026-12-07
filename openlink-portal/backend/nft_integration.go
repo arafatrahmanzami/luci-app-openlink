@@ -234,6 +234,12 @@ func reconcileVoucherQuotaSessions(
 
 			client, resolveErr := resolve(token)
 			if resolveErr != nil {
+				if errors.Is(resolveErr, errNDSClientAbsent) {
+					if err := finalize(token, runtime); err != nil {
+						return fmt.Errorf("finalize confirmed-absent voucher session %d: %w", voucher.ID, err)
+					}
+					continue
+				}
 				output, deauthErr := deauth(token)
 				if deauthErr == nil && ndsctlDeauthSucceeded(output) {
 					if err := finalize(token, runtime); err != nil {

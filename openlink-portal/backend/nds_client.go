@@ -18,6 +18,8 @@ const (
 	ndsStateTrusted          = "Trusted"
 )
 
+var errNDSClientAbsent = errors.New("OpenNDS confirms the session token is not present")
+
 type ndsClientInfo struct {
 	MAC   string `json:"mac"`
 	IP    string `json:"ip"`
@@ -195,7 +197,7 @@ func resolveNDSClientAnyState(token string) (ndsClientInfo, error) {
 		return ndsClientInfo{}, err
 	}
 	if !present {
-		return ndsClientInfo{}, errors.New("OpenNDS confirms the session token is not present")
+		return ndsClientInfo{}, errNDSClientAbsent
 	}
 	return client, nil
 }

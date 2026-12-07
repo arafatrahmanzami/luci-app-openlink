@@ -62,6 +62,46 @@ func TestReconcileVoucherQuotaSessionsRestoresChangedDHCPAddress(t *testing.T) {
 	}
 }
 
+
+func TestReconcileVoucherQuotaSessionsFinalizesConfirmedAbsentToken(t *testing.T) {
+	const token = "session-token-confirmed-absent"
+	voucher := Voucher{ID: 64, DataLimit: 1, DeviceBindings: []DeviceBinding{{
+		DeviceHash: strings.Repeat("d", 64),
+		IP: "192.0.2.64",
+		MAC: "02:00:00:00:00:64",
+		SessionToken: token,
+	}}}
+	fake := &nftFakeRunner{responses: []nftFakeResponse{
+		tableListResponse(true),
+		quotaListResponse(`{"quota":{"family":"inet","table":"openlink_quota","name":"olq_64","bytes":1000000,"used":100,"inv":false}}`),
+	}}
+	finalized := false
+	resolve := func(got string) (ndsClientInfo, error) {
+		if got != token { t.Fatalf("resolved token=%q", got) }
+		return ndsClientInfo{}, errNDSClientAbsent
+	}
+	deauth := func(string) ([]byte, error) {
+		t.Fatal("deauth must not be needed after full-list absence confirmation")
+		return nil, nil
+	}
+	finalize := func(got string, _ *nftRuntime) error {
+		if got != token { t.Fatalf("finalized token=%q", got) }
+		finalized = true
+		return nil
+	}
+	err := reconcileVoucherQuotaSessions(
+		context.Background(),
+		[]Voucher{voucher},
+		newNftRuntimeWithRunner(fake),
+		resolve,
+		deauth,
+		finalize,
+	)
+	if err != nil { t.Fatalf("reconcile confirmed-absent token: %v", err) }
+	if !finalized { t.Fatal("confirmed-absent voucher session was not finalized") }
+	if len(fake.calls) != 2 { t.Fatalf("nft calls=%d, want 2", len(fake.calls)) }
+}
+
 func TestReconcileVoucherQuotaSessionsDeauthenticatesExhaustedCounter(t *testing.T) {
 	const token = "session-token-exhausted"
 	hash := strings.Repeat("c", 64)
