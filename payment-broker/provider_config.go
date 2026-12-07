@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -338,6 +337,30 @@ func (s *ProviderConfigStore) ActiveCredentialID(provider string) (string, strin
 	s.mu.RUnlock()
 	if !ok || validateProviderRecord(provider, record) != nil {
 		return "", "", errors.New("provider is not fully configured")
+	}
+	set := providerCredentialSetForMode(&record, record.Mode)
+	fingerprint, err := providerCredentialFingerprint(provider, record.Mode, *set)
+	if err != nil {
+		return "", "", err
+	}
+	version, ok := record.CredentialVersions[fingerprint]
+	if !ok || version.Mode != record.Mode || version.Credential != *set {
+		return "", "", errors.New("active provider credential version is not available")
+	}
+	return record.Mode, fingerprint, nil
+}
+
+func (s *ProviderConfigStore) EnabledCredentialID(provider string) (string, string, error) {
+	if s == nil || !validGatewayProvider(provider) {
+		return "", "", errors.New("provider configuration is unavailable")
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	s.mu.RLock()
+	record, ok := s.records[provider]
+	s.mu.RUnlock()
+	if !ok || !record.Enabled || validateProviderRecord(provider, record) != nil {
+		return "", "", errors.New("provider is not enabled with a valid credential set")
 	}
 	set := providerCredentialSetForMode(&record, record.Mode)
 	fingerprint, err := providerCredentialFingerprint(provider, record.Mode, *set)
