@@ -2,7 +2,7 @@
 
 ## Current candidate safety notice — 2026-12-07
 
-The current experimental package revisions are backend r49, LuCI r55 and meta r34 (see [the current status record](IMPLEMENTATION-STATUS-2026-12-07.md)). Their X-WRT 26.10 package build and static inspection passed, but the public CI APKs are unsigned and have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment or hardware acceptance. These generic installation instructions are not permission to install them. Keep the live MIR3 unchanged until all release gates pass and one exact transaction is separately authorized.
+The last fully inspected experimental artifact contains backend r52, LuCI r58 and meta r37, but it predates the current payment-admin page wording. The candidate source has since advanced to backend r53, LuCI r58 and meta r38; a fresh X-WRT SDK build and static inspection for those revisions are still pending (see [the current status record](IMPLEMENTATION-STATUS-2026-12-07.md)). The earlier public CI APKs are unsigned and have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment or hardware acceptance. These generic installation instructions are not permission to install anything. Keep the live MIR3 unchanged until a current, signed package set passes all release gates and one exact transaction is separately authorized.
 
 The supplied router runs openNDS 11.2.0-r1. OpenLink's per-voucher authenticated idle-timeout override uses the optional ninth `ndsctl auth` argument implemented upstream in openNDS 12.0.0beta; openNDS 11.2 ignores it and continues using the global idle timeout. Do not assume that policy is enforced on the current device.
 

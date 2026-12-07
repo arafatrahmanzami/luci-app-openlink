@@ -1,4 +1,35 @@
-# MIR3 candidate package audit and recovery runbook — current checkpoint 2026-12-07
+# MIR3 candidate package audit and recovery runbook
+
+> **Authoritative status — 2026-12-07:** Current release-candidate package source revisions are backend r53, LuCI r58 and meta r38. A new X-WRT SDK build/static inspection for those exact revisions is pending. The latest fully inspected artifact is the older unsigned r52/r58/r37 set (run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891), artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362)); it does not contain the current payment-admin wording and is not a current install candidate.
+
+> **STATUS: no package has been transferred to or installed on the live MIR3.** No UCI, firewall, network, service, feed, reboot or sysupgrade changes have been made. Do not install unsigned packages or use an untrusted-verification override.
+
+> Keep all backups, previous known-good packages and signing material. A separate explicit approval is required for one exact package transaction, and only after the signed-package, trusted-key, offline solver, storage/RSS/CPU and hardware-acceptance gates pass.
+
+## Current candidate identity
+
+- Repository: `arafatrahmanzami/luci-app-openlink`
+- Branch: `release-candidate/mipsle-20261129`
+- PR #1: open, draft and unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
+- Package source revisions: backend r53, LuCI r58, meta r38; only the r52/r58/r37 predecessor has a complete build artifact so far.
+- Payment broker tests passed after adding provider-verified sandbox-order binding. This is source/CI evidence only, not merchant approval or a production payment test.
+
+## Pending gates before any MIR3 transaction
+
+1. Run the X-WRT 26.10 `ramips/mt7620` SDK build for backend r53, LuCI r58 and meta r38; inspect payloads, dependencies, archive integrity and package metadata.
+2. Sign exact current APK copies on the authorized PVE/build host with the existing firmware-trusted private key. Keep the private key off GitHub and out of chat. Verify exact signed files with the host store and the router's actual `/etc/apk/keys`.
+3. Capture exact current router `/etc/apk/db/installed` and `/etc/apk/world` from one read-only inventory; simulate forward upgrade and reverse rollback offline with normal trust and no feed refresh.
+4. Resolve `/etc/apk/arch` versus `apk --print-arch`; verify exact firmware/SDK/feed provenance.
+5. Measure net installed-size delta, peak extraction/journal temporary-space requirements, candidate runtime RSS and CPU. Previous MIR3 samples showed low available RAM and limited overlay headroom; package metadata is not a substitute for measurement.
+6. Complete controlled MIR3 runtime acceptance for vouchers, device binding, lifetime and daily/monthly directional quotas, session accounting, Free Trial/Provider Pass behavior, firewall idempotency, DNS/DHCP/WAN/guest isolation, LuCI, restart/recovery, load and rollback.
+7. Validate openNDS v12 compatibility separately if per-client idle-timeout enforcement is required. The reported live router version is 11.2.0-r1.
+8. Review all evidence and explicitly authorize one exact install/rollback transaction. No install is authorized by this runbook.
+
+---
+
+## Historical audit trail
+
+The remaining sections preserve prior inventory, package and recovery findings. Their older package revisions and snapshots are historical and must not override the authoritative state above.
 
 > **STATUS: package build/static inspection passed for backend r49, LuCI r55 and meta r34. The public CI APKs are unsigned. No package has been transferred to or installed on the live MIR3. Installation is not authorized.**
 

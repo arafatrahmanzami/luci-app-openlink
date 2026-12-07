@@ -1,5 +1,41 @@
 # OpenLink implementation status — 2026-12-07
 
+> **Authoritative update for the current release-candidate work.** This section supersedes older package, payment and readiness statements below. Historical sections are retained for traceability.
+
+## Latest code and CI checkpoint
+
+- Candidate branch: `release-candidate/mipsle-20261129`; PR #1 remains draft/open/unmerged and targets `main`.
+- `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`. No main-branch or live-router changes were made.
+- Source-validation run [47830256299](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47830256299) passed on source/UI checkpoint `7c6d2df33b4c274faa9bee7679fcad0408d7018d): Go formatting/tests/vet/govulncheck, shell and Lua checks, BinAuth/theme/sysupgrade tests, LuCI transaction tests, JSON validation and MIPSLE backend smoke build.
+- Payment-broker run [47830078723](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47830078723) passed on broker-code checkpoint `f7bfef3ff5ee30372f76f6ae3abdcd3ed73e1e77): race-enabled Go tests, vet and Linux binary build/check. The subsequent `7c6d2df` change only refined the payment admin page wording.
+- Added a fail-closed sandbox acceptance gate: an authenticated broker request can record acceptance only when the store contains a provider-verified sandbox order tied to the exact provider and keyed sandbox-credential version. The handler rechecks that exact order before enabling live mode. A client-supplied checkbox or proof-order field cannot create evidence.
+- Legacy checkbox-only live provider records are loaded with acceptance invalidated and live checkout disabled. Their encrypted credentials and credential history are retained. Tests cover rejection without proof, successful proof binding, provider/credential isolation, and this legacy migration.
+- The acceptance proof confirms one provider-verified sandbox order; it does not establish merchant approval, legal eligibility, refund/reversal acceptance, settlement readiness or a production transaction.
+
+## Current package source and build state
+
+- The previous verified artifact is backend r52 / LuCI r58 / meta r37 from [package run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891), artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362). It remains unsigned experimental output.
+- The current branch includes a payment-admin page wording correction. Package source revisions have now been advanced to backend r53 and meta r38; LuCI remains r58. Meta now requires backend >=r53. **A new X-WRT SDK build and static inspection for r53/r58/r38 are still pending.** Do not use the older r52/r58/r37 artifact as a build of the current branch.
+- Public CI does not sign release APKs. Exact signed-file verification against the MIR3 trusted key, offline forward/rollback solver tests, disk/RAM measurements and device acceptance remain incomplete.
+
+## Payment production status
+
+- Source adapters exist for SSLCOMMERZ hosted checkout and direct bKash v1.2.0-beta Tokenized Checkout without-agreement (mode 0011). CI tests are mocked; no genuine merchant sandbox checkout has been performed.
+- Nagad and Rocket can appear only conditionally through SSLCOMMERZ hosted checkout when that exact merchant account has those channels enabled. Channel attribution is retained from the provider's validated response; this does not prove account eligibility or channel availability.
+- Direct Nagad and Rocket adapters are not implemented. Do not create guessed endpoints or cryptography without official merchant-issued technical contracts, sandbox access and callback/status/refund specifications.
+- Production payment enablement still requires account-specific merchant approval and written eligibility confirmation, actual authorized sandbox acceptance (including relevant refund/reversal and settlement checks), and a production verification run. Merchant onboarding, KYC, contracts and credentials must be handled by an authorized adult/business representative. Never place provider secrets in GitHub, chat, the router or CI.
+- The broker is not yet deployed with merchant credentials. **No production-approved payment system exists yet.**
+
+## MIR3 installation status
+
+- No candidate package was transferred to or installed on the live MIR3; no router configuration, firewall, network, service, feed or firmware operation was performed.
+- The prior r52/r58/r37 artifact is unsigned and predates the current payment-page wording. The current r53/r58/r38 APKs have not yet been built.
+- Signing with the firmware-trusted private key, exact router trusted-key verification, current installed APK DB/world capture, offline normal-trust forward/rollback solver simulation, transaction-space/RSS/CPU measurements, architecture/feed provenance reconciliation and controlled MIR3 acceptance are all outstanding.
+- The reported `/etc/apk/arch` versus `apk --print-arch` discrepancy remains unresolved. Current installed openNDS is 11.2.0-r1; per-voucher idle-timeout enforcement requiring openNDS 12 must not be assumed.
+- Preserve all existing backup archives, previous known-good package sets and signing material until the agreed portal/voucher acceptance milestone passes.
+
+---
+
 This is the current status record for the release candidate. Older dated status files and historical release drafts are retained for audit traceability; they are not the current package/install instructions.
 
 ## Latest recurring-quota package build — 2026-12-07

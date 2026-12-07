@@ -1,8 +1,22 @@
 # OpenLink package and release checklist
 
-## Current candidate checkpoint — 2026-12-07
+## Current payment and package checkpoint — 2026-12-07
 
-Authoritative current status: [docs/IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEMENTATION-STATUS-2026-12-07.md). Older checkpoint sections below are historical and must not be used as current package/signing instructions.
+The detailed current state is in [IMPLEMENTATION-STATUS-2026-12-07.md](IMPLEMENTATION-STATUS-2026-12-07.md). This checkpoint supersedes older package/install statements lower in this document.
+
+- [x] Broker sandbox-acceptance gate now requires a provider-verified sandbox order bound to the exact provider and keyed credential version; checkbox-only acceptance is rejected.
+- [x] Existing legacy checkbox-only live configurations are loaded fail-closed: acceptance is invalidated and live checkout disabled while encrypted credentials/history are preserved.
+- [x] Broker regression tests cover rejection without proof, successful exact-order binding, provider/credential isolation and legacy migration.
+- [x] Race-enabled payment-broker tests, vet and Linux build/check passed in [run 47830078723](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47830078723) on broker source checkpoint `f7bfef3ff5ee30372f76f6ae3abdcd3ed73e1e77`.
+- [x] Full source validation, including MIPSLE smoke build, passed in [run 47830256299](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47830256299) on source/UI checkpoint `7c6d2df33b4c274faa9bee7679fcad0408d7018d`.
+- [x] Payment admin page copy now describes the broker's actual verified-order evidence rather than implying it independently proves callback delivery.
+- [x] Candidate package revisions advanced to backend r53 and meta r38 (LuCI remains r58) to reflect the updated admin page. Meta dependency floor now requires backend r53.
+- [ ] Build and inspect the current r53/r58/r38 X-WRT APK set. The r52/r58/r37 predecessor artifact is unsigned and does not contain the latest payment-admin page copy.
+- [ ] Sign exact current APKs with the firmware-trusted private key, verify against the router trust store, and record signed hashes.
+- [ ] Perform exact normal-trust offline forward/rollback solver simulations using the current router package DB/world.
+- [ ] Complete resource measurement and controlled MIR3 acceptance. No router package has been installed.
+
+## Older package checkpoint and history
 
 ### Latest recurring-quota package evidence — 2026-12-07
 
