@@ -77,8 +77,8 @@ type brokerProviderConfigStatus struct {
 }
 
 type brokerProviderSettingsResponse struct {
-	Status    string                         `json:"status"`
-	Providers []brokerProviderConfigStatus   `json:"providers"`
+	Status    string                       `json:"status"`
+	Providers []brokerProviderConfigStatus `json:"providers"`
 }
 
 type brokerProviderConfigureRequest struct {
@@ -285,7 +285,9 @@ func secureSameOriginAdminRequest(r *http.Request) bool {
 }
 
 func zeroBrokerProviderConfigureRequest(request *brokerProviderConfigureRequest) {
-	if request == nil { return }
+	if request == nil {
+		return
+	}
 	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""

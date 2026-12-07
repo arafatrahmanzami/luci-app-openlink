@@ -122,9 +122,9 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 func TestBrokerProviderListRejectsUnknownAndDuplicateProviders(t *testing.T) {
 	key := bytes.Repeat([]byte{0x32}, 32)
 	for name, payload := range map[string]string{
-		"unknown provider":    `{"status":"ok","providers":["sslcommerz","nagad"]}`,
-		"duplicate provider":  `{"status":"ok","providers":["bkash","bkash"]}`,
-		"bad status":          `{"status":"down","providers":["sslcommerz"]}`,
+		"unknown provider":   `{"status":"ok","providers":["sslcommerz","nagad"]}`,
+		"duplicate provider": `{"status":"ok","providers":["bkash","bkash"]}`,
+		"bad status":         `{"status":"down","providers":["sslcommerz"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
