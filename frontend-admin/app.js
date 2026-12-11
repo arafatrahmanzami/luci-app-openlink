@@ -395,7 +395,7 @@
     const devices = Array.isArray(data.devices) ? data.devices : [];
     const editing = state.editingAllowlist;
     const rows = devices.map(d =>
-      "<tr><td><span class=\\"table-primary\\">" + esc(d.name) + "</span><span class=\\"table-secondary mono\\">" + esc(d.mac) + "</span></td>" +
+      "<tr><td><span class=\"table-primary\">" + esc(d.name) + "</span><span class=\"table-secondary mono\">" + esc(d.mac) + "</span></td>" +
       "<td>" + statusPill(d.enabled ? "enabled" : "disabled") + "</td>" +
       "<td>" + esc(d.session_timeout_minutes || "Global") + (d.session_timeout_minutes ? " min" : "") + "</td>" +
       "<td>" + esc(d.upload_rate_kbps || "Global") + " / " + esc(d.download_rate_kbps || "Global") + "</td>" +
