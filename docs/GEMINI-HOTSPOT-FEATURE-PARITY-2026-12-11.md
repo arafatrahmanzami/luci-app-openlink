@@ -2,6 +2,30 @@
 
 Date: 2026-12-11
 
+## Implementation checkpoint — persistent blocked-device denylist
+
+Date: 2026-12-11
+
+The persistent blocked-device inventory, protected API and admin UI are source-implemented on the release-candidate branch. Source validation passed in [GitHub Actions run #48743147115](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48743147115); the experimental APK job was skipped. This feature is **not yet MIR3 hardware-accepted**.
+
+- Backend: `openlink-portal/backend/admin_blocked.go` and `admin_blocked_test.go`.
+- Protected routes: `GET/POST /admin/blocked` and `POST /admin/blocked/apply`, behind administrator authentication and the existing guest-network restriction.
+- Persistent state: `/data/device_denylist.json`, schema version 1, atomic writes, mode `0600`, maximum 128 saved MAC entries.
+- The backend owns a dedicated firewall4 nftables include section and a managed rules file at `/data/openlink_device_deny.nft`. It refuses collisions with an unowned UCI include, an unowned existing nft table, an occupied rules-file path, or unrelated pending firewall UCI changes.
+- The policy uses an nftables **bridge-family** table. It enumerates actual member ports of the configured OpenNDS guest bridge from `/sys/class/net/<bridge>/brif`, stores them as a named `ifname` set and matches `ibrname @guest_ports` plus the blocked source-MAC set. It targets ports attached to the guest bridge, not the bridge-master name, and does not drop traffic on the trusted LAN.
+- Apply is separate from Save. Before reload, OpenLink renders the firewall4 ruleset and runs `nft -c -f -`; after reload, it verifies the active bridge table, guest-port set and blocked-MAC set before reporting the policy active. Existing sessions are sent to `ndsctl deauth` for cleanup; the persistent bridge rule provides reconnect denial.
+- The snippet begins with `destroy table bridge openlink_device_deny` so repeated firewall reloads can replace the managed table idempotently. This command requires nftables userspace 1.0.7 or newer; the actual target firmware's nft version still needs confirmation. Apply preflight fails closed when unsupported. The last-known MIR3 kernel was 6.18.55, but current router package/version state has not been re-read.
+- The API records the applied bridge and exact member ports. If the bridge or its membership changes, the page reports stale/pending and requires Apply again instead of claiming the old rule is still complete.
+- The UI has a Blocked Devices page with add/edit/remove, enable/disable, explicit Apply confirmation, enforcement status, bridge/port display and randomized/spoofed-MAC limitations. Removing a saved entry does not lift the current firewall drop until the updated policy is applied.
+- Backend package revision: r57. LuCI revision: r59. Convenience meta-package revision: r39. LuCI and meta-package minimum backend dependency floors now require r57; the meta-package requires LuCI r59.
+
+Validation: [GitHub Actions run #48743147115](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48743147115) passed the complete source-validation and MIPSLE smoke pipeline, including denylist Go tests, Go vet, govulncheck, frontend build/static/syntax checks, shell, BinAuth, themes, sysupgrade rules, Lua/LuCI tests and JSON checks. The X-WRT 26.10 package-build job was skipped. No r57/r59/r39 APK set has been built, inspected, signed or solver-verified, and no firewall rule has been applied to the live MIR3.
+
+References:
+- [nftables 1.0.7 release notes](https://lwn.net/Articles/926067/).
+- [nftables bridge filtering documentation](https://wiki.nftables.org/wiki-nftables/index.php/Bridge_filtering).
+- [OpenWrt firewall4 documentation](https://openwrt.org/docs/guide-user/firewall/firewall_configuration).
+
 ## Implementation checkpoint — router profile and gateway traffic monitor
 
 Date: 2026-12-11
@@ -63,8 +87,8 @@ Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, head `6
 | Notifications for new connections and payment events, with clear-all | **Missing** | Voucher audit and Provider Pass history are not a notification centre. Build a bounded local event feed. Clearing the feed must not delete immutable voucher/security audit records. Payment events may be displayed only as provider-reported/order states, never as proof of cash receipt. |
 | Connected devices: label, IP, MAC, network zone, online state, usage and speed | **Partial — device directory source implemented** | The new Connected Devices page stores friendly names/notes and last-seen metadata, joins a fresh OpenNDS snapshot, keeps offline saved labels visible and reports unknown when OpenNDS is unavailable. Trusted zone classification, per-device byte counters and live per-device rates remain absent. |
 | Per-device speed-limit selector | **Partial** | Voucher-specific and pre-emptive allowlist rate policies exist. A general live-session device override UI is absent. Any new override must have explicit ownership, limits, expiry and rollback semantics; do not write ad hoc firewall rules. |
-| Online, saved-allowed (including offline), and blocked-device views | **Partial / missing** | Online OpenNDS sessions and saved preemptive allowlist entries are available in separate views. Offline presence/status correlation is absent. A persistent blocked-device inventory and unblock workflow are missing. |
-| MAC-address device blocking form and blocked list | **Missing** | No persistent per-device denylist UI/backend exists. OpenNDS's documented FQDN/IP authenticated-user block lists are not the same feature as blocking a client device by MAC. Research the supported OpenWrt/OpenNDS enforcement model before implementation. |
+| Online, saved-allowed (including offline), and blocked-device views | **Partial — device directory and blocked list source implemented** | The Connected Devices page joins saved labels with an on-demand OpenNDS snapshot and preserves offline entries. A separate persistent blocked-device list, enable/disable control and Apply UI exist. Online/offline correlation and enforcement remain subject to actual MIR3 bridge/firewall acceptance. |
+| MAC-address device blocking form and blocked list | **Source implemented; hardware acceptance pending** | OpenLink stores a bounded denylist and applies an owned nftables bridge-family rule matching the current member ports of the verified OpenNDS guest bridge plus source MAC. Apply has ownership checks, fw4 render and nft dry-run, reload verification and rollback attempts. It does not block a MAC on the trusted LAN, and randomized/spoofed MACs can evade a MAC-only policy. MIR3 nft/kernel support, bridge topology, reload, reboot and bypass acceptance remain pending. |
 | Manual payment requests showing plan, amount, channel, transaction reference and client | **Not equivalent; defer financial actions** | OpenLink currently has a provider-neutral hosted-checkout/order foundation and read-only admin order status. The described manual transaction-reference request queue is a different workflow. Do not label user-entered references as provider-verified payment. |
 | User sees pending payment status, auto-refresh and cancellation | **Partial / different flow** | Hosted checkout and order status/return handling exist; a manual-request state machine and customer cancellation control are not established by the current UI. Any future payment-facing workflow requires authorised adult/business operation and authoritative provider rules. |
 | Home/Connected/Settings/Profile/Hotspot Tools and Summary/Requests/Users/Vouchers/Blocked/Data tabs | **Partial** | Rebuilt UI currently has Dashboard, Vouchers, Live Sessions, MAC Allowlist, Payments, Voucher Audit, Provider Pass history and Settings. Several requested views remain absent. |
@@ -123,7 +147,7 @@ The bot must be disabled by default and must:
 | `/users` | Return a privacy-minimised view of voucher records and saved device labels | No credential or full redeemable-code disclosure |
 | `/vouchers` | List voucher metadata, expiry/status and remaining quota where known | Never disclose redeemable codes in a group or unsolicited context |
 | `/voucher` | Defer remote creation until command authorization, audit and idempotency are tested | Creation is a privileged entitlement change; confirmation and duplicate protection required |
-| `/banned` | List the OpenLink-owned device denylist | Not available until denylist enforcement is implemented |
+| `/banned` | List the OpenLink-owned device denylist | The local authenticated `/admin/blocked` API and UI now exist. Telegram command remains missing; it must call the same backend service after the Telegram pilot is implemented. |
 | `/speed` | Read current policy first; allow a bounded, confirmed update only after per-device policy ownership is implemented | Do not change global network rates through free-form values |
 | `/top` | Defer until reliable, privacy-minimised per-client daily usage accounting exists | No invented ranking from incomplete counters |
 | `/log` | Show a limited number of redacted administrative events | Must not include passwords, tokens or payment secrets |
@@ -158,7 +182,7 @@ The screenshot-described manual TrxID/request/approve/reject flow is not the sam
 
 1. **Device inventory foundation — source implemented and CI validated:** a bounded persistent label/notes registry and authenticated API are in the candidate. It joins a fresh OpenNDS client snapshot without persisting unknown clients or changing network policy. MIR3 runtime acceptance remains pending.
 2. **Router profile and gateway traffic snapshots — source implemented and CI validated:** protected `/admin/system`, router-local identity/uptime, configured OpenNDS gateway-interface RX/TX counters, and bounded browser-side dashboard sampling are in the candidate. Validate actual MIR3 values, interface scope, flow-offload behavior and counter reset semantics before hardware acceptance. Per-device traffic still requires separate accounting evidence.
-3. **Persistent device deny policy:** investigate OpenNDS 11.2 and fw4/nftables options; specify owned state, precedence, reconnect behavior, apply/rollback and migration. Implement only after tests prove it cannot overwrite existing administrator policy.
+3. **Persistent device deny policy — source implemented, hardware acceptance pending:** a separate mode-0600 denylist, guest-bridge-member-port nftables policy, ownership-aware fw4 include, `nft -c` preflight, post-reload verification, stale bridge-membership detection, explicit Apply UI and regression tests are in the candidate. Verify the exact MIR3 nftables userspace/kernel module, bridge members, repeated firewall reloads, reboot recovery and bypass behavior before enabling it on hardware.
 4. **Notifications and reports:** add bounded event storage and acknowledgement; retain append-only security/voucher history separately. Add daily per-client ranking only after trustworthy per-client counters exist.
 5. **Telegram read-only pilot:** implement optional outbound long polling, strict administrator allowlist, help/stats/online/log, update persistence, rate limiting and audit. No mutation commands in the first pilot.
 6. **Telegram mutations:** add one command at a time after the matching local UI/API feature has its own tests; require per-command authorization, idempotency and one-time confirmation. Reboot is a later optional action.
