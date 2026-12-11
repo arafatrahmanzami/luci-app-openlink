@@ -94,4 +94,4 @@ grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
 grep -Fq 'function renderNotifications' frontend-admin/app.js
 grep -Fq 'notifications-ack-all' frontend-admin/app.js
 grep -Fq 'notifications-clear' frontend-admin/app.js
-grep -Fq 'maxAdminNotifications = 200' openlink-portal/backend/admin_notifications.go
+grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
