@@ -800,7 +800,7 @@
       "</div>" +
       '<p class="subtle">Snapshot: ' + esc(dateTime(data.captured_at)) + ' · Source: ' + esc(data.source || "unavailable") + "</p>" +
       notice("Lifetime bytes are shown only for vouchers with a configured lifetime quota counter. Unlimited vouchers are not treated as zero-usage vouchers.", "info") +
-      '<section class="card"><div class="card-head"><div><h3>Top lifetime voucher usage</h3><p class="card-desc">Combined upload and download bytes recorded by the voucher's nftables quota object.</p></div><span class="pill">' + lifetime.length + " rows</span></div>" +
+      '<section class="card"><div class="card-head"><div><h3>Top lifetime voucher usage</h3><p class="card-desc">Combined upload and download bytes recorded by each voucher nftables quota object.</p></div><span class="pill">' + lifetime.length + " rows</span></div>" +
       (lifetimeRows ? '<div class="table-wrap"><table><thead><tr><th>Voucher plan</th><th>Recorded usage</th><th>Lifetime limit</th><th>Used</th><th>Voucher state</th></tr></thead><tbody>' + lifetimeRows + "</tbody></table></div>" :
         '<div class="empty"><strong>No lifetime quota counters</strong><span>No vouchers with a configured lifetime data limit have recorded usage yet.</span></div>') +
       "</section>" +
