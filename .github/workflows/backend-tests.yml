@@ -88,7 +88,7 @@ jobs:
         working-directory: openlink-portal/backend
         run: |
           set -eu
-          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go admin_allowlist.go admin_allowlist_test.go admin_devices.go admin_devices_test.go admin_system.go admin_system_test.go admin_blocked.go admin_blocked_test.go admin_notifications.go admin_notifications_test.go"
+          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go admin_allowlist.go admin_allowlist_test.go admin_devices.go admin_devices_test.go admin_system.go admin_system_test.go admin_blocked.go admin_blocked_test.go admin_notifications.go admin_notifications_test.go telegram_readonly.go telegram_readonly_test.go"
           gofmt -w $files
           output="$RUNNER_TEMP/openlink-go-formatted"
           mkdir -p "$output"
@@ -297,9 +297,11 @@ jobs:
             openlink-portal/backend/admin_system.go \
             openlink-portal/backend/admin_system_test.go \
             openlink-portal/backend/admin_blocked.go \
-            openlink-portal/backend/admin_blocked_test.go
+            openlink-portal/backend/admin_blocked_test.go \
             openlink-portal/backend/admin_notifications.go \
-            openlink-portal/backend/admin_notifications_test.go
+            openlink-portal/backend/admin_notifications_test.go \
+            openlink-portal/backend/telegram_readonly.go \
+            openlink-portal/backend/telegram_readonly_test.go
           if git diff --cached --quiet; then
             echo "No gofmt changes remain."
             exit 0
