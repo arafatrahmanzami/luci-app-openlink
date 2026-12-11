@@ -367,7 +367,8 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "{\"error\":\"Voucher records are unavailable\"}", http.StatusServiceUnavailable)
 		return
 	}
-	views := buildAdminSessionViews(clients, vouchers, time.Now())
+	capturedAt := time.Now().UTC()
+	views := buildAdminSessionViews(clients, vouchers, capturedAt)
 	macAllowlistMu.Lock()
 	allowlistState, allowlistErr := loadMACAllowlistStateLocked()
 	macAllowlistMu.Unlock()
@@ -388,6 +389,7 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"source":                    "opennds",
+		"captured_at":               capturedAt,
 		"clients":                   views,
 		"authenticated_count":       authenticated,
 		"preauthenticated_count":    preauthenticated,
