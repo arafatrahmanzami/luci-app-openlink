@@ -222,6 +222,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/build-admin-frontend.sh"
           mkdir -p "$SDK_ROOT/package/openlink-portal"
           mkdir -p "$SDK_ROOT/package/luci-app-openlink"
           mkdir -p "$SDK_ROOT/package/luci-app-openlink-captive-portal"
