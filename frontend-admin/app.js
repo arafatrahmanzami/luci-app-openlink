@@ -717,48 +717,86 @@
       "</tbody></table></div></section>";
   }
 
+  function renderSessionsRows(clients) {
+    return (clients || []).map(c => {
+      const name = c.device_name || (c.voucher_linked ? c.voucher_name : "") || "Unnamed device";
+      const identity = '<span class="table-secondary mono">' + esc(c.mac) + " · " + esc(c.ip || "IP unavailable") + "</span>";
+      const clientType = c.client_interface ? '<span class="table-secondary">' + esc(c.client_interface) + "</span>" : "";
+      const access = c.allowlisted ?
+        '<span class="pill info">Allowlisted device</span><span class="table-secondary">OpenNDS preemptive access</span>' :
+        (c.voucher_linked ?
+          '<span class="table-primary">#' + esc(c.voucher_id) + " · " + esc(c.voucher_name || "Voucher") + "</span>" :
+          '<span class="subtle">No verified voucher link</span>');
+      const usage = c.session_usage_available ?
+        '<span class="table-primary">' + esc(sessionUsageText(c)) + "</span>" +
+        '<span class="table-secondary">Session average ' + esc(sessionAverageText(c)) + "</span>" +
+        '<span class="table-secondary">' + esc(sessionIntervalText(c)) + "</span>" :
+        '<span class="subtle">OpenNDS session counters unavailable</span>';
+      const policy = '<span class="table-secondary">' + esc(sessionPolicyText(c)) + "</span>";
+      const started = c.session_started_at ? dateTime(c.session_started_at) : "—";
+      const expiry = c.expires_at ?
+        (c.remaining_seconds > 0 ? duration(c.remaining_seconds) + " left" : "Expired") :
+        "No time expiry recorded";
+      return "<tr><td><span class=\"table-primary\">" + esc(name) + "</span>" + identity + clientType + "</td>" +
+        "<td>" + statusPill(c.state) + "</td><td>" + access + "</td>" +
+        "<td>" + usage + "</td><td>" + policy + "</td>" +
+        "<td>" + esc(started) + "</td><td>" + esc(expiry) + "</td>" +
+        "<td>" + (c.authorized ?
+          '<button class="btn small danger" data-action="disconnect-session" data-mac="' + esc(c.mac) + '" type="button">Disconnect</button>' :
+          '<span class="subtle">—</span>') + "</td></tr>";
+    }).join("");
+  }
+
   function renderSessions() {
     const data = state.sessions || {};
     const clients = Array.isArray(data.clients) ? data.clients : [];
-    const rows = clients.map(c =>
-      "<tr><td><span class=\"table-primary mono\">" + esc(c.mac) + "</span><span class=\"table-secondary\">" + esc(c.ip || "IP unavailable") + "</span></td>" +
-      "<td>" + statusPill(c.state) + "</td><td>" + (c.allowlisted ? '<span class="pill info">Allowlisted device</span><span class="table-secondary">OpenNDS preemptive access</span>' : (c.voucher_linked ? '<span class="table-primary">#' + esc(c.voucher_id) + " · " + esc(c.voucher_name || "Voucher") + "</span>" : '<span class="subtle">No verified voucher link</span>')) +
-      "</td><td>" + esc(c.session_started_at ? dateTime(c.session_started_at) : "—") + "</td>" +
-      "<td>" + esc(c.expires_at ? (c.remaining_seconds > 0 ? duration(c.remaining_seconds) + " left" : "Expired") : "No time expiry recorded") + "</td>" +
-      "<td>" + (c.authorized ? '<button class="btn small danger" data-action="disconnect-session" data-mac="' + esc(c.mac) + '" type="button">Disconnect</button>' : '<span class="subtle">—</span>') + "</td></tr>"
-    ).join("");
-    return pageIntro("Live sessions", "Authoritative OpenNDS snapshot. Refresh on demand; no background polling.",
+    const rows = renderSessionsRows(clients);
+    return pageIntro("Live sessions", "OpenNDS session counters and policy values. This view refreshes every 15 seconds while open; use Refresh for an immediate snapshot.",
       button("Refresh snapshot", "refresh-page", "primary")) +
       (data.allowlist_state_available === false ? notice("MAC allowlist state could not be read; session type labels may be incomplete.", "warn") : "") +
+      '<div id="session-traffic-reset" hidden>' + notice("A session counter decreased or a session changed; interval-rate baselines were reset.", "warn") + "</div>" +
       '<div class="grid metrics-grid">' +
         metric("Authenticated", number(data.authenticated_count), "Internet-authorized clients", "◉", "var(--teal-soft)") +
         metric("Preauthenticated", number(data.preauthenticated_count), "Portal not yet completed", "⌁", "var(--amber-soft)") +
-      '</div><section class="card" style="margin-top:16px"><div class="card-head"><div><h3>OpenNDS clients</h3><p class="card-desc">Voucher association is shown only when token, MAC and IP match one stored device binding.</p></div><span class="pill info">' + esc(data.source || "OpenNDS") + "</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>State</th><th>Voucher</th><th>Started</th><th>Time remaining</th><th>Action</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
-      '<div class="empty"><strong>No OpenNDS clients found</strong><span>The snapshot contained no client records.</span></div>') +
+      '</div><section class="card" style="margin-top:16px"><div class="card-head"><div><h3>OpenNDS clients</h3><p class="card-desc">Session usage is reported in kB by OpenNDS. Session average is since authentication; interval rate is calculated from successive snapshots. Voucher linkage requires the exact token, MAC and IP match.</p></div><span class="pill info">' + esc(data.source || "OpenNDS") + "</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>State</th><th>Access</th><th>Session usage / rates</th><th>Rate / quota policy</th><th>Started</th><th>Expiry</th><th>Action</th></tr></thead><tbody id="session-rows">' + rows + "</tbody></table></div>" :
+        '<div class="empty"><strong>No OpenNDS clients found</strong><span>The snapshot contained no client records.</span></div>') +
+      '<p class="subtle">Configured rate thresholds shown here are the values reported for the current OpenNDS session. They are not instantaneous measured link speed or Wi-Fi PHY rate. The interval rate is a 15-second average over counter differences.</p>' +
       "</section>";
   }
 
+
+  function renderDevicesRows(devices) {
+    return (devices || []).map(device => {
+      const address = device.ip || device.last_known_ip || "Address unavailable";
+      const status = device.online_state || "unknown";
+      const usage = device.session_usage_available ?
+        '<span class="table-primary">' + esc(sessionUsageText(device)) + "</span>" +
+        '<span class="table-secondary">Session average ' + esc(sessionAverageText(device)) + "</span>" +
+        '<span class="table-secondary">' + esc(sessionIntervalText(device)) + "</span>" :
+        '<span class="subtle">No active session counters</span>';
+      const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
+      return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
+        "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
+        (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') +
+        (device.client_interface ? '<span class="table-secondary">' + esc(device.client_interface) + "</span>" : "") + "</td>" +
+        "<td>" + esc(address) + "</td>" +
+        "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
+        "<td>" + usage + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
+        '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
+        (device.registered ? "Edit label" : "Add label") + "</button> " +
+        (device.registered ? '<button class="btn small danger" data-action="remove-device-label" data-mac="' + esc(device.mac) + '" type="button">Remove label</button>' : "") +
+        "</td></tr>";
+    }).join("");
+  }
 
   function renderDevices() {
     const data = state.devices || {};
     const devices = Array.isArray(data.devices) ? data.devices : [];
     const editing = state.editingDevice;
     const x = editing || {};
-    const rows = devices.map(device => {
-      const address = device.ip || device.last_known_ip || "Address unavailable";
-      const status = device.online_state || "unknown";
-      return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
-        "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
-        (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') + "</td>" +
-        "<td>" + esc(address) + "</td>" +
-        "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
-        "<td>" + esc(device.last_seen_at ? dateTime(device.last_seen_at) : "—") + "</td>" +
-        '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
-        (device.registered ? "Edit label" : "Add label") + "</button> " +
-        (device.registered ? '<button class="btn small danger" data-action="remove-device-label" data-mac="' + esc(device.mac) + '" type="button">Remove label</button>' : "") +
-        "</td></tr>";
-    }).join("");
+    const rows = renderDevicesRows(devices);
     const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit device label" : "Add a device label") +
       '</h3><p class="card-desc">Store a friendly name and optional note. This is device metadata only.</p></div>' +
       (editing ? button("Cancel edit", "cancel-device-edit", "soft small") : "") + "</div>" +
@@ -767,18 +805,19 @@
       '<div class="field"><label for="device-mac">MAC address</label><input id="device-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
       '<div class="field full"><label for="device-notes">Notes (optional)</label><input id="device-notes" name="notes" maxlength="160" value="' + esc(x.notes || "") + '" placeholder="Optional identifying note"></div>' +
       '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save label" : "Add device") + "</button></div></form></section>";
-    return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline.",
+    return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline. Current-session usage and rates appear for authenticated devices with valid counters.",
       button("Refresh snapshot", "refresh-page", "primary")) +
       (data.online_status_available === false ? notice("OpenNDS status is currently unavailable. Devices are marked unknown rather than incorrectly shown as offline.", "warn") : "") +
+      '<div id="session-traffic-reset" hidden>' + notice("A session counter decreased or a session changed; interval-rate baselines were reset.", "warn") + "</div>" +
       notice("A device label is descriptive metadata only. Adding or removing a label does not authorize, block, disconnect or change the speed policy of any device.", "info") +
       '<div class="grid metrics-grid">' +
         metric("Online", number(data.online_count), "Present in the OpenNDS snapshot", "◉", "var(--teal-soft)") +
         metric("Offline", number(data.offline_count), "Saved devices not in the snapshot", "○", "var(--amber-soft)") +
         metric("Saved labels", number(data.registered_count), "Persistent device directory", "▧") +
       "</div>" + form +
-      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot.</p></div><span class="pill">' +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot. Session rates are 15-second averages.</p></div><span class="pill">' +
       devices.length + " visible</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Last seen</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Session usage / rate</th><th>Policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
         '<div class="empty"><strong>No devices in this snapshot</strong><span>Saved labels will remain here when added.</span></div>') +
       "</section>";
   }
