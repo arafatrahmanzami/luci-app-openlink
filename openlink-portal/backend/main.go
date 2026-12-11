@@ -188,6 +188,8 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/update", adminNetworkOnly(authMiddleware(adminUpdateHandler)))
 	mux.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
 	mux.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
+	mux.Handle("/admin/sessions", adminNetworkOnly(authMiddleware(adminSessionsHandler)))
+	mux.Handle("/admin/sessions/deauthenticate", adminNetworkOnly(authMiddleware(adminSessionsDeauthenticateHandler)))
 	mux.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
 	mux.Handle("/admin/audit/verify", adminNetworkOnly(authMiddleware(adminVoucherAuditVerifyHandler)))
 	mux.Handle("/admin/audit/export", adminNetworkOnly(authMiddleware(adminVoucherAuditExportHandler)))
