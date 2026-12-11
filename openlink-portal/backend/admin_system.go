@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -278,5 +279,5 @@ func adminSystemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snapshot := buildAdminSystemSnapshot(r.RemoteAddr, adminSystemDependencies{})
-	_ = http.NewEncoder(w).Encode(snapshot)
+	_ = json.NewEncoder(w).Encode(snapshot)
 }
