@@ -537,7 +537,7 @@ func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollb
 	}
 	plan, err := planMACAllowlistUCI(string(snapshot), oldEntries, desiredEntries)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if len(plan.Commands) == 0 {
 		return plan.ServiceEnabled, false, nil
@@ -558,7 +558,13 @@ func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollb
 
 	verified, err := runMACAllowlistUCI("-q", "show", "opennds")
 	if err != nil {
-		return false, false, fmt.Errorf("verify committed OpenNDS allowlist configuration: %w", err)
+		verifyErr := fmt.Errorf("verify committed OpenNDS allowlist configuration: %w", err)
+		if rollbackOnVerifyFailure {
+			if _, _, rollbackErr := applyMACAllowlistUCIWithRollback(desiredEntries, oldEntries, false); rollbackErr != nil {
+				return false, false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
+			}
+		}
+		return false, false, verifyErr
 	}
 	verifiedEntries := make(map[string]int)
 	key := "opennds." + plan.Section + ".preemptivemac="
@@ -644,18 +650,6 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.AppliedEntries = append([]string(nil), desiredEntries...)
-	state.PendingRestart = true
-	if err := saveMACAllowlistStateLocked(state); err != nil {
-		// Roll back the UCI list if OpenLink cannot durably remember which
-		// values it owns. Never leave an untracked managed entry behind.
-		if _, _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
-			log.Printf("CRITICAL: MAC allowlist state save failed (%v) and OpenNDS UCI rollback failed (%v)", err, rollbackErr)
-		}
-		http.Error(w, `{"error":"Could not persist applied allowlist state"}`, http.StatusInternalServerError)
-		return
-	}
-
 	if !configChanged {
 		state.AppliedEntries = append([]string(nil), desiredEntries...)
 		state.PendingRestart = false
@@ -669,6 +663,18 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 			"pending_restart": false,
 			"message":         "No OpenNDS allowlist changes were needed; the hotspot was not restarted.",
 		})
+		return
+	}
+
+	state.AppliedEntries = append([]string(nil), desiredEntries...)
+	state.PendingRestart = true
+	if err := saveMACAllowlistStateLocked(state); err != nil {
+		// Roll back the UCI list if OpenLink cannot durably remember which
+		// values it owns. Never leave an untracked managed entry behind.
+		if _, _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
+			log.Printf("CRITICAL: MAC allowlist state save failed (%v) and OpenNDS UCI rollback failed (%v)", err, rollbackErr)
+		}
+		http.Error(w, `{"error":"Could not persist applied allowlist state"}`, http.StatusInternalServerError)
 		return
 	}
 
