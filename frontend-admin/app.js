@@ -57,7 +57,7 @@
     devices: ["Connected devices", "Saved device labels joined with a fresh OpenNDS snapshot"],
     sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
     allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
-    blocked: ["Blocked devices", "Persistent guest-bridge deny policy"],
+    blocked: ["Blocked devices", "Persistent guest-bridge-port deny policy"],
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
@@ -573,23 +573,23 @@
     ).join("");
     const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit blocked device" : "Block a device") +
       '</h3><p class="card-desc">Up to ' + esc(data.max_devices || 128) + ' MAC entries. Save first, then Apply the firewall policy.</p></div>' +
-      (editing ? button("Cancel edit", "cancel-blocked-edit", "soft small") : '<span class="pill info">Guest bridge only</span>') + "</div>" +
+      (editing ? button("Cancel edit", "cancel-blocked-edit", "soft small") : '<span class="pill info">Guest bridge ports only</span>') + "</div>" +
       '<form data-form="blocked-device" data-mac="' + esc(x.mac || "") + '"><div class="form-grid">' +
       '<div class="field"><label for="blocked-mac">Device MAC address</label><input id="blocked-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
       '<div class="field"><label for="blocked-name">Device name (optional)</label><input id="blocked-name" name="name" maxlength="64" value="' + esc(x.name || "") + '"></div>' +
       '<div class="field full"><label for="blocked-reason">Reason / note (optional)</label><input id="blocked-reason" name="reason" maxlength="160" value="' + esc(x.reason || "") + '"></div>' +
       '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save blocked entry" : "Save device to blocked list") + "</button></div></form></section>";
     const enforcementMessage = data.enforcement_message ? notice(data.enforcement_message, data.enforcement === "unverified" ? "warn" : "info") : "";
-    return pageIntro("Blocked devices", "Persistent MAC deny policy for the configured OpenNDS guest bridge.",
+    return pageIntro("Blocked devices", "Persistent MAC deny policy for the ports attached to the configured OpenNDS guest bridge.",
       '<button class="btn primary" data-action="apply-blocked" type="button" ' + (pending ? "" : "disabled") + '>Apply firewall policy</button>') +
       '<div class="grid metrics-grid">' +
         metric("Saved entries", devices.length, "Persistent denylist records", "⊘", "var(--amber-soft)") +
         metric("Enforcement", data.active ? "Active" : (data.enforcement || "disabled"), "Verified from the live nftables table", "▣") +
-        metric("Guest bridge", data.applied_bridge || "Not applied", "OpenNDS gateway interface", "⌁") +
+        metric("Guest bridge", data.applied_bridge || "Not applied", (data.applied_ports && data.applied_ports.length ? data.applied_ports.join(", ") : "Ports not applied"), "⌁") +
       "</div>" +
       statusPill(pending ? "pending apply" : (data.active ? "active" : (data.enforcement || "disabled"))) +
       enforcementMessage +
-      notice("The policy uses an OpenLink-owned nftables bridge-prerouting rule scoped to the verified OpenNDS gateway bridge. It is not a global LAN block. Applying changes reloads firewall4 and may briefly interrupt guest traffic.", "warn") +
+      notice("The policy uses an OpenLink-owned nftables bridge-prerouting rule matching current member ports of the verified OpenNDS guest bridge. It is not a global LAN block. Applying changes reloads firewall4 and may briefly interrupt guest traffic.", "warn") +
       notice("MAC addresses can be randomized or spoofed. Blocking is a network convenience control, not proof of device identity. A device using a different MAC may not match this entry.", "warn") +
       notice("Saving an entry does not block it. It becomes active only after Apply succeeds and the active nftables table is verified. If bridge filtering or the kernel module is unavailable, Apply fails without claiming success.", "info") +
       '<section class="card"><form data-form="blocked-policy"><div class="card-head"><div><h3>Block policy</h3><p class="card-desc">Keep entries saved while the enforcement switch is off.</p></div>' +
@@ -597,7 +597,7 @@
       '<div class="form-grid"><div class="field full"><label class="check-label"><input name="blocked_enabled" type="checkbox"' + (data.enabled ? " checked" : "") + '> Enable persistent guest-device blocking</label></div></div>' +
       '<div class="form-actions"><button class="btn primary" type="submit">Save block policy</button></div></form></section>' +
       form +
-      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Blocked device list</h3><p class="card-desc">A blocked frame is dropped only when its source MAC arrives on the configured guest bridge.</p></div><span class="pill">' +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Blocked device list</h3><p class="card-desc">A blocked frame is dropped only when its source MAC arrives through a port currently attached to the configured guest bridge.</p></div><span class="pill">' +
       devices.length + " / " + esc(data.max_devices || 128) + " entries</span></div>" +
       (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Reason</th><th>Added</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
       '<div class="empty"><strong>No blocked devices</strong><span>Add a MAC address to prepare a persistent guest-network deny entry.</span></div>') +
@@ -1046,7 +1046,7 @@
         return;
       }
       if (action === "apply-blocked") {
-        if (!window.confirm("Apply the persistent blocked-device policy? firewall4 will reload. The rule is scoped to the OpenNDS guest bridge, but guest traffic may be briefly interrupted. Continue?")) return;
+        if (!window.confirm("Apply the persistent blocked-device policy? firewall4 will reload. The rule matches the current member ports of the OpenNDS guest bridge; guest traffic may be briefly interrupted. Continue?")) return;
         const result = await api("/admin/blocked/apply", { method: "POST", body: {} });
         showToast(result.active ? "Blocked-device policy is active on " + result.bridge + "." : "Blocked-device policy status updated.", "success");
         await loadPage("blocked");
