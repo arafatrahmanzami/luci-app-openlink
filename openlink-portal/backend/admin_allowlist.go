@@ -48,11 +48,12 @@ type MACAllowlistDevice struct {
 // values OpenLink itself inserted into OpenNDS, so unrelated administrator
 // preemptivemac entries can be preserved during subsequent changes.
 type macAllowlistState struct {
-	Enabled        bool                 `json:"enabled"`
-	Devices        []MACAllowlistDevice `json:"devices"`
-	AppliedEntries []string             `json:"applied_entries"`
-	PendingRestart bool                 `json:"pending_restart"`
-	UpdatedAt      time.Time            `json:"updated_at,omitempty"`
+	Enabled            bool                 `json:"enabled"`
+	Devices            []MACAllowlistDevice `json:"devices"`
+	AppliedEntries     []string             `json:"applied_entries"`
+	PendingRestart     bool                 `json:"pending_restart"`
+	PendingDeauthMACs  []string             `json:"pending_deauth_macs,omitempty"`
+	UpdatedAt          time.Time            `json:"updated_at,omitempty"`
 }
 
 type macAllowlistResponse struct {
@@ -74,8 +75,9 @@ func macAllowlistPath() string {
 
 func emptyMACAllowlistState() macAllowlistState {
 	return macAllowlistState{
-		Devices:        []MACAllowlistDevice{},
-		AppliedEntries: []string{},
+		Devices:           []MACAllowlistDevice{},
+		AppliedEntries:    []string{},
+		PendingDeauthMACs: []string{},
 	}
 }
 
@@ -145,6 +147,29 @@ func validateAppliedMACAllowlistEntries(entries []string) ([]string, error) {
 	return validated, nil
 }
 
+func validatePendingMACAllowlistDeauth(entries []string) ([]string, error) {
+	if len(entries) > maxMACAllowlistDevices*2 {
+		return nil, errors.New("pending MAC allowlist deauthentication metadata exceeds the device limit")
+	}
+	validated := make([]string, 0, len(entries))
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		mac, err := net.ParseMAC(strings.TrimSpace(entry))
+		if err != nil || len(mac) != 6 || mac[0]&1 != 0 ||
+			mac[0]|mac[1]|mac[2]|mac[3]|mac[4]|mac[5] == 0 {
+			return nil, errors.New("pending MAC allowlist deauthentication metadata contains an invalid unicast MAC")
+		}
+		canonical := strings.ToLower(mac.String())
+		if _, exists := seen[canonical]; exists {
+			return nil, errors.New("pending MAC allowlist deauthentication metadata contains a duplicate MAC")
+		}
+		seen[canonical] = struct{}{}
+		validated = append(validated, canonical)
+	}
+	sort.Strings(validated)
+	return validated, nil
+}
+
 func loadMACAllowlistStateLocked() (macAllowlistState, error) {
 	data, err := os.ReadFile(macAllowlistPath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -170,6 +195,11 @@ func loadMACAllowlistStateLocked() (macAllowlistState, error) {
 		return macAllowlistState{}, fmt.Errorf("validate OpenNDS ownership metadata: %w", err)
 	}
 	state.AppliedEntries = applied
+	pendingDeauth, err := validatePendingMACAllowlistDeauth(state.PendingDeauthMACs)
+	if err != nil {
+		return macAllowlistState{}, fmt.Errorf("validate pending deauthentication metadata: %w", err)
+	}
+	state.PendingDeauthMACs = pendingDeauth
 	return state, nil
 }
 
@@ -487,18 +517,28 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 	}
 	sort.Strings(preservedEntries)
 
+	desiredSet := make(map[string]struct{}, len(desiredEntries))
+	for _, value := range desiredEntries {
+		desiredSet[value] = struct{}{}
+	}
+
 	commands := make([][]string, 0, len(oldEntries)+len(desiredEntries))
 	for _, value := range oldEntries {
-		if remainingCounts[value] > 0 {
-			// A duplicate manual value exists. Keep it and do not delete it.
+		if _, stillDesired := desiredSet[value]; stillDesired {
 			continue
 		}
-		if count := countString(currentEntries, value); count > 0 {
+		if remainingCounts[value] > 0 {
+			// A duplicate administrator-owned value exists. Preserve it.
+			continue
+		}
+		if countString(currentEntries, value) > 0 {
 			commands = append(commands, []string{"del_list", "opennds." + section + ".preemptivemac=" + value})
 		}
 	}
 	for _, value := range desiredEntries {
-		commands = append(commands, []string{"add_list", "opennds." + section + ".preemptivemac=" + value})
+		if countString(currentEntries, value) == 0 {
+			commands = append(commands, []string{"add_list", "opennds." + section + ".preemptivemac=" + value})
+		}
 	}
 	return macAllowlistUCIPlan{Section: section, Commands: commands, PreservedEntries: preservedEntries, ServiceEnabled: enabled && autoRun}, nil
 }
@@ -661,12 +701,29 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !configChanged {
+	if configChanged {
 		state.AppliedEntries = append([]string(nil), desiredEntries...)
-		state.PendingRestart = false
+		state.PendingRestart = true
+		state.PendingDeauthMACs = macAllowlistChangedMACs(oldEntries, desiredEntries)
 		if err := saveMACAllowlistStateLocked(state); err != nil {
-			http.Error(w, `{"error":"Could not persist the no-change allowlist status"}`, http.StatusInternalServerError)
+			// Roll back the UCI list if OpenLink cannot durably remember which
+			// values it owns. Never leave an untracked managed entry behind.
+			if _, _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
+				log.Printf("CRITICAL: MAC allowlist state save failed (%v) and OpenNDS UCI rollback failed (%v)", err, rollbackErr)
+			}
+			http.Error(w, `{"error":"Could not persist applied allowlist state"}`, http.StatusInternalServerError)
 			return
+		}
+	} else if !state.PendingRestart {
+		// Nothing changed in UCI and no previous restart is awaiting retry.
+		// Persist reconciled ownership metadata, then return without a daemon
+		// restart or a flash write when the state is already identical.
+		if !reflect.DeepEqual(state.AppliedEntries, desiredEntries) {
+			state.AppliedEntries = append([]string(nil), desiredEntries...)
+			if err := saveMACAllowlistStateLocked(state); err != nil {
+				http.Error(w, `{"error":"Could not persist the no-change allowlist status"}`, http.StatusInternalServerError)
+				return
+			}
 		}
 		log.Printf("OpenLink MAC allowlist Apply found no OpenNDS configuration changes; restart skipped")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -677,35 +734,23 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.AppliedEntries = append([]string(nil), desiredEntries...)
-	state.PendingRestart = true
-	if err := saveMACAllowlistStateLocked(state); err != nil {
-		// Roll back the UCI list if OpenLink cannot durably remember which
-		// values it owns. Never leave an untracked managed entry behind.
-		if _, _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
-			log.Printf("CRITICAL: MAC allowlist state save failed (%v) and OpenNDS UCI rollback failed (%v)", err, rollbackErr)
-		}
-		http.Error(w, `{"error":"Could not persist applied allowlist state"}`, http.StatusInternalServerError)
-		return
-	}
-
 	if !serviceEnabled {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":          "saved_service_disabled",
 			"pending_restart": true,
-			"message":         "OpenNDS is disabled or configured to remain dormant. The allowlist is saved and will take effect when OpenNDS is enabled and started.",
+			"message":         "OpenNDS is disabled or configured to remain dormant. The allowlist is saved and will take effect when OpenNDS is enabled and started; Apply can be retried later.",
 		})
 		return
 	}
 
 	if err := restartOpenNDSService(); err != nil {
-		log.Printf("OpenLink MAC allowlist committed but OpenNDS restart failed: %v", err)
+		log.Printf("OpenLink MAC allowlist committed but OpenNDS restart failed; retry remains pending: %v", err)
 		http.Error(w, `{"error":"The allowlist is saved in OpenNDS configuration, but the service restart was not confirmed. Retry Apply; do not assume the new list is active."}`, http.StatusBadGateway)
 		return
 	}
 
 	deauthenticated := 0
-	for _, mac := range macAllowlistChangedMACs(oldEntries, desiredEntries) {
+	for _, mac := range state.PendingDeauthMACs {
 		output, deauthErr := exec.Command("/usr/bin/ndsctl", "deauth", mac).CombinedOutput()
 		if deauthErr != nil {
 			// The device may not currently be connected. The next connection
@@ -718,11 +763,12 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	state.PendingRestart = false
+	state.PendingDeauthMACs = []string{}
 	if err := saveMACAllowlistStateLocked(state); err != nil {
 		log.Printf("OpenLink MAC allowlist is active but its apply-status update failed: %v", err)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"status":                 "applied_status_unconfirmed",
-			"pending_restart":        true,
+			"status":                  "applied_status_unconfirmed",
+			"pending_restart":         true,
 			"deauthentication_count": deauthenticated,
 		})
 		return
@@ -730,8 +776,8 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("OpenLink MAC allowlist applied: enabled=%t devices=%d deauthenticated=%d", state.Enabled, len(state.Devices), deauthenticated)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":                 "applied",
-		"pending_restart":        false,
+		"status":                  "applied",
+		"pending_restart":         false,
 		"deauthentication_count": deauthenticated,
 	})
 }
