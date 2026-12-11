@@ -10,6 +10,8 @@
     theme: "default",
     stats: null,
     system: null,
+    notifications: null,
+    notificationUnreadCount: 0,
     trafficSamples: [],
     trafficTimer: null,
     trafficRequestInFlight: false,
@@ -43,6 +45,7 @@
     { id: "allowlist", label: "MAC allowlist", icon: "⌘" },
     { id: "blocked", label: "Blocked devices", icon: "⊘" },
     { id: "system", label: "Router profile", icon: "▣" },
+    { id: "notifications", label: "Notifications", icon: "♢" },
     { group: "Operations" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
@@ -59,6 +62,7 @@
     allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
     blocked: ["Blocked devices", "Persistent guest-bridge-port deny policy"],
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
+    notifications: ["Notifications", "A bounded local event feed, separate from permanent audit history"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -240,6 +244,9 @@
         state.system = items[1];
       } else if (page === "system") {
         state.system = await api("/admin/system");
+      } else if (page === "notifications") {
+        state.notifications = await api("/admin/notifications");
+        state.notificationUnreadCount = number(state.notifications.unread_count);
       } else if (page === "vouchers") {
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
@@ -729,6 +736,37 @@
   }
 
 
+
+  function renderNotifications() {
+    const data = state.notifications || { notifications: [], unread_count: 0, max_entries: 200 };
+    const items = Array.isArray(data.notifications) ? data.notifications : [];
+    const rows = items.map(item => {
+      const tone = item.severity === "warning" ? "warn" : (item.severity === "error" ? "bad" : "info");
+      const device = item.mac ? '<div class="table-secondary mono">' + esc(item.mac) + (item.ip ? " · " + esc(item.ip) : "") + "</div>" : "";
+      return '<article class="notification-item ' + (item.read ? "read" : "unread") + '">' +
+        '<div class="notification-top"><div><span class="pill ' + tone + '">' + esc(item.type.replaceAll("_", " ")) + "</span>" +
+        (item.read ? "" : '<span class="pill info">Unread</span>') + "</div>" +
+        '<time class="subtle">' + esc(dateTime(item.created_at)) + "</time></div>" +
+        '<p class="notification-message">' + esc(item.message) + "</p>" + device +
+        '<div class="notification-bottom"><span class="subtle">Source: ' + esc(item.source) + "</span>" +
+        (item.read ? "" : '<button class="btn small" data-action="notification-ack" data-id="' + esc(item.id) + '" type="button">Mark read</button>') +
+        "</div></article>";
+    }).join("");
+    return pageIntro("Notifications", "Local operational events. Clearing this feed does not delete voucher or security audit history.",
+      button("Refresh", "refresh-page", "soft")) +
+      '<div class="grid metrics-grid">' +
+        metric("Unread", number(data.unread_count), "New local events", "♢", "var(--amber-soft)") +
+        metric("Stored", items.length, "Maximum " + number(data.max_entries || 200) + " feed entries", "▤") +
+      "</div>" +
+      '<section class="card"><div class="card-head"><div><h3>Event feed</h3><p class="card-desc">Events are generated from successful local snapshots and administrator policy actions.</p></div>' +
+      '<div class="action-cell"><button class="btn small" data-action="notifications-ack-all" type="button" ' + (number(data.unread_count) ? "" : "disabled") + '>Mark all read</button>' +
+      '<button class="btn small danger" data-action="notifications-clear" type="button" ' + (items.length ? "" : "disabled") + '>Clear feed</button></div></div>' +
+      (rows ? '<div class="notification-list">' + rows + "</div>" :
+        '<div class="empty"><strong>No notifications</strong><span>New OpenNDS device changes and local admin policy actions will appear here.</span></div>') +
+      '<p class="subtle" style="margin-top:12px">Connection changes are detected when OpenLink obtains a fresh OpenNDS snapshot. There is no router-side polling daemon. Payment references are not treated as verified-payment notifications.</p>' +
+      "</section>";
+  }
+
   function renderSystem() {
     const data = state.system || {};
     const router = data.router || {};
@@ -806,6 +844,7 @@
     else if (state.page === "allowlist") content = renderAllowlist();
     else if (state.page === "blocked") content = renderBlockedDevices();
     else if (state.page === "system") content = renderSystem();
+    else if (state.page === "notifications") content = renderNotifications();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
@@ -1028,6 +1067,22 @@
       if (action === "edit-allowlist") {
         state.editingAllowlist = ((state.allowlist && state.allowlist.devices) || []).find(d => String(d.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
         render();
+        return;
+      }
+      if (action === "notification-ack") {
+        await api("/admin/notifications", { method: "POST", body: { action: "ack", id: target.dataset.id } });
+        await loadPage("notifications");
+        return;
+      }
+      if (action === "notifications-ack-all") {
+        await api("/admin/notifications", { method: "POST", body: { action: "ack_all" } });
+        await loadPage("notifications");
+        return;
+      }
+      if (action === "notifications-clear") {
+        if (!window.confirm("Clear the local notification feed? Voucher, security and payment history will be retained.")) return;
+        await api("/admin/notifications", { method: "POST", body: { action: "clear" } });
+        await loadPage("notifications");
         return;
       }
       if (action === "edit-blocked") {
