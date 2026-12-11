@@ -196,6 +196,31 @@ func TestPlanMACAllowlistUCIDoesNotRemoveManualDuplicate(t *testing.T) {
 	}
 }
 
+func TestValidateAppliedMACAllowlistEntriesRejectsMalformedState(t *testing.T) {
+	valid := "mac=02:00:00:00:00:01;sessiontimeout=120;uploadrate=256;downloadrate=512;uploadquota=1000;downloadquota=2000"
+	got, err := validateAppliedMACAllowlistEntries([]string{valid})
+	if err != nil {
+		t.Fatalf("valid owned entry rejected: %v", err)
+	}
+	if len(got) != 1 || got[0] != valid {
+		t.Fatalf("validated entries = %#v, want %#v", got, []string{valid})
+	}
+
+	for _, invalid := range []string{
+		valid + ";custom=arbitrary",
+		"mac=02:00:00:00:00:01;sessiontimeout=-1;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
+		"mac=01:00:00:00:00:01;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
+		"mac=02:00:00:00:00:01;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0;extra=x",
+	} {
+		if _, err := validateAppliedMACAllowlistEntries([]string{invalid}); err == nil {
+			t.Errorf("malformed persisted entry accepted: %q", invalid)
+		}
+	}
+	if _, err := validateAppliedMACAllowlistEntries([]string{valid, valid}); err == nil {
+		t.Fatal("duplicate owned entry accepted")
+	}
+}
+
 func TestMACAllowlistChangedMACs(t *testing.T) {
 	old := []string{
 		"mac=02:00:00:00:00:01;sessiontimeout=60;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
@@ -245,7 +270,7 @@ func TestAdminMACAllowlistPersistsPrivatelyAndDoesNotExposeAppliedEntries(t *tes
 		t.Fatalf("allowlist file mode = %o, want 600", info.Mode().Perm())
 	}
 
-	state.AppliedEntries = []string{"private-internal-marker"}
+	state.AppliedEntries = []string{"mac=02:00:00:00:00:09;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0"}
 	if err := saveMACAllowlistStateLocked(state); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +280,7 @@ func TestAdminMACAllowlistPersistsPrivatelyAndDoesNotExposeAppliedEntries(t *tes
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("GET status=%d body=%s", getRec.Code, getRec.Body.String())
 	}
-	if strings.Contains(getRec.Body.String(), "applied_entries") || strings.Contains(getRec.Body.String(), "private-internal-marker") {
+	if strings.Contains(getRec.Body.String(), "applied_entries") || strings.Contains(getRec.Body.String(), "02:00:00:00:00:09") {
 		t.Fatalf("internal UCI ownership metadata leaked: %s", getRec.Body.String())
 	}
 }
