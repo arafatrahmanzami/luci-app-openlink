@@ -406,8 +406,8 @@
     const rows = devices.map(device => {
       const address = device.ip || device.last_known_ip || "Address unavailable";
       const status = device.online_state || "unknown";
-      return "<tr><td><span class=\\"table-primary\\">" + esc(device.name || "Unnamed device") + "</span>" +
-        "<span class=\\"table-secondary mono\\">" + esc(device.mac) + "</span>" +
+      return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
+        "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
         (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') + "</td>" +
         "<td>" + esc(address) + "</td>" +
         "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
