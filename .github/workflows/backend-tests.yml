@@ -88,7 +88,7 @@ jobs:
         working-directory: openlink-portal/backend
         run: |
           set -eu
-          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go"
+          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go admin_allowlist.go admin_allowlist_test.go"
           gofmt -w $files
           output="$RUNNER_TEMP/openlink-go-formatted"
           mkdir -p "$output"
@@ -289,7 +289,9 @@ jobs:
             openlink-portal/backend/voucher_period_quota.go \
             openlink-portal/backend/voucher_period_quota_test.go \
             openlink-portal/backend/admin_sessions.go \
-            openlink-portal/backend/admin_sessions_test.go
+            openlink-portal/backend/admin_sessions_test.go \
+            openlink-portal/backend/admin_allowlist.go \
+            openlink-portal/backend/admin_allowlist_test.go
           if git diff --cached --quiet; then
             echo "No gofmt changes remain."
             exit 0
