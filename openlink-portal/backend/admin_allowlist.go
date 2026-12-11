@@ -348,11 +348,20 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 			state.Enabled = *request.Enabled
 			state.Devices = devices
 			if changed {
-				state.PendingRestart = true
+				desiredEntries := renderOpenNDSPreemptiveMACEntries(state)
+				if !reflect.DeepEqual(desiredEntries, state.AppliedEntries) {
+					// Desired policy differs from the UCI list owned by OpenLink.
+					state.PendingRestart = true
+				} else if len(state.PendingDeauthMACs) == 0 {
+					// The edit affected only labels/disabled entries, or it reverted
+					// an unapplied change. Preserve any already-pending restart that
+					// has deauthentication work attached to it.
+					state.PendingRestart = false
+				}
 				state.UpdatedAt = time.Now().UTC()
 				loadErr = saveMACAllowlistStateLocked(state)
 				if loadErr == nil {
-					log.Printf("OpenLink MAC allowlist saved: enabled=%t devices=%d pending_restart=true", state.Enabled, len(state.Devices))
+					log.Printf("OpenLink MAC allowlist saved: enabled=%t devices=%d pending_restart=%t", state.Enabled, len(state.Devices), state.PendingRestart)
 				}
 			}
 		}
