@@ -12,6 +12,26 @@ import (
 	"testing"
 )
 
+func TestValidatePendingMACAllowlistDeauth(t *testing.T) {
+	got, err := validatePendingMACAllowlistDeauth([]string{"02:AA:BB:CC:DD:EE"})
+	if err != nil {
+		t.Fatalf("valid pending MAC rejected: %v", err)
+	}
+	if !reflect.DeepEqual(got, []string{"02:aa:bb:cc:dd:ee"}) {
+		t.Fatalf("normalized pending MACs = %#v", got)
+	}
+	for _, invalid := range [][]string{
+		{"not-a-mac"},
+		{"01:00:5e:00:00:01"},
+		{"00:00:00:00:00:00"},
+		{"02:00:00:00:00:01", "02:00:00:00:00:01"},
+	} {
+		if _, err := validatePendingMACAllowlistDeauth(invalid); err == nil {
+			t.Errorf("invalid pending deauthentication metadata accepted: %#v", invalid)
+		}
+	}
+}
+
 func TestNormalizeAndValidateMACAllowlistDevices(t *testing.T) {
 	devices, err := normalizeAndValidateMACAllowlistDevices([]MACAllowlistDevice{
 		{
@@ -139,6 +159,26 @@ func TestPlanMACAllowlistUCIReplacesOnlyOpenLinkOwnedEntries(t *testing.T) {
 	}
 	if !reflect.DeepEqual(plan.Commands, want) {
 		t.Fatalf("commands = %#v, want %#v", plan.Commands, want)
+	}
+}
+
+func TestPlanMACAllowlistUCIUnchangedEntryDoesNotCreateCommands(t *testing.T) {
+	entry := "mac=02:00:00:00:00:01;sessiontimeout=60;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0"
+	snapshot := strings.Join([]string{
+		"opennds.cfg001=opennds",
+		"opennds.cfg001.enabled='1'",
+		"opennds.cfg001.auto_run='1'",
+		"opennds.cfg001.preemptivemac='" + entry + "'",
+	}, "\n")
+	plan, err := planMACAllowlistUCI(snapshot, []string{entry}, []string{entry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Commands) != 0 {
+		t.Fatalf("unchanged entry must not cause UCI writes or an OpenNDS restart: %#v", plan.Commands)
+	}
+	if !plan.ServiceEnabled {
+		t.Fatal("expected enabled, non-dormant OpenNDS")
 	}
 }
 
