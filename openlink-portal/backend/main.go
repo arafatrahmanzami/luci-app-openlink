@@ -196,6 +196,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
 	mux.Handle("/admin/notifications", adminNetworkOnly(authMiddleware(adminNotificationsHandler)))
 	mux.Handle("/admin/telegram/status", adminNetworkOnly(authMiddleware(adminTelegramStatusHandler)))
+	mux.Handle("/admin/reports", adminNetworkOnly(authMiddleware(adminDataReportHandler)))
 	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
 	mux.Handle("/admin/allowlist", adminNetworkOnly(authMiddleware(adminMACAllowlistHandler)))
 	mux.Handle("/admin/allowlist/apply", adminNetworkOnly(authMiddleware(adminMACAllowlistApplyHandler)))
