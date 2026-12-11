@@ -65,6 +65,11 @@ grep -Fq 'device-entry' frontend-admin/app.js
 grep -Fq 'Connected devices' frontend-admin/app.js
 grep -Fq 'online_status_available' frontend-admin/app.js
 grep -Fq 'access_policy_changed' openlink-portal/backend/admin_devices.go
+grep -Fq 'device_summary' openlink-portal/backend/main.go
+grep -Fq 'Online devices' frontend-admin/app.js
+grep -Fq 'Allowed-list entries' frontend-admin/app.js
+grep -Fq 'Blocked-list entries' frontend-admin/app.js
+grep -Fq 'adminDashboardDeviceSummary' openlink-portal/backend/admin_dashboard_devices.go
 grep -Fq 'adminSystemHandler' openlink-portal/backend/main.go
 grep -Fq 'Router profile & traffic' frontend-admin/app.js
 grep -Fq 'linux_sysfs_netdev' openlink-portal/backend/admin_system.go
