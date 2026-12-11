@@ -159,6 +159,18 @@ func TestProcessTelegramUpdateAuthorizesAndPersistsOffset(t *testing.T) {
 	if sent != 1 || state.UpdateOffset != 11 {
 		t.Fatalf("sent=%d offset=%d", sent, state.UpdateOffset)
 	}
+	adminNotificationsMu.Lock()
+	notificationState, notificationErr := loadAdminNotificationStateLocked()
+	adminNotificationsMu.Unlock()
+	if notificationErr != nil || len(notificationState.Items) != 1 ||
+		notificationState.Items[0].Source != "telegram_admin" ||
+		!strings.Contains(notificationState.Items[0].Message, "/help") {
+		t.Fatalf("privacy-minimised Telegram action record = %#v err=%v", notificationState.Items, notificationErr)
+	}
+	if strings.Contains(notificationState.Items[0].Message, config.BotToken) ||
+		strings.Contains(notificationState.Items[0].Message, "123456789") {
+		t.Fatal("Telegram action audit must not include token or administrator ID")
+	}
 	saved, err := loadTelegramPersistedState()
 	if err != nil || saved.UpdateOffset != 11 {
 		t.Fatalf("persisted Telegram state = %#v err=%v", saved, err)
