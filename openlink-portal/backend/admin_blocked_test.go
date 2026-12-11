@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -74,42 +75,119 @@ func TestNormalizeBlockedDevices(t *testing.T) {
 	}
 }
 
-func TestRenderBlockedDeviceNFTIsGuestBridgeScoped(t *testing.T) {
+func TestRenderBlockedDeviceNFTUsesActualGuestBridgePorts(t *testing.T) {
 	macs := []string{"02:AA:BB:CC:DD:EE", "02:00:00:00:00:02"}
-	got, err := renderBlockedDeviceNFT("br-voucher", macs)
+	ports := []string{"wlan1-2", "eth0.3"}
+	got, err := renderBlockedDeviceNFT(ports, macs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"table bridge openlink_device_deny",
+		"set guest_ports",
+		"type ifname",
+		"elements = { \"eth0.3\", \"wlan1-2\" }",
 		"set blocked_macs",
 		"elements = { 02:00:00:00:00:02, 02:aa:bb:cc:dd:ee }",
 		"type filter hook prerouting priority -200",
-		"ibrname " + string(rune(34)) + "br-voucher" + string(rune(34)),
-		"ether saddr @blocked_macs counter drop",
+		"ibrname @guest_ports ether saddr @blocked_macs counter drop",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("rendered deny policy missing %q: %s", want, got)
 		}
 	}
-	if strings.Contains(got, "br-lan") || strings.Contains(got, "table inet fw4") {
-		t.Fatal("deny policy must not apply globally to the admin LAN or replace fw4")
+	if strings.Contains(got, "ibrname \"br-voucher\"") || strings.Contains(got, "table inet fw4") {
+		t.Fatal("deny policy must match bridge member ports and must not replace the normal fw4 table")
 	}
-	if _, err := renderBlockedDeviceNFT("br-voucher; drop", macs); err == nil {
-		t.Fatal("unsafe bridge interface name was accepted")
+	if _, err := renderBlockedDeviceNFT([]string{"wlan1-2; drop"}, macs); err == nil {
+		t.Fatal("unsafe bridge port name was accepted")
 	}
 }
 
-func TestRenderBlockedDeviceNFTSupportsEmptySet(t *testing.T) {
-	got, err := renderBlockedDeviceNFT("br-voucher", nil)
+func TestRenderBlockedDeviceNFTAllowsEmptyMACSet(t *testing.T) {
+	got, err := renderBlockedDeviceNFT([]string{"wlan1-2"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "set blocked_macs") || strings.Contains(got, "elements =") {
-		t.Fatalf("empty policy should retain an empty set without elements: %s", got)
+	if !strings.Contains(got, "set blocked_macs") || strings.Contains(got, "elements = { }") {
+		t.Fatalf("empty deny set should be represented without elements: %s", got)
 	}
 }
 
+func TestNormalizeBlockedPorts(t *testing.T) {
+	got, err := normalizeBlockedPorts([]string{"wlan1-2", "eth0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "eth0.3,wlan1-2" {
+		t.Fatalf("normalized ports = %#v", got)
+	}
+	for _, invalid := range [][]string{
+		{},
+		{"wlan1-2", "wlan1-2"},
+		{"wlan1-2;drop"},
+		{"1234567890123456"},
+	} {
+		if _, err := normalizeBlockedPorts(invalid); err == nil {
+			t.Errorf("invalid bridge ports %#v were accepted", invalid)
+		}
+	}
+}
+
+func TestReadOpenNDSBridgePorts(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"wlan1-2", "eth0.3"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readDir := func(path string) ([]os.DirEntry, error) {
+		if path != "/sys/class/net/br-voucher/brif" {
+			t.Fatalf("unexpected bridge membership path %q", path)
+		}
+		return os.ReadDir(dir)
+	}
+	got, err := readOpenNDSBridgePorts("br-voucher", readDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "eth0.3,wlan1-2" {
+		t.Fatalf("bridge ports = %#v", got)
+	}
+	if _, err := readOpenNDSBridgePorts("br-voucher", func(string) ([]os.DirEntry, error) {
+		return []os.DirEntry{}, nil
+	}); err == nil {
+		t.Fatal("empty bridge port list must fail closed")
+	}
+}
+
+func TestInspectBlockedNFTTableVerifiesBridgePortsAndMACs(t *testing.T) {
+	output := []byte(`table bridge openlink_device_deny {
+ set guest_ports {
+  type ifname
+  elements = { "eth0.3", "wlan1-2" }
+ }
+ set blocked_macs {
+  type ether_addr
+  elements = { 02:00:00:00:00:01 }
+ }
+ chain deny_guest_clients {
+  type filter hook prerouting priority -200; policy accept;
+  ibrname @guest_ports ether saddr @blocked_macs counter drop
+ }
+}`)
+	runner := &blockedTestRunner{output: output}
+	ok, err := inspectBlockedNFTTable(runner, []string{"eth0.3", "wlan1-2"}, []string{"02:00:00:00:00:01"})
+	if err != nil || !ok {
+		t.Fatalf("expected active table verification success: ok=%t err=%v", ok, err)
+	}
+	if _, err := inspectBlockedNFTTable(runner, []string{"br-voucher"}, []string{"02:00:00:00:00:01"}); err == nil {
+		t.Fatal("wrong bridge port set was accepted")
+	}
+	if _, err := inspectBlockedNFTTable(runner, []string{"eth0.3"}, []string{"02:00:00:00:00:02"}); err == nil {
+		t.Fatal("missing blocked MAC was accepted")
+	}
+}
 func TestParseBlockedFirewallIncludeOwnership(t *testing.T) {
 	valid := strings.Join([]string{
 		"firewall.openlink_device_deny=include",
@@ -140,6 +218,15 @@ func TestParseUCIChangesOnlyBlockedSection(t *testing.T) {
 	if err := parseUCIChangesOnlyBlockedSection("firewall.openlink_device_deny.enabled='1'"); err != nil {
 		t.Fatal(err)
 	}
+	if err := parseUCIChangesOnlyBlockedSection("+firewall.openlink_device_deny.enabled='1'"); err != nil {
+		t.Fatalf("UCI add diff should be accepted: %v", err)
+	}
+	if err := parseUCIChangesOnlyBlockedSection("-firewall.openlink_device_deny.enabled='0'"); err != nil {
+		t.Fatalf("UCI delete diff should be accepted: %v", err)
+	}
+	if err := parseUCIChangesOnlyBlockedSection("firewall.openlink_device_deny_extra.enabled='1'"); err == nil {
+		t.Fatal("lookalike section must not be treated as owned")
+	}
 	mixed := "firewall.lan.input='DROP'" + string(rune(10)) + "firewall.openlink_device_deny.enabled='1'"
 	if err := parseUCIChangesOnlyBlockedSection(mixed); err == nil {
 		t.Fatal("unrelated pending firewall changes were accepted")
@@ -159,6 +246,7 @@ func TestBlockedStatePendingApply(t *testing.T) {
 	}
 	state.Applied = true
 	state.AppliedMACs = []string{"02:00:00:00:00:01"}
+	state.AppliedPorts = []string{"eth0.3", "wlan1-2"}
 	if blockedStateNeedsApply(state) {
 		t.Fatal("matching applied block policy should not be pending")
 	}
@@ -231,8 +319,9 @@ func TestReadOpenNDSGatewayBridgeRequiresBridgeSysfs(t *testing.T) {
 func TestAdminBlockedDevicesHandlerSaveAndGet(t *testing.T) {
 	useTemporaryBlockedDirectory(t)
 	now := time.Now().UTC()
+	enabled := true
 	body, err := json.Marshal(blockedDeviceUpdateRequest{
-		Enabled: true,
+		Enabled: &enabled,
 		Devices: []blockedDeviceRecord{blockedTestRecord("02:00:00:00:00:01", "Guest phone", now)},
 	})
 	if err != nil {
