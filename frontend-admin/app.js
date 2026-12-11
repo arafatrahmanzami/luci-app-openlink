@@ -11,6 +11,8 @@
     stats: null,
     vouchers: [],
     sessions: null,
+    allowlist: null,
+    editingAllowlist: null,
     audit: [],
     providerHistory: [],
     paymentPlans: [],
@@ -28,6 +30,7 @@
     { id: "dashboard", label: "Dashboard", icon: "▦" },
     { id: "vouchers", label: "Vouchers", icon: "▤" },
     { id: "sessions", label: "Live sessions", icon: "◉" },
+    { id: "allowlist", label: "MAC allowlist", icon: "⌘" },
     { group: "Operations" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
@@ -40,6 +43,7 @@
     dashboard: ["Overview", "Your hotspot at a glance"],
     vouchers: ["Voucher management", "Create, edit and review access vouchers"],
     sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
+    allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -209,6 +213,7 @@
   async function loadPage(page) {
     state.page = page;
     state.editingVoucher = null;
+    state.editingAllowlist = null;
     renderLoading((titles[page] || titles.dashboard)[0]);
     try {
       if (page === "dashboard") {
@@ -217,6 +222,8 @@
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
         state.sessions = await api("/admin/sessions");
+      } else if (page === "allowlist") {
+        state.allowlist = await api("/admin/allowlist");
       } else if (page === "payments") {
         const items = await Promise.all([
           api("/admin/payments/plans"),
@@ -382,6 +389,50 @@
       "</section>";
   }
 
+  function renderAllowlist() {
+    const data = state.allowlist || { enabled: false, devices: [], pending_restart: false, max_devices: 32 };
+    const devices = Array.isArray(data.devices) ? data.devices : [];
+    const editing = state.editingAllowlist;
+    const rows = devices.map(d =>
+      "<tr><td><span class=\\"table-primary\\">" + esc(d.name) + "</span><span class=\\"table-secondary mono\\">" + esc(d.mac) + "</span></td>" +
+      "<td>" + statusPill(d.enabled ? "enabled" : "disabled") + "</td>" +
+      "<td>" + esc(d.session_timeout_minutes || "Global") + (d.session_timeout_minutes ? " min" : "") + "</td>" +
+      "<td>" + esc(d.upload_rate_kbps || "Global") + " / " + esc(d.download_rate_kbps || "Global") + "</td>" +
+      "<td>" + esc(d.upload_quota_kb || "Global") + " / " + esc(d.download_quota_kb || "Global") + "</td>" +
+      '<td><button class="btn small" data-action="edit-allowlist" data-mac="' + esc(d.mac) + '" type="button">Edit</button> ' +
+      '<button class="btn small danger" data-action="remove-allowlist" data-mac="' + esc(d.mac) + '" type="button">Remove</button></td></tr>'
+    ).join("");
+    const x = editing || {};
+    const pending = !!data.pending_restart;
+    const entryForm = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit device" : "Add a device") +
+      '</h3><p class="card-desc">Up to ' + esc(data.max_devices || 32) + ' devices. Zero inherits the OpenNDS gateway default.</p></div>' +
+      (editing ? button("Cancel edit", "cancel-allowlist-edit", "soft small") : '<span class="pill info">Pre-emptive client</span>') + '</div>' +
+      '<form data-form="allowlist-device" data-mac="' + esc(x.mac || "") + '"><div class="form-grid">' +
+      '<div class="field"><label for="allow-name">Device name</label><input id="allow-name" name="name" maxlength="64" value="' + esc(x.name || "") + '" required></div>' +
+      '<div class="field"><label for="allow-mac">MAC address</label><input id="allow-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
+      '<div class="field"><label for="allow-timeout">Session timeout (minutes)</label><input id="allow-timeout" name="session_timeout_minutes" type="number" min="0" max="10080" value="' + esc(number(x.session_timeout_minutes)) + '"></div>' +
+      '<div class="field"><label for="allow-up-rate">Upload rate (kbit/s)</label><input id="allow-up-rate" name="upload_rate_kbps" type="number" min="0" max="10000000" value="' + esc(number(x.upload_rate_kbps)) + '"></div>' +
+      '<div class="field"><label for="allow-down-rate">Download rate (kbit/s)</label><input id="allow-down-rate" name="download_rate_kbps" type="number" min="0" max="10000000" value="' + esc(number(x.download_rate_kbps)) + '"></div>' +
+      '<div class="field"><label for="allow-up-quota">Upload quota (kB)</label><input id="allow-up-quota" name="upload_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.upload_quota_kb)) + '"></div>' +
+      '<div class="field"><label for="allow-down-quota">Download quota (kB)</label><input id="allow-down-quota" name="download_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.download_quota_kb)) + '"></div>' +
+      '<div class="field full"><label class="check-label"><input name="device_enabled" type="checkbox"' + (x.enabled === false ? "" : " checked") + '> Allow this device</label></div>' +
+      '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save device" : "Add device") + '</button></div></form></section>';
+    return pageIntro("Device allowlist", "Optional saved-device access without voucher entry.",
+      '<button class="btn primary" data-action="apply-allowlist" type="button" ' + (pending ? "" : "disabled") + '>Apply changes and restart OpenNDS</button>') +
+      notice("This uses OpenNDS preemptivemac, not trustedmac. OpenNDS still monitors these clients and applies the configured per-device time, rate and quota policy. Other devices continue through voucher authentication. Allowlisted traffic is not recorded as a voucher redemption.", "info") +
+      (pending ? notice("Changes are saved but are not active yet. Apply restarts OpenNDS and may briefly interrupt all guest sessions; active allowlisted devices whose policy changed will be disconnected so the new policy takes effect.", "warn") : "") +
+      notice("MAC addresses can be randomized or spoofed. A device may stop matching after its private MAC changes. This is a convenience allowlist, not proof of identity or a substitute for voucher/device-binding security.", "warn") +
+      '<section class="card"><form data-form="allowlist-policy"><div class="card-head"><div><h3>Allowlist policy</h3><p class="card-desc">The feature is off until explicitly enabled and applied.</p></div>' +
+      statusPill(data.enabled ? "enabled" : "disabled") + '</div><div class="form-grid"><div class="field full"><label class="check-label"><input name="allowlist_enabled" type="checkbox"' +
+      (data.enabled ? " checked" : "") + '> Enable persistent MAC allowlist</label></div></div><div class="form-actions"><button class="btn primary" type="submit">Save allowlist policy</button></div></form></section>' +
+      entryForm +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Saved devices</h3><p class="card-desc">A zero value inherits the OpenNDS gateway default.</p></div><span class="pill">' +
+      devices.length + " / " + esc(data.max_devices || 32) + " devices</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Entry</th><th>Session timeout</th><th>Upload / download rate</th><th>Upload / download quota</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty">No devices are on the allowlist. The normal voucher portal remains in effect.</div>') +
+      "</section>";
+  }
+
   function renderAudit() {
     const rows = (state.audit || []).slice().reverse().map(event =>
       "<tr><td>" + esc(dateTime(event.timestamp)) + "</td><td>" + statusPill(event.action) +
@@ -496,6 +547,7 @@
     if (state.page === "dashboard") content = renderDashboard();
     else if (state.page === "vouchers") content = renderVouchers();
     else if (state.page === "sessions") content = renderSessions();
+    else if (state.page === "allowlist") content = renderAllowlist();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
@@ -573,6 +625,36 @@
         await login(form);
       } else if (type === "voucher-create" || type === "voucher-edit") {
         await submitVoucher(form, type === "voucher-edit");
+      } else if (type === "allowlist-policy") {
+        await api("/admin/allowlist", { method: "POST", body: {
+          enabled: !!form.elements.allowlist_enabled.checked,
+          devices: (state.allowlist && state.allowlist.devices) || []
+        }});
+        showToast("Allowlist policy saved. Apply the changes to activate them.", "success");
+        await loadPage("allowlist");
+      } else if (type === "allowlist-device") {
+        const f = form.elements;
+        const device = {
+          name: f.name.value.trim(),
+          mac: f.mac.value.trim(),
+          enabled: !!f.device_enabled.checked,
+          session_timeout_minutes: Number(f.session_timeout_minutes.value || 0),
+          upload_rate_kbps: Number(f.upload_rate_kbps.value || 0),
+          download_rate_kbps: Number(f.download_rate_kbps.value || 0),
+          upload_quota_kb: Number(f.upload_quota_kb.value || 0),
+          download_quota_kb: Number(f.download_quota_kb.value || 0)
+        };
+        const devices = ((state.allowlist && state.allowlist.devices) || []).slice();
+        const existingIndex = devices.findIndex(d => String(d.mac).toLowerCase() === String(form.dataset.mac || "").toLowerCase());
+        if (existingIndex >= 0) devices[existingIndex] = device;
+        else devices.push(device);
+        await api("/admin/allowlist", { method: "POST", body: {
+          enabled: !!(state.allowlist && state.allowlist.enabled),
+          devices
+        }});
+        state.editingAllowlist = null;
+        showToast("Device saved. Apply the changes to activate them.", "success");
+        await loadPage("allowlist");
       } else if (type === "settings") {
         await api("/admin/update-settings", { method: "POST", body: {
           brand_name: form.elements.brand_name.value.trim(),
@@ -639,6 +721,35 @@
         await api("/admin/delete", { method: "POST", body: { id } });
         showToast("Voucher deleted.", "success");
         await loadPage("vouchers");
+        return;
+      }
+      if (action === "edit-allowlist") {
+        state.editingAllowlist = ((state.allowlist && state.allowlist.devices) || []).find(d => String(d.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
+        render();
+        return;
+      }
+      if (action === "cancel-allowlist-edit") {
+        state.editingAllowlist = null;
+        render();
+        return;
+      }
+      if (action === "remove-allowlist") {
+        const mac = target.dataset.mac;
+        if (!mac || !window.confirm("Remove " + mac + " from the saved allowlist? Apply changes to stop future automatic access.")) return;
+        const devices = ((state.allowlist && state.allowlist.devices) || []).filter(d => String(d.mac).toLowerCase() !== String(mac).toLowerCase());
+        await api("/admin/allowlist", { method: "POST", body: {
+          enabled: !!(state.allowlist && state.allowlist.enabled),
+          devices
+        }});
+        showToast("Device removed. Apply changes to activate the removal.", "success");
+        await loadPage("allowlist");
+        return;
+      }
+      if (action === "apply-allowlist") {
+        if (!window.confirm("Apply the saved MAC allowlist? OpenNDS will restart and guest sessions may be interrupted briefly. Continue?")) return;
+        const result = await api("/admin/allowlist/apply", { method: "POST", body: {} });
+        showToast(result.status === "applied" ? "Allowlist applied. OpenNDS restarted." : (result.message || "Allowlist configuration saved; OpenNDS is disabled."), "success");
+        await loadPage("allowlist");
         return;
       }
       if (action === "disconnect-session") {
