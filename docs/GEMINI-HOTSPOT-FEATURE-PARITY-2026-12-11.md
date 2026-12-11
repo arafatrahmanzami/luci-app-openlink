@@ -2,6 +2,27 @@
 
 Date: 2026-12-11
 
+## Implementation checkpoint — router profile and gateway traffic monitor
+
+Date: 2026-12-11
+
+The router profile endpoint, administrator-facing page and bounded dashboard traffic monitor are now source-implemented and CI-validated on the candidate branch.
+
+- Backend: `openlink-portal/backend/admin_system.go` and `admin_system_test.go`.
+- Protected endpoint: `GET /admin/system`, behind the existing administrator-network and authentication middleware.
+- Router identity comes from local `/proc`, `/tmp/sysinfo`, `/etc/openwrt_release` and fixed UCI option reads. The page displays hostname, model/board, firmware/release, kernel, uptime, direct administrator peer IP and configured LAN IP. It does not invent a browser MAC address.
+- Traffic counters are read from `/sys/class/net/<configured-openNDS-gateway-interface>/statistics/{rx_bytes,tx_bytes}`. They are explicitly interface-level RX/TX counters, not per-device usage and not guaranteed guest-only totals.
+- The dashboard requests a new snapshot every 10 seconds only while the authenticated dashboard is open, keeps at most 18 browser-side samples, and stops sampling on navigation/logout. No router-side polling daemon was added.
+- RX/TX are described relative to the Linux interface, not incorrectly labelled as client upload/download. Counter decreases or interface changes clear the sample history and display a warning.
+- If the gateway interface or counters are unavailable, the UI reports unavailable instead of fabricating values.
+- Backend package revision is r56.
+
+Validation:
+- [Run #48738117020](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48738117020) passed the router profile backend and frontend checks, Go tests/vet/govulncheck, Lua/LuCI checks, shell/JSON checks and MIPSLE smoke build.
+- [Run #48738478911](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48738478911) passed the bounded dashboard traffic monitor/frontend checks and full source validation.
+- Both package-build jobs were skipped by design. Backend r56 / LuCI r58 / meta r38 are not yet built as a matching APK set, package-inspected, signed or solver-verified.
+- No MIR3 hardware acceptance has been performed.
+
 ## Implementation checkpoint — persistent connected-device directory
 
 Date: 2026-12-11
@@ -37,8 +58,8 @@ Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, head `6
 | Hotspot runs locally on the router without a user-operated public-IP server | **Present in architecture; device acceptance pending** | The portal/FAS and OpenLink backend run on the router. The existing architecture does not require a separate OpenLink-hosted management server. Verify offline/local behavior on MIR3 before claiming runtime acceptance. |
 | Remote Telegram control without a public IP | **Missing** | No Telegram bot client/service or command handlers were found in the candidate. Design an optional outbound long-polling client; see Remote-control design below. |
 | Dashboard cards for online, allowed and blocked devices | **Partial** | Current dashboard shows voucher lifecycle metrics and an on-demand OpenNDS authenticated-client count. It does not provide three authoritative device categories. |
-| Live upload/download graph and since-boot totals | **Missing** | No interface throughput or since-boot network counter view exists in the rebuilt dashboard. Add only from validated kernel/interface counters; label reset-on-reboot behavior. |
-| Router/admin profile with IP, MAC, session duration, model and firmware | **Missing from rebuilt dashboard** | Read system identity from trusted local system sources. Never infer firmware/model from browser data. Show the administrator's actual LAN interface/address separately from guest-client inventory. |
+| Live upload/download graph and since-boot totals | **Partial — gateway RX/TX monitor source implemented** | The dashboard samples configured OpenNDS gateway-interface RX/TX counters every 10 seconds while the authenticated dashboard is open, with an 18-sample browser history. These are interface counters, not per-device usage or authoritative guest-only upload/download totals; counters may reset when the interface is recreated. MIR3 counter scope and offload effects remain to verify. |
+| Router/admin profile with IP, MAC, session duration, model and firmware | **Partial — router profile source implemented** | The Router Profile & Traffic page reads hostname, model/board, firmware/release, kernel and uptime from router-local sources and shows direct management peer IP plus configured LAN IP. Browser MAC and administrator session duration are not claimed because the current source cannot reliably provide them. MIR3 runtime values remain unverified. |
 | Notifications for new connections and payment events, with clear-all | **Missing** | Voucher audit and Provider Pass history are not a notification centre. Build a bounded local event feed. Clearing the feed must not delete immutable voucher/security audit records. Payment events may be displayed only as provider-reported/order states, never as proof of cash receipt. |
 | Connected devices: label, IP, MAC, network zone, online state, usage and speed | **Partial — device directory source implemented** | The new Connected Devices page stores friendly names/notes and last-seen metadata, joins a fresh OpenNDS snapshot, keeps offline saved labels visible and reports unknown when OpenNDS is unavailable. Trusted zone classification, per-device byte counters and live per-device rates remain absent. |
 | Per-device speed-limit selector | **Partial** | Voucher-specific and pre-emptive allowlist rate policies exist. A general live-session device override UI is absent. Any new override must have explicit ownership, limits, expiry and rollback semantics; do not write ad hoc firewall rules. |
@@ -136,7 +157,7 @@ The screenshot-described manual TrxID/request/approve/reject flow is not the sam
 ## Implementation sequence and acceptance gates
 
 1. **Device inventory foundation — source implemented and CI validated:** a bounded persistent label/notes registry and authenticated API are in the candidate. It joins a fresh OpenNDS client snapshot without persisting unknown clients or changing network policy. MIR3 runtime acceptance remains pending.
-2. **Router profile and traffic snapshots:** return only explicit local system/interface fields; validate interface selection and the semantics of since-boot counters. For client traffic, first capture and inspect real MIR3 `ndsctl json` and BinAuth fields read-only.
+2. **Router profile and gateway traffic snapshots — source implemented and CI validated:** protected `/admin/system`, router-local identity/uptime, configured OpenNDS gateway-interface RX/TX counters, and bounded browser-side dashboard sampling are in the candidate. Validate actual MIR3 values, interface scope, flow-offload behavior and counter reset semantics before hardware acceptance. Per-device traffic still requires separate accounting evidence.
 3. **Persistent device deny policy:** investigate OpenNDS 11.2 and fw4/nftables options; specify owned state, precedence, reconnect behavior, apply/rollback and migration. Implement only after tests prove it cannot overwrite existing administrator policy.
 4. **Notifications and reports:** add bounded event storage and acknowledgement; retain append-only security/voucher history separately. Add daily per-client ranking only after trustworthy per-client counters exist.
 5. **Telegram read-only pilot:** implement optional outbound long polling, strict administrator allowlist, help/stats/online/log, update persistence, rate limiting and audit. No mutation commands in the first pilot.
