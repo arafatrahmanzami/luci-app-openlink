@@ -796,6 +796,31 @@
   }
 
 
+  function renderDevicesRows(devices) {
+    return (devices || []).map(device => {
+      const address = device.ip || device.last_known_ip || "Address unavailable";
+      const status = device.online_state || "unknown";
+      const usage = device.session_usage_available ?
+        '<span class="table-primary">' + esc(sessionUsageText(device)) + "</span>" +
+        '<span class="table-secondary">Session average ' + esc(sessionAverageText(device)) + "</span>" +
+        '<span class="table-secondary">' + esc(sessionIntervalText(device)) + "</span>" :
+        '<span class="subtle">No active session counters</span>';
+      const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
+      return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
+        "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
+        (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') +
+        (device.client_interface ? '<span class="table-secondary">Interface ' + esc(device.client_interface) + "</span>" : "") + "</td>" +
+        "<td>" + esc(address) + "</td>" +
+        "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
+        "<td>" + usage + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
+        '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
+        (device.registered ? "Edit label" : "Add label") + "</button> " +
+        (device.registered ? '<button class="btn small danger" data-action="remove-device-label" data-mac="' + esc(device.mac) + '" type="button">Remove label</button>' : "") +
+        "</td></tr>";
+    }).join("");
+  }
+
   function renderDevices() {
     const data = state.devices || {};
     const devices = Array.isArray(data.devices) ? data.devices : [];
