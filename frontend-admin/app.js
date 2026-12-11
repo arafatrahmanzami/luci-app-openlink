@@ -9,6 +9,7 @@
     brand: "OpenLink",
     theme: "default",
     stats: null,
+    system: null,
     vouchers: [],
     sessions: null,
     devices: null,
@@ -34,6 +35,7 @@
     { id: "devices", label: "Connected devices", icon: "▧" },
     { id: "sessions", label: "Live sessions", icon: "◉" },
     { id: "allowlist", label: "MAC allowlist", icon: "⌘" },
+    { id: "system", label: "Router profile", icon: "▣" },
     { group: "Operations" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
@@ -48,6 +50,7 @@
     devices: ["Connected devices", "Saved device labels joined with a fresh OpenNDS snapshot"],
     sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
     allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
+    system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -222,7 +225,11 @@
     renderLoading((titles[page] || titles.dashboard)[0]);
     try {
       if (page === "dashboard") {
-        state.stats = await api("/admin/stats");
+        const items = await Promise.all([api("/admin/stats"), api("/admin/system")]);
+        state.stats = items[0];
+        state.system = items[1];
+      } else if (page === "system") {
+        state.system = await api("/admin/system");
       } else if (page === "vouchers") {
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
@@ -565,6 +572,46 @@
       "</section>";
   }
 
+
+  function renderSystem() {
+    const data = state.system || {};
+    const router = data.router || {};
+    const management = data.management || {};
+    const traffic = data.traffic || {};
+    const info = [
+      ["Hostname", router.hostname],
+      ["Model", router.model],
+      ["Board", router.board_name],
+      ["Firmware", router.firmware],
+      ["Firmware release", router.firmware_version],
+      ["Kernel", router.kernel_version],
+      ["Uptime", router.uptime_seconds ? duration(router.uptime_seconds) : "Unavailable"]
+    ];
+    const infoRows = info.map(item =>
+      '<div class="kv"><span>' + esc(item[0]) + '</span><strong>' + esc(item[1] || "Unavailable") + "</strong></div>"
+    ).join("");
+    return pageIntro("Router profile & traffic", "Values are read locally from the router. Refresh to request a new snapshot.",
+      button("Refresh snapshot", "refresh-page", "primary")) +
+      '<div class="grid two-col">' +
+        '<section class="card"><div class="card-head"><h3>Router identity</h3><span class="pill info">Local system</span></div><div class="kv-list">' + infoRows + "</div></section>" +
+        '<section class="card"><div class="card-head"><h3>Management connection</h3><span class="pill">Request-scoped</span></div><div class="kv-list">' +
+          '<div class="kv"><span>Administrator client IP</span><strong>' + esc(management.client_ip || "Unavailable") + "</strong></div>" +
+          '<div class="kv"><span>Configured LAN address</span><strong>' + esc(management.lan_ip || "Unavailable") + "</strong></div>" +
+          '<div class="kv"><span>Browser MAC address</span><strong>Not exposed to web browsers</strong></div>' +
+        "</div><p class=\"subtle\" style=\"margin-top:12px\">The client IP comes from the direct request peer. Forwarded headers and guessed client MAC addresses are not used.</p></section>" +
+      "</div>" +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>OpenNDS gateway interface counters</h3><p class="card-desc">Kernel RX/TX byte counters for the configured gateway interface.</p></div>' +
+        (traffic.available ? statusPill("available") : statusPill("unavailable")) + "</div>" +
+        (traffic.available ?
+          '<div class="grid two-col"><div class="metric-card"><div class="metric-label">Interface</div><div class="metric-value">' + esc(traffic.interface) + '</div><div class="metric-foot">OpenNDS gateway interface</div></div>' +
+          '<div class="metric-card"><div class="metric-label">Last snapshot</div><div class="metric-value" style="font-size:18px">' + esc(dateTime(traffic.captured_at || data.captured_at)) + '</div><div class="metric-foot">Fetched on request</div></div>' +
+          '<div class="metric-card"><div class="metric-label">RX total</div><div class="metric-value">' + esc(bytes(traffic.rx_bytes)) + '</div><div class="metric-foot">Received by this interface</div></div>' +
+          '<div class="metric-card"><div class="metric-label">TX total</div><div class="metric-value">' + esc(bytes(traffic.tx_bytes)) + '</div><div class="metric-foot">Transmitted by this interface</div></div></div>' :
+          notice(traffic.reason || "Gateway interface counters are unavailable.", "warn")) +
+        '<p class="subtle" style="margin-top:12px">' + esc(traffic.scope || "Counters are not per-device usage.") + ' Source: ' + esc(traffic.source || "unavailable") + ".</p>" +
+      "</section>";
+  }
+
   function renderSettings() {
     const s = state.settings || {};
     return pageIntro("Settings", "Brand presentation and administrator account controls.") +
@@ -601,6 +648,7 @@
     else if (state.page === "sessions") content = renderSessions();
     else if (state.page === "devices") content = renderDevices();
     else if (state.page === "allowlist") content = renderAllowlist();
+    else if (state.page === "system") content = renderSystem();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
