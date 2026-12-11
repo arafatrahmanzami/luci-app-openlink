@@ -86,4 +86,4 @@ grep -Fq 'ibrname @guest_ports' openlink-portal/backend/admin_blocked.go
 grep -Fq 'function renderBlockedDevices' frontend-admin/app.js
 grep -Fq 'apply-blocked' frontend-admin/app.js
 grep -Fq 'blocked-policy' frontend-admin/app.js
-grep -Fq 'guest-bridge-port' frontend-admin/app.js
+grep -Fq 'member ports' frontend-admin/app.js
