@@ -116,6 +116,9 @@ define Package/openlink-portal/install
 	$(INSTALL_DATA) ./files/admin/index.html $(1)/www/voucher/admin/index.html
 	$(INSTALL_DATA) ./files/admin/app.js $(1)/www/voucher/admin/app.js
 	$(INSTALL_DATA) ./files/admin/app.css $(1)/www/voucher/admin/app.css
+	# Preserve the standalone Provider Pass history and payment-plan pages.
+	$(INSTALL_DATA) ./files/admin/provider-pass-history.html $(1)/www/voucher/admin/provider-pass-history.html
+	$(INSTALL_DATA) ./files/admin/payment-plans.html $(1)/www/voucher/admin/payment-plans.html
 
 	# Install init script
 	$(INSTALL_DIR) $(1)/etc/init.d
