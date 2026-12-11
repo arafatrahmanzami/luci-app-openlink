@@ -18,6 +18,10 @@
     trafficTimer: null,
     trafficRequestInFlight: false,
     trafficCounterReset: false,
+    sessionTrafficRates: {},
+    sessionTrafficTimer: null,
+    sessionTrafficRequestInFlight: false,
+    sessionTrafficReset: false,
     vouchers: [],
     sessions: null,
     devices: null,
@@ -261,9 +265,7 @@
       state.providerStatus = items[3];
       state.brokerStatus = items[4];
     } else if (tab === "users") {
-      const items = await Promise.all([api("/admin/sessions"), api("/admin/devices")]);
-      state.sessions = items[0];
-      state.devices = items[1];
+      state.sessions = await api("/admin/sessions");
     } else if (tab === "vouchers") {
       state.vouchers = await api("/admin/vouchers");
     } else if (tab === "blocked") {
@@ -279,6 +281,7 @@
 
   async function loadPage(page) {
     stopTrafficSampling();
+    stopSessionTrafficSampling();
     state.page = page;
     state.editingVoucher = null;
     state.editingDevice = null;
@@ -335,6 +338,8 @@
       }
       render();
       if (page === "dashboard") startTrafficSampling();
+      if (page === "sessions" || page === "devices" ||
+          (page === "hotspot-tools" && state.hotspotToolTab === "users")) startSessionTrafficSampling();
     } catch (error) {
       if (error.status === 401 || error.code === "password_change_required") return;
       renderShell(pageIntro((titles[page] || titles.dashboard)[0], (titles[page] || titles.dashboard)[1]) +
@@ -1003,8 +1008,8 @@
         view = renderHotspotRequests();
         break;
       case "users":
-        view = notice("User/session details are taken from the current OpenNDS snapshot. Friendly names are stored separately in Connected Devices.", "info") +
-          renderSessions() + renderDevices();
+        view = notice("Per-session counters and rates come from OpenNDS. Friendly names are joined from the saved device directory; usage is session-scoped, not lifetime voucher usage.", "info") +
+          renderSessions();
         break;
       case "vouchers":
         view = renderVouchers();
@@ -1263,9 +1268,11 @@
       if (action === "hotspot-tool-tab") {
         const tab = target.dataset.tab;
         try {
+          stopSessionTrafficSampling();
           renderLoading("Hotspot Tools");
           await loadHotspotToolTab(tab);
           render();
+          if (tab === "users") startSessionTrafficSampling();
         } catch (error) {
           showToast(error.message || "Could not load Hotspot Tools view.", "error");
           render();
