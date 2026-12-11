@@ -42,8 +42,9 @@ A separate explicit **Apply changes and restart OpenNDS** operation:
 5. Removes only the exact `preemptivemac` values previously recorded as OpenLink-owned, and adds the new canonical OpenLink entries.
 6. Preserves unrelated manually configured `preemptivemac` entries. If a manually managed entry has the same MAC as an OpenLink device, Apply refuses the conflict instead of deciding which policy should win.
 7. Commits and reads back the UCI configuration before reporting success. If read-back verification fails, it attempts to restore the previous OpenLink-owned list and reports an error.
-8. Restarts OpenNDS only when its configuration indicates that it is enabled and not dormant.
-9. After a successful restart, requests deauthentication for MAC addresses whose OpenLink allowlist entry was added, removed or changed, so a connected device must re-enter under the updated policy. A device that is not currently connected may naturally have no session to disconnect.
+8. Restarts OpenNDS only when its configuration indicates that it is enabled and not dormant. An unchanged list produces no UCI writes and no restart.
+9. Persists a retry marker and the exact MAC addresses requiring session reset before requesting the restart. If restart fails or OpenNDS is dormant, Apply remains pending and can be retried later without losing the deauthentication work.
+10. After a successful restart, requests deauthentication for MAC addresses whose OpenLink allowlist entry was added, removed or changed, so a connected device must re-enter under the updated policy. A device that is not currently connected may naturally have no session to disconnect. The pending marker is cleared only after the restart and deauthentication requests have been attempted.
 
 OpenNDS configuration changes require a daemon restart. The UI warns that the restart can briefly interrupt guest sessions and requires a separate confirmation before Apply. OpenNDS's existing BinAuth/session-recovery behavior remains in place; no new polling daemon or background accounting process is introduced.
 
@@ -51,7 +52,7 @@ OpenNDS configuration changes require a daemon restart. The UI warns that the re
 
 A pre-emptively authenticated device is **not a voucher redemption**. Its session is not linked to a voucher code and must not create a paid voucher, a payment order or voucher revenue. OpenNDS enforces the pre-emptive client's own session timeout, directional rate settings and upload/download quotas. These native per-session quota values are separate from OpenLink's existing cumulative voucher quota ledger.
 
-The Live Sessions page marks a session as allowlisted only when its MAC appears in OpenLink's last successfully applied ownership metadata. It does not infer a voucher or show a redeemable code for that session. OpenLink logs allowlist save/apply outcomes without writing voucher records.
+The Live Sessions page marks a session as allowlisted only when its MAC appears in OpenLink's last successfully applied ownership metadata and no restart is pending. It does not infer a voucher or show a redeemable code for that session. OpenLink logs allowlist save/apply outcomes without writing voucher records.
 
 ## Validation and tests
 
