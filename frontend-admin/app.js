@@ -424,7 +424,7 @@
       (pending ? notice("Changes are saved but are not active yet. Apply restarts OpenNDS and may briefly interrupt all guest sessions; active allowlisted devices whose policy changed will be disconnected so the new policy takes effect.", "warn") : "") +
       notice("MAC addresses can be randomized or spoofed. A device may stop matching after its private MAC changes. This is a convenience allowlist, not proof of identity or a substitute for voucher/device-binding security.", "warn") +
       '<section class="card"><form data-form="allowlist-policy"><div class="card-head"><div><h3>Allowlist policy</h3><p class="card-desc">The feature is off until explicitly enabled and applied.</p></div>' +
-      statusPill(data.enabled ? "enabled" : "disabled") + '</div><div class="form-grid"><div class="field full"><label class="check-label"><input name="allowlist_enabled" type="checkbox"' +
+      statusPill(pending ? "pending apply" : (data.enabled ? "enabled" : "disabled")) + '</div><div class="form-grid"><div class="field full"><label class="check-label"><input name="allowlist_enabled" type="checkbox"' +
       (data.enabled ? " checked" : "") + '> Enable persistent MAC allowlist</label></div></div><div class="form-actions"><button class="btn primary" type="submit">Save allowlist policy</button></div></form></section>' +
       entryForm +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Saved devices</h3><p class="card-desc">A zero value inherits the OpenNDS gateway default.</p></div><span class="pill">' +
