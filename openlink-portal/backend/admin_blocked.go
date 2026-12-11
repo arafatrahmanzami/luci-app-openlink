@@ -780,7 +780,7 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		if err := recordAdminNotification(adminNotification{
 			Type: "blocked_device_list_saved", Severity: "info",
 			Message: "The persistent blocked-device list was saved. Apply is required before firewall enforcement changes.",
-			Source: "openlink_admin",
+			Source:  "openlink_admin",
 		}); err != nil {
 			log.Printf("OpenLink blocked-device notification could not be saved: %v", err)
 		}
@@ -1010,7 +1010,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 	if err := recordAdminNotification(adminNotification{
 		Type: "blocked_device_policy_applied", Severity: "warning",
 		Message: fmt.Sprintf("The persistent device deny policy was applied to %d MAC entries on the OpenNDS guest bridge.", len(desiredMACs)),
-		Source: "openlink_admin",
+		Source:  "openlink_admin",
 	}); err != nil {
 		log.Printf("OpenLink blocked-device apply notification could not be saved: %v", err)
 	}

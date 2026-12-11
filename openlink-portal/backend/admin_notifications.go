@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	adminNotificationsSchema          = 1
-	maxAdminNotifications             = 200
-	maxAdminNotificationBodyBytes    = 1024
-	maxAdminNotificationClients      = 512
+	adminNotificationsSchema      = 1
+	maxAdminNotifications         = 200
+	maxAdminNotificationBodyBytes = 1024
+	maxAdminNotificationClients   = 512
 )
 
 var adminNotificationsMu sync.Mutex
@@ -46,9 +46,9 @@ type adminNotificationClient struct {
 }
 
 type adminNotificationState struct {
-	Version             int                               `json:"version"`
-	Items               []adminNotification               `json:"items"`
-	SnapshotInitialized bool                              `json:"snapshot_initialized"`
+	Version             int                                `json:"version"`
+	Items               []adminNotification                `json:"items"`
+	SnapshotInitialized bool                               `json:"snapshot_initialized"`
 	LastClients         map[string]adminNotificationClient `json:"last_clients,omitempty"`
 }
 
@@ -286,7 +286,7 @@ func buildOpenNDSNotifications(previous, current map[string]adminNotificationCli
 			events = append(events, adminNotification{
 				Type: "guest_device_connected", Severity: "info",
 				Message: "A device appeared in the OpenNDS guest client list (" + client.State + ").",
-				MAC: client.MAC, IP: client.IP, Source: "opennds_snapshot", CreatedAt: now,
+				MAC:     client.MAC, IP: client.IP, Source: "opennds_snapshot", CreatedAt: now,
 			})
 		case old.State != client.State:
 			severity := "info"
@@ -296,7 +296,7 @@ func buildOpenNDSNotifications(previous, current map[string]adminNotificationCli
 			events = append(events, adminNotification{
 				Type: "guest_device_state_changed", Severity: severity,
 				Message: "A guest device changed OpenNDS state from " + old.State + " to " + client.State + ".",
-				MAC: client.MAC, IP: client.IP, Source: "opennds_snapshot", CreatedAt: now,
+				MAC:     client.MAC, IP: client.IP, Source: "opennds_snapshot", CreatedAt: now,
 			})
 		}
 	}
@@ -313,7 +313,7 @@ func buildOpenNDSNotifications(previous, current map[string]adminNotificationCli
 		events = append(events, adminNotification{
 			Type: "guest_device_disconnected", Severity: "info",
 			Message: "A device is no longer present in the OpenNDS guest client list.",
-			MAC: old.MAC, IP: old.IP, Source: "opennds_snapshot", CreatedAt: now,
+			MAC:     old.MAC, IP: old.IP, Source: "opennds_snapshot", CreatedAt: now,
 		})
 	}
 	return events
@@ -358,9 +358,9 @@ func adminNotificationsResponseForState(state adminNotificationState) adminNotif
 	}
 	return adminNotificationsResponse{
 		Notifications: items,
-		UnreadCount: unread,
-		MaxEntries: maxAdminNotifications,
-		Source: "openlink_local_event_feed",
+		UnreadCount:   unread,
+		MaxEntries:    maxAdminNotifications,
+		Source:        "openlink_local_event_feed",
 	}
 }
 

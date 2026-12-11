@@ -34,9 +34,9 @@ const (
 )
 
 type telegramBotConfig struct {
-	Enabled       bool    `json:"enabled"`
-	BotToken      string  `json:"bot_token"`
-	AdminUserIDs  []int64 `json:"admin_user_ids"`
+	Enabled      bool    `json:"enabled"`
+	BotToken     string  `json:"bot_token"`
+	AdminUserIDs []int64 `json:"admin_user_ids"`
 }
 
 type telegramPersistedState struct {
@@ -46,12 +46,12 @@ type telegramPersistedState struct {
 }
 
 type telegramRuntimeStatus struct {
-	Enabled       bool      `json:"enabled"`
-	Connected     bool      `json:"connected"`
-	AdminCount    int       `json:"admin_count"`
-	LastPollAt    time.Time `json:"last_poll_at,omitempty"`
-	LastError     string    `json:"last_error,omitempty"`
-	Commands      []string  `json:"commands"`
+	Enabled    bool      `json:"enabled"`
+	Connected  bool      `json:"connected"`
+	AdminCount int       `json:"admin_count"`
+	LastPollAt time.Time `json:"last_poll_at,omitempty"`
+	LastError  string    `json:"last_error,omitempty"`
+	Commands   []string  `json:"commands"`
 }
 
 type telegramAPIClient struct {
@@ -61,9 +61,9 @@ type telegramAPIClient struct {
 }
 
 type telegramAPIEnvelope struct {
-	OK          bool            `json:"ok"`
-	Result      json.RawMessage `json:"result"`
-	ErrorCode   int             `json:"error_code"`
+	OK        bool            `json:"ok"`
+	Result    json.RawMessage `json:"result"`
+	ErrorCode int             `json:"error_code"`
 }
 
 type telegramUpdate struct {
@@ -82,14 +82,14 @@ type telegramChat struct {
 }
 
 type telegramMessage struct {
-	From             *telegramUser   `json:"from,omitempty"`
-	Chat             telegramChat    `json:"chat"`
-	Text             string          `json:"text,omitempty"`
-	ForwardDate      int64           `json:"forward_date,omitempty"`
-	ForwardFrom      json.RawMessage `json:"forward_from,omitempty"`
-	ForwardFromChat  json.RawMessage `json:"forward_from_chat,omitempty"`
-	ForwardOrigin    json.RawMessage `json:"forward_origin,omitempty"`
-	ForwardSender    string          `json:"forward_sender_name,omitempty"`
+	From            *telegramUser   `json:"from,omitempty"`
+	Chat            telegramChat    `json:"chat"`
+	Text            string          `json:"text,omitempty"`
+	ForwardDate     int64           `json:"forward_date,omitempty"`
+	ForwardFrom     json.RawMessage `json:"forward_from,omitempty"`
+	ForwardFromChat json.RawMessage `json:"forward_from_chat,omitempty"`
+	ForwardOrigin   json.RawMessage `json:"forward_origin,omitempty"`
+	ForwardSender   string          `json:"forward_sender_name,omitempty"`
 }
 
 var (
@@ -389,10 +389,10 @@ func recordTelegramReadOnlyAction(command string) {
 		safeCommand = command
 	}
 	if err := recordAdminNotification(adminNotification{
-		Type: "telegram_readonly_command",
+		Type:     "telegram_readonly_command",
 		Severity: "info",
-		Message: "An allowlisted Telegram administrator requested the read-only command /" + safeCommand + ".",
-		Source: "telegram_admin",
+		Message:  "An allowlisted Telegram administrator requested the read-only command /" + safeCommand + ".",
+		Source:   "telegram_admin",
 	}); err != nil {
 		log.Printf("OpenLink Telegram command audit notification could not be saved")
 	}

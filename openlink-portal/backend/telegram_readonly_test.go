@@ -22,8 +22,8 @@ func useTemporaryTelegramDirectory(t *testing.T) {
 
 func validTelegramConfig() telegramBotConfig {
 	return telegramBotConfig{
-		Enabled: true,
-		BotToken: "12345:abcdefghijklmnopqrstuvwxyz123456",
+		Enabled:      true,
+		BotToken:     "12345:abcdefghijklmnopqrstuvwxyz123456",
 		AdminUserIDs: []int64{123456789},
 	}
 }
@@ -70,11 +70,11 @@ func TestTelegramAdminAuthorizationAndForwardedMessageDetection(t *testing.T) {
 
 func TestTelegramCommandName(t *testing.T) {
 	tests := map[string]string{
-		"/help": "help",
+		"/help":              "help",
 		"/STATS@OpenLinkBot": "stats",
-		"/online extra": "online",
-		"help": "",
-		"": "",
+		"/online extra":      "online",
+		"help":               "",
+		"":                   "",
 	}
 	for input, expected := range tests {
 		if got := telegramCommandName(input); got != expected {
