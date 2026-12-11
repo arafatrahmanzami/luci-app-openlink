@@ -104,6 +104,20 @@ func TestAnnotateAdminSessionAllowlistStateUsesAppliedEntries(t *testing.T) {
 	}
 }
 
+func TestAnnotateAdminSessionAllowlistStateHidesPendingApply(t *testing.T) {
+	views := []adminSessionView{{MAC: "02:00:00:00:00:01"}}
+	state := macAllowlistState{
+		PendingRestart: true,
+		AppliedEntries: []string{
+			"mac=02:00:00:00:00:01;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
+		},
+	}
+	annotateAdminSessionAllowlistState(views, state)
+	if views[0].Allowlisted {
+		t.Fatal("session must not be labeled allowlisted before OpenNDS restart is confirmed")
+	}
+}
+
 func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) {
 	for _, test := range []struct {
 		name       string
