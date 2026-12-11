@@ -423,7 +423,6 @@ func processTelegramUpdate(
 				return err
 			}
 		} else {
-			lastCommand[message.From.ID] = now
 			command := telegramCommandName(message.Text)
 			reply, err := telegramReadOnlyReply(command)
 			if err != nil {
@@ -432,6 +431,7 @@ func processTelegramUpdate(
 			if err := client.sendMessage(ctx, message.Chat.ID, reply); err != nil {
 				return err
 			}
+			lastCommand[message.From.ID] = now
 			recordTelegramReadOnlyAction(command)
 		}
 	}
