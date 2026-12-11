@@ -70,11 +70,12 @@ type blockedDeviceUpdateRequest struct {
 }
 
 type blockedFirewallInclude struct {
-	Exists   bool
-	Type     string
-	Path     string
-	Position string
-	Enabled  string
+	Exists      bool
+	SectionType string
+	Type        string
+	Path        string
+	Position    string
+	Enabled     string
 }
 
 type blockedCommandRunner interface {
@@ -387,11 +388,12 @@ func parseBlockedFirewallInclude(snapshot string) (blockedFirewallInclude, error
 	include := blockedFirewallInclude{}
 	for _, rawLine := range strings.Split(snapshot, string(rune(10))) {
 		line := strings.TrimSpace(rawLine)
-		if line == prefix+"=include" {
+		if strings.HasPrefix(line, prefix+"=") {
 			if include.Exists {
 				return blockedFirewallInclude{}, errors.New("duplicate OpenLink device-deny firewall sections")
 			}
 			include.Exists = true
+			include.SectionType = strings.TrimPrefix(line, prefix+"=")
 			continue
 		}
 		if !strings.HasPrefix(line, prefix+".") {
@@ -420,6 +422,7 @@ func parseBlockedFirewallInclude(snapshot string) (blockedFirewallInclude, error
 
 func blockedFirewallIncludeOwned(include blockedFirewallInclude) bool {
 	return include.Exists &&
+		include.SectionType == "include" &&
 		include.Type == "nftables" &&
 		include.Path == blockedFirewallPath &&
 		include.Position == "ruleset-pre" &&
@@ -432,7 +435,8 @@ func parseUCIChangesOnlyBlockedSection(changes string) error {
 		if line == "" {
 			continue
 		}
-		if !strings.HasPrefix(line, "firewall."+blockedFirewallSection) {
+		prefix := "firewall." + blockedFirewallSection
+		if line != prefix && !strings.HasPrefix(line, prefix+".") && !strings.HasPrefix(line, prefix+"=") {
 			return errors.New("firewall has unrelated pending UCI changes; commit or revert them before applying the device denylist")
 		}
 	}
@@ -688,6 +692,20 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		writeBlockedJSONError(w, http.StatusConflict, "The reserved OpenLink device-deny include name is already used by another firewall configuration")
 		return
 	}
+	tables, tablesErr := runBlockedCommand(runner, "/usr/sbin/nft", []string{"-j", "list", "tables"}, nil)
+	if tablesErr != nil {
+		writeBlockedJSONError(w, http.StatusServiceUnavailable, "Could not inspect active nftables tables; deny policy was not changed")
+		return
+	}
+	tableExists, tableErr := parseNftTableExistsJSON(tables, "bridge", blockedFirewallTable)
+	if tableErr != nil {
+		writeBlockedJSONError(w, http.StatusServiceUnavailable, "Could not parse active nftables table state; deny policy was not changed")
+		return
+	}
+	if tableExists && !include.Exists {
+		writeBlockedJSONError(w, http.StatusConflict, "The reserved OpenLink bridge table exists without its owned firewall include; manual review is required")
+		return
+	}
 
 	if !state.Enabled {
 		if !include.Exists {
@@ -736,10 +754,6 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(desiredMACs) == 0 {
-		writeBlockedJSONError(w, http.StatusConflict, "Add at least one blocked device before enabling and applying the deny policy")
-		return
-	}
 	bridge, err := readOpenNDSGatewayBridge(runner, nil)
 	if err != nil {
 		writeBlockedJSONError(w, http.StatusConflict, "OpenNDS gateway interface is not a verified Linux bridge; the policy was not applied")
