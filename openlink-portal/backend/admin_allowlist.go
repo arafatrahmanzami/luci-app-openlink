@@ -12,8 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
-	"strconv"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +79,72 @@ func emptyMACAllowlistState() macAllowlistState {
 	}
 }
 
+func validateAppliedMACAllowlistEntries(entries []string) ([]string, error) {
+	if len(entries) > maxMACAllowlistDevices {
+		return nil, errors.New("persisted MAC allowlist ownership metadata exceeds the device limit")
+	}
+	validated := make([]string, 0, len(entries))
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		parts := strings.Split(entry, ";")
+		if len(parts) != 6 {
+			return nil, errors.New("persisted MAC allowlist entry has an unexpected parameter count")
+		}
+		readValue := func(index int, key string) (string, error) {
+			prefix := key + "="
+			if !strings.HasPrefix(parts[index], prefix) {
+				return "", fmt.Errorf("persisted MAC allowlist entry has an invalid %s parameter", key)
+			}
+			return strings.TrimPrefix(parts[index], prefix), nil
+		}
+		macText, err := readValue(0, "mac")
+		if err != nil {
+			return nil, err
+		}
+		mac, err := net.ParseMAC(macText)
+		if err != nil || len(mac) != 6 || mac[0]&1 != 0 ||
+			mac[0]|mac[1]|mac[2]|mac[3]|mac[4]|mac[5] == 0 {
+			return nil, errors.New("persisted MAC allowlist entry contains an invalid unicast MAC")
+		}
+		canonicalMAC := strings.ToLower(mac.String())
+		if _, exists := seen[canonicalMAC]; exists {
+			return nil, errors.New("persisted MAC allowlist entries contain a duplicate MAC")
+		}
+		seen[canonicalMAC] = struct{}{}
+
+		values := make([]int, 5)
+		keys := []string{"sessiontimeout", "uploadrate", "downloadrate", "uploadquota", "downloadquota"}
+		limits := []int{
+			maxMACAllowlistTimeoutMinute,
+			maxMACAllowlistRateKbps,
+			maxMACAllowlistRateKbps,
+			maxMACAllowlistQuotaKB,
+			maxMACAllowlistQuotaKB,
+		}
+		for i, key := range keys {
+			valueText, valueErr := readValue(i+1, key)
+			if valueErr != nil {
+				return nil, valueErr
+			}
+			value, parseErr := strconv.Atoi(valueText)
+			if parseErr != nil || value < 0 || value > limits[i] {
+				return nil, fmt.Errorf("persisted MAC allowlist entry has an invalid %s value", key)
+			}
+			values[i] = value
+		}
+		canonical := fmt.Sprintf(
+			"mac=%s;sessiontimeout=%d;uploadrate=%d;downloadrate=%d;uploadquota=%d;downloadquota=%d",
+			canonicalMAC, values[0], values[1], values[2], values[3], values[4],
+		)
+		if entry != canonical {
+			return nil, errors.New("persisted MAC allowlist entry is not in canonical OpenLink format")
+		}
+		validated = append(validated, canonical)
+	}
+	sort.Strings(validated)
+	return validated, nil
+}
+
 func loadMACAllowlistStateLocked() (macAllowlistState, error) {
 	data, err := os.ReadFile(macAllowlistPath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -94,9 +160,16 @@ func loadMACAllowlistStateLocked() (macAllowlistState, error) {
 	if state.Devices == nil {
 		state.Devices = []MACAllowlistDevice{}
 	}
-	if state.AppliedEntries == nil {
-		state.AppliedEntries = []string{}
+	devices, err := normalizeAndValidateMACAllowlistDevices(state.Devices)
+	if err != nil {
+		return macAllowlistState{}, fmt.Errorf("validate persisted MAC allowlist devices: %w", err)
 	}
+	state.Devices = devices
+	applied, err := validateAppliedMACAllowlistEntries(state.AppliedEntries)
+	if err != nil {
+		return macAllowlistState{}, fmt.Errorf("validate OpenNDS ownership metadata: %w", err)
+	}
+	state.AppliedEntries = applied
 	return state, nil
 }
 
@@ -468,7 +541,11 @@ func applyMACAllowlistUCI(oldEntries, desiredEntries []string) (bool, error) {
 			}
 		}
 		if !found {
-			return false, fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
+			verifyErr := fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
+			if _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
+				return false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
+			}
+			return false, verifyErr
 		}
 	}
 	return plan.ServiceEnabled, nil
