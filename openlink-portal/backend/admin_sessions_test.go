@@ -1,0 +1,124 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseAdminOpenNDSClients(t *testing.T) {
+	data := []byte(RAWSTART{
+		"client_list_length":"2",
+		"clients":{
+			"02:00:00:00:00:01":{
+				"mac":"02:00:00:00:00:01",
+				"ip":"192.168.254.10",
+				"token":"session-token-0001",
+				"state":"Authenticated"
+			},
+			"02:00:00:00:00:02":{
+				"mac":"02:00:00:00:00:02",
+				"ip":"192.168.254.11",
+				"state":"Preauthenticated"
+			}
+		}
+	}RAWEND)
+	clients, err := parseAdminOpenNDSClients(data)
+	if err != nil {
+		t.Fatalf("parseAdminOpenNDSClients() error = %v", err)
+	}
+	if len(clients) != 2 || clients[0].MAC != "02:00:00:00:00:01" ||
+		clients[0].State != ndsStateAuthenticated {
+		t.Fatalf("clients = %#v, want sorted authenticated first record", clients)
+	}
+	if clients[0].Token != "session-token-0001" {
+		t.Fatal("session token must remain available internally for exact matching")
+	}
+}
+
+func TestParseAdminOpenNDSClientsRejectsInvalidSnapshots(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+	}{
+		{name: "invalid JSON", data: "not-json"},
+		{name: "missing clients", data: RAWSTART{"client_list_length":"0"}RAWEND},
+		{name: "length mismatch", data: RAWSTART{"client_list_length":"2","clients":{}}RAWEND},
+		{name: "mismatched MAC", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:02","ip":"192.168.1.2","state":"Authenticated"}}}RAWEND},
+		{name: "invalid IP", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"not-an-ip","state":"Authenticated"}}}RAWEND},
+		{name: "unknown state", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"192.168.1.2","state":"Unexpected"}}}RAWEND},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := parseAdminOpenNDSClients([]byte(test.data)); err == nil {
+				t.Fatal("expected invalid snapshot to be rejected")
+			}
+		})
+	}
+}
+
+func TestBuildAdminSessionViewsMatchesTokenAndHidesSecrets(t *testing.T) {
+	started := time.Now().UTC().Add(-5 * time.Minute)
+	clients := []adminOpenNDSClientRecord{{
+		MAC: "02:00:00:00:00:01", IP: "192.168.254.10",
+		Token: "session-token-0001", State: ndsStateAuthenticated,
+	}}
+	vouchers := []Voucher{{
+		ID: 42, Code: "PRIVATE-CODE", Name: "One hour",
+		Duration: 60, StartTime: started,
+		DeviceBindings: []DeviceBinding{{
+			MAC: clients[0].MAC, IP: clients[0].IP, SessionToken: clients[0].Token,
+		}},
+	}}
+	views := buildAdminSessionViews(clients, vouchers, time.Now())
+	if len(views) != 1 || !views[0].VoucherLinked || views[0].VoucherID != 42 {
+		t.Fatalf("session view = %#v, want exact voucher association", views)
+	}
+	encoded, err := json.Marshal(views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), clients[0].Token) || strings.Contains(string(encoded), "PRIVATE-CODE") {
+		t.Fatal("session response must not expose token or voucher code")
+	}
+	if views[0].RemainingSeconds <= 0 {
+		t.Fatalf("remaining seconds = %d, want positive", views[0].RemainingSeconds)
+	}
+}
+
+func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		state      string
+		wantStatus int
+	}{
+		{name: "preauthenticated is not disconnectible through admin session action", state: ndsStatePreauthenticated, wantStatus: 409},
+		{name: "authenticated session can be disconnected", state: ndsStateAuthenticated, wantStatus: 200},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/admin/sessions/deauthenticate", strings.NewReader("{"mac":"02:00:00:00:00:01"}"))
+			rec := httptest.NewRecorder()
+			called := false
+			adminSessionsDeauthenticateHandlerWithDeps(rec, req,
+				func() ([]adminOpenNDSClientRecord, error) {
+					return []adminOpenNDSClientRecord{{MAC: "02:00:00:00:00:01", State: test.state}}, nil
+				},
+				func(mac string) error {
+					called = true
+					if mac != "02:00:00:00:00:01" {
+						t.Fatalf("deauthentication target = %q", mac)
+					}
+					return nil
+				},
+			)
+			if rec.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, test.wantStatus, rec.Body.String())
+			}
+			if called != (test.state == ndsStateAuthenticated) {
+				t.Fatalf("deauthentication called = %v for state %q", called, test.state)
+			}
+		})
+	}
+}
