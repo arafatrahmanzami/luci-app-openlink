@@ -120,6 +120,6 @@ grep -Fq 'telegramLongPollSeconds' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
 
 grep -Fq 'adminDataReportHandler' openlink-portal/backend/main.go
-grep -Fq 'voucher_period_quota' openlink-portal/backend/admin_reports.go
+grep -Fq 'voucherPeriodQuotaMBBytes' openlink-portal/backend/admin_reports.go
 grep -Fq 'LifetimeTrackedBytes' openlink-portal/backend/admin_reports.go
 grep -Fq 'DailyUploadReservedBytes' openlink-portal/backend/admin_reports.go
