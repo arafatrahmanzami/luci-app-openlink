@@ -24,6 +24,8 @@ required_routes="
 /admin/sessions/deauthenticate
 /admin/devices
 /admin/system
+/admin/blocked
+/admin/blocked/apply
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -74,3 +76,8 @@ for file in index.html app.js app.css; do
 done
 
 echo "Admin frontend source, route coverage, static output and JavaScript syntax checks passed."
+
+grep -Fq 'adminBlockedDevicesHandler' openlink-portal/backend/main.go
+grep -Fq 'adminBlockedDevicesApplyHandler' openlink-portal/backend/main.go
+grep -Fq 'openlink_device_deny' openlink-portal/backend/admin_blocked.go
+grep -Fq 'ibrname' openlink-portal/backend/admin_blocked.go
