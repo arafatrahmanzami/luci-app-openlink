@@ -11,6 +11,9 @@ on:
     paths:
       - 'openlink-portal/Makefile'
       - 'openlink-portal/backend/**'
+      - 'frontend-admin/**'
+      - 'scripts/build-admin-frontend.sh'
+      - 'tests/admin-ui-static.sh'
       - 'openlink-portal/files/**'
       - 'openlink-portal/tests/**'
       - 'luci-app-openlink/Makefile'
@@ -31,6 +34,9 @@ on:
     paths:
       - 'openlink-portal/Makefile'
       - 'openlink-portal/backend/**'
+      - 'frontend-admin/**'
+      - 'scripts/build-admin-frontend.sh'
+      - 'tests/admin-ui-static.sh'
       - 'openlink-portal/files/**'
       - 'openlink-portal/tests/**'
       - 'luci-app-openlink/Makefile'
@@ -71,13 +77,18 @@ jobs:
           cache: true
           cache-dependency-path: openlink-portal/backend/go.sum
 
+      - name: Set up Node.js for admin frontend validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       # Format the CI checkout, validate it, then commit only these Go formatting changes
       # on the release-candidate push. Pull-request builds never push.
       - name: Prepare formatted Go source artifact
         working-directory: openlink-portal/backend
         run: |
           set -eu
-          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go"
+          files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go"
           gofmt -w $files
           output="$RUNNER_TEMP/openlink-go-formatted"
           mkdir -p "$output"
@@ -153,6 +164,9 @@ jobs:
 
           print(f"Shell syntax checks passed for {len(checked)} scripts.")
           PY
+
+      - name: Test reconstructed OpenLink admin frontend
+        run: sh tests/admin-ui-static.sh
 
       - name: Test OpenNDS BinAuth reason matching
         run: sh openlink-portal/tests/custombinauth-reasons.sh
