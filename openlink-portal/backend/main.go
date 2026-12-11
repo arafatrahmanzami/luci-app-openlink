@@ -650,7 +650,22 @@ func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
-	adminStatsHandlerWithLiveUsers(w, r, getOpenNDSLiveClientCountWithNotifications)
+	clients, clientsErr := readAdminOpenNDSClients()
+	if clientsErr == nil {
+		if err := observeAdminOpenNDSClientSnapshot(clients, time.Now()); err != nil {
+			log.Printf("OpenLink notification snapshot update failed: %v", err)
+		}
+	}
+	liveUsers := 0
+	if clientsErr == nil {
+		for _, client := range clients {
+			if client.State == ndsStateAuthenticated {
+				liveUsers++
+			}
+		}
+	}
+	summary := readAdminDashboardDeviceSummary(clients, clientsErr == nil)
+	adminStatsHandlerWithSnapshot(w, r, liveUsers, clientsErr == nil, summary)
 }
 
 func getOpenNDSLiveClientCountWithNotifications() (int, error) {
@@ -676,6 +691,27 @@ func adminStatsHandlerWithLiveUsers(
 	w http.ResponseWriter,
 	r *http.Request,
 	readLiveUsers func() (int, error),
+) {
+	liveUsersValue := interface{}(nil)
+	liveUsersAvailable := false
+	if readLiveUsers != nil {
+		liveUsers, liveUsersErr := readLiveUsers()
+		if liveUsersErr != nil {
+			log.Printf("Could not read OpenNDS live client count for admin dashboard: %v", liveUsersErr)
+		} else if liveUsers >= 0 {
+			liveUsersValue = liveUsers
+			liveUsersAvailable = true
+		}
+	}
+	adminStatsHandlerWithSnapshot(w, r, liveUsersValue, liveUsersAvailable, adminDashboardDeviceSummary{})
+}
+
+func adminStatsHandlerWithSnapshot(
+	w http.ResponseWriter,
+	r *http.Request,
+	liveUsersValue interface{},
+	liveUsersAvailable bool,
+	deviceSummary adminDashboardDeviceSummary,
 ) {
 	w.Header().Set("Content-Type", "application/json")
 	vouchers, _ := getVouchers()
@@ -745,30 +781,18 @@ func adminStatsHandlerWithLiveUsers(
 		zoneData = append(zoneData, zoneCounts[zone])
 	}
 
-	liveUsersValue := interface{}(nil)
-	liveUsersAvailable := false
-	if readLiveUsers != nil {
-		liveUsers, liveUsersErr := readLiveUsers()
-		if liveUsersErr != nil {
-			// Do not substitute the voucher count: it is not the online-client count.
-			log.Printf("Could not read OpenNDS live client count for admin dashboard: %v", liveUsersErr)
-		} else if liveUsers >= 0 {
-			liveUsersValue = liveUsers
-			liveUsersAvailable = true
-		}
-	}
-
 	stats := map[string]interface{}{
 		"total_revenue":        totalRevenue,
 		"active_vouchers":      activeVouchers,
 		"live_users":           liveUsersValue,
 		"live_users_available": liveUsersAvailable,
+		"device_summary":       deviceSummary,
 		"sales_stats":          map[string]interface{}{"labels": salesLabels, "data": salesData},
 		"voucher_status":       map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
 		"top_plans":            planList,
 		"traffic_by_zone":      map[string]interface{}{"labels": zoneLabels, "data": zoneData},
 	}
-	json.NewEncoder(w).Encode(stats)
+	_ = json.NewEncoder(w).Encode(stats)
 }
 
 func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
