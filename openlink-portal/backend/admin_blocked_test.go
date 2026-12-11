@@ -83,6 +83,7 @@ func TestRenderBlockedDeviceNFTUsesActualGuestBridgePorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		"destroy table bridge openlink_device_deny",
 		"table bridge openlink_device_deny",
 		"set guest_ports",
 		"type ifname",
