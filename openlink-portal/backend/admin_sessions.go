@@ -1,0 +1,271 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type adminOpenNDSClientRecord struct {
+	MAC   string `json:"mac"`
+	IP    string `json:"ip"`
+	Token string `json:"token"`
+	State string `json:"state"`
+}
+
+type adminOpenNDSClientList struct {
+	ClientListLength string                     `json:"client_list_length"`
+	Clients          map[string]json.RawMessage `json:"clients"`
+}
+
+const maxAdminOpenNDSClientJSON = 1 << 20
+
+// parseAdminOpenNDSClients validates a single complete, bounded ndsctl snapshot.
+// Tokens remain inside the backend solely to join OpenNDS clients to voucher
+// bindings; they are never included in the administrator-facing JSON response.
+func parseAdminOpenNDSClients(data []byte) ([]adminOpenNDSClientRecord, error) {
+	if len(data) == 0 || len(data) > maxAdminOpenNDSClientJSON {
+		return nil, errors.New("OpenNDS client-list JSON has an invalid size")
+	}
+	var listing adminOpenNDSClientList
+	if err := json.Unmarshal(data, &listing); err != nil {
+		return nil, fmt.Errorf("decode OpenNDS client list: %w", err)
+	}
+	if listing.Clients == nil {
+		return nil, errors.New("OpenNDS client-list JSON has no clients object")
+	}
+	if listing.ClientListLength != "" {
+		count, err := strconv.Atoi(listing.ClientListLength)
+		if err != nil || count < 0 || count != len(listing.Clients) {
+			return nil, errors.New("OpenNDS client-list length does not match its records")
+		}
+	}
+
+	clients := make([]adminOpenNDSClientRecord, 0, len(listing.Clients))
+	for macKey, raw := range listing.Clients {
+		mac, err := net.ParseMAC(strings.TrimSpace(macKey))
+		if err != nil || len(mac) != 6 {
+			return nil, errors.New("OpenNDS client list contains an invalid MAC key")
+		}
+		var client adminOpenNDSClientRecord
+		if err := json.Unmarshal(raw, &client); err != nil {
+			return nil, fmt.Errorf("decode OpenNDS client record: %w", err)
+		}
+		clientMAC, err := net.ParseMAC(strings.TrimSpace(client.MAC))
+		if err != nil || len(clientMAC) != 6 ||
+			!strings.EqualFold(clientMAC.String(), mac.String()) {
+			return nil, errors.New("OpenNDS client-list MAC key does not match client record")
+		}
+		switch client.State {
+		case ndsStateAuthenticated, ndsStatePreauthenticated, ndsStateAuthBlocked, ndsStateTrusted:
+		default:
+			return nil, fmt.Errorf("OpenNDS client list contains an unknown state %q", client.State)
+		}
+		if ipText := strings.TrimSpace(client.IP); ipText != "" {
+			ip := net.ParseIP(ipText)
+			if ip == nil || ip.To4() == nil {
+				return nil, errors.New("OpenNDS client list contains an invalid IPv4 address")
+			}
+			client.IP = ip.To4().String()
+		} else {
+			client.IP = ""
+		}
+		client.Token = strings.TrimSpace(client.Token)
+		if client.Token == "none" {
+			client.Token = ""
+		}
+		if client.Token != "" {
+			if _, err := validateNDSClientToken(client.Token); err != nil {
+				return nil, errors.New("OpenNDS client list contains an invalid session token")
+			}
+		}
+		client.MAC = strings.ToLower(mac.String())
+		clients = append(clients, client)
+	}
+	sort.Slice(clients, func(i, j int) bool {
+		if clients[i].IP == clients[j].IP {
+			return clients[i].MAC < clients[j].MAC
+		}
+		return clients[i].IP < clients[j].IP
+	})
+	return clients, nil
+}
+
+func readAdminOpenNDSClients() ([]adminOpenNDSClientRecord, error) {
+	output, err := runNDSCommand("/usr/bin/ndsctl", "json")
+	if err != nil {
+		return nil, fmt.Errorf("query OpenNDS live clients: %w", err)
+	}
+	return parseAdminOpenNDSClients(output)
+}
+
+type adminSessionView struct {
+	MAC               string     `json:"mac"`
+	IP                string     `json:"ip,omitempty"`
+	State             string     `json:"state"`
+	Authorized        bool       `json:"authorized"`
+	VoucherLinked     bool       `json:"voucher_linked"`
+	VoucherID         int        `json:"voucher_id,omitempty"`
+	VoucherName       string     `json:"voucher_name,omitempty"`
+	SessionStartedAt  *time.Time `json:"session_started_at,omitempty"`
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
+	RemainingSeconds  int64      `json:"remaining_seconds,omitempty"`
+}
+
+// buildAdminSessionViews joins by the exact OpenNDS token plus the recorded
+// device identity. It never exposes the token or the voucher's redeemable code.
+func buildAdminSessionViews(clients []adminOpenNDSClientRecord, vouchers []Voucher, now time.Time) []adminSessionView {
+	result := make([]adminSessionView, 0, len(clients))
+	for _, client := range clients {
+		view := adminSessionView{
+			MAC:        client.MAC,
+			IP:         client.IP,
+			State:      client.State,
+			Authorized: client.State == ndsStateAuthenticated,
+		}
+		if client.Token != "" && client.State == ndsStateAuthenticated {
+			matches := 0
+			var matched Voucher
+			for _, voucher := range vouchers {
+				for _, binding := range voucher.DeviceBindings {
+					if binding.SessionToken != client.Token ||
+						!strings.EqualFold(binding.MAC, client.MAC) ||
+						binding.IP != client.IP {
+						continue
+					}
+					matches++
+					matched = voucher
+				}
+			}
+			if matches == 1 {
+				view.VoucherLinked = true
+				view.VoucherID = matched.ID
+				view.VoucherName = matched.Name
+				if !matched.StartTime.IsZero() {
+					started := matched.StartTime
+					view.SessionStartedAt = &started
+					if matched.Duration > 0 {
+						expires := started.Add(time.Duration(matched.Duration) * time.Minute)
+						view.ExpiresAt = &expires
+						if remaining := expires.Sub(now); remaining > 0 {
+							view.RemainingSeconds = int64(remaining.Seconds())
+						}
+					}
+				}
+			}
+		}
+		result = append(result, view)
+	}
+	return result
+}
+
+func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "{\"error\":\"GET required\"}", http.StatusMethodNotAllowed)
+		return
+	}
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		log.Printf("OpenLink admin live-session snapshot unavailable: %v", err)
+		http.Error(w, "{\"error\":\"OpenNDS live-session data is unavailable\"}", http.StatusServiceUnavailable)
+		return
+	}
+	vouchers, err := getVouchers()
+	if err != nil {
+		http.Error(w, "{\"error\":\"Voucher records are unavailable\"}", http.StatusServiceUnavailable)
+		return
+	}
+	views := buildAdminSessionViews(clients, vouchers, time.Now())
+	authenticated, preauthenticated := 0, 0
+	for _, client := range views {
+		switch client.State {
+		case ndsStateAuthenticated:
+			authenticated++
+		case ndsStatePreauthenticated:
+			preauthenticated++
+		}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"source":                 "opennds",
+		"clients":                views,
+		"authenticated_count":    authenticated,
+		"preauthenticated_count": preauthenticated,
+	})
+}
+
+func adminSessionsDeauthenticateHandler(w http.ResponseWriter, r *http.Request) {
+	adminSessionsDeauthenticateHandlerWithDeps(w, r, readAdminOpenNDSClients, func(mac string) error {
+		_, err := runNDSCommand("/usr/bin/ndsctl", "deauth", mac)
+		return err
+	})
+}
+
+func adminSessionsDeauthenticateHandlerWithDeps(
+	w http.ResponseWriter,
+	r *http.Request,
+	readClients func() ([]adminOpenNDSClientRecord, error),
+	deauthenticate func(string) error,
+) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "{\"error\":\"POST required\"}", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var payload struct {
+		MAC string `json:"mac"`
+	}
+	if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != nil {
+		http.Error(w, "{\"error\":\"A valid client MAC is required\"}", http.StatusBadRequest)
+		return
+	}
+	mac, err := net.ParseMAC(strings.TrimSpace(payload.MAC))
+	if err != nil || len(mac) != 6 {
+		http.Error(w, "{\"error\":\"A valid client MAC is required\"}", http.StatusBadRequest)
+		return
+	}
+	targetMAC := strings.ToLower(mac.String())
+	if readClients == nil || deauthenticate == nil {
+		http.Error(w, "{\"error\":\"OpenNDS session controls are unavailable\"}", http.StatusServiceUnavailable)
+		return
+	}
+	clients, err := readClients()
+	if err != nil {
+		http.Error(w, "{\"error\":\"OpenNDS live-session data is unavailable\"}", http.StatusServiceUnavailable)
+		return
+	}
+	foundAuthenticated := false
+	for _, client := range clients {
+		if client.MAC == targetMAC && client.State == ndsStateAuthenticated {
+			foundAuthenticated = true
+			break
+		}
+	}
+	if !foundAuthenticated {
+		http.Error(w, "{\"error\":\"No authenticated OpenNDS session exists for this device\"}", http.StatusConflict)
+		return
+	}
+	if err := deauthenticate(targetMAC); err != nil {
+		log.Printf("OpenLink admin deauthentication failed for %s: %v", targetMAC, err)
+		http.Error(w, "{\"error\":\"OpenNDS could not disconnect this session\"}", http.StatusBadGateway)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"status": "deauthentication_requested",
+		"mac":    targetMAC,
+	})
+}
