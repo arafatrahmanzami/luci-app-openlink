@@ -12,6 +12,7 @@
     system: null,
     notifications: null,
     notificationUnreadCount: 0,
+    telegram: null,
     trafficSamples: [],
     trafficTimer: null,
     trafficRequestInFlight: false,
@@ -46,6 +47,7 @@
     { id: "blocked", label: "Blocked devices", icon: "⊘" },
     { id: "system", label: "Router profile", icon: "▣" },
     { id: "notifications", label: "Notifications", icon: "♢" },
+    { id: "telegram", label: "Telegram", icon: "◌" },
     { group: "Operations" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
@@ -63,6 +65,7 @@
     blocked: ["Blocked devices", "Persistent guest-bridge-port deny policy"],
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     notifications: ["Notifications", "A bounded local event feed, separate from permanent audit history"],
+    telegram: ["Telegram remote status", "Optional outbound, read-only administrator commands"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -247,6 +250,8 @@
       } else if (page === "notifications") {
         state.notifications = await api("/admin/notifications");
         state.notificationUnreadCount = number(state.notifications.unread_count);
+      } else if (page === "telegram") {
+        state.telegram = await api("/admin/telegram/status");
       } else if (page === "vouchers") {
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
@@ -737,6 +742,36 @@
 
 
 
+
+  function renderTelegram() {
+    const data = state.telegram || { enabled: false, connected: false, admin_count: 0, commands: [] };
+    const enabled = !!data.enabled;
+    const connected = !!data.connected;
+    const lastPoll = data.last_poll_at ? dateTime(data.last_poll_at) : "No successful poll yet";
+    const commands = Array.isArray(data.commands) ? data.commands : [];
+    return pageIntro("Telegram remote status", "Optional outbound Bot API long polling. Local hotspot and local administration remain independent of Telegram.",
+      button("Refresh status", "refresh-page", "soft")) +
+      '<div class="grid metrics-grid">' +
+        metric("Remote client", enabled ? "Enabled" : "Disabled", "Configured locally on the router", "◌") +
+        metric("Connection", connected ? "Connected" : "Not connected", connected ? "Last poll succeeded" : "No recent successful poll", "↗", connected ? "var(--teal-soft)" : "var(--amber-soft)") +
+        metric("Administrators", number(data.admin_count), "Numeric user IDs in the root-only configuration", "♙") +
+      "</div>" +
+      (data.last_error ? notice(data.last_error, "warn") : "") +
+      '<section class="card"><div class="card-head"><div><h3>Read-only command set</h3><p class="card-desc">Only private chats from explicitly allowlisted numeric administrator IDs are accepted. Groups, forwarded messages and unknown users are ignored.</p></div><span class="pill">' + commands.length + " commands</span></div>" +
+      (commands.length ? '<div class="kv-list">' + commands.map(command =>
+        '<div class="kv"><strong class="mono">' + esc(command) + "</strong><span>" +
+        ({"/help":"Command list and capability boundaries","/stats":"Voucher and OpenNDS count summary","/online":"Current OpenNDS client snapshot","/log":"Latest redacted local event messages"}[command] || "Read-only status") +
+        "</span></div>").join("") + "</div>" : '<div class="empty">No commands are active.</div>') +
+      '<div class="kv-list" style="margin-top:14px">' +
+        '<div class="kv"><span>Last successful poll</span><strong>' + esc(lastPoll) + "</strong></div>" +
+        '<div class="kv"><span>Transport</span><strong>Outbound HTTPS long polling</strong></div>' +
+        '<div class="kv"><span>Inbound listener / public IP</span><strong>Not required</strong></div>' +
+      "</div></section>" +
+      notice("Disabled by default. To enable the read-only pilot, an authorized router operator must create /etc/openlink/telegram-bot.json as a root-owned mode-0600 file with enabled=true, the bot token and explicit numeric admin_user_ids, then restart the OpenLink voucher service. The token is never displayed or returned by this page.", "info") +
+      notice("This pilot cannot create or edit vouchers, change firewall or speed policies, disconnect devices, execute shell/UCI commands, process payments or reboot the router. Remote changes are intentionally not available.", "warn") +
+      '<p class="subtle">The router must have outbound DNS, Internet and TLS connectivity to Telegram. When Telegram is unavailable, the local hotspot and local admin panel continue operating.</p>';
+  }
+
   function renderNotifications() {
     const data = state.notifications || { notifications: [], unread_count: 0, max_entries: 200 };
     const items = Array.isArray(data.notifications) ? data.notifications : [];
@@ -845,6 +880,7 @@
     else if (state.page === "blocked") content = renderBlockedDevices();
     else if (state.page === "system") content = renderSystem();
     else if (state.page === "notifications") content = renderNotifications();
+    else if (state.page === "telegram") content = renderTelegram();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
