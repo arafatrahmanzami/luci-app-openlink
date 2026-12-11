@@ -98,6 +98,12 @@ grep -Fq 'apply-blocked' frontend-admin/app.js
 grep -Fq 'blocked-policy' frontend-admin/app.js
 grep -Fq 'member ports' frontend-admin/app.js
 grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
+grep -Fq 'renderDataReports' frontend-admin/app.js
+grep -Fq 'telegramUsersReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramVouchersReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramBlockedReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramTopVoucherUsageReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'voucher-level, not a per-device ranking' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'function renderNotifications' frontend-admin/app.js
 grep -Fq 'notifications-ack-all' frontend-admin/app.js
 grep -Fq 'notifications-clear' frontend-admin/app.js
