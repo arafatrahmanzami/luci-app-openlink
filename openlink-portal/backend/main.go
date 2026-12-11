@@ -192,6 +192,8 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/sessions/deauthenticate", adminNetworkOnly(authMiddleware(adminSessionsDeauthenticateHandler)))
 	mux.Handle("/admin/devices", adminNetworkOnly(authMiddleware(adminDevicesHandler)))
 	mux.Handle("/admin/system", adminNetworkOnly(authMiddleware(adminSystemHandler)))
+	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
+	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
 	mux.Handle("/admin/allowlist", adminNetworkOnly(authMiddleware(adminMACAllowlistHandler)))
 	mux.Handle("/admin/allowlist/apply", adminNetworkOnly(authMiddleware(adminMACAllowlistApplyHandler)))
 	mux.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
