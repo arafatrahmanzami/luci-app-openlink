@@ -449,6 +449,147 @@
     state.trafficTimer = window.setInterval(sampleDashboardTraffic, 10000);
   }
 
+
+  function stopSessionTrafficSampling() {
+    if (state.sessionTrafficTimer !== null) {
+      window.clearInterval(state.sessionTrafficTimer);
+      state.sessionTrafficTimer = null;
+    }
+    state.sessionTrafficRates = {};
+    state.sessionTrafficReset = false;
+  }
+
+  function activeSessionTrafficSource() {
+    if (state.page === "sessions") return "sessions";
+    if (state.page === "devices") return "devices";
+    if (state.page === "hotspot-tools" && state.hotspotToolTab === "users") return "sessions";
+    return "";
+  }
+
+  function sessionTrafficKey(client) {
+    if (!client || !client.session_started_at || !client.mac || !client.ip) return "";
+    const started = Date.parse(client.session_started_at);
+    if (!Number.isFinite(started)) return "";
+    return String(client.mac).toLowerCase() + "|" + client.ip + "|" + String(started);
+  }
+
+  function sessionTrafficClients(source, snapshot) {
+    if (source === "sessions") return Array.isArray(snapshot.clients) ? snapshot.clients : [];
+    return ((snapshot && Array.isArray(snapshot.devices)) ? snapshot.devices : [])
+      .filter(device => device.online_state === "online");
+  }
+
+  function formatSessionKbps(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "—";
+    const rate = Number(value);
+    return rate >= 1000 ? (rate / 1000).toFixed(2) + " Mbit/s" : rate.toFixed(1) + " kbit/s";
+  }
+
+  function sessionUsageText(client) {
+    if (!client || !client.session_usage_available) return "Session usage unavailable";
+    return "↓ " + bytes(number(client.session_download_kb) * 1024) +
+      " · ↑ " + bytes(number(client.session_upload_kb) * 1024);
+  }
+
+  function sessionAverageText(client) {
+    if (!client || !client.session_usage_available) return "—";
+    const down = client.session_download_average_kbps == null ? "—" : formatSessionKbps(client.session_download_average_kbps);
+    const up = client.session_upload_average_kbps == null ? "—" : formatSessionKbps(client.session_upload_average_kbps);
+    return "↓ " + down + " · ↑ " + up;
+  }
+
+  function sessionIntervalText(client) {
+    const key = sessionTrafficKey(client);
+    const rate = key ? state.sessionTrafficRates[key] : null;
+    if (!rate) return "Interval rate: sampling…";
+    return "Interval ↓ " + formatSessionKbps(rate.downloadKbps) +
+      " · ↑ " + formatSessionKbps(rate.uploadKbps);
+  }
+
+  function sessionPolicyText(client) {
+    const down = client.download_rate_limit_kbps == null ? "no download limit reported" :
+      "download " + formatSessionKbps(client.download_rate_limit_kbps);
+    const up = client.upload_rate_limit_kbps == null ? "no upload limit reported" :
+      "upload " + formatSessionKbps(client.upload_rate_limit_kbps);
+    const quotas = [];
+    if (client.download_quota_kb != null) quotas.push("↓ quota " + bytes(number(client.download_quota_kb) * 1024));
+    if (client.upload_quota_kb != null) quotas.push("↑ quota " + bytes(number(client.upload_quota_kb) * 1024));
+    return down + " · " + up + (quotas.length ? " · " + quotas.join(" · ") : "");
+  }
+
+  async function sampleSessionTraffic() {
+    const source = activeSessionTrafficSource();
+    if (!source || !state.authenticated || state.sessionTrafficRequestInFlight) return;
+    const previous = source === "sessions" ? state.sessions : state.devices;
+    if (!previous || !previous.captured_at) return;
+    state.sessionTrafficRequestInFlight = true;
+    try {
+      const current = await api(source === "sessions" ? "/admin/sessions" : "/admin/devices");
+      if (activeSessionTrafficSource() !== source || !state.authenticated) return;
+      const beforeTime = Date.parse(previous.captured_at);
+      const afterTime = Date.parse(current.captured_at);
+      const elapsed = (afterTime - beforeTime) / 1000;
+      const beforeByKey = new Map();
+      for (const client of sessionTrafficClients(source, previous)) {
+        const key = sessionTrafficKey(client);
+        if (key && client.session_usage_available) beforeByKey.set(key, client);
+      }
+      const rates = {};
+      let counterReset = false;
+      if (elapsed > 0) {
+        for (const client of sessionTrafficClients(source, current)) {
+          if (!client.session_usage_available) continue;
+          const key = sessionTrafficKey(client);
+          const old = key ? beforeByKey.get(key) : null;
+          if (!old) continue;
+          const nextDown = number(client.session_download_kb);
+          const nextUp = number(client.session_upload_kb);
+          const oldDown = number(old.session_download_kb);
+          const oldUp = number(old.session_upload_kb);
+          if (nextDown < oldDown || nextUp < oldUp) {
+            counterReset = true;
+            continue;
+          }
+          const downloadKbps = ((nextDown - oldDown) * 1024 * 8) / elapsed / 1000;
+          const uploadKbps = ((nextUp - oldUp) * 1024 * 8) / elapsed / 1000;
+          if (Number.isFinite(downloadKbps) && Number.isFinite(uploadKbps)) {
+            rates[key] = { downloadKbps, uploadKbps, elapsedSeconds: elapsed };
+          }
+        }
+      } else {
+        counterReset = true;
+      }
+      state.sessionTrafficRates = rates;
+      state.sessionTrafficReset = counterReset;
+      if (source === "sessions") state.sessions = current;
+      else state.devices = current;
+      if (source === "sessions") {
+        const body = document.getElementById("session-rows");
+        if (body) body.innerHTML = renderSessionsRows(current.clients || []);
+      } else {
+        const body = document.getElementById("device-rows");
+        if (body) body.innerHTML = renderDevicesRows(current.devices || []);
+      }
+      const warning = document.getElementById("session-traffic-reset");
+      if (warning) warning.hidden = !counterReset;
+    } catch (error) {
+      if (error.status === 401) {
+        stopSessionTrafficSampling();
+        state.authenticated = false;
+        renderLogin("Administrator session expired. Sign in again.");
+      }
+    } finally {
+      state.sessionTrafficRequestInFlight = false;
+    }
+  }
+
+  function startSessionTrafficSampling() {
+    stopSessionTrafficSampling();
+    if (!activeSessionTrafficSource() || !state.authenticated) return;
+    state.sessionTrafficTimer = window.setInterval(sampleSessionTraffic, 15000);
+  }
+
+
   function renderDashboard() {
     const s = state.stats || {};
     const count = s.live_users_available ? String(number(s.live_users)) : "—";
