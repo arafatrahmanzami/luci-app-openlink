@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ const (
 	blockedFirewallPath     = "/data/openlink_device_deny.nft"
 	blockedFirewallTable    = "openlink_device_deny"
 	blockedFirewallSet      = "blocked_macs"
+	blockedFirewallPortsSet = "guest_ports"
 	blockedFirewallChain    = "deny_guest_clients"
 	blockedStateSchema      = 1
 	blockedMaxCommandOutput = 2 * 1024 * 1024
@@ -49,6 +51,7 @@ type blockedDeviceState struct {
 	Applied       bool                 `json:"applied"`
 	AppliedBridge string               `json:"applied_bridge,omitempty"`
 	AppliedMACs   []string             `json:"applied_macs,omitempty"`
+	AppliedPorts  []string             `json:"applied_ports,omitempty"`
 	UpdatedAt     time.Time            `json:"updated_at,omitempty"`
 }
 
@@ -60,6 +63,7 @@ type blockedDeviceResponse struct {
 	EnforcementMsg string                `json:"enforcement_message,omitempty"`
 	Active         bool                  `json:"active"`
 	AppliedBridge  string                `json:"applied_bridge,omitempty"`
+	AppliedPorts   []string              `json:"applied_ports,omitempty"`
 	MaxDevices     int                   `json:"max_devices"`
 	Source         string                `json:"source"`
 }
@@ -91,18 +95,22 @@ func (blockedExecRunner) Run(ctx context.Context, name string, args []string, in
 	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(commandCtx, name, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	if len(input) > 0 {
-		cmd.Stdin = strings.NewReader(string(input))
+		cmd.Stdin = bytes.NewReader(input)
 	}
-	output, err := cmd.CombinedOutput()
-	if len(output) > blockedMaxCommandOutput {
+	err := cmd.Run()
+	if stdout.Len()+stderr.Len() > blockedMaxCommandOutput {
 		return nil, errors.New("blocked-device command output exceeds size limit")
 	}
+	output := stdout.Bytes()
 	if ctxErr := commandCtx.Err(); ctxErr != nil {
 		return output, fmt.Errorf("command %s timed out: %w", name, ctxErr)
 	}
 	if err != nil {
-		return output, fmt.Errorf("command %s failed: %w: %s", name, err, strings.TrimSpace(string(output)))
+		return output, fmt.Errorf("command %s failed: %w: %s", name, err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil
 }
@@ -255,6 +263,11 @@ func loadBlockedDeviceStateLocked() (blockedDeviceState, error) {
 	}
 	state.Devices = devices
 	state.AppliedMACs = applied
+	ports, err := normalizeBlockedPorts(state.AppliedPorts)
+	if err != nil {
+		return blockedDeviceState{}, fmt.Errorf("validate applied guest bridge ports: %w", err)
+	}
+	state.AppliedPorts = ports
 	if state.Applied && state.AppliedBridge != "" {
 		if _, err := validateLinuxInterfaceName(state.AppliedBridge); err != nil {
 			return blockedDeviceState{}, errors.New("persisted applied bridge name is invalid")
@@ -275,6 +288,11 @@ func saveBlockedDeviceStateLocked(state blockedDeviceState) error {
 	state.Version = blockedStateSchema
 	state.Devices = devices
 	state.AppliedMACs = applied
+	ports, err := normalizeBlockedPorts(state.AppliedPorts)
+	if err != nil {
+		return err
+	}
+	state.AppliedPorts = ports
 	if state.Devices == nil {
 		state.Devices = []blockedDeviceRecord{}
 	}
@@ -290,26 +308,95 @@ func saveBlockedDeviceStateLocked(state blockedDeviceState) error {
 	return nil
 }
 
-func renderBlockedDeviceNFT(bridge string, macs []string) (string, error) {
+func normalizeBlockedPorts(ports []string) ([]string, error) {
+	result := make([]string, 0, len(ports))
+	seen := make(map[string]struct{}, len(ports))
+	for _, value := range ports {
+		name, err := validateLinuxInterfaceName(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid guest bridge port name: %w", err)
+		}
+		if _, exists := seen[name]; exists {
+			return nil, fmt.Errorf("duplicate guest bridge port %q", name)
+		}
+		seen[name] = struct{}{}
+		result = append(result, name)
+	}
+	sort.Strings(result)
+	if len(result) == 0 {
+		return nil, errors.New("OpenNDS guest bridge has no attached ports")
+	}
+	return result, nil
+}
+
+func equalBlockedPorts(a, b []string) bool {
+	left, errLeft := normalizeBlockedPorts(a)
+	right, errRight := normalizeBlockedPorts(b)
+	if errLeft != nil || errRight != nil || len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func readOpenNDSBridgePorts(bridge string, readDir func(string) ([]os.DirEntry, error)) ([]string, error) {
 	bridge, err := validateLinuxInterfaceName(bridge)
-	if err != nil { return "", err }
-	normalized, err := normalizeBlockedMACs(macs)
-	if err != nil { return "", err }
+	if err != nil {
+		return nil, err
+	}
+	if readDir == nil {
+		readDir = os.ReadDir
+	}
+	entries, err := readDir(filepath.Join("/sys/class/net", bridge, "brif"))
+	if err != nil {
+		return nil, fmt.Errorf("read attached ports for OpenNDS bridge %s: %w", bridge, err)
+	}
+	ports := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry == nil {
+			return nil, errors.New("bridge port listing contains an invalid entry")
+		}
+		ports = append(ports, entry.Name())
+	}
+	return normalizeBlockedPorts(ports)
+}
+
+func renderBlockedDeviceNFT(ports []string, macs []string) (string, error) {
+	normalizedPorts, err := normalizeBlockedPorts(ports)
+	if err != nil {
+		return "", err
+	}
+	normalizedMACs, err := normalizeBlockedMACs(macs)
+	if err != nil {
+		return "", err
+	}
 	quote := string(rune(34))
+	quotedPorts := make([]string, 0, len(normalizedPorts))
+	for _, port := range normalizedPorts {
+		quotedPorts = append(quotedPorts, quote+port+quote)
+	}
 	lines := []string{
 		"# OpenLink managed device denylist v1. Do not edit manually.",
 		"table bridge " + blockedFirewallTable + " {",
+		"    set " + blockedFirewallPortsSet + " {",
+		"        type ifname",
+		"        elements = { " + strings.Join(quotedPorts, ", ") + " }",
+		"    }",
 		"    set " + blockedFirewallSet + " {",
 		"        type ether_addr",
 	}
-	if len(normalized) > 0 {
-		lines = append(lines, "        elements = { " + strings.Join(normalized, ", ") + " }")
+	if len(normalizedMACs) > 0 {
+		lines = append(lines, "        elements = { "+strings.Join(normalizedMACs, ", ")+" }")
 	}
 	lines = append(lines,
 		"    }",
-		"    chain " + blockedFirewallChain + " {",
+		"    chain "+blockedFirewallChain+" {",
 		"        type filter hook prerouting priority -200; policy accept;",
-		"        ibrname " + quote + bridge + quote + " ether saddr @" + blockedFirewallSet + " counter drop comment " + quote + "OpenLink persistent guest-device denylist" + quote,
+		"        ibrname @"+blockedFirewallPortsSet+" ether saddr @"+blockedFirewallSet+" counter drop comment "+quote+"OpenLink persistent guest-device denylist"+quote,
 		"    }",
 		"}",
 	)
@@ -432,6 +519,7 @@ func blockedFirewallIncludeOwned(include blockedFirewallInclude) bool {
 func parseUCIChangesOnlyBlockedSection(changes string) error {
 	for _, rawLine := range strings.Split(strings.TrimSpace(changes), string(rune(10))) {
 		line := strings.TrimSpace(rawLine)
+		line = strings.TrimLeft(line, "+-")
 		if line == "" {
 			continue
 		}
@@ -486,20 +574,37 @@ func deleteBlockedFirewallInclude(runner blockedCommandRunner) error {
 	return nil
 }
 
-func inspectBlockedNFTTable(runner blockedCommandRunner, expectedBridge string, expectedMACs []string) (bool, error) {
+func inspectBlockedNFTTable(runner blockedCommandRunner, expectedPorts, expectedMACs []string) (bool, error) {
+	ports, err := normalizeBlockedPorts(expectedPorts)
+	if err != nil {
+		return false, err
+	}
+	macs, err := normalizeBlockedMACs(expectedMACs)
+	if err != nil {
+		return false, err
+	}
 	output, err := runBlockedCommand(runner, "/usr/sbin/nft", []string{"list", "table", "bridge", blockedFirewallTable}, nil)
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	text := string(output)
 	quote := string(rune(34))
 	if !strings.Contains(text, "table bridge "+blockedFirewallTable) ||
+		!strings.Contains(text, "set "+blockedFirewallPortsSet) ||
 		!strings.Contains(text, "set "+blockedFirewallSet) ||
 		!strings.Contains(text, "chain "+blockedFirewallChain) ||
-		!strings.Contains(text, "ibrname "+quote+expectedBridge+quote) ||
-		!strings.Contains(text, "ether saddr @"+blockedFirewallSet) {
-		return false, errors.New("active nftables table does not contain the expected bridge-scoped OpenLink deny rule")
+		!strings.Contains(text, "ibrname @"+blockedFirewallPortsSet+" ether saddr @"+blockedFirewallSet) {
+		return false, errors.New("active nftables table does not contain the expected bridge-port-scoped OpenLink deny rule")
 	}
-	for _, mac := range expectedMACs {
-		if !strings.Contains(text, mac) { return false, fmt.Errorf("active nftables deny set is missing expected MAC %s", mac) }
+	for _, port := range ports {
+		if !strings.Contains(text, quote+port+quote) {
+			return false, fmt.Errorf("active nftables guest-port set is missing expected bridge port %s", port)
+		}
+	}
+	for _, mac := range macs {
+		if !strings.Contains(text, mac) {
+			return false, fmt.Errorf("active nftables deny set is missing expected MAC %s", mac)
+		}
 	}
 	return true, nil
 }
