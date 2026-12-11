@@ -320,6 +320,9 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 				state.PendingRestart = true
 				state.UpdatedAt = time.Now().UTC()
 				loadErr = saveMACAllowlistStateLocked(state)
+				if loadErr == nil {
+					log.Printf("OpenLink MAC allowlist saved: enabled=%t devices=%d pending_restart=true", state.Enabled, len(state.Devices))
+				}
 			}
 		}
 		macAllowlistMu.Unlock()
@@ -624,7 +627,7 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	serviceEnabled, err := applyMACAllowlistUCI(oldEntries, desiredEntries)
 	if err != nil {
 		log.Printf("OpenLink MAC allowlist OpenNDS configuration update failed: %v", err)
-		http.Error(w, `{"error":`+jsonString(err.Error())+`}`, http.StatusConflict)
+		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, http.StatusConflict)
 		return
 	}
 
@@ -679,6 +682,7 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	log.Printf("OpenLink MAC allowlist applied: enabled=%t devices=%d deauthenticated=%d", state.Enabled, len(state.Devices), deauthenticated)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":                 "applied",
 		"pending_restart":        false,
