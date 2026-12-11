@@ -113,6 +113,7 @@ type adminSessionView struct {
 	State            string     `json:"state"`
 	Authorized       bool       `json:"authorized"`
 	VoucherLinked    bool       `json:"voucher_linked"`
+	Allowlisted      bool       `json:"allowlisted"`
 	VoucherID        int        `json:"voucher_id,omitempty"`
 	VoucherName      string     `json:"voucher_name,omitempty"`
 	SessionStartedAt *time.Time `json:"session_started_at,omitempty"`
@@ -167,6 +168,20 @@ func buildAdminSessionViews(clients []adminOpenNDSClientRecord, vouchers []Vouch
 	return result
 }
 
+// annotateAdminSessionAllowlistState labels sessions using the last
+// successfully applied OpenLink-owned preemptivemac entries, not unsaved intent.
+func annotateAdminSessionAllowlistState(views []adminSessionView, state macAllowlistState) {
+	applied := make(map[string]struct{}, len(state.AppliedEntries))
+	for _, entry := range state.AppliedEntries {
+		if mac := preemptiveMACFromUCIValue(entry); mac != "" {
+			applied[mac] = struct{}{}
+		}
+	}
+	for i := range views {
+		_, views[i].Allowlisted = applied[strings.ToLower(views[i].MAC)]
+	}
+}
+
 func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -187,6 +202,15 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	views := buildAdminSessionViews(clients, vouchers, time.Now())
+	macAllowlistMu.Lock()
+	allowlistState, allowlistErr := loadMACAllowlistStateLocked()
+	macAllowlistMu.Unlock()
+	allowlistAvailable := allowlistErr == nil
+	if allowlistAvailable {
+		annotateAdminSessionAllowlistState(views, allowlistState)
+	} else {
+		log.Printf("OpenLink MAC allowlist state unavailable for live-session labels: %v", allowlistErr)
+	}
 	authenticated, preauthenticated := 0, 0
 	for _, client := range views {
 		switch client.State {
@@ -201,6 +225,7 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 		"clients":                views,
 		"authenticated_count":    authenticated,
 		"preauthenticated_count": preauthenticated,
+		"allowlist_state_available": allowlistAvailable,
 	})
 }
 
