@@ -320,7 +320,7 @@ func buildOpenNDSNotifications(previous, current map[string]adminNotificationCli
 }
 
 func observeAdminOpenNDSClientSnapshot(clients []adminOpenNDSClientRecord, now time.Time) error {
-	current, err := buildOpenNDSNotificationClientSnapshot(clients)
+	current, err := buildAdminNotificationClientSnapshot(clients)
 	if err != nil {
 		return err
 	}
