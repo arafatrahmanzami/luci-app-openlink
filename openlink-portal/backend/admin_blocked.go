@@ -228,9 +228,17 @@ func desiredBlockedMACs(state blockedDeviceState) []string {
 	return result
 }
 
+func blockedPolicyMatches(state blockedDeviceState, bridge string, ports, macs []string) bool {
+	return state.Enabled &&
+		state.Applied &&
+		state.AppliedBridge == bridge &&
+		equalBlockedPorts(state.AppliedPorts, ports) &&
+		equalBlockedMACs(state.AppliedMACs, macs)
+}
+
 func blockedStateNeedsApply(state blockedDeviceState) bool {
 	if !state.Applied {
-		return state.Enabled && len(desiredBlockedMACs(state)) > 0
+		return state.Enabled
 	}
 	if state.Applied && len(state.AppliedPorts) == 0 {
 		return true
@@ -899,6 +907,23 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		writeBlockedJSONError(w, http.StatusBadRequest, "Could not generate the blocked-device policy")
 		return
 	}
+	if len(desiredMACs) == 0 && !state.Applied {
+		writeBlockedJSONError(w, http.StatusConflict, "Add at least one blocked device before enabling the deny policy")
+		return
+	}
+	if blockedPolicyMatches(state, bridge, ports, desiredMACs) {
+		currentSnippet, fileErr := os.ReadFile(blockedFirewallPath)
+		if fileErr == nil && string(currentSnippet) == snippet {
+			if _, verifyErr := inspectBlockedNFTTable(runner, ports, desiredMACs); verifyErr == nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"status": "unchanged", "active": true, "pending_apply": false,
+					"bridge": bridge, "bridge_ports": ports,
+					"blocked_devices": len(desiredMACs), "deauthentication_cleanup_count": 0,
+				})
+				return
+			}
+		}
+	}
 
 	oldFile, oldFileErr := os.ReadFile(blockedFirewallPath)
 	if oldFileErr == nil && !strings.HasPrefix(string(oldFile), "# OpenLink managed device denylist v1.") {
@@ -975,7 +1000,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status": "applied", "active": true, "pending_apply": false,
-		"bridge": bridge, "blocked_devices": len(desiredMACs),
+		"bridge": bridge, "bridge_ports": ports, "blocked_devices": len(desiredMACs),
 		"deauthentication_cleanup_count": deauthenticated,
 	})
 }
