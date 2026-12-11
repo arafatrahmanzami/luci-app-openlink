@@ -20,6 +20,8 @@
     editingDevice: null,
     allowlist: null,
     editingAllowlist: null,
+    blocked: null,
+    editingBlocked: null,
     audit: [],
     providerHistory: [],
     paymentPlans: [],
@@ -39,6 +41,7 @@
     { id: "devices", label: "Connected devices", icon: "▧" },
     { id: "sessions", label: "Live sessions", icon: "◉" },
     { id: "allowlist", label: "MAC allowlist", icon: "⌘" },
+    { id: "blocked", label: "Blocked devices", icon: "⊘" },
     { id: "system", label: "Router profile", icon: "▣" },
     { group: "Operations" },
     { id: "payments", label: "Payments", icon: "৳" },
@@ -54,6 +57,7 @@
     devices: ["Connected devices", "Saved device labels joined with a fresh OpenNDS snapshot"],
     sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
     allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
+    blocked: ["Blocked devices", "Persistent guest-bridge deny policy"],
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
@@ -227,6 +231,7 @@
     state.editingVoucher = null;
     state.editingDevice = null;
     state.editingAllowlist = null;
+    state.editingBlocked = null;
     renderLoading((titles[page] || titles.dashboard)[0]);
     try {
       if (page === "dashboard") {
@@ -243,6 +248,8 @@
         state.devices = await api("/admin/devices");
       } else if (page === "allowlist") {
         state.allowlist = await api("/admin/allowlist");
+      } else if (page === "blocked") {
+        state.blocked = await api("/admin/blocked");
       } else if (page === "payments") {
         const items = await Promise.all([
           api("/admin/payments/plans"),
@@ -549,6 +556,54 @@
       "</section>";
   }
 
+
+  function renderBlockedDevices() {
+    const data = state.blocked || { enabled: false, devices: [], pending_apply: false, enforcement: "disabled", max_devices: 128 };
+    const devices = Array.isArray(data.devices) ? data.devices : [];
+    const editing = state.editingBlocked;
+    const x = editing || {};
+    const pending = !!data.pending_apply;
+    const rows = devices.map(device =>
+      "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
+      "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span></td>" +
+      "<td>" + esc(device.reason || "—") + "</td>" +
+      "<td>" + esc(device.created_at ? dateTime(device.created_at) : "—") + "</td>" +
+      '<td><button class="btn small" data-action="edit-blocked" data-mac="' + esc(device.mac) + '" type="button">Edit</button> ' +
+      '<button class="btn small danger" data-action="remove-blocked" data-mac="' + esc(device.mac) + '" type="button">Unblock</button></td></tr>'
+    ).join("");
+    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit blocked device" : "Block a device") +
+      '</h3><p class="card-desc">Up to ' + esc(data.max_devices || 128) + ' MAC entries. Save first, then Apply the firewall policy.</p></div>' +
+      (editing ? button("Cancel edit", "cancel-blocked-edit", "soft small") : '<span class="pill info">Guest bridge only</span>') + "</div>" +
+      '<form data-form="blocked-device" data-mac="' + esc(x.mac || "") + '"><div class="form-grid">' +
+      '<div class="field"><label for="blocked-mac">Device MAC address</label><input id="blocked-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
+      '<div class="field"><label for="blocked-name">Device name (optional)</label><input id="blocked-name" name="name" maxlength="64" value="' + esc(x.name || "") + '"></div>' +
+      '<div class="field full"><label for="blocked-reason">Reason / note (optional)</label><input id="blocked-reason" name="reason" maxlength="160" value="' + esc(x.reason || "") + '"></div>' +
+      '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save blocked entry" : "Save device to blocked list") + "</button></div></form></section>";
+    const enforcementMessage = data.enforcement_message ? notice(data.enforcement_message, data.enforcement === "unverified" ? "warn" : "info") : "";
+    return pageIntro("Blocked devices", "Persistent MAC deny policy for the configured OpenNDS guest bridge.",
+      '<button class="btn primary" data-action="apply-blocked" type="button" ' + (pending ? "" : "disabled") + '>Apply firewall policy</button>') +
+      '<div class="grid metrics-grid">' +
+        metric("Saved entries", devices.length, "Persistent denylist records", "⊘", "var(--amber-soft)") +
+        metric("Enforcement", data.active ? "Active" : (data.enforcement || "disabled"), "Verified from the live nftables table", "▣") +
+        metric("Guest bridge", data.applied_bridge || "Not applied", "OpenNDS gateway interface", "⌁") +
+      "</div>" +
+      statusPill(pending ? "pending apply" : (data.active ? "active" : (data.enforcement || "disabled"))) +
+      enforcementMessage +
+      notice("The policy uses an OpenLink-owned nftables bridge-prerouting rule scoped to the verified OpenNDS gateway bridge. It is not a global LAN block. Applying changes reloads firewall4 and may briefly interrupt guest traffic.", "warn") +
+      notice("MAC addresses can be randomized or spoofed. Blocking is a network convenience control, not proof of device identity. A device using a different MAC may not match this entry.", "warn") +
+      notice("Saving an entry does not block it. It becomes active only after Apply succeeds and the active nftables table is verified. If bridge filtering or the kernel module is unavailable, Apply fails without claiming success.", "info") +
+      '<section class="card"><form data-form="blocked-policy"><div class="card-head"><div><h3>Block policy</h3><p class="card-desc">Keep entries saved while the enforcement switch is off.</p></div>' +
+      statusPill(data.active ? "active" : (pending ? "pending" : (data.enabled ? "enabled, not applied" : "disabled"))) + "</div>" +
+      '<div class="form-grid"><div class="field full"><label class="check-label"><input name="blocked_enabled" type="checkbox"' + (data.enabled ? " checked" : "") + '> Enable persistent guest-device blocking</label></div></div>' +
+      '<div class="form-actions"><button class="btn primary" type="submit">Save block policy</button></div></form></section>' +
+      form +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Blocked device list</h3><p class="card-desc">A blocked frame is dropped only when its source MAC arrives on the configured guest bridge.</p></div><span class="pill">' +
+      devices.length + " / " + esc(data.max_devices || 128) + " entries</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Reason</th><th>Added</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty"><strong>No blocked devices</strong><span>Add a MAC address to prepare a persistent guest-network deny entry.</span></div>') +
+      "</section>";
+  }
+
   function renderAllowlist() {
     const data = state.allowlist || { enabled: false, devices: [], pending_restart: false, max_devices: 32 };
     const devices = Array.isArray(data.devices) ? data.devices : [];
@@ -749,6 +804,7 @@
     else if (state.page === "sessions") content = renderSessions();
     else if (state.page === "devices") content = renderDevices();
     else if (state.page === "allowlist") content = renderAllowlist();
+    else if (state.page === "blocked") content = renderBlockedDevices();
     else if (state.page === "system") content = renderSystem();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
@@ -835,6 +891,27 @@
         state.editingDevice = null;
         showToast("Device label saved. Network access was not changed.", "success");
         await loadPage("devices");
+      } else if (type === "blocked-policy") {
+        const enabled = !!form.elements.blocked_enabled.checked;
+        await api("/admin/blocked", { method: "POST", body: {
+          enabled,
+          devices: (state.blocked && state.blocked.devices) || []
+        }});
+        showToast("Block policy saved. Apply the firewall changes to activate them.", "success");
+        await loadPage("blocked");
+      } else if (type === "blocked-device") {
+        const f = form.elements;
+        const device = { mac: f.mac.value.trim(), name: f.name.value.trim(), reason: f.reason.value.trim() };
+        const devices = ((state.blocked && state.blocked.devices) || []).slice();
+        const index = devices.findIndex(item => String(item.mac).toLowerCase() === String(form.dataset.mac || "").toLowerCase());
+        if (index >= 0) devices[index] = Object.assign({}, devices[index], device);
+        else devices.push(device);
+        await api("/admin/blocked", { method: "POST", body: {
+          enabled: !!(state.blocked && state.blocked.enabled), devices
+        }});
+        state.editingBlocked = null;
+        showToast("Blocked entry saved. It is not active until Apply succeeds.", "success");
+        await loadPage("blocked");
       } else if (type === "allowlist-policy") {
         await api("/admin/allowlist", { method: "POST", body: {
           enabled: !!form.elements.allowlist_enabled.checked,
@@ -951,6 +1028,28 @@
       if (action === "edit-allowlist") {
         state.editingAllowlist = ((state.allowlist && state.allowlist.devices) || []).find(d => String(d.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
         render();
+        return;
+      }
+      if (action === "edit-blocked") {
+        state.editingBlocked = ((state.blocked && state.blocked.devices) || []).find(device => String(device.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
+        render();
+        return;
+      }
+      if (action === "cancel-blocked-edit") { state.editingBlocked = null; render(); return; }
+      if (action === "remove-blocked") {
+        const mac = target.dataset.mac;
+        if (!mac || !window.confirm("Remove " + mac + " from the blocked list? The current firewall policy remains active until you Apply the removal.")) return;
+        const devices = ((state.blocked && state.blocked.devices) || []).filter(device => String(device.mac).toLowerCase() !== String(mac).toLowerCase());
+        await api("/admin/blocked", { method: "POST", body: { enabled: !!(state.blocked && state.blocked.enabled), devices } });
+        showToast("Blocked entry removed from saved state. Apply to remove the active rule.", "success");
+        await loadPage("blocked");
+        return;
+      }
+      if (action === "apply-blocked") {
+        if (!window.confirm("Apply the persistent blocked-device policy? firewall4 will reload. The rule is scoped to the OpenNDS guest bridge, but guest traffic may be briefly interrupted. Continue?")) return;
+        const result = await api("/admin/blocked/apply", { method: "POST", body: {} });
+        showToast(result.active ? "Blocked-device policy is active on " + result.bridge + "." : "Blocked-device policy status updated.", "success");
+        await loadPage("blocked");
         return;
       }
       if (action === "cancel-allowlist-edit") {
