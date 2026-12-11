@@ -2,7 +2,8 @@ name: OpenLink validation and MIPSLE smoke build
 
 on:
   # Source checks stay automatic for code, tests, package recipes and workflow changes.
-  # Documentation-only updates do not consume a full validation runner.
+  # Documentation-only updates do not consume a full validation runner, except this
+  # explicit upstream parity review which requests validation of the current candidate.
   push:
     branches:
       - main
@@ -20,6 +21,7 @@ on:
       - 'luci-app-openlink/tests/**'
       - 'luci-app-openlink-captive-portal/**'
       - 'tests/**'
+      - 'docs/UPSTREAM-ROSENET-REVIEW-2026-12-11.md'
       - '.github/workflows/backend-tests.yml'
       - '.github/workflows/xwrt-sdk-package-build.yml'
       - '.github/workflows/xwrt-multiarch-package-build.yml'
@@ -39,6 +41,7 @@ on:
       - 'luci-app-openlink/tests/**'
       - 'luci-app-openlink-captive-portal/**'
       - 'tests/**'
+      - 'docs/UPSTREAM-ROSENET-REVIEW-2026-12-11.md'
       - '.github/workflows/backend-tests.yml'
       - '.github/workflows/xwrt-sdk-package-build.yml'
       - '.github/workflows/xwrt-multiarch-package-build.yml'
@@ -114,7 +117,7 @@ jobs:
       - name: Run Go vet
         working-directory: openlink-portal/backend
         run: go vet ./...
-      
+
       - name: Run Go vulnerability scan
         working-directory: openlink-portal/backend
         run: |
