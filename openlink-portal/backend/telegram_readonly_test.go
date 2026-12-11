@@ -212,8 +212,8 @@ func TestProcessTelegramUpdateIgnoresUnknownGroupAndForwardedMessages(t *testing
 	if sent != 0 {
 		t.Fatalf("unauthorized, group or forwarded updates produced %d replies", sent)
 	}
-	if state.UpdateOffset != 4 {
-		t.Fatalf("ignored update offset = %d, want 4", state.UpdateOffset)
+	if state.UpdateOffset != 5 {
+		t.Fatalf("ignored update offset = %d, want 5", state.UpdateOffset)
 	}
 }
 
