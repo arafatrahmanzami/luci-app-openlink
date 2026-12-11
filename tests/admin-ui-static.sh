@@ -80,6 +80,7 @@ echo "Admin frontend source, route coverage, static output and JavaScript syntax
 grep -Fq 'adminBlockedDevicesHandler' openlink-portal/backend/main.go
 grep -Fq 'adminBlockedDevicesApplyHandler' openlink-portal/backend/main.go
 grep -Fq 'openlink_device_deny' openlink-portal/backend/admin_blocked.go
+grep -Fq 'destroy table bridge' openlink-portal/backend/admin_blocked.go
 grep -Fq 'ibrname' openlink-portal/backend/admin_blocked.go
 grep -Fq 'blockedFirewallPortsSet = "guest_ports"' openlink-portal/backend/admin_blocked.go
 grep -Fq 'ibrname @' openlink-portal/backend/admin_blocked.go
