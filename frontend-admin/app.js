@@ -10,6 +10,10 @@
     theme: "default",
     stats: null,
     system: null,
+    trafficSamples: [],
+    trafficTimer: null,
+    trafficRequestInFlight: false,
+    trafficCounterReset: false,
     vouchers: [],
     sessions: null,
     devices: null,
@@ -218,6 +222,7 @@
   }
 
   async function loadPage(page) {
+    stopTrafficSampling();
     state.page = page;
     state.editingVoucher = null;
     state.editingDevice = null;
@@ -261,6 +266,7 @@
         state.theme = state.settings.active_theme || "default";
       }
       render();
+      if (page === "dashboard") startTrafficSampling();
     } catch (error) {
       if (error.status === 401 || error.code === "password_change_required") return;
       renderShell(pageIntro((titles[page] || titles.dashboard)[0], (titles[page] || titles.dashboard)[1]) +
@@ -274,6 +280,100 @@
       '</div><div class="metric-value">' + esc(value) + '</div><div class="metric-foot">' +
       esc(foot || "") + '</div></div><div class="metric-icon" style="background:' + esc(color || "var(--brand-soft)") + '">' +
       esc(icon || "•") + "</div></article>";
+  }
+
+
+  function stopTrafficSampling() {
+    if (state.trafficTimer !== null) {
+      window.clearInterval(state.trafficTimer);
+      state.trafficTimer = null;
+    }
+  }
+
+  function renderTrafficMonitor() {
+    const traffic = state.system && state.system.traffic;
+    const samples = state.trafficSamples || [];
+    if (!traffic || !traffic.available) {
+      return '<section class="card traffic-monitor" id="traffic-monitor"><div class="card-head"><div><h3>Gateway interface traffic</h3><p class="card-desc">On-demand snapshots while the dashboard is open.</p></div>' +
+        statusPill("unavailable") + "</div>" +
+        notice((traffic && traffic.reason) || "OpenNDS gateway interface counters are unavailable.", "warn") +
+        '<p class="subtle">The traffic source is the configured OpenNDS gateway interface. No per-device usage is inferred.</p></section>';
+    }
+    const rates = samples.map(sample => Math.max(sample.rxMbps, sample.txMbps));
+    const scale = Math.max(0.1, ...rates) * 1.15;
+    const graph = samples.map(sample => {
+      const rxHeight = Math.max(1, Math.min(100, sample.rxMbps / scale * 100));
+      const txHeight = Math.max(1, Math.min(100, sample.txMbps / scale * 100));
+      const label = new Date(sample.capturedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      return '<div class="traffic-sample" title="' + esc(label) + '">' +
+        '<div class="traffic-bars"><span class="traffic-bar rx" style="height:' + rxHeight.toFixed(1) + '%"></span>' +
+        '<span class="traffic-bar tx" style="height:' + txHeight.toFixed(1) + '%"></span></div>' +
+        '<span class="traffic-time">' + esc(label.slice(-5)) + "</span></div>";
+    }).join("");
+    const latest = samples.length ? samples[samples.length - 1] : null;
+    const resetNotice = state.trafficCounterReset ?
+      notice("The interface counters decreased or the interface changed. The rate history was reset.", "warn") : "";
+    return '<section class="card traffic-monitor" id="traffic-monitor"><div class="card-head"><div><h3>Gateway interface traffic</h3><p class="card-desc">Interface ' + esc(traffic.interface) + ' · 10-second sampling while this dashboard is open</p></div>' +
+      statusPill("on-demand") + "</div>" + resetNotice +
+      '<div class="grid two-col traffic-totals">' +
+        '<div><div class="metric-label">RX total</div><div class="metric-value">' + esc(bytes(traffic.rx_bytes)) + '</div><div class="metric-foot">Received by interface</div></div>' +
+        '<div><div class="metric-label">TX total</div><div class="metric-value">' + esc(bytes(traffic.tx_bytes)) + '</div><div class="metric-foot">Transmitted by interface</div></div>' +
+      "</div>" +
+      '<div class="traffic-current"><span><i class="traffic-dot rx-dot"></i> RX ' + esc(latest ? latest.rxMbps.toFixed(2) + " Mbps" : "—") + '</span>' +
+      '<span><i class="traffic-dot tx-dot"></i> TX ' + esc(latest ? latest.txMbps.toFixed(2) + " Mbps" : "—") + "</span></div>" +
+      '<div class="traffic-chart">' + (graph || '<div class="traffic-empty">Collecting the first interval…</div>') + "</div>" +
+      '<p class="subtle">Scale 0–' + esc(scale.toFixed(2)) + ' Mbps · RX/TX are directions relative to the Linux interface, not labelled as client upload/download.</p>' +
+      '<p class="subtle">Counters are kernel interface totals. They are not per-device usage and may reset if the interface is recreated or its counters reset. No router-side polling daemon is used.</p>' +
+    "</section>";
+  }
+
+  async function sampleDashboardTraffic() {
+    if (state.page !== "dashboard" || !state.authenticated || state.trafficRequestInFlight) return;
+    state.trafficRequestInFlight = true;
+    const previous = state.system;
+    try {
+      const current = await api("/admin/system");
+      if (state.page !== "dashboard" || !state.authenticated) return;
+      const before = previous && previous.traffic;
+      const after = current && current.traffic;
+      state.trafficCounterReset = false;
+      if (!before || !before.available || !after || !after.available || before.interface !== after.interface) {
+        if (state.trafficSamples.length) state.trafficCounterReset = true;
+        state.trafficSamples = [];
+      } else {
+        const beforeTime = Date.parse(before.captured_at);
+        const afterTime = Date.parse(after.captured_at);
+        const elapsed = (afterTime - beforeTime) / 1000;
+        if (elapsed > 0 && after.rx_bytes >= before.rx_bytes && after.tx_bytes >= before.tx_bytes) {
+          const rxMbps = ((after.rx_bytes - before.rx_bytes) * 8) / elapsed / 1000000;
+          const txMbps = ((after.tx_bytes - before.tx_bytes) * 8) / elapsed / 1000000;
+          if (Number.isFinite(rxMbps) && Number.isFinite(txMbps)) {
+            state.trafficSamples.push({ capturedAt: after.captured_at, rxMbps, txMbps });
+            if (state.trafficSamples.length > 18) state.trafficSamples.shift();
+          }
+        } else {
+          state.trafficSamples = [];
+          state.trafficCounterReset = true;
+        }
+      }
+      state.system = current;
+      const monitor = document.getElementById("traffic-monitor");
+      if (monitor && state.page === "dashboard") monitor.outerHTML = renderTrafficMonitor();
+    } catch (error) {
+      if (error.status === 401) {
+        stopTrafficSampling();
+        state.authenticated = false;
+        renderLogin("Administrator session expired. Sign in again.");
+      }
+    } finally {
+      state.trafficRequestInFlight = false;
+    }
+  }
+
+  function startTrafficSampling() {
+    stopTrafficSampling();
+    if (state.page !== "dashboard" || !state.authenticated) return;
+    state.trafficTimer = window.setInterval(sampleDashboardTraffic, 10000);
   }
 
   function renderDashboard() {
@@ -301,7 +401,8 @@
         metric("Active voucher records", number(s.active_vouchers), "Voucher lifecycle count", "▤", "var(--teal-soft)") +
         metric("Authenticated clients", count, s.live_users_available ? "Current OpenNDS snapshot" : "OpenNDS count unavailable", "◉", "var(--blue-soft)") +
         metric("Expired / unused", number(voucherStatus.expired) + " / " + number(voucherStatus.unused), "Separate voucher states", "⌛", "var(--amber-soft)") +
-      '</div><div class="grid two-col" style="margin-top:16px">' +
+      '</div>' + renderTrafficMonitor() +
+      '<div class="grid two-col" style="margin-top:16px">' +
         '<section class="card"><div class="card-head"><div><h3>Voucher value by month</h3><p class="card-desc">Six-month voucher creation summary</p></div><span class="pill info">BDT</span></div>' +
         (chart ? '<div class="chart">' + chart + "</div>" : '<div class="empty">No monthly voucher data yet.</div>') +
         '<p class="subtle">These figures come from voucher records and are not a settlement report.</p></section>' +
@@ -812,6 +913,7 @@
         return;
       }
       if (action === "logout") {
+        stopTrafficSampling();
         await api("/admin/logout", { method: "POST" });
         state.authenticated = false;
         state.mustChangePassword = false;
