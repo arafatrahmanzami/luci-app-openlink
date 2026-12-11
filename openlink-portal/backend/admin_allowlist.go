@@ -408,8 +408,19 @@ func openNDSSectionFromSnapshot(snapshot string) (string, error) {
 			continue
 		}
 		candidate := strings.TrimSuffix(strings.TrimPrefix(line, "opennds."), "=opennds")
-		if candidate == "" || strings.Contains(candidate, ".") {
+		if candidate == "" {
 			continue
+		}
+		validSection := true
+		for _, r := range candidate {
+			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+				!(r >= '0' && r <= '9') && r != '_' {
+				validSection = false
+				break
+			}
+		}
+		if !validSection {
+			return "", errors.New("OpenNDS main section has an invalid UCI section identifier")
 		}
 		if section != "" && section != candidate {
 			return "", errors.New("multiple OpenNDS main sections were found; refusing to change ambiguous configuration")
@@ -509,9 +520,9 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 		}
 	}
 
-	preservedEntries := make([]string, 0, len(remainingCounts))
+	preservedEntries := make([]string, 0, len(currentEntries))
 	for value, count := range remainingCounts {
-		if count > 0 {
+		for i := 0; i < count; i++ {
 			preservedEntries = append(preservedEntries, value)
 		}
 	}
