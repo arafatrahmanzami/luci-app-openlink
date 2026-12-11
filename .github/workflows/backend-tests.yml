@@ -287,12 +287,14 @@ jobs:
             openlink-portal/backend/nds_client_test.go \
             openlink-portal/backend/voucher_quota_admin.go \
             openlink-portal/backend/voucher_period_quota.go \
-            openlink-portal/backend/voucher_period_quota_test.go
+            openlink-portal/backend/voucher_period_quota_test.go \
+            openlink-portal/backend/admin_sessions.go \
+            openlink-portal/backend/admin_sessions_test.go
           if git diff --cached --quiet; then
             echo "No gofmt changes remain."
             exit 0
           fi
-          git commit -m "Apply gofmt to recurring voucher quota implementation"
+          git commit -m "Apply gofmt to OpenLink backend sources"
           git push origin "HEAD:refs/heads/release-candidate/mipsle-20261129"
 
   # Package builds are intentionally not run for every source commit.
