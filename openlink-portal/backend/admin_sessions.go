@@ -245,6 +245,7 @@ type adminSessionView struct {
 	Allowlisted                 bool       `json:"allowlisted"`
 	VoucherID                   int        `json:"voucher_id,omitempty"`
 	VoucherName                 string     `json:"voucher_name,omitempty"`
+	DeviceName                  string     `json:"device_name,omitempty"`
 	ClientInterface             string     `json:"client_interface,omitempty"`
 	ClientType                  string     `json:"client_type,omitempty"`
 	SessionStartedAt            *time.Time `json:"session_started_at,omitempty"`
@@ -348,6 +349,16 @@ func annotateAdminSessionAllowlistState(views []adminSessionView, state macAllow
 	}
 }
 
+func annotateAdminSessionDeviceNames(views []adminSessionView, registry adminDeviceRegistry) {
+	labels := make(map[string]string, len(registry.Devices))
+	for _, device := range registry.Devices {
+		labels[strings.ToLower(device.MAC)] = device.Name
+	}
+	for i := range views {
+		views[i].DeviceName = labels[strings.ToLower(views[i].MAC)]
+	}
+}
+
 func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -377,6 +388,14 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 		annotateAdminSessionAllowlistState(views, allowlistState)
 	} else {
 		log.Printf("OpenLink MAC allowlist state unavailable for live-session labels: %v", allowlistErr)
+	}
+	adminDevicesMu.Lock()
+	deviceRegistry, deviceRegistryErr := loadAdminDeviceRegistryLocked()
+	adminDevicesMu.Unlock()
+	if deviceRegistryErr == nil {
+		annotateAdminSessionDeviceNames(views, deviceRegistry)
+	} else {
+		log.Printf("OpenLink device directory unavailable for live-session labels: %v", deviceRegistryErr)
 	}
 	authenticated, preauthenticated := 0, 0
 	for _, client := range views {
