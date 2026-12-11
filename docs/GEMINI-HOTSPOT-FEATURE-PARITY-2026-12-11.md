@@ -2,6 +2,23 @@
 
 Date: 2026-12-11
 
+## Implementation checkpoint — persistent connected-device directory
+
+Date: 2026-12-11
+
+The first implementation stage from this specification is now source-implemented and CI-validated on the release-candidate branch. It is not yet MIR3 hardware-accepted.
+
+- Backend: `openlink-portal/backend/admin_devices.go` and `admin_devices_test.go`.
+- Protected API: `GET/POST/DELETE /admin/devices`, behind the existing administrator authentication and guest-network restriction.
+- Storage: `/data/devices.json`, schema version 1, atomic writes, permission `0600`, maximum 128 saved records.
+- Each saved record contains a validated unicast MAC, required friendly name, optional note, creation/update timestamps, and last-seen/last-known IPv4 metadata.
+- The API joins saved labels with a fresh OpenNDS client snapshot. Unknown live clients are transient and are not automatically persisted. Saved devices absent from a successful OpenNDS snapshot are shown offline. If the OpenNDS query fails, presence is shown as unknown instead of incorrectly claiming offline.
+- The admin UI has a Connected Devices page with add/edit/remove label actions. Label operations do not authorize, block, disconnect or change speed policy. Removing a label does not remove an OpenNDS allowlist entry.
+- No LAN scan, ARP inference, firewall modification or background polling service was added.
+- Backend package revision: r55.
+
+Validation: [GitHub Actions run #48737066056](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48737066056) passed Go formatting, unit/regression tests, vet, govulncheck, shell checks, admin frontend syntax/static checks, BinAuth/theme/sysupgrade checks, Lua/LuCI tests, JSON validation and the MIPSLE backend smoke build. Its APK package-build job was skipped by design. This is source validation, not an installable APK or MIR3 hardware acceptance.
+
 ## Source and confidence
 
 This document records a feature inventory transcribed from a user-provided Gemini conversation summarising screenshots of a third-party hotspot interface and Telegram bot. The original image files were not attached to this repository review. Therefore:
@@ -23,7 +40,7 @@ Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, head `6
 | Live upload/download graph and since-boot totals | **Missing** | No interface throughput or since-boot network counter view exists in the rebuilt dashboard. Add only from validated kernel/interface counters; label reset-on-reboot behavior. |
 | Router/admin profile with IP, MAC, session duration, model and firmware | **Missing from rebuilt dashboard** | Read system identity from trusted local system sources. Never infer firmware/model from browser data. Show the administrator's actual LAN interface/address separately from guest-client inventory. |
 | Notifications for new connections and payment events, with clear-all | **Missing** | Voucher audit and Provider Pass history are not a notification centre. Build a bounded local event feed. Clearing the feed must not delete immutable voucher/security audit records. Payment events may be displayed only as provider-reported/order states, never as proof of cash receipt. |
-| Connected devices: label, IP, MAC, network zone, online state, usage and speed | **Partial** | Live Sessions currently lists OpenNDS clients with MAC/IP/state, exact voucher association when provable, start/expiry details and a safe disconnect action. Persistent user labels, zone classification, byte counters and live per-device rates are absent. |
+| Connected devices: label, IP, MAC, network zone, online state, usage and speed | **Partial — device directory source implemented** | The new Connected Devices page stores friendly names/notes and last-seen metadata, joins a fresh OpenNDS snapshot, keeps offline saved labels visible and reports unknown when OpenNDS is unavailable. Trusted zone classification, per-device byte counters and live per-device rates remain absent. |
 | Per-device speed-limit selector | **Partial** | Voucher-specific and pre-emptive allowlist rate policies exist. A general live-session device override UI is absent. Any new override must have explicit ownership, limits, expiry and rollback semantics; do not write ad hoc firewall rules. |
 | Online, saved-allowed (including offline), and blocked-device views | **Partial / missing** | Online OpenNDS sessions and saved preemptive allowlist entries are available in separate views. Offline presence/status correlation is absent. A persistent blocked-device inventory and unblock workflow are missing. |
 | MAC-address device blocking form and blocked list | **Missing** | No persistent per-device denylist UI/backend exists. OpenNDS's documented FQDN/IP authenticated-user block lists are not the same feature as blocking a client device by MAC. Research the supported OpenWrt/OpenNDS enforcement model before implementation. |
@@ -118,7 +135,7 @@ The screenshot-described manual TrxID/request/approve/reject flow is not the sam
 
 ## Implementation sequence and acceptance gates
 
-1. **Device inventory foundation:** define a separate, bounded device registry for friendly names and metadata; join it to OpenNDS live sessions only by validated MAC/IP and do not grant access through labels. Add API and tests first.
+1. **Device inventory foundation — source implemented and CI validated:** a bounded persistent label/notes registry and authenticated API are in the candidate. It joins a fresh OpenNDS client snapshot without persisting unknown clients or changing network policy. MIR3 runtime acceptance remains pending.
 2. **Router profile and traffic snapshots:** return only explicit local system/interface fields; validate interface selection and the semantics of since-boot counters. For client traffic, first capture and inspect real MIR3 `ndsctl json` and BinAuth fields read-only.
 3. **Persistent device deny policy:** investigate OpenNDS 11.2 and fw4/nftables options; specify owned state, precedence, reconnect behavior, apply/rollback and migration. Implement only after tests prove it cannot overwrite existing administrator policy.
 4. **Notifications and reports:** add bounded event storage and acknowledgement; retain append-only security/voucher history separately. Add daily per-client ranking only after trustworthy per-client counters exist.
