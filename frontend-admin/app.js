@@ -373,13 +373,14 @@
     const clients = Array.isArray(data.clients) ? data.clients : [];
     const rows = clients.map(c =>
       "<tr><td><span class=\"table-primary mono\">" + esc(c.mac) + "</span><span class=\"table-secondary\">" + esc(c.ip || "IP unavailable") + "</span></td>" +
-      "<td>" + statusPill(c.state) + "</td><td>" + (c.voucher_linked ? '<span class="table-primary">#' + esc(c.voucher_id) + " · " + esc(c.voucher_name || "Voucher") + "</span>" : '<span class="subtle">No verified voucher link</span>') +
+      "<td>" + statusPill(c.state) + "</td><td>" + (c.allowlisted ? '<span class="pill info">Allowlisted device</span><span class="table-secondary">OpenNDS preemptive access</span>' : (c.voucher_linked ? '<span class="table-primary">#' + esc(c.voucher_id) + " · " + esc(c.voucher_name || "Voucher") + "</span>" : '<span class="subtle">No verified voucher link</span>')) +
       "</td><td>" + esc(c.session_started_at ? dateTime(c.session_started_at) : "—") + "</td>" +
       "<td>" + esc(c.expires_at ? (c.remaining_seconds > 0 ? duration(c.remaining_seconds) + " left" : "Expired") : "No time expiry recorded") + "</td>" +
       "<td>" + (c.authorized ? '<button class="btn small danger" data-action="disconnect-session" data-mac="' + esc(c.mac) + '" type="button">Disconnect</button>' : '<span class="subtle">—</span>') + "</td></tr>"
     ).join("");
     return pageIntro("Live sessions", "Authoritative OpenNDS snapshot. Refresh on demand; no background polling.",
       button("Refresh snapshot", "refresh-page", "primary")) +
+      (data.allowlist_state_available === false ? notice("MAC allowlist state could not be read; session type labels may be incomplete.", "warn") : "") +
       '<div class="grid metrics-grid">' +
         metric("Authenticated", number(data.authenticated_count), "Internet-authorized clients", "◉", "var(--teal-soft)") +
         metric("Preauthenticated", number(data.preauthenticated_count), "Portal not yet completed", "⌁", "var(--amber-soft)") +
