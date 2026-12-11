@@ -22,6 +22,8 @@ required_routes="
 /admin/delete
 /admin/sessions
 /admin/sessions/deauthenticate
+/admin/allowlist
+/admin/allowlist/apply
 /admin/audit
 /admin/audit/verify
 /admin/audit/export
@@ -47,6 +49,11 @@ done
 grep -Fq "openlink-admin-theme" frontend-admin/app.js
 grep -Fq "Voucher face value" frontend-admin/app.js
 grep -Fq "read-only" frontend-admin/app.js
+grep -Fq "preemptivemac" frontend-admin/app.js
+grep -Fq "not trustedmac" frontend-admin/app.js
+grep -Fq "restart OpenNDS" frontend-admin/app.js
+grep -Fq 'adminMACAllowlistHandler' openlink-portal/backend/main.go
+grep -Fq 'adminMACAllowlistApplyHandler' openlink-portal/backend/main.go
 if grep -Eiq 'fonts.googleapis.com|fonts.gstatic.com|localStorage.*(password|secret|token)'     frontend-admin/index.html frontend-admin/app.js; then
     echo "Admin frontend contains a remote font dependency or a sensitive localStorage reference." >&2
     exit 1
