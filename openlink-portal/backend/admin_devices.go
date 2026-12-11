@@ -43,22 +43,39 @@ type adminDeviceRegistry struct {
 }
 
 type adminDeviceView struct {
-	MAC         string    `json:"mac"`
-	Name        string    `json:"name,omitempty"`
-	Notes       string    `json:"notes,omitempty"`
-	IP          string    `json:"ip,omitempty"`
-	LastKnownIP string    `json:"last_known_ip,omitempty"`
-	State       string    `json:"state,omitempty"`
-	OnlineState string    `json:"online_state"`
-	Registered  bool      `json:"registered"`
-	FirstSeenAt time.Time `json:"first_seen_at,omitempty"`
-	LastSeenAt  time.Time `json:"last_seen_at,omitempty"`
-	CreatedAt   time.Time `json:"created_at,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+	MAC                         string     `json:"mac"`
+	Name                        string     `json:"name,omitempty"`
+	Notes                       string     `json:"notes,omitempty"`
+	IP                          string     `json:"ip,omitempty"`
+	LastKnownIP                 string     `json:"last_known_ip,omitempty"`
+	State                       string     `json:"state,omitempty"`
+	OnlineState                 string     `json:"online_state"`
+	Registered                  bool       `json:"registered"`
+	ClientInterface             string     `json:"client_interface,omitempty"`
+	ClientType                  string     `json:"client_type,omitempty"`
+	SessionStartedAt            *time.Time `json:"session_started_at,omitempty"`
+	SessionEndsAt               *time.Time `json:"session_ends_at,omitempty"`
+	LastActiveAt                *time.Time `json:"last_active_at,omitempty"`
+	SessionUsageAvailable       bool       `json:"session_usage_available"`
+	SessionDownloadKB           uint64     `json:"session_download_kb,omitempty"`
+	SessionUploadKB             uint64     `json:"session_upload_kb,omitempty"`
+	SessionDownloadAverageKbps  *float64   `json:"session_download_average_kbps,omitempty"`
+	SessionUploadAverageKbps    *float64   `json:"session_upload_average_kbps,omitempty"`
+	DownloadRateLimitKbps       *uint64    `json:"download_rate_limit_kbps,omitempty"`
+	UploadRateLimitKbps         *uint64    `json:"upload_rate_limit_kbps,omitempty"`
+	DownloadQuotaKB             *uint64    `json:"download_quota_kb,omitempty"`
+	UploadQuotaKB               *uint64    `json:"upload_quota_kb,omitempty"`
+	FirstSeenAt                 time.Time  `json:"first_seen_at,omitempty"`
+	LastSeenAt                  time.Time  `json:"last_seen_at,omitempty"`
+	CreatedAt                   time.Time  `json:"created_at,omitempty"`
+	UpdatedAt                   time.Time  `json:"updated_at,omitempty"`
 }
+
+
 
 type adminDevicesResponse struct {
 	Source                string            `json:"source"`
+	CapturedAt            time.Time         `json:"captured_at"`
 	OnlineStatusAvailable bool              `json:"online_status_available"`
 	OnlineCount           int               `json:"online_count"`
 	OfflineCount          int               `json:"offline_count"`
@@ -237,6 +254,20 @@ func buildAdminDevicesResponse(records []adminDeviceRecord, clients []adminOpenN
 		view.MAC = mac
 		view.IP = client.IP
 		view.State = client.State
+		view.ClientInterface = client.ClientInterface
+		view.ClientType = client.ClientType
+		view.SessionStartedAt = client.SessionStartedAt
+		view.SessionEndsAt = client.SessionEndsAt
+		view.LastActiveAt = client.LastActiveAt
+		view.SessionUsageAvailable = client.SessionUsageAvailable
+		view.SessionDownloadKB = client.SessionDownloadKB
+		view.SessionUploadKB = client.SessionUploadKB
+		view.SessionDownloadAverageKbps = client.SessionDownloadAverageKbps
+		view.SessionUploadAverageKbps = client.SessionUploadAverageKbps
+		view.DownloadRateLimitKbps = client.DownloadRateLimitKbps
+		view.UploadRateLimitKbps = client.UploadRateLimitKbps
+		view.DownloadQuotaKB = client.DownloadQuotaKB
+		view.UploadQuotaKB = client.UploadQuotaKB
 		view.OnlineState = "online"
 		if !exists {
 			view.Registered = false
@@ -245,6 +276,7 @@ func buildAdminDevicesResponse(records []adminDeviceRecord, clients []adminOpenN
 	}
 	result := adminDevicesResponse{
 		Source:                "opennds",
+		CapturedAt:            time.Now().UTC(),
 		OnlineStatusAvailable: onlineAvailable,
 		Devices:               make([]adminDeviceView, 0, len(views)),
 	}
