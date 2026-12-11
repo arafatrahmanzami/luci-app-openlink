@@ -118,6 +118,23 @@ func TestAnnotateAdminSessionAllowlistStateHidesPendingApply(t *testing.T) {
 	}
 }
 
+func TestAnnotateAdminSessionDeviceNamesUsesSavedRegistry(t *testing.T) {
+	views := []adminSessionView{
+		{MAC: "02:00:00:00:00:01"},
+		{MAC: "02:00:00:00:00:02"},
+	}
+	registry := adminDeviceRegistry{
+		Version: 1,
+		Devices: []adminDeviceRecord{
+			{MAC: "02:00:00:00:00:01", Name: "Living room phone"},
+		},
+	}
+	annotateAdminSessionDeviceNames(views, registry)
+	if views[0].DeviceName != "Living room phone" || views[1].DeviceName != "" {
+		t.Fatalf("device labels = %#v", views)
+	}
+}
+
 func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) {
 	for _, test := range []struct {
 		name       string
