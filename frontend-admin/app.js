@@ -408,6 +408,21 @@
         '</span><div class="chart-bar-wrap"><div class="chart-bar" style="height:' + height + '%"></div></div><span class="chart-month">' + esc(label) + "</span></div>";
     }).join("");
     const voucherStatus = s.voucher_status || {};
+    const deviceSummary = s.device_summary || {};
+    const onlineDevices = deviceSummary.opennds_available ? number(deviceSummary.opennds_client_count) : "—";
+    const onlineFoot = deviceSummary.opennds_available ?
+      "Authenticated " + number(deviceSummary.authenticated_clients) + " · portal " + number(deviceSummary.preauthenticated_clients) :
+      "OpenNDS client snapshot unavailable";
+    const allowedEntries = deviceSummary.allowlist_available ? number(deviceSummary.allowlist_saved_count) : "—";
+    const allowedFoot = !deviceSummary.allowlist_available ? "Allowlist state unavailable" :
+      (!deviceSummary.allowlist_enabled ? "Policy disabled · saved entries retained" :
+        (deviceSummary.allowlist_pending_restart ? "Apply pending · policy not current" :
+          "Applied " + number(deviceSummary.allowlist_applied_count) + " · connected " + number(deviceSummary.allowlisted_online_count)));
+    const blockedEntries = deviceSummary.blocked_state_available ? number(deviceSummary.blocked_saved_count) : "—";
+    const blockedFoot = !deviceSummary.blocked_state_available ? "Blocked-device state unavailable" :
+      (!deviceSummary.blocked_enabled ? "Policy disabled · saved entries retained" :
+        (deviceSummary.blocked_pending_apply ? "Apply required · entries not confirmed active" :
+          (deviceSummary.blocked_apply_recorded ? "Last Apply recorded · verify live rule in Blocked Devices" : "No applied policy recorded")));
     const top = Array.isArray(s.top_plans) ? s.top_plans.slice().sort((a, b) => number(b.sales) - number(a.sales)).slice(0, 6) : [];
     const zones = s.traffic_by_zone || { labels: [], data: [] };
     const zoneRows = (zones.labels || []).map((zone, i) =>
@@ -420,7 +435,12 @@
         metric("Active voucher records", number(s.active_vouchers), "Voucher lifecycle count", "▤", "var(--teal-soft)") +
         metric("Authenticated clients", count, s.live_users_available ? "Current OpenNDS snapshot" : "OpenNDS count unavailable", "◉", "var(--blue-soft)") +
         metric("Expired / unused", number(voucherStatus.expired) + " / " + number(voucherStatus.unused), "Separate voucher states", "⌛", "var(--amber-soft)") +
-      '</div>' + renderTrafficMonitor() +
+      '</div>' +
+      '<div class="grid metrics-grid" style="margin-top:14px">' +
+        metric("Online devices", onlineDevices, onlineFoot, "◉", "var(--blue-soft)") +
+        metric("Allowed-list entries", allowedEntries, allowedFoot, "⌘", "var(--teal-soft)") +
+        metric("Blocked-list entries", blockedEntries, blockedFoot, "⊘", "var(--amber-soft)") +
+      "</div>" + renderTrafficMonitor() +
       '<div class="grid two-col" style="margin-top:16px">' +
         '<section class="card"><div class="card-head"><div><h3>Voucher value by month</h3><p class="card-desc">Six-month voucher creation summary</p></div><span class="pill info">BDT</span></div>' +
         (chart ? '<div class="chart">' + chart + "</div>" : '<div class="empty">No monthly voucher data yet.</div>') +
