@@ -13,6 +13,7 @@
     notifications: null,
     notificationUnreadCount: 0,
     telegram: null,
+    reports: null,
     trafficSamples: [],
     trafficTimer: null,
     trafficRequestInFlight: false,
@@ -49,6 +50,7 @@
     { id: "notifications", label: "Notifications", icon: "♢" },
     { id: "telegram", label: "Telegram", icon: "◌" },
     { group: "Operations" },
+    { id: "data", label: "Data & reports", icon: "▥" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
     { id: "provider-pass", label: "Provider Pass", icon: "✦" },
@@ -66,6 +68,7 @@
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     notifications: ["Notifications", "A bounded local event feed, separate from permanent audit history"],
     telegram: ["Telegram remote status", "Optional outbound, read-only administrator commands"],
+    data: ["Data & reports", "Voucher lifetime counters and settled recurring quota usage"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -252,6 +255,8 @@
         state.notificationUnreadCount = number(state.notifications.unread_count);
       } else if (page === "telegram") {
         state.telegram = await api("/admin/telegram/status");
+      } else if (page === "data") {
+        state.reports = await api("/admin/reports");
       } else if (page === "vouchers") {
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
@@ -763,6 +768,50 @@
 
 
 
+
+  function renderDataReports() {
+    const data = state.reports || {};
+    const lifetime = Array.isArray(data.top_lifetime_voucher_usage) ? data.top_lifetime_voucher_usage : [];
+    const periods = Array.isArray(data.current_period_voucher_usage) ? data.current_period_voucher_usage : [];
+    const lifetimeRows = lifetime.map(item =>
+      "<tr><td><span class=\"table-primary\">" + esc(item.plan_name || "Voucher") + "</span><span class=\"table-secondary\">ID #" + esc(item.voucher_id) + "</span></td>" +
+      "<td>" + esc(bytes(item.usage_bytes)) + "</td><td>" + esc(bytes(item.limit_bytes)) + "</td>" +
+      "<td>" + esc(number(item.usage_percent).toFixed(1)) + "%</td><td>" + statusPill(item.used ? "redeemed" : "unused") + "</td></tr>"
+    ).join("");
+    const periodRows = periods.map(item => {
+      const daily = item.daily_period ?
+        "<div><strong>" + esc(item.daily_period) + "</strong><span class=\"table-secondary\">↑ " + esc(bytes(item.daily_upload_used_bytes)) +
+        " used / " + esc(bytes(item.daily_upload_reserved_bytes)) + " reserved</span><span class=\"table-secondary\">↓ " +
+        esc(bytes(item.daily_download_used_bytes)) + " used / " + esc(bytes(item.daily_download_reserved_bytes)) + " reserved</span></div>" : "—";
+      const monthly = item.monthly_period ?
+        "<div><strong>" + esc(item.monthly_period) + "</strong><span class=\"table-secondary\">↑ " + esc(bytes(item.monthly_upload_used_bytes)) +
+        " used / " + esc(bytes(item.monthly_upload_reserved_bytes)) + " reserved</span><span class=\"table-secondary\">↓ " +
+        esc(bytes(item.monthly_download_used_bytes)) + " used / " + esc(bytes(item.monthly_download_reserved_bytes)) + " reserved</span></div>" : "—";
+      return "<tr><td><span class=\"table-primary\">" + esc(item.plan_name || "Voucher") + "</span><span class=\"table-secondary\">ID #" + esc(item.voucher_id) + "</span></td>" +
+        "<td>" + esc(item.timezone) + "</td><td>" + daily + "</td><td>" + monthly + "</td></tr>";
+    }).join("");
+    return pageIntro("Data & reports", "Voucher quota records only. Refresh to request the latest persisted accounting snapshot.",
+      button("Refresh report", "refresh-page", "primary")) +
+      '<div class="grid metrics-grid">' +
+        metric("Voucher records", number(data.voucher_record_count), "All stored voucher records", "▤") +
+        metric("Lifetime tracked", number(data.lifetime_tracked_voucher_count), "Only vouchers with a configured lifetime quota", "▥") +
+        metric("Lifetime recorded", bytes(data.lifetime_tracked_bytes), "Combined nftables quota counters", "↓", "var(--teal-soft)") +
+        metric("Daily / monthly policies", number(data.daily_tracked_voucher_count) + " / " + number(data.monthly_tracked_voucher_count), "Vouchers with recurring directional limits", "◷") +
+      "</div>" +
+      '<p class="subtle">Snapshot: ' + esc(dateTime(data.captured_at)) + ' · Source: ' + esc(data.source || "unavailable") + "</p>" +
+      notice("Lifetime bytes are shown only for vouchers with a configured lifetime quota counter. Unlimited vouchers are not treated as zero-usage vouchers.", "info") +
+      '<section class="card"><div class="card-head"><div><h3>Top lifetime voucher usage</h3><p class="card-desc">Combined upload and download bytes recorded by the voucher's nftables quota object.</p></div><span class="pill">' + lifetime.length + " rows</span></div>" +
+      (lifetimeRows ? '<div class="table-wrap"><table><thead><tr><th>Voucher plan</th><th>Recorded usage</th><th>Lifetime limit</th><th>Used</th><th>Voucher state</th></tr></thead><tbody>' + lifetimeRows + "</tbody></table></div>" :
+        '<div class="empty"><strong>No lifetime quota counters</strong><span>No vouchers with a configured lifetime data limit have recorded usage yet.</span></div>') +
+      "</section>" +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Current daily and monthly quota usage</h3><p class="card-desc">Per-voucher local calendar periods, upload and download accounted separately.</p></div><span class="pill">' + periods.length + " rows</span></div>" +
+      (data.period_usage_available === false ? notice(data.period_usage_reason || "Recurring quota ledger is unavailable.", "warn") :
+        (periodRows ? '<div class="table-wrap"><table><thead><tr><th>Voucher plan</th><th>Timezone</th><th>Daily period</th><th>Monthly period</th></tr></thead><tbody>' + periodRows + "</tbody></table></div>" :
+          '<div class="empty"><strong>No recurring quota usage</strong><span>Daily/monthly figures appear for vouchers with those limits configured.</span></div>')) +
+      '<p class="subtle">“Used” is settled from OpenNDS deauthentication byte counters. “Reserved” is quota allocated to active sessions and is shown separately, not added to settled consumption. Values are voucher-level, not per-device rankings or router-wide traffic.</p>' +
+      "</section>";
+  }
+
   function renderTelegram() {
     const data = state.telegram || { enabled: false, connected: false, admin_count: 0, commands: [] };
     const enabled = !!data.enabled;
@@ -901,6 +950,7 @@
     else if (state.page === "system") content = renderSystem();
     else if (state.page === "notifications") content = renderNotifications();
     else if (state.page === "telegram") content = renderTelegram();
+    else if (state.page === "data") content = renderDataReports();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
