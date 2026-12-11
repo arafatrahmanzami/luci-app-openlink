@@ -23,6 +23,7 @@ required_routes="
 /admin/sessions
 /admin/sessions/deauthenticate
 /admin/devices
+/admin/system
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -60,6 +61,9 @@ grep -Fq 'device-entry' frontend-admin/app.js
 grep -Fq 'Connected devices' frontend-admin/app.js
 grep -Fq 'online_status_available' frontend-admin/app.js
 grep -Fq 'access_policy_changed' openlink-portal/backend/admin_devices.go
+grep -Fq 'adminSystemHandler' openlink-portal/backend/main.go
+grep -Fq 'Router profile & traffic' frontend-admin/app.js
+grep -Fq 'linux_sysfs_netdev' openlink-portal/backend/admin_system.go
 if grep -Eiq 'fonts.googleapis.com|fonts.gstatic.com|localStorage.*(password|secret|token)'     frontend-admin/index.html frontend-admin/app.js; then
     echo "Admin frontend contains a remote font dependency or a sensitive localStorage reference." >&2
     exit 1
