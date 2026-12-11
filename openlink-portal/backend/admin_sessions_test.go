@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseAdminOpenNDSClients(t *testing.T) {
-	data := []byte(RAWSTART{
+	data := []byte(`{
 		"client_list_length":"2",
 		"clients":{
 			"02:00:00:00:00:01":{
@@ -24,7 +24,7 @@ func TestParseAdminOpenNDSClients(t *testing.T) {
 				"state":"Preauthenticated"
 			}
 		}
-	}RAWEND)
+	}`)
 	clients, err := parseAdminOpenNDSClients(data)
 	if err != nil {
 		t.Fatalf("parseAdminOpenNDSClients() error = %v", err)
@@ -44,11 +44,11 @@ func TestParseAdminOpenNDSClientsRejectsInvalidSnapshots(t *testing.T) {
 		data string
 	}{
 		{name: "invalid JSON", data: "not-json"},
-		{name: "missing clients", data: RAWSTART{"client_list_length":"0"}RAWEND},
-		{name: "length mismatch", data: RAWSTART{"client_list_length":"2","clients":{}}RAWEND},
-		{name: "mismatched MAC", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:02","ip":"192.168.1.2","state":"Authenticated"}}}RAWEND},
-		{name: "invalid IP", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"not-an-ip","state":"Authenticated"}}}RAWEND},
-		{name: "unknown state", data: RAWSTART{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"192.168.1.2","state":"Unexpected"}}}RAWEND},
+		{name: "missing clients", data: `{"client_list_length":"0"}`},
+		{name: "length mismatch", data: `{"client_list_length":"2","clients":{}}`},
+		{name: "mismatched MAC", data: `{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:02","ip":"192.168.1.2","state":"Authenticated"}}}`},
+		{name: "invalid IP", data: `{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"not-an-ip","state":"Authenticated"}}}`},
+		{name: "unknown state", data: `{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"192.168.1.2","state":"Unexpected"}}}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
