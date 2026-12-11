@@ -252,11 +252,13 @@ func TestAdminMACAllowlistPersistsPrivatelyAndDoesNotExposeAppliedEntries(t *tes
 	dataDir = t.TempDir()
 	defer func() { dataDir = oldDataDir }()
 
+	enabled := true
+	devices := []MACAllowlistDevice{{
+		Name: "Router-tablet", MAC: "02:00:00:00:00:01", Enabled: true,
+	}}
 	body, err := json.Marshal(macAllowlistUpdateRequest{
-		Enabled: true,
-		Devices: []MACAllowlistDevice{{
-			Name: "Router-tablet", MAC: "02:00:00:00:00:01", Enabled: true,
-		}},
+		Enabled: &enabled,
+		Devices: &devices,
 	})
 	if err != nil {
 		t.Fatal(err)
