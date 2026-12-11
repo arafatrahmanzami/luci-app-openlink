@@ -48,12 +48,12 @@ type MACAllowlistDevice struct {
 // values OpenLink itself inserted into OpenNDS, so unrelated administrator
 // preemptivemac entries can be preserved during subsequent changes.
 type macAllowlistState struct {
-	Enabled            bool                 `json:"enabled"`
-	Devices            []MACAllowlistDevice `json:"devices"`
-	AppliedEntries     []string             `json:"applied_entries"`
-	PendingRestart     bool                 `json:"pending_restart"`
-	PendingDeauthMACs  []string             `json:"pending_deauth_macs,omitempty"`
-	UpdatedAt          time.Time            `json:"updated_at,omitempty"`
+	Enabled           bool                 `json:"enabled"`
+	Devices           []MACAllowlistDevice `json:"devices"`
+	AppliedEntries    []string             `json:"applied_entries"`
+	PendingRestart    bool                 `json:"pending_restart"`
+	PendingDeauthMACs []string             `json:"pending_deauth_macs,omitempty"`
+	UpdatedAt         time.Time            `json:"updated_at,omitempty"`
 }
 
 type macAllowlistResponse struct {
@@ -787,8 +787,8 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	if err := saveMACAllowlistStateLocked(state); err != nil {
 		log.Printf("OpenLink MAC allowlist is active but its apply-status update failed: %v", err)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"status":                  "applied_status_unconfirmed",
-			"pending_restart":         true,
+			"status":                 "applied_status_unconfirmed",
+			"pending_restart":        true,
 			"deauthentication_count": deauthenticated,
 		})
 		return
@@ -796,8 +796,8 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("OpenLink MAC allowlist applied: enabled=%t devices=%d deauthenticated=%d", state.Enabled, len(state.Devices), deauthenticated)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":                  "applied",
-		"pending_restart":         false,
+		"status":                 "applied",
+		"pending_restart":        false,
 		"deauthentication_count": deauthenticated,
 	})
 }

@@ -226,10 +226,10 @@ func adminSessionsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"source":                 "opennds",
-		"clients":                views,
-		"authenticated_count":    authenticated,
-		"preauthenticated_count": preauthenticated,
+		"source":                    "opennds",
+		"clients":                   views,
+		"authenticated_count":       authenticated,
+		"preauthenticated_count":    preauthenticated,
 		"allowlist_state_available": allowlistAvailable,
 	})
 }
