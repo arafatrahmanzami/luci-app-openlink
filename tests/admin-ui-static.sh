@@ -28,6 +28,7 @@ required_routes="
 /admin/blocked/apply
 /admin/notifications
 /admin/telegram/status
+/admin/reports
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -106,3 +107,8 @@ grep -Fq 'function renderTelegram' frontend-admin/app.js
 grep -Fq 'admin_user_ids' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'telegramLongPollSeconds' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
+
+grep -Fq 'adminDataReportHandler' openlink-portal/backend/main.go
+grep -Fq 'voucher_period_quota' openlink-portal/backend/admin_reports.go
+grep -Fq 'LifetimeTrackedBytes' openlink-portal/backend/admin_reports.go
+grep -Fq 'DailyUploadReservedBytes' openlink-portal/backend/admin_reports.go
