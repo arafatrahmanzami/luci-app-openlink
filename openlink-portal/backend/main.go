@@ -193,6 +193,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/devices", adminNetworkOnly(authMiddleware(adminDevicesHandler)))
 	mux.Handle("/admin/system", adminNetworkOnly(authMiddleware(adminSystemHandler)))
 	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
+	mux.Handle("/admin/notifications", adminNetworkOnly(authMiddleware(adminNotificationsHandler)))
 	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
 	mux.Handle("/admin/allowlist", adminNetworkOnly(authMiddleware(adminMACAllowlistHandler)))
 	mux.Handle("/admin/allowlist/apply", adminNetworkOnly(authMiddleware(adminMACAllowlistApplyHandler)))
@@ -647,7 +648,24 @@ func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
-	adminStatsHandlerWithLiveUsers(w, r, getOpenNDSLiveClientCount)
+	adminStatsHandlerWithLiveUsers(w, r, getOpenNDSLiveClientCountWithNotifications)
+}
+
+func getOpenNDSLiveClientCountWithNotifications() (int, error) {
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		return 0, err
+	}
+	if err := observeAdminOpenNDSClientSnapshot(clients, time.Now()); err != nil {
+		log.Printf("OpenLink notification snapshot update failed: %v", err)
+	}
+	count := 0
+	for _, client := range clients {
+		if client.State == ndsStateAuthenticated {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // adminStatsHandlerWithLiveUsers makes the OpenNDS snapshot dependency
