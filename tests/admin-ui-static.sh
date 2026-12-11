@@ -27,6 +27,7 @@ required_routes="
 /admin/blocked
 /admin/blocked/apply
 /admin/notifications
+/admin/telegram/status
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -94,4 +95,9 @@ grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
 grep -Fq 'function renderNotifications' frontend-admin/app.js
 grep -Fq 'notifications-ack-all' frontend-admin/app.js
 grep -Fq 'notifications-clear' frontend-admin/app.js
+grep -Fq 'adminTelegramStatusHandler' openlink-portal/backend/main.go
+grep -Fq 'startTelegramRemoteControl()' openlink-portal/backend/main.go
+grep -Fq 'function renderTelegram' frontend-admin/app.js
+grep -Fq 'admin_user_ids' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramLongPollSeconds' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
