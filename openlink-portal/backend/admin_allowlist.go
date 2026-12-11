@@ -602,14 +602,25 @@ func macAllowlistChangedMACs(oldEntries, newEntries []string) []string {
 			newByMAC[mac] = entry
 		}
 	}
-	changed := make([]string, 0)
+
+	changed := make(map[string]struct{})
 	for mac, oldValue := range oldByMAC {
 		if newValue, exists := newByMAC[mac]; !exists || newValue != oldValue {
-			changed = append(changed, mac)
+			changed[mac] = struct{}{}
 		}
 	}
-	sort.Strings(changed)
-	return changed
+	for mac, newValue := range newByMAC {
+		if oldValue, exists := oldByMAC[mac]; !exists || oldValue != newValue {
+			changed[mac] = struct{}{}
+		}
+	}
+
+	result := make([]string, 0, len(changed))
+	for mac := range changed {
+		result = append(result, mac)
+	}
+	sort.Strings(result)
+	return result
 }
 
 func restartOpenNDSService() error {
