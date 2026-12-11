@@ -27,6 +27,7 @@ It is designed for routers and small network deployments where voucher access, c
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
 - [Current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-07.md)
+- [Admin UI reconstruction and build process](docs/ADMIN-UI-RECONSTRUCTION-2026-12-11.md)
 - [Historical candidate r22/r26 notes](docs/releases/CANDIDATE-r22-r26-DRAFT.md)
 - [Feature parity and security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md)
 - [Historical r19/r23 baseline notes](docs/releases/BASELINE-r19-r23-DRAFT.md)
