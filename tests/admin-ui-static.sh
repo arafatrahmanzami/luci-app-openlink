@@ -99,6 +99,11 @@ grep -Fq 'blocked-policy' frontend-admin/app.js
 grep -Fq 'member ports' frontend-admin/app.js
 grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
 grep -Fq 'renderDataReports' frontend-admin/app.js
+grep -Fq 'renderHotspotTools' frontend-admin/app.js
+grep -Fq 'renderHotspotRequests' frontend-admin/app.js
+grep -Fq 'data-action="hotspot-tool-tab"' frontend-admin/app.js
+grep -Fq 'hotspot-tool-tabs' frontend-admin/app.css
+grep -Fq 'manual transaction IDs' frontend-admin/app.js
 grep -Fq 'telegramUsersReply' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'telegramVouchersReply' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'telegramBlockedReply' openlink-portal/backend/telegram_readonly.go
