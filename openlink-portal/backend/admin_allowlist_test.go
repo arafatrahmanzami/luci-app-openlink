@@ -240,8 +240,9 @@ func TestMACAllowlistChangedMACs(t *testing.T) {
 	}
 	current := []string{
 		"mac=02:00:00:00:00:02;sessiontimeout=120;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
+		"mac=02:00:00:00:00:03;sessiontimeout=60;uploadrate=128;downloadrate=256;uploadquota=500;downloadquota=1000",
 	}
-	want := []string{"02:00:00:00:00:01", "02:00:00:00:00:02"}
+	want := []string{"02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03"}
 	if got := macAllowlistChangedMACs(old, current); !reflect.DeepEqual(got, want) {
 		t.Fatalf("changed MACs = %#v, want %#v", got, want)
 	}
