@@ -64,7 +64,7 @@ type macAllowlistResponse struct {
 }
 
 type macAllowlistUpdateRequest struct {
-	Enabled *bool                  `json:"enabled"`
+	Enabled *bool                 `json:"enabled"`
 	Devices *[]MACAllowlistDevice `json:"devices"`
 }
 
@@ -710,8 +710,8 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	if err := saveMACAllowlistStateLocked(state); err != nil {
 		log.Printf("OpenLink MAC allowlist is active but its apply-status update failed: %v", err)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"status":               "applied_status_unconfirmed",
-			"pending_restart":      true,
+			"status":                 "applied_status_unconfirmed",
+			"pending_restart":        true,
 			"deauthentication_count": deauthenticated,
 		})
 		return
@@ -724,4 +724,3 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		"deauthentication_count": deauthenticated,
 	})
 }
-
