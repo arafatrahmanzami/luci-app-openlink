@@ -62,8 +62,8 @@ permissions:
 
 jobs:
   validate:
-    # The candidate branch is validated by its push run, avoiding duplicate PR work.
-    if: github.event_name != 'pull_request' || github.head_ref != 'release-candidate/mipsle-20261129'
+    # Validate the release-candidate PR when the GitHub connection does not emit a push workflow run.
+    if: github.event_name != 'pull_request' || github.head_ref == 'release-candidate/mipsle-20261129'
     name: Source checks and MIPSLE backend smoke build
     runs-on: ubuntu-24.04
     steps:
