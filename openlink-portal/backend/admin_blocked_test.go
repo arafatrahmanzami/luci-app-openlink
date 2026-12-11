@@ -14,8 +14,8 @@ import (
 
 type blockedTestRunner struct {
 	output []byte
-	err error
-	calls []string
+	err    error
+	calls  []string
 }
 
 func (r *blockedTestRunner) Run(_ context.Context, name string, args []string, _ []byte) ([]byte, error) {

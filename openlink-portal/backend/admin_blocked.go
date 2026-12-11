@@ -46,14 +46,14 @@ type blockedDeviceRecord struct {
 }
 
 type blockedDeviceState struct {
-	Version       int                  `json:"version"`
-	Enabled       bool                 `json:"enabled"`
+	Version       int                   `json:"version"`
+	Enabled       bool                  `json:"enabled"`
 	Devices       []blockedDeviceRecord `json:"devices"`
-	Applied       bool                 `json:"applied"`
-	AppliedBridge string               `json:"applied_bridge,omitempty"`
-	AppliedMACs   []string             `json:"applied_macs,omitempty"`
-	AppliedPorts  []string             `json:"applied_ports,omitempty"`
-	UpdatedAt     time.Time            `json:"updated_at,omitempty"`
+	Applied       bool                  `json:"applied"`
+	AppliedBridge string                `json:"applied_bridge,omitempty"`
+	AppliedMACs   []string              `json:"applied_macs,omitempty"`
+	AppliedPorts  []string              `json:"applied_ports,omitempty"`
+	UpdatedAt     time.Time             `json:"updated_at,omitempty"`
 }
 
 type blockedDeviceResponse struct {
@@ -70,7 +70,7 @@ type blockedDeviceResponse struct {
 }
 
 type blockedDeviceUpdateRequest struct {
-	Enabled *bool                  `json:"enabled"`
+	Enabled *bool                 `json:"enabled"`
 	Devices []blockedDeviceRecord `json:"devices"`
 }
 
