@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+bash scripts/build-admin-frontend.sh
+command -v node >/dev/null 2>&1 || {
+    echo "Node.js is required for admin frontend syntax validation." >&2
+    exit 1
+}
+node --check frontend-admin/app.js
+node --check openlink-portal/files/admin/app.js
+
+required_routes="
+/admin/login
+/admin/logout
+/admin/stats
+/admin/vouchers
+/admin/add
+/admin/update
+/admin/delete
+/admin/sessions
+/admin/sessions/deauthenticate
+/admin/audit
+/admin/audit/verify
+/admin/audit/export
+/admin/provider-pass/history
+/admin/provider-pass/history/verify
+/admin/provider-pass/history/export
+/admin/payments/plans
+/admin/payments/orders
+/admin/payments/providers
+/admin/payments/provider-config
+/admin/payments/broker-config
+/admin/settings
+/admin/update-settings
+/admin/change-password
+"
+for route in $required_routes; do
+    grep -Fq "$route" frontend-admin/app.js || {
+        echo "Admin UI is missing required API route: $route" >&2
+        exit 1
+    }
+done
+
+grep -Fq "openlink-admin-theme" frontend-admin/app.js
+grep -Fq "Voucher face value" frontend-admin/app.js
+grep -Fq "read-only" frontend-admin/app.js
+if grep -Eiq 'fonts.googleapis.com|fonts.gstatic.com|localStorage.*(password|secret|token)'     frontend-admin/index.html frontend-admin/app.js; then
+    echo "Admin frontend contains a remote font dependency or a sensitive localStorage reference." >&2
+    exit 1
+fi
+
+for file in index.html app.js app.css; do
+    cmp "frontend-admin/$file" "openlink-portal/files/admin/$file"
+done
+
+echo "Admin frontend source, route coverage, static output and JavaScript syntax checks passed."
