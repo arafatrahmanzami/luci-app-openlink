@@ -215,9 +215,6 @@ func TestAdminMACAllowlistPersistsPrivatelyAndDoesNotExposeAppliedEntries(t *tes
 	dataDir = t.TempDir()
 	defer func() { dataDir = oldDataDir }()
 
-	macAllowlistMu.Lock()
-	defer macAllowlistMu.Unlock()
-
 	body, err := json.Marshal(macAllowlistUpdateRequest{
 		Enabled: true,
 		Devices: []MACAllowlistDevice{{
