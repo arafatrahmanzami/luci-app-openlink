@@ -32,8 +32,8 @@ type adminOpenNDSClientRecord struct {
 	SessionUploadAverageRaw   string `json:"upload_session_avg,omitempty"`
 	DownloadRateLimitRawKbps  string `json:"download_rate_limit_threshold,omitempty"`
 	UploadRateLimitRawKbps    string `json:"upload_rate_limit_threshold,omitempty"`
-	DownloadQuotaRawKB       string `json:"download_quota,omitempty"`
-	UploadQuotaRawKB         string `json:"upload_quota,omitempty"`
+	DownloadQuotaRawKB        string `json:"download_quota,omitempty"`
+	UploadQuotaRawKB          string `json:"upload_quota,omitempty"`
 
 	SessionStartedAt           *time.Time `json:"-"`
 	SessionEndsAt              *time.Time `json:"-"`
@@ -48,8 +48,6 @@ type adminOpenNDSClientRecord struct {
 	DownloadQuotaKB            *uint64    `json:"-"`
 	UploadQuotaKB              *uint64    `json:"-"`
 }
-
-
 
 type adminOpenNDSClientList struct {
 	ClientListLength string                     `json:"client_list_length"`
@@ -237,34 +235,32 @@ func readAdminOpenNDSClients() ([]adminOpenNDSClientRecord, error) {
 }
 
 type adminSessionView struct {
-	MAC                         string     `json:"mac"`
-	IP                          string     `json:"ip,omitempty"`
-	State                       string     `json:"state"`
-	Authorized                  bool       `json:"authorized"`
-	VoucherLinked               bool       `json:"voucher_linked"`
-	Allowlisted                 bool       `json:"allowlisted"`
-	VoucherID                   int        `json:"voucher_id,omitempty"`
-	VoucherName                 string     `json:"voucher_name,omitempty"`
-	DeviceName                  string     `json:"device_name,omitempty"`
-	ClientInterface             string     `json:"client_interface,omitempty"`
-	ClientType                  string     `json:"client_type,omitempty"`
-	SessionStartedAt            *time.Time `json:"session_started_at,omitempty"`
-	OpenNDSSessionEndsAt        *time.Time `json:"opennds_session_ends_at,omitempty"`
-	LastActiveAt                *time.Time `json:"last_active_at,omitempty"`
-	SessionUsageAvailable       bool       `json:"session_usage_available"`
-	SessionDownloadKB           uint64     `json:"session_download_kb,omitempty"`
-	SessionUploadKB             uint64     `json:"session_upload_kb,omitempty"`
-	SessionDownloadAverageKbps  *float64   `json:"session_download_average_kbps,omitempty"`
-	SessionUploadAverageKbps    *float64   `json:"session_upload_average_kbps,omitempty"`
-	DownloadRateLimitKbps       *uint64    `json:"download_rate_limit_kbps,omitempty"`
-	UploadRateLimitKbps         *uint64    `json:"upload_rate_limit_kbps,omitempty"`
-	DownloadQuotaKB             *uint64    `json:"download_quota_kb,omitempty"`
-	UploadQuotaKB               *uint64    `json:"upload_quota_kb,omitempty"`
-	ExpiresAt                   *time.Time `json:"expires_at,omitempty"`
-	RemainingSeconds            int64      `json:"remaining_seconds,omitempty"`
+	MAC                        string     `json:"mac"`
+	IP                         string     `json:"ip,omitempty"`
+	State                      string     `json:"state"`
+	Authorized                 bool       `json:"authorized"`
+	VoucherLinked              bool       `json:"voucher_linked"`
+	Allowlisted                bool       `json:"allowlisted"`
+	VoucherID                  int        `json:"voucher_id,omitempty"`
+	VoucherName                string     `json:"voucher_name,omitempty"`
+	DeviceName                 string     `json:"device_name,omitempty"`
+	ClientInterface            string     `json:"client_interface,omitempty"`
+	ClientType                 string     `json:"client_type,omitempty"`
+	SessionStartedAt           *time.Time `json:"session_started_at,omitempty"`
+	OpenNDSSessionEndsAt       *time.Time `json:"opennds_session_ends_at,omitempty"`
+	LastActiveAt               *time.Time `json:"last_active_at,omitempty"`
+	SessionUsageAvailable      bool       `json:"session_usage_available"`
+	SessionDownloadKB          uint64     `json:"session_download_kb,omitempty"`
+	SessionUploadKB            uint64     `json:"session_upload_kb,omitempty"`
+	SessionDownloadAverageKbps *float64   `json:"session_download_average_kbps,omitempty"`
+	SessionUploadAverageKbps   *float64   `json:"session_upload_average_kbps,omitempty"`
+	DownloadRateLimitKbps      *uint64    `json:"download_rate_limit_kbps,omitempty"`
+	UploadRateLimitKbps        *uint64    `json:"upload_rate_limit_kbps,omitempty"`
+	DownloadQuotaKB            *uint64    `json:"download_quota_kb,omitempty"`
+	UploadQuotaKB              *uint64    `json:"upload_quota_kb,omitempty"`
+	ExpiresAt                  *time.Time `json:"expires_at,omitempty"`
+	RemainingSeconds           int64      `json:"remaining_seconds,omitempty"`
 }
-
-
 
 // buildAdminSessionViews joins by the exact OpenNDS token plus the recorded
 // device identity. It never exposes the token or the voucher's redeemable code.

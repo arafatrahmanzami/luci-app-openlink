@@ -43,35 +43,33 @@ type adminDeviceRegistry struct {
 }
 
 type adminDeviceView struct {
-	MAC                         string     `json:"mac"`
-	Name                        string     `json:"name,omitempty"`
-	Notes                       string     `json:"notes,omitempty"`
-	IP                          string     `json:"ip,omitempty"`
-	LastKnownIP                 string     `json:"last_known_ip,omitempty"`
-	State                       string     `json:"state,omitempty"`
-	OnlineState                 string     `json:"online_state"`
-	Registered                  bool       `json:"registered"`
-	ClientInterface             string     `json:"client_interface,omitempty"`
-	ClientType                  string     `json:"client_type,omitempty"`
-	SessionStartedAt            *time.Time `json:"session_started_at,omitempty"`
-	SessionEndsAt               *time.Time `json:"session_ends_at,omitempty"`
-	LastActiveAt                *time.Time `json:"last_active_at,omitempty"`
-	SessionUsageAvailable       bool       `json:"session_usage_available"`
-	SessionDownloadKB           uint64     `json:"session_download_kb,omitempty"`
-	SessionUploadKB             uint64     `json:"session_upload_kb,omitempty"`
-	SessionDownloadAverageKbps  *float64   `json:"session_download_average_kbps,omitempty"`
-	SessionUploadAverageKbps    *float64   `json:"session_upload_average_kbps,omitempty"`
-	DownloadRateLimitKbps       *uint64    `json:"download_rate_limit_kbps,omitempty"`
-	UploadRateLimitKbps         *uint64    `json:"upload_rate_limit_kbps,omitempty"`
-	DownloadQuotaKB             *uint64    `json:"download_quota_kb,omitempty"`
-	UploadQuotaKB               *uint64    `json:"upload_quota_kb,omitempty"`
-	FirstSeenAt                 time.Time  `json:"first_seen_at,omitempty"`
-	LastSeenAt                  time.Time  `json:"last_seen_at,omitempty"`
-	CreatedAt                   time.Time  `json:"created_at,omitempty"`
-	UpdatedAt                   time.Time  `json:"updated_at,omitempty"`
+	MAC                        string     `json:"mac"`
+	Name                       string     `json:"name,omitempty"`
+	Notes                      string     `json:"notes,omitempty"`
+	IP                         string     `json:"ip,omitempty"`
+	LastKnownIP                string     `json:"last_known_ip,omitempty"`
+	State                      string     `json:"state,omitempty"`
+	OnlineState                string     `json:"online_state"`
+	Registered                 bool       `json:"registered"`
+	ClientInterface            string     `json:"client_interface,omitempty"`
+	ClientType                 string     `json:"client_type,omitempty"`
+	SessionStartedAt           *time.Time `json:"session_started_at,omitempty"`
+	SessionEndsAt              *time.Time `json:"session_ends_at,omitempty"`
+	LastActiveAt               *time.Time `json:"last_active_at,omitempty"`
+	SessionUsageAvailable      bool       `json:"session_usage_available"`
+	SessionDownloadKB          uint64     `json:"session_download_kb,omitempty"`
+	SessionUploadKB            uint64     `json:"session_upload_kb,omitempty"`
+	SessionDownloadAverageKbps *float64   `json:"session_download_average_kbps,omitempty"`
+	SessionUploadAverageKbps   *float64   `json:"session_upload_average_kbps,omitempty"`
+	DownloadRateLimitKbps      *uint64    `json:"download_rate_limit_kbps,omitempty"`
+	UploadRateLimitKbps        *uint64    `json:"upload_rate_limit_kbps,omitempty"`
+	DownloadQuotaKB            *uint64    `json:"download_quota_kb,omitempty"`
+	UploadQuotaKB              *uint64    `json:"upload_quota_kb,omitempty"`
+	FirstSeenAt                time.Time  `json:"first_seen_at,omitempty"`
+	LastSeenAt                 time.Time  `json:"last_seen_at,omitempty"`
+	CreatedAt                  time.Time  `json:"created_at,omitempty"`
+	UpdatedAt                  time.Time  `json:"updated_at,omitempty"`
 }
-
-
 
 type adminDevicesResponse struct {
 	Source                string            `json:"source"`

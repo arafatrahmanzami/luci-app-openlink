@@ -254,7 +254,6 @@ func TestAdminDevicesHandlerRejectsUnknownFieldsAndUnsupportedMethods(t *testing
 	}
 }
 
-
 func TestBuildAdminDevicesResponseIncludesSafeSessionTelemetry(t *testing.T) {
 	now := time.Now().UTC()
 	started := now.Add(-5 * time.Minute)

@@ -170,7 +170,6 @@ func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) 
 	}
 }
 
-
 func TestParseAdminOpenNDSClientsParsesOpenNDS112SessionTelemetry(t *testing.T) {
 	data := []byte(`{
 		"client_list_length":"1",
