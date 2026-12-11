@@ -432,7 +432,9 @@ func telegramUsersReply() string {
 		}
 	}
 	return buildTelegramUsersReply(views, labels, allowlistErr == nil && registryErr == nil)
-}func buildTelegramVouchersReply(vouchers []Voucher, now time.Time) string {
+}
+
+func buildTelegramVouchersReply(vouchers []Voucher, now time.Time) string {
 	if len(vouchers) == 0 {
 		return "No voucher records are stored."
 	}
@@ -471,7 +473,9 @@ func telegramVouchersReply(now time.Time) string {
 		return "Voucher records are unavailable."
 	}
 	return buildTelegramVouchersReply(vouchers, now)
-}func telegramBlockedReply() string {
+}
+
+func telegramBlockedReply() string {
 	blockedDeviceMu.Lock()
 	state, err := loadBlockedDeviceStateLocked()
 	blockedDeviceMu.Unlock()
@@ -556,7 +560,9 @@ func telegramTopVoucherUsageReply() string {
 		return "Voucher data report is unavailable."
 	}
 	return buildTelegramTopVoucherUsageReply(report)
-}func telegramReadOnlyReply(command string) (string, error) {
+}
+
+func telegramReadOnlyReply(command string) (string, error) {
 	switch command {
 	case "help":
 		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/users — current clients and verified session summary\n/vouchers — voucher metadata and lifecycle states (no codes)\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
