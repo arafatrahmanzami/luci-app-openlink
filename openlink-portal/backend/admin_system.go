@@ -21,13 +21,13 @@ const adminSystemReadTimeout = 2 * time.Second
 var linuxInterfaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,15}$`)
 
 type adminRouterProfile struct {
-	Hostname       string `json:"hostname,omitempty"`
-	Model          string `json:"model,omitempty"`
-	BoardName      string `json:"board_name,omitempty"`
-	Firmware       string `json:"firmware,omitempty"`
+	Hostname        string `json:"hostname,omitempty"`
+	Model           string `json:"model,omitempty"`
+	BoardName       string `json:"board_name,omitempty"`
+	Firmware        string `json:"firmware,omitempty"`
 	FirmwareVersion string `json:"firmware_version,omitempty"`
-	KernelVersion  string `json:"kernel_version,omitempty"`
-	UptimeSeconds  uint64 `json:"uptime_seconds,omitempty"`
+	KernelVersion   string `json:"kernel_version,omitempty"`
+	UptimeSeconds   uint64 `json:"uptime_seconds,omitempty"`
 }
 
 type adminManagementPeer struct {
@@ -47,11 +47,11 @@ type adminInterfaceTraffic struct {
 }
 
 type adminSystemSnapshot struct {
-	Source     string                 `json:"source"`
-	CapturedAt time.Time              `json:"captured_at"`
-	Router     adminRouterProfile     `json:"router"`
+	Source     string                `json:"source"`
+	CapturedAt time.Time             `json:"captured_at"`
+	Router     adminRouterProfile    `json:"router"`
 	Management adminManagementPeer   `json:"management"`
-	Traffic    adminInterfaceTraffic  `json:"traffic"`
+	Traffic    adminInterfaceTraffic `json:"traffic"`
 }
 
 type adminSystemDependencies struct {
@@ -232,11 +232,11 @@ func buildAdminSystemSnapshot(
 	}
 
 	traffic := adminInterfaceTraffic{
-		Available: false,
-		Source:    "linux_sysfs_netdev",
+		Available:  false,
+		Source:     "linux_sysfs_netdev",
 		CapturedAt: now,
-		Scope:     "Kernel interface byte counters; not per-device usage and may reset when the interface is recreated or its counters reset.",
-		Reason:   "OpenNDS gateway interface could not be read.",
+		Scope:      "Kernel interface byte counters; not per-device usage and may reset when the interface is recreated or its counters reset.",
+		Reason:     "OpenNDS gateway interface could not be read.",
 	}
 	if ifName, err := deps.ReadUCI("opennds.@opennds[0].gatewayinterface"); err == nil {
 		ifName, validateErr := validateLinuxInterfaceName(ifName)
@@ -257,11 +257,11 @@ func buildAdminSystemSnapshot(
 	}
 
 	return adminSystemSnapshot{
-		Source: "router-local-proc-sysfs-uci",
+		Source:     "router-local-proc-sysfs-uci",
 		CapturedAt: now,
-		Router: profile,
+		Router:     profile,
 		Management: management,
-		Traffic: traffic,
+		Traffic:    traffic,
 	}
 }
 

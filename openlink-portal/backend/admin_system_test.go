@@ -63,12 +63,12 @@ func TestManagementClientIP(t *testing.T) {
 func TestBuildAdminSystemSnapshotUsesLocalSources(t *testing.T) {
 	now := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
 	files := map[string][]byte{
-		"/etc/openwrt_release": []byte("DISTRIB_DESCRIPTION='X-WRT 26.10 snapshot'\nDISTRIB_RELEASE='26.10'\n"),
-		"/tmp/sysinfo/model": []byte("Xiaomi Mi Router 3\n"),
-		"/tmp/sysinfo/board_name": []byte("xiaomi,miwifi-r3\n"),
-		"/proc/sys/kernel/hostname": []byte("OpenWrt\n"),
+		"/etc/openwrt_release":       []byte("DISTRIB_DESCRIPTION='X-WRT 26.10 snapshot'\nDISTRIB_RELEASE='26.10'\n"),
+		"/tmp/sysinfo/model":         []byte("Xiaomi Mi Router 3\n"),
+		"/tmp/sysinfo/board_name":    []byte("xiaomi,miwifi-r3\n"),
+		"/proc/sys/kernel/hostname":  []byte("OpenWrt\n"),
 		"/proc/sys/kernel/osrelease": []byte("6.18.55\n"),
-		"/proc/uptime": []byte("9876.5 1234.0\n"),
+		"/proc/uptime":               []byte("9876.5 1234.0\n"),
 	}
 	deps := adminSystemDependencies{
 		ReadFile: func(path string) ([]byte, error) {
