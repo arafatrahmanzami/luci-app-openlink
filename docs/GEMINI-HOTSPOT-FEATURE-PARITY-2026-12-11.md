@@ -2,6 +2,55 @@
 
 Date: 2026-12-11
 
+## Implementation checkpoint — Data reports, Hotspot Tools and Telegram read-only inventory
+
+Date: 2026-12-12
+
+The missing Data view, seven-tab Hotspot Tools shell and additional safe Telegram read-only commands are now source-implemented on the release-candidate branch. The current source-validation workflow passed in [GitHub Actions run #1566](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48855110228). The matching X-WRT APK build job was skipped, so this is source validation, not package or MIR3 acceptance.
+
+### Data and quota reports
+
+- Backend: `openlink-portal/backend/admin_reports.go` and `admin_reports_test.go`.
+- Protected endpoint: `GET /admin/reports`, behind the existing admin-network restriction and authentication middleware.
+- Lifetime totals are reported only for vouchers with a configured lifetime data limit; the source is the persisted voucher usage recorded from the named nftables quota counter. Unlimited vouchers are not presented as zero-usage vouchers.
+- Daily/monthly reports use the existing durable recurring-quota ledger and each voucher's configured timezone/current calendar period. Upload and download settled bytes are reported separately. Active session quota reservations are shown separately from settled usage.
+- The report withholds daily/monthly values if the ledger is unavailable or any configured period timezone is invalid. It does not reuse counters from the previous period.
+- The Data & Reports page shows tracked voucher lifetime usage and current daily/monthly upload/download accounting. It does not claim per-device usage, device rankings, router-wide totals or provider-confirmed revenue.
+
+### Hotspot Tools seven-tab interface
+
+The admin UI now has a Hotspot Tools sub-application with the requested tabs:
+
+1. Summary — existing dashboard and device-policy summary.
+2. Requests — read-only provider-backed order records and stored status only.
+3. Users — current OpenNDS sessions plus the saved device directory.
+4. Vouchers — existing voucher management service.
+5. Blocked — existing persistent guest-bridge denylist page.
+6. Data — the new voucher quota reports.
+7. Settings — existing branding and administrator settings.
+
+The sub-application reuses existing pages and backend services instead of creating a second voucher/session/policy engine. Requests does not accept manual TrxIDs and has no approve/reject controls; a user-submitted reference is not payment proof.
+
+### Telegram read-only inventory commands
+
+The disabled-by-default outbound long-poll pilot now supports eight read-only commands:
+
+- `/help`, `/stats`, `/online`, `/log` — existing pilot commands.
+- `/users` — current OpenNDS clients joined to verified voucher/allowlist metadata and saved labels; bounded to ten entries and MACs are masked.
+- `/vouchers` — voucher ID, plan, duration, lifecycle state and expiry metadata; redeemable voucher codes are never returned.
+- `/banned` — saved denylist entries plus a check of current bridge membership and the active nftables table before saying enforcement is active.
+- `/top` — top daily settled voucher quota usage by voucher, with upload/download separated. It explicitly says this is **not** a per-device ranking.
+
+Telegram still cannot create vouchers, approve payments, change settings, change speed/firewall policy, execute shell/UCI, deauthenticate devices or reboot. It remains an optional read-only remote status interface; no real token has been configured and no live Telegram bot has been used.
+
+### Validation and package checkpoint
+
+- [Run #1566](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48855110228) — **success**.
+- Passed: Go formatting, all Go unit/regression tests, Go vet, govulncheck, shell syntax, admin frontend build/Node syntax/static checks, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep rules, Lua 5.1, LuCI transaction tests, voucher-list regression tests, tracked JSON validation and MIPSLE backend smoke cross-compile.
+- MIPSLE smoke artifact [#16559942692](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48855110228/artifacts/16559942692), SHA-256 `b7eb1d59a47eacdfed9fc8644f74c54f4a1b8c2d416bd4cee427d8746f99e75d`.
+- Formatted source artifact [#16558544566](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48855110228/artifacts/16558544566), SHA-256 `b551815a4dd87f5b7d657373b0d61ba5ac3773e3463703d766e04c71d047d310`.
+- The X-WRT 26.10 experimental APK build job was skipped. Current Makefile revisions are backend **r63**, LuCI **r64** (requires backend r63), and convenience meta-package **r45** (requires LuCI r64/backend r63). No matching APK set has been built, inspected, signed or solver-verified.
+
 ## Implementation checkpoint — Dashboard device policy summary
 
 Date: 2026-12-11
@@ -32,14 +81,14 @@ An optional outbound Telegram Bot API long-polling client and a redacted LuCI st
 - Accepts text commands only in private chats where Telegram's numeric sender ID equals the private chat ID and is explicitly allowlisted. Group chats, unknown users, bots and forwarded messages are ignored without replying. No user IDs are stored in the local action record.
 - Transport is outbound HTTPS `getUpdates` long polling, 20-second poll timeout, 30-second HTTP deadline, at most 20 updates per response, 1 MiB response bound, 2-second per-administrator command interval and exponential retry backoff capped at two minutes. No inbound listener or webhook is installed; WAN DNS/Internet/TLS connectivity to Telegram is required.
 - Update offset is persisted atomically under `/data/telegram_bot_state.json`, mode `0600`, so processed updates are not replayed after a service restart.
-- Supported commands only: `/help`, `/stats`, `/online`, `/log`. Replies do not expose voucher redeemable codes, session tokens, bot tokens or payment secrets. The online list is bounded to ten entries; notification log output is bounded to five redacted messages.
+- Supported commands: `/help`, `/stats`, `/online`, `/users`, `/vouchers`, `/banned`, `/top`, `/log`. `/users` is bounded to ten entries and masks MAC addresses; `/vouchers` never returns redemption codes; `/banned` verifies current bridge ports and active nftables state; `/top` reports daily settled voucher quota usage by voucher, not per-device. Replies do not expose session tokens, bot tokens or payment secrets.
 - Accepted read-only commands create a privacy-minimised local notification with command name only—no token or administrator ID. Unknown users and forwarded/group traffic are ignored rather than storing personal identifiers.
 - The Telegram status page shows enabled/connected state, administrator count, last successful poll time and the read-only command set. It does not return the token or configured IDs.
 - There are no Telegram commands for voucher creation/edit/delete, firewall or allowlist changes, device blocking/unblocking, disconnect, speed changes, shell/UCI execution, payments, installation, upgrade or reboot. These remain deferred.
 - Backend package revision is now r60, LuCI package revision r61 and convenience meta-package revision r42. The LuCI package requires backend r60; the meta-package requires LuCI r61 and backend r60.
 - Regression tests cover config validation, command parsing, allowlist/private-chat/forward rejection, long-poll parameters, private update-offset persistence, action notification redaction and ensuring API errors do not expose the bot token.
 
-Validation is pending for this new pilot in the latest candidate source-validation workflow. No real Telegram token has been provisioned, no remote command has been sent, and no router settings or firewall have been changed.
+The extended eight-command read-only pilot and related Data/Hotspot Tools source passed in [GitHub Actions run #1566](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48855110228). No real Telegram token has been provisioned, no remote command has been sent, and no router settings or firewall have been changed.
 
 ## Implementation checkpoint — persistent blocked-device denylist
 
@@ -119,8 +168,8 @@ Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, current
 | Reported feature | Candidate status | Evidence / required work |
 |---|---|---|
 | Hotspot runs locally on the router without a user-operated public-IP server | **Present in architecture; device acceptance pending** | The portal/FAS and OpenLink backend run on the router. The existing architecture does not require a separate OpenLink-hosted management server. Verify offline/local behavior on MIR3 before claiming runtime acceptance. |
-| Remote Telegram control without a public IP | **Partial — read-only pilot source implemented** | An optional outbound `getUpdates` client, root-owned mode-0600 config, private-chat numeric administrator allowlist, persisted update offset, bounded polling/retry/rate limits, redacted status API/UI and `/help`, `/stats`, `/online`, `/log` commands are in the candidate. It is disabled by default and has not been configured against Telegram or hardware-tested. All mutation commands remain deferred. |
-| Dashboard cards for online, allowed and blocked devices | **Source implemented; CI pending** | Dashboard now shows the total OpenNDS client snapshot with authenticated/preauthenticated breakdown, saved allowlist entries plus applied/online matches and saved blocked-list entries plus enabled/pending/Apply-recorded state. Unavailable sources remain unavailable. Blocked entries are not presented as proof of currently active nftables drops; check the Blocked Devices page for live rule verification. Per-device traffic/usage is still separate and missing. |
+| Remote Telegram control without a public IP | **Partial — extended read-only pilot source implemented** | Optional outbound `getUpdates`, root-owned mode-0600 config, private-chat numeric admin allowlist, persisted update offset, bounded polling/retry/rate limits and a redacted status page are in the candidate. Eight read-only commands are supported: `/help`, `/stats`, `/online`, `/users`, `/vouchers`, `/banned`, `/top`, `/log`. It is disabled by default and not yet configured against a live Telegram bot or hardware-tested. Mutations remain unavailable. |
+| Dashboard cards for online, allowed and blocked devices | **Source implemented; latest CI passed** | Dashboard shows the total OpenNDS client snapshot with authenticated/preauthenticated breakdown, saved allowlist entries plus applied/online matches and saved blocked-list entries plus enabled/pending/Apply-recorded state. Unavailable sources remain unavailable. Blocked entries are not presented as proof of currently active nftables drops; check the Blocked Devices page for live rule verification. Per-device traffic/usage remains separate and missing. |
 | Live upload/download graph and since-boot totals | **Partial — gateway RX/TX monitor source implemented** | The dashboard samples configured OpenNDS gateway-interface RX/TX counters every 10 seconds while the authenticated dashboard is open, with an 18-sample browser history. These are interface counters, not per-device usage or authoritative guest-only upload/download totals; counters may reset when the interface is recreated. MIR3 counter scope and offload effects remain to verify. |
 | Router/admin profile with IP, MAC, session duration, model and firmware | **Partial — router profile source implemented** | The Router Profile & Traffic page reads hostname, model/board, firmware/release, kernel and uptime from router-local sources and shows direct management peer IP plus configured LAN IP. Browser MAC and administrator session duration are not claimed because the current source cannot reliably provide them. MIR3 runtime values remain unverified. |
 | Notifications for new connections and payment events, with clear-all | **Partial — local event feed source implemented** | A private mode-0600 feed stores at most 200 records, detects OpenNDS client appearance/state/disappearance on successful `/admin/stats` snapshots, records blocked-policy applies and accepted Telegram read-only commands, and supports mark-read, mark-all-read and clear. Clearing the feed does not delete voucher/security audit history. Payment events are not yet integrated and no user-entered transaction reference is treated as proof of payment. |
@@ -129,9 +178,9 @@ Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, current
 | Online, saved-allowed (including offline), and blocked-device views | **Partial — device directory and blocked list source implemented** | The Connected Devices page joins saved labels with an on-demand OpenNDS snapshot and preserves offline entries. A separate persistent blocked-device list, enable/disable control and Apply UI exist. Online/offline correlation and enforcement remain subject to actual MIR3 bridge/firewall acceptance. |
 | MAC-address device blocking form and blocked list | **Source implemented; hardware acceptance pending** | OpenLink stores a bounded denylist and applies an owned nftables bridge-family rule matching the current member ports of the verified OpenNDS guest bridge plus source MAC. Apply has ownership checks, fw4 render and nft dry-run, reload verification and rollback attempts. It does not block a MAC on the trusted LAN, and randomized/spoofed MACs can evade a MAC-only policy. MIR3 nft/kernel support, bridge topology, reload, reboot and bypass acceptance remain pending. |
 | Manual payment requests showing plan, amount, channel, transaction reference and client | **Not equivalent; defer financial actions** | OpenLink currently has a provider-neutral hosted-checkout/order foundation and read-only admin order status. The described manual transaction-reference request queue is a different workflow. Do not label user-entered references as provider-verified payment. |
-| User sees pending payment status, auto-refresh and cancellation | **Partial / different flow** | Hosted checkout and order status/return handling exist; a manual-request state machine and customer cancellation control are not established by the current UI. Any future payment-facing workflow requires authorised adult/business operation and authoritative provider rules. |
-| Home/Connected/Settings/Profile/Hotspot Tools and Summary/Requests/Users/Vouchers/Blocked/Data tabs | **Partial** | Rebuilt UI currently has Dashboard, Vouchers, Live Sessions, MAC Allowlist, Payments, Voucher Audit, Provider Pass history and Settings. Several requested views remain absent. |
-| Telegram commands: /list, /users, /voucher(s), /online, /top, /income, /banned, /stats, /speed, /set, /reboot, /log, /help | **Partial — four read-only commands source implemented** | `/help`, `/stats`, `/online` and `/log` are implemented in the disabled-by-default pilot. `/users`, `/vouchers`, `/voucher`, `/banned`, `/speed`, `/set`, `/reboot`, `/top` and `/income` are not implemented. The latter commands remain deferred until local permissions, data semantics, accounting and confirmation requirements are proven. |
+| Voucher usage and daily/monthly data reports | **Source implemented; latest CI passed** | Protected `/admin/reports` and the Data & Reports UI use existing voucher lifetime nftables counters and the recurring quota ledger. Daily/monthly upload/download settled bytes and active reservations are separate and use the voucher timezone/current calendar period. These are voucher-level values, not per-device or router-wide measurements. |\n| User sees pending payment status, auto-refresh and cancellation | **Partial / different flow** | Hosted checkout and order status/return handling exist; a manual-request state machine and customer cancellation control are not established by the current UI. Hotspot Tools Requests only lists provider-backed order status. Any future payment-facing workflow requires authorised adult/business operation and authoritative provider rules. |
+| Home/Connected/Settings/Profile/Hotspot Tools and Summary/Requests/Users/Vouchers/Blocked/Data tabs | **Partial — seven-tab Hotspot Tools source implemented** | The responsive Hotspot Tools sub-application has Summary, Requests, Users, Vouchers, Blocked, Data and Settings tabs. It reuses existing authenticated services. Requests is provider-order status only, not a manual TrxID queue or approval interface. Profile session duration/browser MAC and per-device telemetry remain unavailable. |
+| Telegram commands: /list, /users, /voucher(s), /online, /top, /income, /banned, /stats, /speed, /set, /reboot, /log, /help | **Partial — eight read-only commands source implemented** | `/help`, `/stats`, `/online`, `/log`, `/users`, `/vouchers`, `/banned` and `/top` are implemented in the disabled-by-default pilot. `/users` is a bounded session view with masked MACs and verified voucher/allowlist linkage; `/vouchers` never returns codes; `/banned` verifies active policy state; `/top` is daily voucher-level quota usage, not per-device. `/list`, `/voucher`, `/income`, `/speed`, `/set` and `/reboot` remain unavailable. |
 | One-tap plan approval, expiry warnings and Telegram inline actions | **Proposed, not confirmed screenshot behavior** | Gemini presented these as additional suggestions. Keep them as optional follow-on requirements, not as claims about the pictured system. |
 
 ## Confirmed OpenLink source baseline
@@ -222,10 +271,10 @@ The screenshot-described manual TrxID/request/approve/reject flow is not the sam
 1. **Device inventory foundation — source implemented and CI validated:** a bounded persistent label/notes registry and authenticated API are in the candidate. It joins a fresh OpenNDS client snapshot without persisting unknown clients or changing network policy. MIR3 runtime acceptance remains pending.
 2. **Router profile and gateway traffic snapshots — source implemented and CI validated:** protected `/admin/system`, router-local identity/uptime, configured OpenNDS gateway-interface RX/TX counters, and bounded browser-side dashboard sampling are in the candidate. Validate actual MIR3 values, interface scope, flow-offload behavior and counter reset semantics before hardware acceptance. Per-device traffic still requires separate accounting evidence.
 3. **Persistent device deny policy — source implemented, hardware acceptance pending:** a separate mode-0600 denylist, guest-bridge-member-port nftables policy, ownership-aware fw4 include, `nft -c` preflight, post-reload verification, stale bridge-membership detection, explicit Apply UI and regression tests are in the candidate. Verify the exact MIR3 nftables userspace/kernel module, bridge members, repeated firewall reloads, reboot recovery and bypass behavior before enabling it on hardware.
-4. **Notifications and reports — notification source implemented; Dashboard policy summary source implemented:** the bounded event feed is already in the candidate, and Dashboard now reports OpenNDS online/authenticated/preauthenticated clients, allowlist saved/applied/online matches and denylist saved/enabled/pending/Apply-recorded counts. Validate via the current CI run. Daily per-client ranking and usage reports remain deferred until trustworthy per-client counters exist.
-5. **Telegram read-only pilot — source implemented, activation pending:** optional outbound long polling, root-owned secret config, private-chat allowlist, update persistence, rate limiting/backoff, redacted status page, `/help`, `/stats`, `/online`, `/log` and privacy-minimised accepted-command notifications are in the candidate. Validate against a test bot only after an authorized operator provisions credentials; no live token has been supplied. No mutation commands in this pilot.
+4. **Notifications and reports — source implemented, latest CI passed:** the bounded event feed is in the candidate. Dashboard policy summary reports OpenNDS online/authenticated/preauthenticated clients, allowlist saved/applied/online matches and denylist saved/enabled/pending/Apply-recorded counts. Protected `/admin/reports` and Data & Reports show voucher lifetime quota counters and timezone-aware daily/monthly settled/reserved direction totals. Per-device ranking remains unavailable until trustworthy per-client counters exist.
+5. **Telegram read-only pilot — source implemented, activation pending:** optional outbound long polling, root-owned secret config, private-chat allowlist, update persistence, rate limiting/backoff, redacted status page and `/help`, `/stats`, `/online`, `/users`, `/vouchers`, `/banned`, `/top`, `/log` are in the candidate. `/users` masks MACs and omits tokens/codes; `/vouchers` omits redemption codes; `/banned` checks active nftables/bridge state; `/top` is voucher-level daily usage. No test bot has been configured and no mutation commands are enabled.
 6. **Telegram mutations:** add one command at a time after the matching local UI/API feature has its own tests; require per-command authorization, idempotency and one-time confirmation. Reboot is a later optional action.
-7. **Navigation/UI:** group Dashboard, Connected Devices, Allowed, Blocked, Vouchers, Data/Reports, Notifications, Hotspot Tools, Telegram and Settings into responsive mobile navigation. Do not add empty tabs that imply nonexistent behavior.
+7. **Navigation/UI — source implemented:** responsive mobile navigation includes Dashboard, Vouchers, Connected Devices, Live Sessions, MAC Allowlist, Blocked Devices, Router Profile, Notifications, Telegram, Data & Reports, Payments, Audit, Provider Pass, Settings, and a seven-tab Hotspot Tools sub-application. Continue visual/device testing; Requests is deliberately read-only provider order status.
 8. **MIR3 acceptance:** all source checks, X-WRT 26.10 APK builds and inspections, signature/trust checks, offline package solver/rollback tests, resource measurements and controlled hardware acceptance remain mandatory. Keep the router untouched until those gates pass.
 
 ## Non-goals and safety invariants
