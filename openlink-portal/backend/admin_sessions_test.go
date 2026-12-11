@@ -98,7 +98,7 @@ func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) 
 		{name: "authenticated session can be disconnected", state: ndsStateAuthenticated, wantStatus: 200},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "/admin/sessions/deauthenticate", strings.NewReader("{"mac":"02:00:00:00:00:01"}"))
+			req := httptest.NewRequest("POST", "/admin/sessions/deauthenticate", strings.NewReader("{\"mac\":\"02:00:00:00:00:01\"}"))
 			rec := httptest.NewRecorder()
 			called := false
 			adminSessionsDeauthenticateHandlerWithDeps(rec, req,
