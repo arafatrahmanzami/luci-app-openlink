@@ -341,9 +341,10 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type macAllowlistUCIPlan struct {
-	Section       string
-	Commands      [][]string
-	ServiceEnabled bool
+	Section          string
+	Commands         [][]string
+	PreservedEntries []string
+	ServiceEnabled   bool
 }
 
 func unquoteUCIValue(value string) string {
@@ -462,6 +463,14 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 		}
 	}
 
+	preservedEntries := make([]string, 0, len(remainingCounts))
+	for value, count := range remainingCounts {
+		if count > 0 {
+			preservedEntries = append(preservedEntries, value)
+		}
+	}
+	sort.Strings(preservedEntries)
+
 	commands := make([][]string, 0, len(oldEntries)+len(desiredEntries))
 	for _, value := range oldEntries {
 		if remainingCounts[value] > 0 {
@@ -475,7 +484,7 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 	for _, value := range desiredEntries {
 		commands = append(commands, []string{"add_list", "opennds." + section + ".preemptivemac=" + value})
 	}
-	return macAllowlistUCIPlan{Section: section, Commands: commands, ServiceEnabled: enabled}, nil
+	return macAllowlistUCIPlan{Section: section, Commands: commands, PreservedEntries: preservedEntries, ServiceEnabled: enabled}, nil
 }
 
 func countString(values []string, target string) int {
@@ -494,6 +503,10 @@ func runMACAllowlistUCI(args ...string) ([]byte, error) {
 }
 
 func applyMACAllowlistUCI(oldEntries, desiredEntries []string) (bool, error) {
+	return applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries, true)
+}
+
+func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollbackOnVerifyFailure bool) (bool, error) {
 	changes, err := runMACAllowlistUCI("-q", "changes", "opennds")
 	if err != nil {
 		return false, fmt.Errorf("inspect pending OpenNDS UCI changes: %w: %s", err, strings.TrimSpace(string(changes)))
@@ -531,22 +544,25 @@ func applyMACAllowlistUCI(oldEntries, desiredEntries []string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("verify committed OpenNDS allowlist configuration: %w", err)
 	}
-	for _, value := range desiredEntries {
-		key := "opennds." + plan.Section + ".preemptivemac="
-		found := false
-		for _, line := range strings.Split(string(verified), "\n") {
-			if strings.HasPrefix(line, key) && unquoteUCIValue(strings.TrimPrefix(line, key)) == value {
-				found = true
-				break
-			}
+	verifiedEntries := make(map[string]int)
+	key := "opennds." + plan.Section + ".preemptivemac="
+	for _, line := range strings.Split(string(verified), "\n") {
+		if strings.HasPrefix(line, key) {
+			verifiedEntries[unquoteUCIValue(strings.TrimPrefix(line, key))]++
 		}
-		if !found {
-			verifyErr := fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
-			if _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
+	}
+	entriesToVerify := append(append([]string(nil), desiredEntries...), plan.PreservedEntries...)
+	for _, value := range entriesToVerify {
+		if verifiedEntries[value] > 0 {
+			continue
+		}
+		verifyErr := fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
+		if rollbackOnVerifyFailure {
+			if _, rollbackErr := applyMACAllowlistUCIWithRollback(desiredEntries, oldEntries, false); rollbackErr != nil {
 				return false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
 			}
-			return false, verifyErr
 		}
+		return false, verifyErr
 	}
 	return plan.ServiceEnabled, nil
 }
