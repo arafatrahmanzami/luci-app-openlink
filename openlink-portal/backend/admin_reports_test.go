@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func TestBuildAdminDataReportSeparatesLedgerFailureFromLifetimeUsage(t *testing.
 		{ID: 1, Code: "SECRET", Name: "Quota Plan", DataLimit: 50, DataUsedBytes: 12_000_000,
 			DailyUploadLimitMB: 5, QuotaTimezone: "Asia/Dhaka"},
 	}
-	report := buildAdminDataReport(vouchers, nil, errTestDataLedgerUnavailable, time.Now().UTC())
+	report := buildAdminDataReport(vouchers, nil, errors.New("quota ledger unavailable"), time.Now().UTC())
 	if report.LifetimeTrackedBytes != 12_000_000 || len(report.TopLifetimeVoucherUsage) != 1 {
 		t.Fatalf("lifetime quota data should remain available: %#v", report)
 	}
