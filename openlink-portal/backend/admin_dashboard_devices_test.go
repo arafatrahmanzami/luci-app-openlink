@@ -116,6 +116,7 @@ func TestReadAdminDashboardDeviceSummaryLoadsPersistentPolicies(t *testing.T) {
 	}
 
 	blocked := emptyBlockedDeviceState()
+	blocked.Enabled = true
 	blocked.Devices = []blockedDeviceRecord{
 		{MAC: "02:00:00:00:00:02", Name: "Saved block", CreatedAt: now, UpdatedAt: now},
 	}
