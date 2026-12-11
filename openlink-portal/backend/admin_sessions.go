@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"io"
 	"net"
 	"net/http"
 	"sort"
@@ -229,7 +230,7 @@ func adminSessionsDeauthenticateHandlerWithDeps(
 	var payload struct {
 		MAC string `json:"mac"`
 	}
-	if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != nil {
+	if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "{\"error\":\"A valid client MAC is required\"}", http.StatusBadRequest)
 		return
 	}
