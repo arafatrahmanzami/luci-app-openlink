@@ -35,7 +35,8 @@
     brokerStatus: null,
     settings: {},
     editingVoucher: null,
-    busy: false
+    busy: false,
+    hotspotToolTab: "summary"
   };
 
   const navigation = [
@@ -50,6 +51,7 @@
     { id: "notifications", label: "Notifications", icon: "♢" },
     { id: "telegram", label: "Telegram", icon: "◌" },
     { group: "Operations" },
+    { id: "hotspot-tools", label: "Hotspot Tools", icon: "▣" },
     { id: "data", label: "Data & reports", icon: "▥" },
     { id: "payments", label: "Payments", icon: "৳" },
     { id: "audit", label: "Voucher audit", icon: "⌁" },
@@ -69,6 +71,7 @@
     notifications: ["Notifications", "A bounded local event feed, separate from permanent audit history"],
     telegram: ["Telegram remote status", "Optional outbound, read-only administrator commands"],
     data: ["Data & reports", "Voucher lifetime counters and settled recurring quota usage"],
+    "hotspot-tools": ["Hotspot Tools", "Seven connected views backed by the existing OpenLink services"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
     audit: ["Voucher audit", "History, integrity verification and protected export"],
     "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
@@ -235,6 +238,45 @@
     renderShell(pageIntro(title || "Loading", "Fetching a fresh server-side snapshot…") + '<div class="card loading-row">Loading…</div>');
   }
 
+
+  async function loadHotspotToolTab(tab) {
+    const allowed = ["summary", "requests", "users", "vouchers", "blocked", "data", "settings"];
+    if (!allowed.includes(tab)) throw new Error("Unknown Hotspot Tools tab.");
+    state.hotspotToolTab = tab;
+    if (tab === "summary") {
+      const items = await Promise.all([api("/admin/stats"), api("/admin/system")]);
+      state.stats = items[0];
+      state.system = items[1];
+    } else if (tab === "requests") {
+      const items = await Promise.all([
+        api("/admin/payments/plans"),
+        api("/admin/payments/orders"),
+        api("/admin/payments/providers"),
+        api("/admin/payments/provider-config"),
+        api("/admin/payments/broker-config")
+      ]);
+      state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
+      state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
+      state.providerCapabilities = items[2];
+      state.providerStatus = items[3];
+      state.brokerStatus = items[4];
+    } else if (tab === "users") {
+      const items = await Promise.all([api("/admin/sessions"), api("/admin/devices")]);
+      state.sessions = items[0];
+      state.devices = items[1];
+    } else if (tab === "vouchers") {
+      state.vouchers = await api("/admin/vouchers");
+    } else if (tab === "blocked") {
+      state.blocked = await api("/admin/blocked");
+    } else if (tab === "data") {
+      state.reports = await api("/admin/reports");
+    } else if (tab === "settings") {
+      state.settings = await api("/admin/settings");
+      state.brand = state.settings.brand_name || "OpenLink";
+      state.theme = state.settings.active_theme || "default";
+    }
+  }
+
   async function loadPage(page) {
     stopTrafficSampling();
     state.page = page;
@@ -257,6 +299,8 @@
         state.telegram = await api("/admin/telegram/status");
       } else if (page === "data") {
         state.reports = await api("/admin/reports");
+      } else if (page === "hotspot-tools") {
+        await loadHotspotToolTab(state.hotspotToolTab || "summary");
       } else if (page === "vouchers") {
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
@@ -910,6 +954,77 @@
       "</section>";
   }
 
+
+  function renderHotspotRequests() {
+    const orders = (state.paymentOrders || []).slice()
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const rows = orders.slice(0, 30).map(order =>
+      "<tr><td><span class=\"table-primary mono\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
+      "<span class=\"table-secondary\">" + esc(dateTime(order.created_at)) + "</span></td>" +
+      "<td>" + esc(order.provider || "Provider unavailable") +
+      (order.payment_channel ? '<span class="table-secondary">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
+      "<td>" + esc(moneyMinor(order.amount_minor)) + "</td>" +
+      "<td>" + statusPill(order.status || "unknown") + "</td>" +
+      "<td>" + statusPill(order.refund_status || "not requested") + "</td>" +
+      "<td>" + (order.voucher_id ? "Voucher #" + esc(order.voucher_id) : "—") + "</td></tr>"
+    ).join("");
+    return pageIntro("Requests", "Read-only view of provider-backed payment orders and their stored status.",
+      button("Refresh requests", "refresh-page", "soft")) +
+      notice("This view does not accept manual transaction IDs and does not approve or reject payments. A user-submitted reference is not proof of settlement. Payment verification and financial actions remain outside this development interface.", "warn") +
+      '<section class="card"><div class="card-head"><div><h3>Provider order status</h3><p class="card-desc">Only order state returned by the configured provider/broker is shown.</p></div><span class="pill">' + orders.length + " records</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment state</th><th>Refund state</th><th>Voucher</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty"><strong>No provider orders</strong><span>There are no stored provider-backed order records.</span></div>') +
+      (orders.length > 30 ? '<p class="subtle">Showing the latest 30 of ' + orders.length + " stored order records.</p>" : "") +
+      "</section>";
+  }
+
+  function renderHotspotTools() {
+    const tabs = [
+      ["summary", "Summary"],
+      ["requests", "Requests"],
+      ["users", "Users"],
+      ["vouchers", "Vouchers"],
+      ["blocked", "Blocked"],
+      ["data", "Data"],
+      ["settings", "Settings"]
+    ];
+    const tabbar = '<div class="hotspot-tool-tabs" role="tablist" aria-label="Hotspot Tools">' +
+      tabs.map(([id, label]) =>
+        '<button type="button" role="tab" aria-selected="' + (state.hotspotToolTab === id ? "true" : "false") +
+        '" class="hotspot-tool-tab' + (state.hotspotToolTab === id ? " active" : "") +
+        '" data-action="hotspot-tool-tab" data-tab="' + id + '">' + label + "</button>"
+      ).join("") + "</div>";
+    let view = "";
+    switch (state.hotspotToolTab) {
+      case "summary":
+        view = renderDashboard();
+        break;
+      case "requests":
+        view = renderHotspotRequests();
+        break;
+      case "users":
+        view = notice("User/session details are taken from the current OpenNDS snapshot. Friendly names are stored separately in Connected Devices.", "info") +
+          renderSessions() + renderDevices();
+        break;
+      case "vouchers":
+        view = renderVouchers();
+        break;
+      case "blocked":
+        view = renderBlockedDevices();
+        break;
+      case "data":
+        view = renderDataReports();
+        break;
+      case "settings":
+        view = renderSettings();
+        break;
+      default:
+        view = notice("Select a Hotspot Tools section.", "warn");
+    }
+    return pageIntro("Hotspot Tools", "Seven views using OpenLink's existing authenticated services. No duplicate policy engine is introduced.",
+      button("Back to dashboard", "hotspot-tools-back", "soft")) + tabbar + view;
+  }
+
   function renderSettings() {
     const s = state.settings || {};
     return pageIntro("Settings", "Brand presentation and administrator account controls.") +
@@ -951,6 +1066,7 @@
     else if (state.page === "notifications") content = renderNotifications();
     else if (state.page === "telegram") content = renderTelegram();
     else if (state.page === "data") content = renderDataReports();
+    else if (state.page === "hotspot-tools") content = renderHotspotTools();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
     else if (state.page === "provider-pass") content = renderProviderPass();
@@ -1143,6 +1259,19 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "hotspot-tools-back") { await loadPage("dashboard"); return; }
+      if (action === "hotspot-tool-tab") {
+        const tab = target.dataset.tab;
+        try {
+          renderLoading("Hotspot Tools");
+          await loadHotspotToolTab(tab);
+          render();
+        } catch (error) {
+          showToast(error.message || "Could not load Hotspot Tools view.", "error");
+          render();
+        }
+        return;
+      }
       if (action === "edit-device") {
         state.editingDevice = ((state.devices && state.devices.devices) || []).find(device => String(device.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
         render();
