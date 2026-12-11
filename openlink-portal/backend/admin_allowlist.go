@@ -518,47 +518,47 @@ func runMACAllowlistUCI(args ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-func applyMACAllowlistUCI(oldEntries, desiredEntries []string) (bool, error) {
+func applyMACAllowlistUCI(oldEntries, desiredEntries []string) (bool, bool, error) {
 	return applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries, true)
 }
 
-func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollbackOnVerifyFailure bool) (bool, error) {
+func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollbackOnVerifyFailure bool) (bool, bool, error) {
 	changes, err := runMACAllowlistUCI("-q", "changes", "opennds")
 	if err != nil {
-		return false, fmt.Errorf("inspect pending OpenNDS UCI changes: %w: %s", err, strings.TrimSpace(string(changes)))
+		return false, false, fmt.Errorf("inspect pending OpenNDS UCI changes: %w: %s", err, strings.TrimSpace(string(changes)))
 	}
 	if strings.TrimSpace(string(changes)) != "" {
-		return false, errors.New("OpenNDS has unrelated uncommitted UCI changes; commit or revert those changes before applying the allowlist")
+		return false, false, errors.New("OpenNDS has unrelated uncommitted UCI changes; commit or revert those changes before applying the allowlist")
 	}
 
 	snapshot, err := runMACAllowlistUCI("-q", "show", "opennds")
 	if err != nil {
-		return false, fmt.Errorf("read OpenNDS UCI configuration: %w: %s", err, strings.TrimSpace(string(snapshot)))
+		return false, false, fmt.Errorf("read OpenNDS UCI configuration: %w: %s", err, strings.TrimSpace(string(snapshot)))
 	}
 	plan, err := planMACAllowlistUCI(string(snapshot), oldEntries, desiredEntries)
 	if err != nil {
 		return false, err
 	}
 	if len(plan.Commands) == 0 {
-		return plan.ServiceEnabled, nil
+		return plan.ServiceEnabled, false, nil
 	}
 
 	for _, args := range plan.Commands {
 		output, commandErr := runMACAllowlistUCI(args...)
 		if commandErr != nil {
 			_, _ = runMACAllowlistUCI("-q", "revert", "opennds")
-			return false, fmt.Errorf("update OpenNDS preemptive MAC list: %w: %s", commandErr, strings.TrimSpace(string(output)))
+			return false, false, fmt.Errorf("update OpenNDS preemptive MAC list: %w: %s", commandErr, strings.TrimSpace(string(output)))
 		}
 	}
 	output, err := runMACAllowlistUCI("-q", "commit", "opennds")
 	if err != nil {
 		_, _ = runMACAllowlistUCI("-q", "revert", "opennds")
-		return false, fmt.Errorf("commit OpenNDS allowlist configuration: %w: %s", err, strings.TrimSpace(string(output)))
+		return false, false, fmt.Errorf("commit OpenNDS allowlist configuration: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 
 	verified, err := runMACAllowlistUCI("-q", "show", "opennds")
 	if err != nil {
-		return false, fmt.Errorf("verify committed OpenNDS allowlist configuration: %w", err)
+		return false, false, fmt.Errorf("verify committed OpenNDS allowlist configuration: %w", err)
 	}
 	verifiedEntries := make(map[string]int)
 	key := "opennds." + plan.Section + ".preemptivemac="
@@ -575,12 +575,12 @@ func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollb
 		verifyErr := fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
 		if rollbackOnVerifyFailure {
 			if _, rollbackErr := applyMACAllowlistUCIWithRollback(desiredEntries, oldEntries, false); rollbackErr != nil {
-				return false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
+				return false, false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
 			}
 		}
-		return false, verifyErr
+		return false, false, verifyErr
 	}
-	return plan.ServiceEnabled, nil
+	return plan.ServiceEnabled, true, nil
 }
 
 func macAllowlistChangedMACs(oldEntries, newEntries []string) []string {
@@ -637,7 +637,7 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	desiredEntries := renderOpenNDSPreemptiveMACEntries(state)
 	oldEntries := append([]string(nil), state.AppliedEntries...)
 
-	serviceEnabled, err := applyMACAllowlistUCI(oldEntries, desiredEntries)
+	serviceEnabled, configChanged, err := applyMACAllowlistUCI(oldEntries, desiredEntries)
 	if err != nil {
 		log.Printf("OpenLink MAC allowlist OpenNDS configuration update failed: %v", err)
 		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, http.StatusConflict)
@@ -649,10 +649,26 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	if err := saveMACAllowlistStateLocked(state); err != nil {
 		// Roll back the UCI list if OpenLink cannot durably remember which
 		// values it owns. Never leave an untracked managed entry behind.
-		if _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
+		if _, _, rollbackErr := applyMACAllowlistUCI(desiredEntries, oldEntries); rollbackErr != nil {
 			log.Printf("CRITICAL: MAC allowlist state save failed (%v) and OpenNDS UCI rollback failed (%v)", err, rollbackErr)
 		}
 		http.Error(w, `{"error":"Could not persist applied allowlist state"}`, http.StatusInternalServerError)
+		return
+	}
+
+	if !configChanged {
+		state.AppliedEntries = append([]string(nil), desiredEntries...)
+		state.PendingRestart = false
+		if err := saveMACAllowlistStateLocked(state); err != nil {
+			http.Error(w, `{"error":"Could not persist the no-change allowlist status"}`, http.StatusInternalServerError)
+			return
+		}
+		log.Printf("OpenLink MAC allowlist Apply found no OpenNDS configuration changes; restart skipped")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status":          "already_applied",
+			"pending_restart": false,
+			"message":         "No OpenNDS allowlist changes were needed; the hotspot was not restarted.",
+		})
 		return
 	}
 
