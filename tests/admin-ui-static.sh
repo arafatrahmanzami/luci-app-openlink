@@ -81,3 +81,9 @@ grep -Fq 'adminBlockedDevicesHandler' openlink-portal/backend/main.go
 grep -Fq 'adminBlockedDevicesApplyHandler' openlink-portal/backend/main.go
 grep -Fq 'openlink_device_deny' openlink-portal/backend/admin_blocked.go
 grep -Fq 'ibrname' openlink-portal/backend/admin_blocked.go
+grep -Fq 'set guest_ports' openlink-portal/backend/admin_blocked.go
+grep -Fq 'ibrname @guest_ports' openlink-portal/backend/admin_blocked.go
+grep -Fq 'function renderBlockedDevices' frontend-admin/app.js
+grep -Fq 'apply-blocked' frontend-admin/app.js
+grep -Fq 'blocked-policy' frontend-admin/app.js
+grep -Fq 'guest-bridge-port' frontend-admin/app.js
