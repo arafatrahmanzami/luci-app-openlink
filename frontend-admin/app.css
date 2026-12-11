@@ -177,6 +177,22 @@ pre.json { max-height: 150px; overflow: auto; padding: 12px; border-radius: 12px
   .login-card { padding: 25px 21px; }
   .topbar h1 { font-size: 16px; }
 }
+
+.traffic-monitor { margin-top: 16px; }
+.traffic-totals { margin: 8px 0 12px; }
+.traffic-totals > div { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-soft); }
+.traffic-current { display: flex; gap: 16px; flex-wrap: wrap; padding: 8px 0; color: var(--text); font-size: 12px; font-weight: 750; }
+.traffic-current span { display: inline-flex; align-items: center; gap: 7px; }
+.traffic-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.rx-dot, .traffic-bar.rx { background: var(--teal); }
+.tx-dot, .traffic-bar.tx { background: var(--blue); }
+.traffic-chart { display: flex; align-items: stretch; gap: 4px; min-height: 108px; padding: 10px 2px 0; border-bottom: 1px solid var(--line); }
+.traffic-sample { display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: flex-end; gap: 5px; }
+.traffic-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 80px; }
+.traffic-bar { width: 38%; min-height: 1px; border-radius: 4px 4px 0 0; opacity: .9; }
+.traffic-time { overflow: hidden; color: var(--muted); font-size: 8px; text-align: center; white-space: nowrap; }
+.traffic-empty { display: grid; place-items: center; width: 100%; min-height: 80px; color: var(--muted); font-size: 12px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
