@@ -17,10 +17,10 @@ import (
 )
 
 const (
-	maxAdminDeviceRecords   = 128
-	maxAdminDeviceBodyBytes = 4096
-	maxAdminDeviceNameBytes = 64
-	maxAdminDeviceNotesBytes = 160
+	maxAdminDeviceRecords        = 128
+	maxAdminDeviceBodyBytes      = 4096
+	maxAdminDeviceNameBytes      = 64
+	maxAdminDeviceNotesBytes     = 160
 	adminDeviceSeenWriteInterval = 5 * time.Minute
 )
 
@@ -244,9 +244,9 @@ func buildAdminDevicesResponse(records []adminDeviceRecord, clients []adminOpenN
 		views[mac] = view
 	}
 	result := adminDevicesResponse{
-		Source: "opennds",
+		Source:                "opennds",
 		OnlineStatusAvailable: onlineAvailable,
-		Devices: make([]adminDeviceView, 0, len(views)),
+		Devices:               make([]adminDeviceView, 0, len(views)),
 	}
 	for _, view := range views {
 		switch view.OnlineState {
