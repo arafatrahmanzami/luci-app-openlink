@@ -120,6 +120,7 @@ func TestPlanMACAllowlistUCIReplacesOnlyOpenLinkOwnedEntries(t *testing.T) {
 	snapshot := strings.Join([]string{
 		"opennds.cfg001=opennds",
 		"opennds.cfg001.enabled='1'",
+		"opennds.cfg001.auto_run='1'",
 		"opennds.cfg001.allow_preemptive_authentication='1'",
 		"opennds.cfg001.preemptivemac='" + oldEntry + "'",
 		"opennds.cfg001.preemptivemac='" + manualEntry + "'",
@@ -143,7 +144,7 @@ func TestPlanMACAllowlistUCIReplacesOnlyOpenLinkOwnedEntries(t *testing.T) {
 
 func TestPlanMACAllowlistUCIRejectsUnsafeOrAmbiguousConfig(t *testing.T) {
 	entry := "mac=02:00:00:00:00:02;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0"
-	base := "opennds.cfg001=opennds\nopennds.cfg001.enabled='1'\n"
+	base := "opennds.cfg001=opennds\nopennds.cfg001.enabled='1'\nopennds.cfg001.auto_run='1'\n"
 	tests := []struct {
 		name     string
 		snapshot string
@@ -176,6 +177,17 @@ func TestPlanMACAllowlistUCIRejectsUnsafeOrAmbiguousConfig(t *testing.T) {
 				t.Fatal("expected configuration safety error")
 			}
 		})
+	}
+}
+
+func TestPlanMACAllowlistUCIDoesNotRestartDormantOpenNDS(t *testing.T) {
+	snapshot := "opennds.cfg001=opennds\nopennds.cfg001.enabled='1'\nopennds.cfg001.auto_run='0'\n"
+	plan, err := planMACAllowlistUCI(snapshot, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ServiceEnabled {
+		t.Fatal("auto_run=0 must be treated as dormant; Apply must not restart OpenNDS")
 	}
 }
 
