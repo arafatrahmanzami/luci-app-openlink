@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -124,9 +125,9 @@ func normalizeAdminNotification(item adminNotification) (adminNotification, erro
 }
 
 func loadAdminNotificationStateLocked() (adminNotificationState, error) {
-	data, err := readFile(adminNotificationsPath())
+	data, err := os.ReadFile(adminNotificationsPath())
 	if err != nil {
-		if errors.Is(err, errFileNotExist) {
+		if errors.Is(err, os.ErrNotExist) {
 			return emptyAdminNotificationState(), nil
 		}
 		return adminNotificationState{}, fmt.Errorf("read notifications: %w", err)
