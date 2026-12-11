@@ -35,7 +35,7 @@ func TestProviderPassHistoryAdminPageIsPackagedAndUsesSafeRendering(t *testing.T
 	if err != nil {
 		t.Fatalf("read backend package Makefile: %v", err)
 	}
-	if !strings.Contains(string(makefileBytes), "$(CP) ./files/admin/* $(1)/www/voucher/admin/") {
-		t.Fatal("backend package Makefile does not copy the Provider Pass admin page")
+	if !strings.Contains(string(makefileBytes), "$(INSTALL_DATA) ./files/admin/provider-pass-history.html $(1)/www/voucher/admin/provider-pass-history.html") {
+		t.Fatal("backend package Makefile does not explicitly install the Provider Pass history page")
 	}
 }
