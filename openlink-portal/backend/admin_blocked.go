@@ -65,7 +65,7 @@ type blockedDeviceResponse struct {
 }
 
 type blockedDeviceUpdateRequest struct {
-	Enabled bool                  `json:"enabled"`
+	Enabled *bool                  `json:"enabled"`
 	Devices []blockedDeviceRecord `json:"devices"`
 }
 
@@ -600,7 +600,7 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		var request blockedDeviceUpdateRequest
-		if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Devices == nil {
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Enabled == nil || request.Devices == nil {
 			writeBlockedJSONError(w, http.StatusBadRequest, "A boolean enabled field and devices array are required")
 			return
 		}
@@ -628,7 +628,7 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 					devices[i].CreatedAt = old.CreatedAt
 				}
 			}
-			state.Enabled = request.Enabled
+			state.Enabled = *request.Enabled
 			state.Devices = devices
 			state.UpdatedAt = now
 			err = saveBlockedDeviceStateLocked(state)
@@ -640,7 +640,7 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"status": "saved", "pending_apply": true, "access_policy_changed": false,
+			"status": "saved", "pending_apply": blockedStateNeedsApply(state), "access_policy_changed": false,
 		})
 
 	default:
