@@ -232,6 +232,9 @@ func blockedStateNeedsApply(state blockedDeviceState) bool {
 	if !state.Applied {
 		return state.Enabled && len(desiredBlockedMACs(state)) > 0
 	}
+	if state.Applied && len(state.AppliedPorts) == 0 {
+		return true
+	}
 	return !state.Enabled || !equalBlockedMACs(desiredBlockedMACs(state), state.AppliedMACs)
 }
 
@@ -263,11 +266,15 @@ func loadBlockedDeviceStateLocked() (blockedDeviceState, error) {
 	}
 	state.Devices = devices
 	state.AppliedMACs = applied
-	ports, err := normalizeBlockedPorts(state.AppliedPorts)
-	if err != nil {
-		return blockedDeviceState{}, fmt.Errorf("validate applied guest bridge ports: %w", err)
+	if state.Applied && len(state.AppliedPorts) > 0 {
+		ports, err := normalizeBlockedPorts(state.AppliedPorts)
+		if err != nil {
+			return blockedDeviceState{}, fmt.Errorf("validate applied guest bridge ports: %w", err)
+		}
+		state.AppliedPorts = ports
+	} else if state.AppliedPorts == nil {
+		state.AppliedPorts = []string{}
 	}
-	state.AppliedPorts = ports
 	if state.Applied && state.AppliedBridge != "" {
 		if _, err := validateLinuxInterfaceName(state.AppliedBridge); err != nil {
 			return blockedDeviceState{}, errors.New("persisted applied bridge name is invalid")
@@ -288,11 +295,15 @@ func saveBlockedDeviceStateLocked(state blockedDeviceState) error {
 	state.Version = blockedStateSchema
 	state.Devices = devices
 	state.AppliedMACs = applied
-	ports, err := normalizeBlockedPorts(state.AppliedPorts)
-	if err != nil {
-		return err
+	if state.Applied {
+		ports, err := normalizeBlockedPorts(state.AppliedPorts)
+		if err != nil {
+			return err
+		}
+		state.AppliedPorts = ports
+	} else {
+		state.AppliedPorts = []string{}
 	}
-	state.AppliedPorts = ports
 	if state.Devices == nil {
 		state.Devices = []blockedDeviceRecord{}
 	}
@@ -679,14 +690,26 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		if state.Enabled {
 			if pending {
 				enforcement = "pending_apply"
-				message = "Saved block entries are not active until Apply succeeds."
+				message = "Saved block entries or bridge-port membership have changed. Apply is required before enforcement can be reported active."
 			} else if state.Applied && state.AppliedBridge != "" {
-				active, err = inspectBlockedNFTTable(blockedExecRunner{}, state.AppliedBridge, state.AppliedMACs)
-				if err != nil {
-					enforcement = "unverified"
-					message = "The saved policy exists, but its active firewall state could not be verified."
+				currentBridge, bridgeErr := readOpenNDSGatewayBridge(blockedExecRunner{}, nil)
+				var currentPorts []string
+				var portsErr error
+				if bridgeErr == nil {
+					currentPorts, portsErr = readOpenNDSBridgePorts(currentBridge, nil)
+				}
+				if bridgeErr != nil || portsErr != nil || currentBridge != state.AppliedBridge || !equalBlockedPorts(currentPorts, state.AppliedPorts) {
+					pending = true
+					enforcement = "stale"
+					message = "The OpenNDS bridge or its attached ports changed. Re-apply the policy to cover the current guest ports."
 				} else {
-					enforcement = "active"
+					active, err = inspectBlockedNFTTable(blockedExecRunner{}, state.AppliedPorts, state.AppliedMACs)
+					if err != nil {
+						enforcement = "unverified"
+						message = "The saved policy exists, but its active firewall state could not be verified."
+					} else {
+						enforcement = "active"
+					}
 				}
 			} else {
 				enforcement = "inactive"
@@ -696,8 +719,8 @@ func adminBlockedDevicesHandler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(blockedDeviceResponse{
 			Enabled: state.Enabled, Devices: state.Devices, PendingApply: pending,
 			Enforcement: enforcement, EnforcementMsg: message, Active: active,
-			AppliedBridge: state.AppliedBridge, MaxDevices: maxBlockedDevices,
-			Source: "openlink_owned_firewall4_bridge_table",
+			AppliedBridge: state.AppliedBridge, AppliedPorts: state.AppliedPorts,
+			MaxDevices: maxBlockedDevices, Source: "openlink_owned_firewall4_bridge_ports",
 		})
 
 	case http.MethodPost:
@@ -817,6 +840,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 			state.Applied = false
 			state.AppliedBridge = ""
 			state.AppliedMACs = []string{}
+			state.AppliedPorts = []string{}
 			state.UpdatedAt = time.Now().UTC()
 			if err := saveBlockedDeviceStateLocked(state); err != nil {
 				writeBlockedJSONError(w, http.StatusInternalServerError, "Could not persist disabled blocked-device state")
@@ -850,6 +874,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		state.Applied = false
 		state.AppliedBridge = ""
 		state.AppliedMACs = []string{}
+		state.AppliedPorts = []string{}
 		state.UpdatedAt = time.Now().UTC()
 		if err := saveBlockedDeviceStateLocked(state); err != nil {
 			writeBlockedJSONError(w, http.StatusInternalServerError, "Policy was disabled but the saved state could not be updated")
@@ -864,7 +889,12 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		writeBlockedJSONError(w, http.StatusConflict, "OpenNDS gateway interface is not a verified Linux bridge; the policy was not applied")
 		return
 	}
-	snippet, err := renderBlockedDeviceNFT(bridge, desiredMACs)
+	ports, err := readOpenNDSBridgePorts(bridge, nil)
+	if err != nil {
+		writeBlockedJSONError(w, http.StatusConflict, "Could not enumerate the attached OpenNDS guest bridge ports; policy was not applied")
+		return
+	}
+	snippet, err := renderBlockedDeviceNFT(ports, desiredMACs)
 	if err != nil {
 		writeBlockedJSONError(w, http.StatusBadRequest, "Could not generate the blocked-device policy")
 		return
@@ -916,7 +946,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 		writeBlockedJSONError(w, http.StatusBadGateway, "Firewall reload failed; OpenLink attempted to restore its previous owned include")
 		return
 	}
-	if _, err := inspectBlockedNFTTable(runner, bridge, desiredMACs); err != nil {
+	if _, err := inspectBlockedNFTTable(runner, ports, desiredMACs); err != nil {
 		rollback()
 		writeBlockedJSONError(w, http.StatusBadGateway, "Active nftables deny rule could not be verified; OpenLink attempted rollback")
 		return
@@ -925,6 +955,7 @@ func adminBlockedDevicesApplyHandler(w http.ResponseWriter, r *http.Request) {
 	state.Applied = true
 	state.AppliedBridge = bridge
 	state.AppliedMACs = append([]string(nil), desiredMACs...)
+	state.AppliedPorts = append([]string(nil), ports...)
 	state.UpdatedAt = time.Now().UTC()
 	if err := saveBlockedDeviceStateLocked(state); err != nil {
 		rollback()
