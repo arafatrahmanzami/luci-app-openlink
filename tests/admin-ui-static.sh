@@ -123,3 +123,11 @@ grep -Fq 'adminDataReportHandler' openlink-portal/backend/main.go
 grep -Fq 'voucherPeriodQuotaMBBytes' openlink-portal/backend/admin_reports.go
 grep -Fq 'LifetimeTrackedBytes' openlink-portal/backend/admin_reports.go
 grep -Fq 'DailyUploadReservedBytes' openlink-portal/backend/admin_reports.go
+grep -Fq 'download_this_session' openlink-portal/backend/admin_sessions.go
+grep -Fq 'upload_this_session' openlink-portal/backend/admin_sessions.go
+grep -Fq 'download_session_avg' openlink-portal/backend/admin_sessions.go
+grep -Fq 'download_rate_limit_threshold' openlink-portal/backend/admin_sessions.go
+grep -Fq 'function renderSessionsRows' frontend-admin/app.js
+grep -Fq 'function renderDevicesRows' frontend-admin/app.js
+grep -Fq 'setInterval(sampleSessionTraffic, 15000)' frontend-admin/app.js
+grep -Fq 'session_usage_available' frontend-admin/app.js
