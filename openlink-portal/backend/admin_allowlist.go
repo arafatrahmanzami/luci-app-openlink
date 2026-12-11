@@ -64,8 +64,8 @@ type macAllowlistResponse struct {
 }
 
 type macAllowlistUpdateRequest struct {
-	Enabled bool                 `json:"enabled"`
-	Devices []MACAllowlistDevice `json:"devices"`
+	Enabled *bool                  `json:"enabled"`
+	Devices *[]MACAllowlistDevice `json:"devices"`
 }
 
 func macAllowlistPath() string {
@@ -300,11 +300,12 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		var request macAllowlistUpdateRequest
-		if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
-			http.Error(w, `{"error":"Invalid MAC allowlist request"}`, http.StatusBadRequest)
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+			request.Enabled == nil || request.Devices == nil {
+			http.Error(w, `{"error":"A boolean enabled field and a devices array are required"}`, http.StatusBadRequest)
 			return
 		}
-		devices, err := normalizeAndValidateMACAllowlistDevices(request.Devices)
+		devices, err := normalizeAndValidateMACAllowlistDevices(*request.Devices)
 		if err != nil {
 			http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, http.StatusBadRequest)
 			return
@@ -313,8 +314,8 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 		macAllowlistMu.Lock()
 		state, loadErr := loadMACAllowlistStateLocked()
 		if loadErr == nil {
-			changed := state.Enabled != request.Enabled || !reflect.DeepEqual(state.Devices, devices)
-			state.Enabled = request.Enabled
+			changed := state.Enabled != *request.Enabled || !reflect.DeepEqual(state.Devices, devices)
+			state.Enabled = *request.Enabled
 			state.Devices = devices
 			if changed {
 				state.PendingRestart = true
