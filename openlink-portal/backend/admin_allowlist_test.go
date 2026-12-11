@@ -288,6 +288,59 @@ func TestMACAllowlistChangedMACs(t *testing.T) {
 	}
 }
 
+func TestAdminMACAllowlistMetadataOnlyEditsDoNotRequestRestart(t *testing.T) {
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = oldDataDir }()
+
+	post := func(enabled bool, devices []MACAllowlistDevice) {
+		body, err := json.Marshal(macAllowlistUpdateRequest{Enabled: &enabled, Devices: &devices})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		adminMACAllowlistHandler(rec, httptest.NewRequest(http.MethodPost, "/admin/allowlist", bytes.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	read := func() macAllowlistState {
+		state, err := loadMACAllowlistStateLocked()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+
+	// Enabling an empty allowlist changes only the saved label, not OpenNDS UCI.
+	post(true, []MACAllowlistDevice{})
+	state := read()
+	if state.PendingRestart {
+		t.Fatal("enabling an empty allowlist must not request an OpenNDS restart")
+	}
+
+	// A newly saved device requires Apply because the UCI list differs.
+	post(true, []MACAllowlistDevice{{Name: "Tablet", MAC: "02:00:00:00:00:01", Enabled: true}})
+	state = read()
+	if !state.PendingRestart {
+		t.Fatal("adding a device must mark the desired UCI policy as pending")
+	}
+
+	// Reverting the unapplied edit to the currently applied empty list cancels it.
+	post(true, []MACAllowlistDevice{})
+	state = read()
+	if state.PendingRestart {
+		t.Fatal("reverting an unapplied change must clear the pending Apply marker")
+	}
+
+	// Renaming a disabled device is metadata-only and must not trigger a restart.
+	post(false, []MACAllowlistDevice{{Name: "Old label", MAC: "02:00:00:00:00:02", Enabled: false}})
+	state = read()
+	if state.PendingRestart {
+		t.Fatal("changing a label while the allowlist is disabled must not request a restart")
+	}
+}
+
 func TestAdminMACAllowlistPersistsPrivatelyAndDoesNotExposeAppliedEntries(t *testing.T) {
 	oldDataDir := dataDir
 	dataDir = t.TempDir()
