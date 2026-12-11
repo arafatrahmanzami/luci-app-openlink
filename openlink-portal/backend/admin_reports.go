@@ -12,48 +12,48 @@ import (
 const maxAdminDataReportRows = 20
 
 type adminVoucherLifetimeUsage struct {
-	VoucherID        int    `json:"voucher_id"`
-	PlanName         string `json:"plan_name,omitempty"`
-	Used             bool   `json:"used"`
-	UsageBytes       uint64 `json:"usage_bytes"`
-	LimitBytes       uint64 `json:"limit_bytes"`
-	UsagePercent     float64 `json:"usage_percent"`
+	VoucherID    int     `json:"voucher_id"`
+	PlanName     string  `json:"plan_name,omitempty"`
+	Used         bool    `json:"used"`
+	UsageBytes   uint64  `json:"usage_bytes"`
+	LimitBytes   uint64  `json:"limit_bytes"`
+	UsagePercent float64 `json:"usage_percent"`
 }
 
 type adminVoucherPeriodUsage struct {
-	VoucherID                int    `json:"voucher_id"`
-	PlanName                 string `json:"plan_name,omitempty"`
-	Timezone                 string `json:"timezone"`
-	DailyPeriod              string `json:"daily_period,omitempty"`
-	DailyUploadUsedBytes     uint64 `json:"daily_upload_used_bytes,omitempty"`
-	DailyDownloadUsedBytes   uint64 `json:"daily_download_used_bytes,omitempty"`
-	DailyUploadReservedBytes uint64 `json:"daily_upload_reserved_bytes,omitempty"`
-	DailyDownloadReservedBytes uint64 `json:"daily_download_reserved_bytes,omitempty"`
-	DailyUploadLimitBytes    uint64 `json:"daily_upload_limit_bytes,omitempty"`
-	DailyDownloadLimitBytes  uint64 `json:"daily_download_limit_bytes,omitempty"`
-	MonthlyPeriod            string `json:"monthly_period,omitempty"`
-	MonthlyUploadUsedBytes   uint64 `json:"monthly_upload_used_bytes,omitempty"`
-	MonthlyDownloadUsedBytes uint64 `json:"monthly_download_used_bytes,omitempty"`
-	MonthlyUploadReservedBytes uint64 `json:"monthly_upload_reserved_bytes,omitempty"`
+	VoucherID                    int    `json:"voucher_id"`
+	PlanName                     string `json:"plan_name,omitempty"`
+	Timezone                     string `json:"timezone"`
+	DailyPeriod                  string `json:"daily_period,omitempty"`
+	DailyUploadUsedBytes         uint64 `json:"daily_upload_used_bytes,omitempty"`
+	DailyDownloadUsedBytes       uint64 `json:"daily_download_used_bytes,omitempty"`
+	DailyUploadReservedBytes     uint64 `json:"daily_upload_reserved_bytes,omitempty"`
+	DailyDownloadReservedBytes   uint64 `json:"daily_download_reserved_bytes,omitempty"`
+	DailyUploadLimitBytes        uint64 `json:"daily_upload_limit_bytes,omitempty"`
+	DailyDownloadLimitBytes      uint64 `json:"daily_download_limit_bytes,omitempty"`
+	MonthlyPeriod                string `json:"monthly_period,omitempty"`
+	MonthlyUploadUsedBytes       uint64 `json:"monthly_upload_used_bytes,omitempty"`
+	MonthlyDownloadUsedBytes     uint64 `json:"monthly_download_used_bytes,omitempty"`
+	MonthlyUploadReservedBytes   uint64 `json:"monthly_upload_reserved_bytes,omitempty"`
 	MonthlyDownloadReservedBytes uint64 `json:"monthly_download_reserved_bytes,omitempty"`
-	MonthlyUploadLimitBytes  uint64 `json:"monthly_upload_limit_bytes,omitempty"`
-	MonthlyDownloadLimitBytes uint64 `json:"monthly_download_limit_bytes,omitempty"`
+	MonthlyUploadLimitBytes      uint64 `json:"monthly_upload_limit_bytes,omitempty"`
+	MonthlyDownloadLimitBytes    uint64 `json:"monthly_download_limit_bytes,omitempty"`
 }
 
 type adminDataReportResponse struct {
-	Source                         string                      `json:"source"`
-	CapturedAt                     time.Time                   `json:"captured_at"`
-	VoucherRecordCount             int                         `json:"voucher_record_count"`
-	LifetimeTrackedVoucherCount    int                         `json:"lifetime_tracked_voucher_count"`
-	LifetimeTrackedBytes           uint64                      `json:"lifetime_tracked_bytes"`
-	TopLifetimeVoucherUsage        []adminVoucherLifetimeUsage `json:"top_lifetime_voucher_usage"`
-	PeriodUsageAvailable           bool                        `json:"period_usage_available"`
-	PeriodUsageReason              string                      `json:"period_usage_reason,omitempty"`
-	DailyTrackedVoucherCount       int                         `json:"daily_tracked_voucher_count"`
-	MonthlyTrackedVoucherCount     int                         `json:"monthly_tracked_voucher_count"`
-	CurrentPeriodVoucherUsage      []adminVoucherPeriodUsage   `json:"current_period_voucher_usage"`
-	TopDailyVoucherUsage           []adminVoucherPeriodUsage   `json:"top_daily_voucher_usage"`
-	TopMonthlyVoucherUsage         []adminVoucherPeriodUsage   `json:"top_monthly_voucher_usage"`
+	Source                      string                      `json:"source"`
+	CapturedAt                  time.Time                   `json:"captured_at"`
+	VoucherRecordCount          int                         `json:"voucher_record_count"`
+	LifetimeTrackedVoucherCount int                         `json:"lifetime_tracked_voucher_count"`
+	LifetimeTrackedBytes        uint64                      `json:"lifetime_tracked_bytes"`
+	TopLifetimeVoucherUsage     []adminVoucherLifetimeUsage `json:"top_lifetime_voucher_usage"`
+	PeriodUsageAvailable        bool                        `json:"period_usage_available"`
+	PeriodUsageReason           string                      `json:"period_usage_reason,omitempty"`
+	DailyTrackedVoucherCount    int                         `json:"daily_tracked_voucher_count"`
+	MonthlyTrackedVoucherCount  int                         `json:"monthly_tracked_voucher_count"`
+	CurrentPeriodVoucherUsage   []adminVoucherPeriodUsage   `json:"current_period_voucher_usage"`
+	TopDailyVoucherUsage        []adminVoucherPeriodUsage   `json:"top_daily_voucher_usage"`
+	TopMonthlyVoucherUsage      []adminVoucherPeriodUsage   `json:"top_monthly_voucher_usage"`
 }
 
 func sumAdminDailyVoucherUsage(row adminVoucherPeriodUsage) uint64 {
@@ -148,8 +148,8 @@ func buildAdminDataReport(
 
 		row := adminVoucherPeriodUsage{
 			VoucherID: voucher.ID,
-			PlanName: voucher.Name,
-			Timezone: voucher.QuotaTimezone,
+			PlanName:  voucher.Name,
+			Timezone:  voucher.QuotaTimezone,
 		}
 		if hasDaily {
 			response.DailyTrackedVoucherCount++

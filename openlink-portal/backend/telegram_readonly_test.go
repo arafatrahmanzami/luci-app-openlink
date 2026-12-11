@@ -243,7 +243,6 @@ func TestTelegramStatePathStaysInPersistentDataDirectory(t *testing.T) {
 	}
 }
 
-
 func TestTelegramSafeDisplayTextAndMaskedMAC(t *testing.T) {
 	if got := telegramSafeDisplayText("  Phone\n<script>  ", 20); strings.ContainsAny(got, "\r\n") || got != "Phone<script>" {
 		t.Fatalf("safe display text = %q", got)
@@ -356,7 +355,7 @@ func TestTelegramTopReplyUsesDailyVoucherAccountingNotDeviceRanking(t *testing.T
 func TestTelegramFormatBytes(t *testing.T) {
 	tests := []struct {
 		value uint64
-		want string
+		want  string
 	}{
 		{value: 12, want: "12 B"},
 		{value: 1536, want: "1.5 KiB"},

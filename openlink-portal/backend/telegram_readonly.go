@@ -298,7 +298,6 @@ func telegramCommandName(text string) string {
 	return strings.ToLower(command)
 }
 
-
 func telegramFormatBytes(value uint64) string {
 	const kib = uint64(1024)
 	const mib = kib * 1024

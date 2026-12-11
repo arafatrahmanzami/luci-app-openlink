@@ -3,21 +3,21 @@ package main
 import "strings"
 
 type adminDashboardDeviceSummary struct {
-	OpenNDSAvailable             bool `json:"opennds_available"`
-	AuthenticatedClients         int  `json:"authenticated_clients"`
-	PreauthenticatedClients      int  `json:"preauthenticated_clients"`
-	OpenNDSClientCount            int  `json:"opennds_client_count"`
-	AllowlistAvailable           bool `json:"allowlist_available"`
-	AllowlistEnabled             bool `json:"allowlist_enabled"`
-	AllowlistPendingRestart      bool `json:"allowlist_pending_restart"`
-	AllowlistSavedCount          int  `json:"allowlist_saved_count"`
-	AllowlistAppliedCount        int  `json:"allowlist_applied_count"`
-	AllowlistedOnlineCount       int  `json:"allowlisted_online_count"`
-	BlockedStateAvailable        bool `json:"blocked_state_available"`
-	BlockedEnabled               bool `json:"blocked_enabled"`
-	BlockedPendingApply           bool `json:"blocked_pending_apply"`
-	BlockedSavedCount            int  `json:"blocked_saved_count"`
-	BlockedApplyRecorded          bool `json:"blocked_apply_recorded"`
+	OpenNDSAvailable        bool `json:"opennds_available"`
+	AuthenticatedClients    int  `json:"authenticated_clients"`
+	PreauthenticatedClients int  `json:"preauthenticated_clients"`
+	OpenNDSClientCount      int  `json:"opennds_client_count"`
+	AllowlistAvailable      bool `json:"allowlist_available"`
+	AllowlistEnabled        bool `json:"allowlist_enabled"`
+	AllowlistPendingRestart bool `json:"allowlist_pending_restart"`
+	AllowlistSavedCount     int  `json:"allowlist_saved_count"`
+	AllowlistAppliedCount   int  `json:"allowlist_applied_count"`
+	AllowlistedOnlineCount  int  `json:"allowlisted_online_count"`
+	BlockedStateAvailable   bool `json:"blocked_state_available"`
+	BlockedEnabled          bool `json:"blocked_enabled"`
+	BlockedPendingApply     bool `json:"blocked_pending_apply"`
+	BlockedSavedCount       int  `json:"blocked_saved_count"`
+	BlockedApplyRecorded    bool `json:"blocked_apply_recorded"`
 }
 
 func buildAdminDashboardDeviceSummary(

@@ -45,9 +45,9 @@ func TestBuildAdminDataReportUsesOnlyVoucherQuotaCounters(t *testing.T) {
 				},
 			},
 			"2": {
-				DailyPeriod: "2026-12-12",
+				DailyPeriod:     "2026-12-12",
 				DailyUploadUsed: 4_000_000,
-				Reservations: map[string]voucherPeriodQuotaReservation{},
+				Reservations:    map[string]voucherPeriodQuotaReservation{},
 			},
 		},
 	}
