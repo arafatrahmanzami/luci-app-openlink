@@ -22,6 +22,7 @@ required_routes="
 /admin/delete
 /admin/sessions
 /admin/sessions/deauthenticate
+/admin/devices
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -54,6 +55,9 @@ grep -Fq "not trustedmac" frontend-admin/app.js
 grep -Fq "restart OpenNDS" frontend-admin/app.js
 grep -Fq 'adminMACAllowlistHandler' openlink-portal/backend/main.go
 grep -Fq 'adminMACAllowlistApplyHandler' openlink-portal/backend/main.go
+grep -Fq 'adminDevicesHandler' openlink-portal/backend/main.go
+grep -Fq 'device-entry' frontend-admin/app.js
+grep -Fq 'access_policy_changed' openlink-portal/backend/admin_devices.go
 if grep -Eiq 'fonts.googleapis.com|fonts.gstatic.com|localStorage.*(password|secret|token)'     frontend-admin/index.html frontend-admin/app.js; then
     echo "Admin frontend contains a remote font dependency or a sensitive localStorage reference." >&2
     exit 1
