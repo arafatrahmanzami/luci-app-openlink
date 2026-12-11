@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"sort"
@@ -15,11 +16,40 @@ import (
 )
 
 type adminOpenNDSClientRecord struct {
-	MAC   string `json:"mac"`
-	IP    string `json:"ip"`
-	Token string `json:"token"`
-	State string `json:"state"`
+	MAC   string @TAG@json:"mac"@TAG@
+	IP    string @TAG@json:"ip"@TAG@
+	Token string @TAG@json:"token"@TAG@
+	State string @TAG@json:"state"@TAG@
+
+	ClientInterface           string @TAG@json:"clientif,omitempty"@TAG@
+	ClientType                string @TAG@json:"client_type,omitempty"@TAG@
+	SessionStartRaw           string @TAG@json:"session_start,omitempty"@TAG@
+	SessionEndRaw             string @TAG@json:"session_end,omitempty"@TAG@
+	LastActiveRaw             string @TAG@json:"last_active,omitempty"@TAG@
+	SessionDownloadRawKB      string @TAG@json:"download_this_session,omitempty"@TAG@
+	SessionUploadRawKB        string @TAG@json:"upload_this_session,omitempty"@TAG@
+	SessionDownloadAverageRaw string @TAG@json:"download_session_avg,omitempty"@TAG@
+	SessionUploadAverageRaw   string @TAG@json:"upload_session_avg,omitempty"@TAG@
+	DownloadRateLimitRawKbps  string @TAG@json:"download_rate_limit_threshold,omitempty"@TAG@
+	UploadRateLimitRawKbps    string @TAG@json:"upload_rate_limit_threshold,omitempty"@TAG@
+	DownloadQuotaRawKB       string @TAG@json:"download_quota,omitempty"@TAG@
+	UploadQuotaRawKB         string @TAG@json:"upload_quota,omitempty"@TAG@
+
+	SessionStartedAt           *time.Time `json:"-"`
+	SessionEndsAt              *time.Time `json:"-"`
+	LastActiveAt               *time.Time `json:"-"`
+	SessionUsageAvailable      bool       `json:"-"`
+	SessionDownloadKB          uint64     `json:"-"`
+	SessionUploadKB            uint64     `json:"-"`
+	SessionDownloadAverageKbps *float64   `json:"-"`
+	SessionUploadAverageKbps   *float64   `json:"-"`
+	DownloadRateLimitKbps      *uint64    `json:"-"`
+	UploadRateLimitKbps        *uint64    `json:"-"`
+	DownloadQuotaKB            *uint64    `json:"-"`
+	UploadQuotaKB              *uint64    `json:"-"`
 }
+
+
 
 type adminOpenNDSClientList struct {
 	ClientListLength string                     `json:"client_list_length"`
@@ -27,6 +57,102 @@ type adminOpenNDSClientList struct {
 }
 
 const maxAdminOpenNDSClientJSON = 1 << 20
+
+func parseOpenNDSOptionalUint(value, field string) (*uint64, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "null" {
+		return nil, nil
+	}
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("OpenNDS %s is not a valid non-negative integer", field)
+	}
+	return &parsed, nil
+}
+
+func parseOpenNDSOptionalFloat(value, field string) (*float64, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "null" {
+		return nil, nil
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 {
+		return nil, fmt.Errorf("OpenNDS %s is not a valid non-negative rate", field)
+	}
+	return &parsed, nil
+}
+
+func parseOpenNDSOptionalTime(value, field string) (*time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "null" || value == "0" {
+		return nil, nil
+	}
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds < 0 {
+		return nil, fmt.Errorf("OpenNDS %s is not a valid Unix timestamp", field)
+	}
+	result := time.Unix(seconds, 0).UTC()
+	return &result, nil
+}
+
+func parseOpenNDSClientTelemetry(client *adminOpenNDSClientRecord) error {
+	var err error
+	client.SessionStartedAt, err = parseOpenNDSOptionalTime(client.SessionStartRaw, "session_start")
+	if err != nil {
+		return err
+	}
+	client.SessionEndsAt, err = parseOpenNDSOptionalTime(client.SessionEndRaw, "session_end")
+	if err != nil {
+		return err
+	}
+	client.LastActiveAt, err = parseOpenNDSOptionalTime(client.LastActiveRaw, "last_active")
+	if err != nil {
+		return err
+	}
+
+	if client.SessionDownloadRawKB != "" && client.SessionUploadRawKB != "" {
+		download, parseErr := strconv.ParseUint(strings.TrimSpace(client.SessionDownloadRawKB), 10, 64)
+		if parseErr != nil {
+			return errors.New("OpenNDS download_this_session is not a valid kB counter")
+		}
+		upload, parseErr := strconv.ParseUint(strings.TrimSpace(client.SessionUploadRawKB), 10, 64)
+		if parseErr != nil {
+			return errors.New("OpenNDS upload_this_session is not a valid kB counter")
+		}
+		client.SessionDownloadKB = download
+		client.SessionUploadKB = upload
+		client.SessionUsageAvailable = client.State == ndsStateAuthenticated
+	}
+	client.SessionDownloadAverageKbps, err = parseOpenNDSOptionalFloat(client.SessionDownloadAverageRaw, "download_session_avg")
+	if err != nil {
+		return err
+	}
+	client.SessionUploadAverageKbps, err = parseOpenNDSOptionalFloat(client.SessionUploadAverageRaw, "upload_session_avg")
+	if err != nil {
+		return err
+	}
+	client.DownloadRateLimitKbps, err = parseOpenNDSOptionalUint(client.DownloadRateLimitRawKbps, "download_rate_limit_threshold")
+	if err != nil {
+		return err
+	}
+	client.UploadRateLimitKbps, err = parseOpenNDSOptionalUint(client.UploadRateLimitRawKbps, "upload_rate_limit_threshold")
+	if err != nil {
+		return err
+	}
+	client.DownloadQuotaKB, err = parseOpenNDSOptionalUint(client.DownloadQuotaRawKB, "download_quota")
+	if err != nil {
+		return err
+	}
+	client.UploadQuotaKB, err = parseOpenNDSOptionalUint(client.UploadQuotaRawKB, "upload_quota")
+	if err != nil {
+		return err
+	}
+	if len(client.ClientInterface) > 32 || len(client.ClientType) > 64 ||
+		strings.ContainsAny(client.ClientInterface+client.ClientType, "\r\n\x00") {
+		return errors.New("OpenNDS client interface/type metadata is invalid")
+	}
+	return nil
+}
 
 // parseAdminOpenNDSClients validates a single complete, bounded ndsctl snapshot.
 // Tokens remain inside the backend solely to join OpenNDS clients to voucher
@@ -87,6 +213,9 @@ func parseAdminOpenNDSClients(data []byte) ([]adminOpenNDSClientRecord, error) {
 				return nil, errors.New("OpenNDS client list contains an invalid session token")
 			}
 		}
+		if err := parseOpenNDSClientTelemetry(&client); err != nil {
+			return nil, fmt.Errorf("validate OpenNDS client telemetry: %w", err)
+		}
 		client.MAC = strings.ToLower(mac.String())
 		clients = append(clients, client)
 	}
@@ -108,18 +237,33 @@ func readAdminOpenNDSClients() ([]adminOpenNDSClientRecord, error) {
 }
 
 type adminSessionView struct {
-	MAC              string     `json:"mac"`
-	IP               string     `json:"ip,omitempty"`
-	State            string     `json:"state"`
-	Authorized       bool       `json:"authorized"`
-	VoucherLinked    bool       `json:"voucher_linked"`
-	Allowlisted      bool       `json:"allowlisted"`
-	VoucherID        int        `json:"voucher_id,omitempty"`
-	VoucherName      string     `json:"voucher_name,omitempty"`
-	SessionStartedAt *time.Time `json:"session_started_at,omitempty"`
-	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
-	RemainingSeconds int64      `json:"remaining_seconds,omitempty"`
+	MAC                         string     `json:"mac"`
+	IP                          string     `json:"ip,omitempty"`
+	State                       string     `json:"state"`
+	Authorized                  bool       `json:"authorized"`
+	VoucherLinked               bool       `json:"voucher_linked"`
+	Allowlisted                 bool       `json:"allowlisted"`
+	VoucherID                   int        `json:"voucher_id,omitempty"`
+	VoucherName                 string     `json:"voucher_name,omitempty"`
+	ClientInterface             string     `json:"client_interface,omitempty"`
+	ClientType                  string     `json:"client_type,omitempty"`
+	SessionStartedAt            *time.Time `json:"session_started_at,omitempty"`
+	OpenNDSSessionEndsAt        *time.Time `json:"opennds_session_ends_at,omitempty"`
+	LastActiveAt                *time.Time `json:"last_active_at,omitempty"`
+	SessionUsageAvailable       bool       `json:"session_usage_available"`
+	SessionDownloadKB           uint64     `json:"session_download_kb,omitempty"`
+	SessionUploadKB             uint64     `json:"session_upload_kb,omitempty"`
+	SessionDownloadAverageKbps  *float64   `json:"session_download_average_kbps,omitempty"`
+	SessionUploadAverageKbps    *float64   `json:"session_upload_average_kbps,omitempty"`
+	DownloadRateLimitKbps       *uint64    `json:"download_rate_limit_kbps,omitempty"`
+	UploadRateLimitKbps         *uint64    `json:"upload_rate_limit_kbps,omitempty"`
+	DownloadQuotaKB             *uint64    `json:"download_quota_kb,omitempty"`
+	UploadQuotaKB               *uint64    `json:"upload_quota_kb,omitempty"`
+	ExpiresAt                   *time.Time `json:"expires_at,omitempty"`
+	RemainingSeconds            int64      `json:"remaining_seconds,omitempty"`
 }
+
+
 
 // buildAdminSessionViews joins by the exact OpenNDS token plus the recorded
 // device identity. It never exposes the token or the voucher's redeemable code.
@@ -127,10 +271,25 @@ func buildAdminSessionViews(clients []adminOpenNDSClientRecord, vouchers []Vouch
 	result := make([]adminSessionView, 0, len(clients))
 	for _, client := range clients {
 		view := adminSessionView{
-			MAC:        client.MAC,
-			IP:         client.IP,
-			State:      client.State,
-			Authorized: client.State == ndsStateAuthenticated,
+			MAC:                        client.MAC,
+			IP:                         client.IP,
+			State:                      client.State,
+			Authorized:                 client.State == ndsStateAuthenticated,
+			ClientInterface:            client.ClientInterface,
+			ClientType:                 client.ClientType,
+			SessionStartedAt:           client.SessionStartedAt,
+			OpenNDSSessionEndsAt:       client.SessionEndsAt,
+			LastActiveAt:               client.LastActiveAt,
+			SessionUsageAvailable:      client.SessionUsageAvailable,
+			SessionDownloadKB:          client.SessionDownloadKB,
+			SessionUploadKB:            client.SessionUploadKB,
+			SessionDownloadAverageKbps: client.SessionDownloadAverageKbps,
+			SessionUploadAverageKbps:   client.SessionUploadAverageKbps,
+			DownloadRateLimitKbps:      client.DownloadRateLimitKbps,
+			UploadRateLimitKbps:        client.UploadRateLimitKbps,
+			DownloadQuotaKB:            client.DownloadQuotaKB,
+			UploadQuotaKB:              client.UploadQuotaKB,
+			ExpiresAt:                  client.SessionEndsAt,
 		}
 		if client.Token != "" && client.State == ndsStateAuthenticated {
 			matches := 0
@@ -150,17 +309,19 @@ func buildAdminSessionViews(clients []adminOpenNDSClientRecord, vouchers []Vouch
 				view.VoucherLinked = true
 				view.VoucherID = matched.ID
 				view.VoucherName = matched.Name
-				if !matched.StartTime.IsZero() {
+				if view.SessionStartedAt == nil && !matched.StartTime.IsZero() {
 					started := matched.StartTime
 					view.SessionStartedAt = &started
-					if matched.Duration > 0 {
-						expires := started.Add(time.Duration(matched.Duration) * time.Minute)
-						view.ExpiresAt = &expires
-						if remaining := expires.Sub(now); remaining > 0 {
-							view.RemainingSeconds = int64(remaining.Seconds())
-						}
-					}
 				}
+				if view.ExpiresAt == nil && !matched.StartTime.IsZero() && matched.Duration > 0 {
+					expires := matched.StartTime.Add(time.Duration(matched.Duration) * time.Minute)
+					view.ExpiresAt = &expires
+				}
+			}
+		}
+		if view.ExpiresAt != nil {
+			if remaining := view.ExpiresAt.Sub(now); remaining > 0 {
+				view.RemainingSeconds = int64(remaining.Seconds())
 			}
 		}
 		result = append(result, view)
