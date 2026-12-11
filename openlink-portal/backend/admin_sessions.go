@@ -108,16 +108,16 @@ func readAdminOpenNDSClients() ([]adminOpenNDSClientRecord, error) {
 }
 
 type adminSessionView struct {
-	MAC               string     `json:"mac"`
-	IP                string     `json:"ip,omitempty"`
-	State             string     `json:"state"`
-	Authorized        bool       `json:"authorized"`
-	VoucherLinked     bool       `json:"voucher_linked"`
-	VoucherID         int        `json:"voucher_id,omitempty"`
-	VoucherName       string     `json:"voucher_name,omitempty"`
-	SessionStartedAt  *time.Time `json:"session_started_at,omitempty"`
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	RemainingSeconds  int64      `json:"remaining_seconds,omitempty"`
+	MAC              string     `json:"mac"`
+	IP               string     `json:"ip,omitempty"`
+	State            string     `json:"state"`
+	Authorized       bool       `json:"authorized"`
+	VoucherLinked    bool       `json:"voucher_linked"`
+	VoucherID        int        `json:"voucher_id,omitempty"`
+	VoucherName      string     `json:"voucher_name,omitempty"`
+	SessionStartedAt *time.Time `json:"session_started_at,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	RemainingSeconds int64      `json:"remaining_seconds,omitempty"`
 }
 
 // buildAdminSessionViews joins by the exact OpenNDS token plus the recorded
