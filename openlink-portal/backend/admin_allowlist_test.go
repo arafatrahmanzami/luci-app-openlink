@@ -63,7 +63,7 @@ func TestNormalizeAndValidateMACAllowlistDevices(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = MACAllowlistDevice{
 			Name: "Device",
-			MAC:  []string{
+			MAC: []string{
 				"02:00:00:00:00:01", "02:00:00:00:00:02",
 				"02:00:00:00:00:03", "02:00:00:00:00:04",
 				"02:00:00:00:00:05", "02:00:00:00:00:06",
