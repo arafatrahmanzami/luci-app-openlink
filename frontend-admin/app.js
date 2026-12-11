@@ -1,0 +1,703 @@
+(() => {
+  "use strict";
+
+  const root = document.getElementById("app");
+  const state = {
+    authenticated: false,
+    mustChangePassword: false,
+    page: "dashboard",
+    brand: "OpenLink",
+    theme: "default",
+    stats: null,
+    vouchers: [],
+    sessions: null,
+    audit: [],
+    providerHistory: [],
+    paymentPlans: [],
+    paymentOrders: [],
+    providerCapabilities: null,
+    providerStatus: null,
+    brokerStatus: null,
+    settings: {},
+    editingVoucher: null,
+    busy: false
+  };
+
+  const navigation = [
+    { group: "Overview" },
+    { id: "dashboard", label: "Dashboard", icon: "▦" },
+    { id: "vouchers", label: "Vouchers", icon: "▤" },
+    { id: "sessions", label: "Live sessions", icon: "◉" },
+    { group: "Operations" },
+    { id: "payments", label: "Payments", icon: "৳" },
+    { id: "audit", label: "Voucher audit", icon: "⌁" },
+    { id: "provider-pass", label: "Provider Pass", icon: "✦" },
+    { group: "Administration" },
+    { id: "settings", label: "Settings", icon: "⚙" }
+  ];
+
+  const titles = {
+    dashboard: ["Overview", "Your hotspot at a glance"],
+    vouchers: ["Voucher management", "Create, edit and review access vouchers"],
+    sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
+    payments: ["Payment operations", "Read-only view of provider-backed payment records"],
+    audit: ["Voucher audit", "History, integrity verification and protected export"],
+    "provider-pass": ["Provider Pass", "Claim history and ledger integrity"],
+    settings: ["Settings", "Branding and administrator account"]
+  };
+
+  const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[ch]);
+
+  const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+  const money = value => "BDT " + number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const moneyMinor = value => money(number(value) / 100);
+  const dateTime = value => {
+    if (!value) return "—";
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
+  };
+  const duration = seconds => {
+    const n = Math.max(0, number(seconds));
+    const days = Math.floor(n / 86400);
+    const hours = Math.floor((n % 86400) / 3600);
+    const mins = Math.floor((n % 3600) / 60);
+    if (days) return days + "d " + hours + "h";
+    if (hours) return hours + "h " + mins + "m";
+    if (mins) return mins + "m";
+    return n + "s";
+  };
+  const bytes = value => {
+    let n = Math.max(0, number(value));
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return n.toFixed(i === 0 ? 0 : 1) + " " + units[i];
+  };
+  const statusPill = value => {
+    const s = String(value || "unknown").toLowerCase();
+    let cls = "pill";
+    if (["verified", "authenticated", "refunded", "success", "claimed"].includes(s)) cls += " ok";
+    else if (["pending", "processing", "preauthenticated", "initiating", "unknown"].includes(s)) cls += " warn";
+    else if (["failed", "rejected", "expired", "authblocked", "corrupt", "cancelled"].includes(s)) cls += " bad";
+    else cls += " info";
+    return '<span class="' + cls + '">' + esc(value || "unknown") + "</span>";
+  };
+  const button = (label, action, kind, extra) =>
+    '<button class="btn ' + esc(kind || "") + '" type="button" data-action="' + esc(action) + '" ' + (extra || "") + ">" + label + "</button>";
+  const notice = (message, kind) => '<div class="notice ' + esc(kind || "") + '">' + esc(message) + "</div>";
+
+  async function api(path, options) {
+    const opts = Object.assign({ method: "GET", credentials: "same-origin", cache: "no-store", headers: {} }, options || {});
+    if (opts.body && typeof opts.body !== "string") {
+      opts.body = JSON.stringify(opts.body);
+      opts.headers["Content-Type"] = "application/json";
+    } else if (opts.body) {
+      opts.headers["Content-Type"] = "application/json";
+    }
+    const response = await fetch(path, opts);
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); }
+      catch (_) { data = { error: text.slice(0, 240) }; }
+    }
+    if (!response.ok) {
+      const error = new Error(data && data.error ? data.error : ("Request failed (" + response.status + ")"));
+      error.status = response.status;
+      error.code = data && data.code;
+      if (response.status === 401) {
+        state.authenticated = false;
+        renderLogin();
+      } else if (response.status === 403 && error.code === "password_change_required") {
+        state.mustChangePassword = true;
+        state.page = "settings";
+        render();
+      }
+      throw error;
+    }
+    return data;
+  }
+
+  async function download(path, filename) {
+    const response = await fetch(path, { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) {
+      let msg = "Export failed";
+      try { msg = (await response.json()).error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function showToast(message, kind) {
+    let el = document.querySelector(".toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "toast";
+      document.body.appendChild(el);
+    }
+    el.className = "toast " + (kind || "");
+    el.textContent = message;
+    window.clearTimeout(showToast.timer);
+    showToast.timer = window.setTimeout(() => el.remove(), 3600);
+  }
+
+  function renderLogin(message) {
+    state.authenticated = false;
+    root.innerHTML =
+      '<main class="login-page"><section class="login-card">' +
+        '<div class="brand-mark">O</div>' +
+        '<h1>OpenLink Admin</h1>' +
+        '<p>Secure administration for your hotspot zone.</p>' +
+        (message ? notice(message, "error") : "") +
+        '<form data-form="login">' +
+          '<div class="field"><label for="admin-password">Administrator password</label>' +
+          '<input id="admin-password" name="password" type="password" autocomplete="current-password" required autofocus></div>' +
+          '<div class="form-actions"><button class="btn primary" type="submit">Sign in securely</button></div>' +
+        '</form>' +
+        '<div class="login-foot">Management access is restricted by the router’s administrator network policy.</div>' +
+      '</section></main>';
+  }
+
+  function pageIntro(title, description, actions) {
+    return '<div class="page-intro"><div><div class="topbar-kicker">' + esc(state.brand) + " / Admin</div><h2>" +
+      esc(title) + "</h2><p>" + esc(description) + '</p></div><div class="page-actions">' + (actions || "") + "</div></div>";
+  }
+
+  function renderShell(content) {
+    const title = titles[state.page] || titles.dashboard;
+    const nav = navigation.map(item => {
+      if (item.group) return '<div class="nav-group">' + esc(item.group) + "</div>";
+      return '<button class="nav-item ' + (state.page === item.id ? "active" : "") +
+        '" type="button" data-nav="' + esc(item.id) + '"><span class="nav-icon">' + esc(item.icon) +
+        "</span><span>" + esc(item.label) + "</span></button>";
+    }).join("");
+    root.innerHTML =
+      '<div class="app-shell">' +
+        '<aside class="sidebar" id="sidebar">' +
+          '<div class="brand-row"><div class="brand-mark">O</div><div><div class="brand-name">OpenLink</div><div class="brand-sub">Access console</div></div></div>' +
+          '<nav class="nav-list">' + nav + "</nav>" +
+          '<div class="sidebar-bottom"><div class="sidebar-note"><strong>OpenNDS powered</strong><br>Live client data is requested when you open or refresh Sessions. No admin polling service is started.</div></div>' +
+        "</aside>" +
+        '<div class="mobile-scrim" id="mobile-scrim"></div>' +
+        '<section class="main-area">' +
+          '<header class="topbar"><div class="topbar-left">' +
+            '<button class="btn icon-btn mobile-menu" type="button" data-action="menu" aria-label="Open navigation">☰</button>' +
+            '<div><div class="topbar-kicker">OpenLink console</div><h1>' + esc(title[0]) + "</h1></div>" +
+          '</div><div class="top-actions">' +
+            '<button class="btn icon-btn" type="button" data-action="toggle-theme" aria-label="Toggle theme">◐</button>' +
+            '<button class="btn soft" type="button" data-action="logout">Sign out</button>' +
+          "</div></header>" +
+          '<main class="content">' + (state.mustChangePassword ? notice("A password change is required before other administrator functions can be used.", "warn") : "") + content + "</main>" +
+        "</section>" +
+      "</div>";
+  }
+
+  function renderLoading(title) {
+    renderShell(pageIntro(title || "Loading", "Fetching a fresh server-side snapshot…") + '<div class="card loading-row">Loading…</div>');
+  }
+
+  async function loadPage(page) {
+    state.page = page;
+    state.editingVoucher = null;
+    renderLoading((titles[page] || titles.dashboard)[0]);
+    try {
+      if (page === "dashboard") {
+        state.stats = await api("/admin/stats");
+      } else if (page === "vouchers") {
+        state.vouchers = await api("/admin/vouchers");
+      } else if (page === "sessions") {
+        state.sessions = await api("/admin/sessions");
+      } else if (page === "payments") {
+        const items = await Promise.all([
+          api("/admin/payments/plans"),
+          api("/admin/payments/orders"),
+          api("/admin/payments/providers"),
+          api("/admin/payments/provider-config"),
+          api("/admin/payments/broker-config")
+        ]);
+        state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
+        state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
+        state.providerCapabilities = items[2];
+        state.providerStatus = items[3];
+        state.brokerStatus = items[4];
+      } else if (page === "audit") {
+        state.audit = await api("/admin/audit?limit=100");
+      } else if (page === "provider-pass") {
+        state.providerHistory = await api("/admin/provider-pass/history?limit=100");
+      } else if (page === "settings") {
+        state.settings = await api("/admin/settings");
+        state.brand = state.settings.brand_name || "OpenLink";
+        state.theme = state.settings.active_theme || "default";
+      }
+      render();
+    } catch (error) {
+      if (error.status === 401 || error.code === "password_change_required") return;
+      renderShell(pageIntro((titles[page] || titles.dashboard)[0], (titles[page] || titles.dashboard)[1]) +
+        notice(error.message || "The requested data is currently unavailable.", "error") +
+        '<div class="card"><button class="btn primary" data-action="refresh-page" type="button">Try again</button></div>');
+    }
+  }
+
+  function metric(label, value, foot, icon, color) {
+    return '<article class="card metric-card"><div><div class="metric-label">' + esc(label) +
+      '</div><div class="metric-value">' + esc(value) + '</div><div class="metric-foot">' +
+      esc(foot || "") + '</div></div><div class="metric-icon" style="background:' + esc(color || "var(--brand-soft)") + '">' +
+      esc(icon || "•") + "</div></article>";
+  }
+
+  function renderDashboard() {
+    const s = state.stats || {};
+    const count = s.live_users_available ? String(number(s.live_users)) : "—";
+    const sales = s.sales_stats || { labels: [], data: [] };
+    const vals = Array.isArray(sales.data) ? sales.data : [];
+    const max = Math.max(1, ...vals.map(number));
+    const chart = (sales.labels || []).map((label, i) => {
+      const val = number(vals[i]);
+      const height = Math.max(3, (val / max) * 100);
+      return '<div class="chart-col"><span class="chart-value">' + esc(val.toFixed(0)) +
+        '</span><div class="chart-bar-wrap"><div class="chart-bar" style="height:' + height + '%"></div></div><span class="chart-month">' + esc(label) + "</span></div>";
+    }).join("");
+    const voucherStatus = s.voucher_status || {};
+    const top = Array.isArray(s.top_plans) ? s.top_plans.slice().sort((a, b) => number(b.sales) - number(a.sales)).slice(0, 6) : [];
+    const zones = s.traffic_by_zone || { labels: [], data: [] };
+    const zoneRows = (zones.labels || []).map((zone, i) =>
+      '<div class="kv"><span>' + esc(zone) + "</span><strong>" + esc(zones.data && zones.data[i] || 0) + " redeemed</strong></div>"
+    ).join("");
+    return pageIntro("Dashboard", "Live operational snapshot from OpenLink and OpenNDS.",
+      button("Refresh", "refresh-page", "primary")) +
+      '<div class="grid metrics-grid">' +
+        metric("Voucher face value", money(s.total_revenue), "Not the same as provider-confirmed cash receipts", "৳") +
+        metric("Active voucher records", number(s.active_vouchers), "Voucher lifecycle count", "▤", "var(--teal-soft)") +
+        metric("Authenticated clients", count, s.live_users_available ? "Current OpenNDS snapshot" : "OpenNDS count unavailable", "◉", "var(--blue-soft)") +
+        metric("Expired / unused", number(voucherStatus.expired) + " / " + number(voucherStatus.unused), "Separate voucher states", "⌛", "var(--amber-soft)") +
+      '</div><div class="grid two-col" style="margin-top:16px">' +
+        '<section class="card"><div class="card-head"><div><h3>Voucher value by month</h3><p class="card-desc">Six-month voucher creation summary</p></div><span class="pill info">BDT</span></div>' +
+        (chart ? '<div class="chart">' + chart + "</div>" : '<div class="empty">No monthly voucher data yet.</div>') +
+        '<p class="subtle">These figures come from voucher records and are not a settlement report.</p></section>' +
+        '<section class="card"><div class="card-head"><div><h3>Voucher status</h3><p class="card-desc">Current record categories</p></div></div>' +
+          '<div class="kv-list">' +
+            '<div class="kv"><span>Active</span><strong>' + esc(number(voucherStatus.active)) + "</strong></div>" +
+            '<div class="kv"><span>Expired</span><strong>' + esc(number(voucherStatus.expired)) + "</strong></div>" +
+            '<div class="kv"><span>Unused</span><strong>' + esc(number(voucherStatus.unused)) + "</strong></div>" +
+          "</div></section>" +
+      '</div><div class="grid two-col" style="margin-top:16px">' +
+        '<section class="card"><div class="card-head"><div><h3>Popular voucher plans</h3><p class="card-desc">By number of voucher records</p></div><button class="btn small" data-nav="vouchers" type="button">Manage vouchers</button></div>' +
+        (top.length ? '<div class="kv-list">' + top.map(p => '<div class="kv"><span>' + esc(p.name) + "</span><strong>" + esc(number(p.sales)) + "</strong></div>").join("") + "</div>" : '<div class="empty">No plan activity yet.</div>') +
+        "</section>" +
+        '<section class="card"><div class="card-head"><div><h3>Redeemed client subnets</h3><p class="card-desc">Voucher redemption subnet summary</p></div></div>' +
+        (zoneRows ? '<div class="kv-list">' + zoneRows + "</div>" : '<div class="empty">No subnet history yet.</div>') + "</section>" +
+      "</div>";
+  }
+
+  function voucherForm(v) {
+    const x = v || {};
+    const editing = !!v;
+    const field = (label, name, value, type, attrs) =>
+      '<div class="field"><label for="v-' + name + '">' + esc(label) + '</label><input id="v-' + name +
+      '" name="' + name + '" type="' + (type || "number") + '" value="' + esc(value == null ? "" : value) +
+      '" ' + (attrs || "") + "></div>";
+    return '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit voucher #" + esc(x.id) : "Create vouchers") +
+      '</h3><p class="card-desc">Zero means unlimited or disabled where the policy permits it.</p></div>' +
+      (editing ? button("Cancel edit", "cancel-edit", "soft small") : '<span class="pill info">BDT accounting</span>') + '</div>' +
+      '<form data-form="' + (editing ? "voucher-edit" : "voucher-create") + '" data-id="' + esc(x.id || "") + '">' +
+      '<div class="form-grid">' +
+      (editing ? field("Voucher code", "code", x.code, "text", "required") : field("Voucher code (optional)", "code", "", "text", 'placeholder="Auto-generate"')) +
+      field("Plan name", "name", x.name || "", "text", 'maxlength="128" required') +
+      field("Duration (minutes)", "duration", x.duration == null ? 60 : x.duration, "number", 'min="1" required') +
+      field("Price (BDT)", "price", x.price == null ? 0 : x.price, "number", 'min="0" step="0.01" required') +
+      field("Lifetime data limit (MB)", "data_limit", x.data_limit || 0, "number", 'min="0"') +
+      (!editing ? field("Voucher expiry (optional)", "expiration", "", "datetime-local", "") : "") +
+      field("Upload speed (kbit/s)", "upload_limit", x.upload_limit || 0, "number", 'min="0"') +
+      field("Download speed (kbit/s)", "download_limit", x.download_limit || 0, "number", 'min="0"') +
+      field("Idle timeout (minutes)", "idle_timeout", x.idle_timeout || 0, "number", 'min="0"') +
+      field("Maximum devices", "max_devices", x.max_devices || 1, "number", 'min="1" max="16"') +
+      field("Daily upload quota (MB)", "daily_upload_limit_mb", x.daily_upload_limit_mb || 0, "number", 'min="0"') +
+      field("Daily download quota (MB)", "daily_download_limit_mb", x.daily_download_limit_mb || 0, "number", 'min="0"') +
+      field("Monthly upload quota (MB)", "monthly_upload_limit_mb", x.monthly_upload_limit_mb || 0, "number", 'min="0"') +
+      field("Monthly download quota (MB)", "monthly_download_limit_mb", x.monthly_download_limit_mb || 0, "number", 'min="0"') +
+      field("Quota timezone (IANA)", "quota_timezone", x.quota_timezone || "Asia/Dhaka", "text", 'maxlength="64"') +
+      '<div class="checkbox-row"><input id="v-is_reusable" name="is_reusable" type="checkbox" ' + (x.is_reusable ? "checked" : "") + '><label for="v-is_reusable">Reusable voucher</label></div>' +
+      (!editing ? '<div class="field"><label for="v-count">Batch count</label><input id="v-count" name="count" type="number" min="1" max="100" value="1" required></div>' : "") +
+      "</div><div class=\"form-actions\"><button class=\"btn primary\" type=\"submit\">" + (editing ? "Save voucher changes" : "Create voucher batch") + "</button></div>" +
+      "</form></section>";
+  }
+
+  function renderVouchers() {
+    const list = Array.isArray(state.vouchers) ? state.vouchers.slice().sort((a, b) => number(b.id) - number(a.id)) : [];
+    const rows = list.map(v => {
+      const active = v.is_used && (!v.duration || (new Date(v.start_time).getTime() + number(v.duration) * 60000) > Date.now());
+      const st = !v.is_used ? "Unused" : (active ? "Active" : "Expired");
+      return '<tr data-voucher-row="' + esc(v.id) + '">' +
+        '<td><span class="table-primary">#' + esc(v.id) + " · " + esc(v.name || "Voucher") + '</span><span class="table-secondary">' + esc(v.code || "") + "</span></td>" +
+        "<td>" + esc(v.duration || 0) + " min</td><td>" + esc(money(v.price)) + "</td>" +
+        "<td>" + esc(v.data_used_bytes ? bytes(v.data_used_bytes) : "0 B") + (v.data_limit ? '<span class="table-secondary">of ' + esc(v.data_limit) + " MB</span>" : "") + "</td>" +
+        "<td>" + statusPill(st) + "</td>" +
+        '<td><div class="action-cell"><button class="btn small" data-action="edit-voucher" data-id="' + esc(v.id) + '" type="button">Edit</button>' +
+        '<button class="btn small danger" data-action="delete-voucher" data-id="' + esc(v.id) + '" type="button">Delete</button></div></td></tr>';
+    }).join("");
+    const form = voucherForm(state.editingVoucher);
+    return pageIntro("Vouchers", "Manage voucher lifecycle, access limits and recurring quotas.", button("Export CSV", "export-vouchers", "soft")) +
+      '<div class="split-form">' + form +
+      '<section class="card"><div class="card-head"><div><h3>Policy notes</h3><p class="card-desc">The backend validates these limits before saving.</p></div></div>' +
+      '<div class="kv-list">' +
+        '<div class="kv"><span>Daily and monthly quotas</span><strong>Independent upload / download</strong></div>' +
+        '<div class="kv"><span>Quota timezone</span><strong>IANA timezone</strong></div>' +
+        '<div class="kv"><span>Concurrent devices</span><strong>Up to 16 for reusable vouchers</strong></div>' +
+        '<div class="kv"><span>Zero quota</span><strong>Disabled / unlimited</strong></div>' +
+      '</div><p class="subtle" style="margin-top:15px">Do not change quota timezone while the voucher has active sessions or usage in the current quota period.</p></section></div>' +
+      '<section class="card" style="margin-top:16px"><div class="toolbar"><div><h3 style="margin:0">Voucher records <span class="pill">' + list.length + "</span></h3><p class=\"card-desc\">Search applies to the current server response.</p></div><input class=\"search\" id=\"voucher-search\" placeholder=\"Search code or plan…\" aria-label=\"Search vouchers\"></div>" +
+      '<div class="table-wrap"><table><thead><tr><th>Voucher</th><th>Duration</th><th>Price</th><th>Data used</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="6"><div class="empty">No vouchers created yet.</div></td></tr>') +
+      "</tbody></table></div></section>";
+  }
+
+  function renderSessions() {
+    const data = state.sessions || {};
+    const clients = Array.isArray(data.clients) ? data.clients : [];
+    const rows = clients.map(c =>
+      "<tr><td><span class=\"table-primary mono\">" + esc(c.mac) + "</span><span class=\"table-secondary\">" + esc(c.ip || "IP unavailable") + "</span></td>" +
+      "<td>" + statusPill(c.state) + "</td><td>" + (c.voucher_linked ? '<span class="table-primary">#' + esc(c.voucher_id) + " · " + esc(c.voucher_name || "Voucher") + "</span>" : '<span class="subtle">No verified voucher link</span>') +
+      "</td><td>" + esc(c.session_started_at ? dateTime(c.session_started_at) : "—") + "</td>" +
+      "<td>" + esc(c.expires_at ? (c.remaining_seconds > 0 ? duration(c.remaining_seconds) + " left" : "Expired") : "No time expiry recorded") + "</td>" +
+      "<td>" + (c.authorized ? '<button class="btn small danger" data-action="disconnect-session" data-mac="' + esc(c.mac) + '" type="button">Disconnect</button>' : '<span class="subtle">—</span>') + "</td></tr>"
+    ).join("");
+    return pageIntro("Live sessions", "Authoritative OpenNDS snapshot. Refresh on demand; no background polling.",
+      button("Refresh snapshot", "refresh-page", "primary")) +
+      '<div class="grid metrics-grid">' +
+        metric("Authenticated", number(data.authenticated_count), "Internet-authorized clients", "◉", "var(--teal-soft)") +
+        metric("Preauthenticated", number(data.preauthenticated_count), "Portal not yet completed", "⌁", "var(--amber-soft)") +
+      '</div><section class="card" style="margin-top:16px"><div class="card-head"><div><h3>OpenNDS clients</h3><p class="card-desc">Voucher association is shown only when token, MAC and IP match one stored device binding.</p></div><span class="pill info">' + esc(data.source || "OpenNDS") + "</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>State</th><th>Voucher</th><th>Started</th><th>Time remaining</th><th>Action</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty"><strong>No OpenNDS clients found</strong><span>The snapshot contained no client records.</span></div>') +
+      "</section>";
+  }
+
+  function renderAudit() {
+    const rows = (state.audit || []).slice().reverse().map(event =>
+      "<tr><td>" + esc(dateTime(event.timestamp)) + "</td><td>" + statusPill(event.action) +
+      '</td><td>#' + esc(event.voucher_id) + '</td><td><span class="mono">' + esc(event.event_id || "legacy") +
+      "</span></td><td>" + (event.after ? '<details><summary class="subtle">View snapshot</summary><pre class="json">' + esc(JSON.stringify(event.after, null, 2)) + "</pre></details>" : "—") + "</td></tr>"
+    ).join("");
+    return pageIntro("Voucher audit", "Append-only event history with SHA-256 chain verification.",
+      button("Verify integrity", "verify-audit", "primary") + button("Export JSONL", "export-audit", "soft")) +
+      '<section class="card"><div class="card-head"><div><h3>Recent events</h3><p class="card-desc">Showing the latest 100 records from the protected ledger.</p></div><span class="pill">' + (state.audit || []).length + " events</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Voucher</th><th>Event ID</th><th>Details</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty">No voucher audit events recorded yet.</div>') + "</section>";
+  }
+
+  function renderProviderPass() {
+    const rows = (state.providerHistory || []).slice().reverse().map(event =>
+      "<tr><td>" + esc(dateTime(event.timestamp)) + "</td><td>" + statusPill(event.action) +
+      "</td><td>#" + esc(event.claim_number) + "</td><td>" + esc(event.duration_minutes || 0) + " min</td><td>" +
+      esc(event.data_limit_mb || 0) + " MB</td><td>" + esc(event.renewal_policy || "—") + "</td></tr>"
+    ).join("");
+    return pageIntro("Provider Pass history", "Read-only claim ledger with integrity verification.",
+      button("Verify integrity", "verify-provider", "primary") + button("Export JSONL", "export-provider", "soft")) +
+      '<section class="card"><div class="card-head"><div><h3>Recent claims</h3><p class="card-desc">Showing the latest 100 entries.</p></div><span class="pill">' + (state.providerHistory || []).length + " events</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Claim</th><th>Duration</th><th>Data limit</th><th>Renewal</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      '<div class="empty">No Provider Pass history found.</div>') + "</section>";
+  }
+
+  function providerStatusCard(title, status) {
+    if (!status) return '<section class="card"><h3>' + esc(title) + '</h3><p class="subtle">Status unavailable.</p></section>';
+    return '<section class="card"><div class="card-head"><h3>' + esc(title) + '</h3>' + statusPill(status.enabled ? "enabled" : "disabled") + "</div>" +
+      '<div class="kv-list">' +
+      '<div class="kv"><span>Configured</span><strong>' + (status.configured ? "Yes" : "No") + "</strong></div>" +
+      '<div class="kv"><span>Mode</span><strong>' + esc(status.mode || "Not configured") + "</strong></div>" +
+      '<div class="kv"><span>Last credential test</span><strong>' + (status.last_test_ok ? "Passed" : "Not passed") + "</strong></div>" +
+      '<div class="kv"><span>Sandbox acceptance</span><strong>' + (status.sandbox_test_accepted ? "Recorded" : "Not accepted") + "</strong></div>" +
+      '<div class="kv"><span>Live mode test</span><strong>' + (status.live_last_test_ok ? "Passed" : "Not passed") + "</strong></div>" +
+      "</div></section>";
+  }
+
+  function renderPayments() {
+    const plans = state.paymentPlans || [];
+    const orders = (state.paymentOrders || []).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const planRows = plans.map(p =>
+      "<tr><td><span class=\"table-primary\">" + esc(p.name) + '</span><span class="table-secondary">' + esc(p.id) + "</span></td><td>" + esc(p.provider) +
+      "</td><td>" + esc(moneyMinor(p.amount_minor)) + "</td><td>" + statusPill(p.enabled ? "enabled" : "disabled") +
+      "</td><td>" + esc(p.voucher_spec && p.voucher_spec.duration_minutes || 0) + " min</td></tr>"
+    ).join("");
+    const orderRows = orders.map(o =>
+      "<tr><td><span class=\"mono\">" + esc(String(o.id || "").slice(-10)) + '</span><span class="table-secondary">' + esc(dateTime(o.created_at)) + "</span></td><td>" +
+      esc(o.provider) + (o.payment_channel ? '<span class="table-secondary">' + esc(o.payment_channel) + "</span>" : "") +
+      "</td><td>" + esc(moneyMinor(o.amount_minor)) + "</td><td>" + statusPill(o.status) + "</td><td>" + statusPill(o.refund_status || "not requested") +
+      "</td><td>" + (o.voucher_id ? "#" + esc(o.voucher_id) : "—") + "</td></tr>"
+    ).join("");
+    const caps = state.providerCapabilities || {};
+    const providerStates = state.providerStatus && state.providerStatus.providers || [];
+    const broker = state.brokerStatus || {};
+    return pageIntro("Payments", "Inspect provider capabilities, plans and stored order status.",
+      button("Refresh", "refresh-page", "primary")) +
+      notice("Financial controls are intentionally read-only in this dashboard. Provider secrets, merchant activation, sandbox acceptance, reconciliation and refunds must be handled through the authorised adult/business operator process. A payment channel label alone is not proof of settlement.", "warn") +
+      '<div class="grid three-col">' +
+        '<section class="card"><div class="card-head"><h3>Hosted broker</h3>' + statusPill(broker.configured ? "configured" : "not configured") + "</div><div class=\"kv-list\">" +
+          '<div class="kv"><span>Broker URL</span><strong>' + esc(broker.url || "Not configured") + "</strong></div>" +
+          '<div class="kv"><span>Site ID</span><strong>' + esc(broker.site_id || "—") + "</strong></div>" +
+        "</div></section>" +
+        '<section class="card"><div class="card-head"><h3>Provider capabilities</h3>' + statusPill(caps.reachable ? "reachable" : "unavailable") + "</div><p class=\"subtle\">" +
+          (Array.isArray(caps.providers) && caps.providers.length ? caps.providers.map(esc).join(", ") : "No provider capabilities reported") + "</p></section>" +
+        '<section class="card"><div class="card-head"><h3>Provider status</h3><span class="pill info">' + providerStates.length + " records</span></div><div class=\"kv-list\">" +
+          providerStates.map(p => '<div class="kv"><span>' + esc(p.provider) + "</span><strong>" + (p.enabled ? "Enabled" : "Disabled") + " · " + (p.last_test_ok ? "Test passed" : "Not tested") + "</strong></div>").join("") +
+        "</div></section></div>" +
+      '<div class="grid two-col" style="margin-top:16px">' +
+        '<section class="card"><div class="card-head"><h3>Payment plans</h3><span class="pill">' + plans.length + " plans</span></div>" +
+          (planRows ? '<div class="table-wrap"><table><thead><tr><th>Plan</th><th>Provider</th><th>Amount</th><th>State</th><th>Voucher duration</th></tr></thead><tbody>' + planRows + "</tbody></table></div>" : '<div class="empty">No payment plans configured.</div>') +
+        "</section>" +
+        '<section class="card"><div class="card-head"><h3>Provider details</h3><span class="pill info">status only</span></div>' +
+          (providerStates.map(p => '<div style="margin-bottom:14px">' + providerStatusCard(p.provider, p) + "</div>").join("") || '<div class="empty">Provider status unavailable.</div>') +
+        "</section></div>" +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Payment orders</h3><p class="card-desc">Provider-reported state stored by the broker. Voucher face value is not collected revenue.</p></div><span class="pill">' + orders.length + " orders</span></div>" +
+        (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
+      "</section>";
+  }
+
+  function renderSettings() {
+    const s = state.settings || {};
+    return pageIntro("Settings", "Brand presentation and administrator account controls.") +
+      '<div class="grid two-col">' +
+        '<section class="card"><div class="card-head"><h3>Portal appearance</h3></div>' +
+          '<form data-form="settings"><div class="form-grid">' +
+            '<div class="field full"><label for="brand-name">Brand name</label><input id="brand-name" name="brand_name" maxlength="128" value="' + esc(s.brand_name || "OpenLink") + '" required></div>' +
+            '<div class="field full"><label for="portal-theme">Captive portal theme</label><select id="portal-theme" name="active_theme">' +
+              ["default", "modern", "corporate", "music"].map(t => '<option value="' + t + '"' + ((s.active_theme || "default") === t ? " selected" : "") + ">" + t + "</option>").join("") +
+            "</select></div>" +
+          '</div><div class="form-actions"><button class="btn primary" type="submit">Save appearance</button></div></form>' +
+          '<p class="subtle">Voucher prices use BDT; the backend enforces this accounting unit.</p>' +
+        "</section>" +
+        '<section class="card"><div class="card-head"><h3>Administrator password</h3></div>' +
+          '<form data-form="password"><div class="form-grid">' +
+            '<div class="field full"><label for="old-password">Current password</label><input id="old-password" name="old_password" type="password" autocomplete="current-password" required></div>' +
+            '<div class="field full"><label for="new-password">New password</label><input id="new-password" name="new_password" type="password" minlength="12" autocomplete="new-password" required></div>' +
+            '<div class="field full"><label for="confirm-password">Confirm new password</label><input id="confirm-password" name="confirm_password" type="password" minlength="12" autocomplete="new-password" required></div>' +
+          '</div><div class="form-actions"><button class="btn primary" type="submit">Change password</button></div></form>' +
+        "</section>" +
+      '</div><section class="card" style="margin-top:16px"><div class="card-head"><h3>Management security</h3>' + statusPill("restricted") + "</div>" +
+        '<div class="kv-list">' +
+          '<div class="kv"><span>Administrator HTTPS</span><strong>Configured through protected LuCI settings</strong></div>' +
+          '<div class="kv"><span>Guest network isolation</span><strong>Enforced by existing OpenLink/OpenNDS network policy</strong></div>' +
+          '<div class="kv"><span>Provider credentials</span><strong>Never returned to this browser or stored in local storage</strong></div>' +
+        "</div><p class=\"subtle\" style=\"margin-top:12px\">For HTTPS certificates and broker/provider credential operations, use the documented protected maintenance process with an authorised adult/business representative. Do not paste private keys or merchant credentials into support chats.</p></section>";
+  }
+
+  function render() {
+    if (!state.authenticated) return renderLogin();
+    let content = "";
+    if (state.page === "dashboard") content = renderDashboard();
+    else if (state.page === "vouchers") content = renderVouchers();
+    else if (state.page === "sessions") content = renderSessions();
+    else if (state.page === "payments") content = renderPayments();
+    else if (state.page === "audit") content = renderAudit();
+    else if (state.page === "provider-pass") content = renderProviderPass();
+    else if (state.page === "settings") content = renderSettings();
+    else content = renderDashboard();
+    renderShell(content);
+    const sidebar = document.getElementById("sidebar");
+    const scrim = document.getElementById("mobile-scrim");
+    if (sidebar && state.sidebarOpen) sidebar.classList.add("open");
+    if (scrim && state.sidebarOpen) scrim.classList.add("show");
+  }
+
+  async function login(form) {
+    const password = form.elements.password.value;
+    await api("/admin/login", { method: "POST", body: { password } });
+    form.reset();
+    state.authenticated = true;
+    state.mustChangePassword = false;
+    await loadPage("dashboard");
+  }
+
+  async function submitVoucher(form, editing) {
+    const f = form.elements;
+    const payload = {
+      name: f.name.value.trim(),
+      duration: Number(f.duration.value),
+      price: Number(f.price.value),
+      data_limit: Number(f.data_limit.value || 0),
+      upload_limit: Number(f.upload_limit.value || 0),
+      download_limit: Number(f.download_limit.value || 0),
+      idle_timeout: Number(f.idle_timeout.value || 0),
+      daily_upload_limit_mb: Number(f.daily_upload_limit_mb.value || 0),
+      daily_download_limit_mb: Number(f.daily_download_limit_mb.value || 0),
+      monthly_upload_limit_mb: Number(f.monthly_upload_limit_mb.value || 0),
+      monthly_download_limit_mb: Number(f.monthly_download_limit_mb.value || 0),
+      quota_timezone: f.quota_timezone.value.trim(),
+      is_reusable: !!f.is_reusable.checked,
+      max_devices: Number(f.max_devices.value || 1)
+    };
+    if (f.code.value.trim()) payload.code = f.code.value.trim();
+    if (!editing && f.expiration && f.expiration.value) payload.expiration = new Date(f.expiration.value).toISOString();
+    if (editing) {
+      const current = state.vouchers.find(v => number(v.id) === number(form.dataset.id));
+      payload.id = number(form.dataset.id);
+      payload.code = f.code.value.trim();
+      if (current && current.payment_order_id) payload.payment_order_id = current.payment_order_id;
+      await api("/admin/update", { method: "POST", body: payload });
+      showToast("Voucher updated.", "success");
+    } else {
+      const count = Math.max(1, Math.min(100, Number(f.count.value || 1)));
+      let created = 0;
+      for (let i = 0; i < count; i++) {
+        const one = Object.assign({}, payload);
+        if (count > 1) delete one.code;
+        try {
+          await api("/admin/add", { method: "POST", body: one });
+          created++;
+        } catch (error) {
+          throw new Error(created + " of " + count + " vouchers created; stopped after: " + error.message);
+        }
+      }
+      showToast(created + " voucher(s) created.", "success");
+    }
+    state.editingVoucher = null;
+    await loadPage("vouchers");
+  }
+
+  async function handleSubmit(event) {
+    const form = event.target.closest("form[data-form]");
+    if (!form) return;
+    event.preventDefault();
+    const type = form.dataset.form;
+    try {
+      if (type === "login") {
+        await login(form);
+      } else if (type === "voucher-create" || type === "voucher-edit") {
+        await submitVoucher(form, type === "voucher-edit");
+      } else if (type === "settings") {
+        await api("/admin/update-settings", { method: "POST", body: {
+          brand_name: form.elements.brand_name.value.trim(),
+          active_theme: form.elements.active_theme.value
+        }});
+        state.brand = form.elements.brand_name.value.trim() || "OpenLink";
+        showToast("Appearance settings saved.", "success");
+        await loadPage("settings");
+      } else if (type === "password") {
+        const oldPassword = form.elements.old_password.value;
+        const newPassword = form.elements.new_password.value;
+        const confirmPassword = form.elements.confirm_password.value;
+        if (newPassword.length < 12) throw new Error("Use at least 12 characters for the new password.");
+        if (newPassword !== confirmPassword) throw new Error("The new password entries do not match.");
+        await api("/admin/change-password", { method: "POST", body: { old_password: oldPassword, new_password: newPassword } });
+        form.reset();
+        state.mustChangePassword = false;
+        showToast("Administrator password changed.", "success");
+        await loadPage("settings");
+      }
+    } catch (error) {
+      showToast(error.message || "The operation failed.", "error");
+    }
+  }
+
+  async function exportVouchers() {
+    const rows = state.vouchers || [];
+    const cols = ["id","code","name","duration","price","data_limit","data_used_bytes","upload_limit","download_limit","idle_timeout","is_reusable","max_devices","daily_upload_limit_mb","daily_download_limit_mb","monthly_upload_limit_mb","monthly_download_limit_mb","quota_timezone","is_used","created_at","start_time","expiration"];
+    const quote = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const csv = [cols.join(","), ...rows.map(row => cols.map(k => quote(row[k])).join(","))].join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "openlink-vouchers.csv"; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  }
+
+  async function handleAction(target) {
+    const action = target.dataset.action;
+    try {
+      if (action === "menu") {
+        state.sidebarOpen = !state.sidebarOpen; render(); return;
+      }
+      if (action === "toggle-theme") {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        try { localStorage.setItem("openlink-admin-theme", dark ? "dark" : "light"); } catch (_) {}
+        return;
+      }
+      if (action === "logout") {
+        await api("/admin/logout", { method: "POST" });
+        state.authenticated = false;
+        state.mustChangePassword = false;
+        renderLogin("You have signed out.");
+        return;
+      }
+      if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "cancel-edit") { state.editingVoucher = null; render(); return; }
+      if (action === "edit-voucher") {
+        state.editingVoucher = state.vouchers.find(v => number(v.id) === number(target.dataset.id)) || null;
+        render(); return;
+      }
+      if (action === "delete-voucher") {
+        const id = Number(target.dataset.id);
+        if (!window.confirm("Delete voucher #" + id + "? Active client sessions may need cleanup.")) return;
+        await api("/admin/delete", { method: "POST", body: { id } });
+        showToast("Voucher deleted.", "success");
+        await loadPage("vouchers");
+        return;
+      }
+      if (action === "disconnect-session") {
+        const mac = target.dataset.mac;
+        if (!mac || !window.confirm("Disconnect the authenticated OpenNDS session for " + mac + "?")) return;
+        await api("/admin/sessions/deauthenticate", { method: "POST", body: { mac } });
+        showToast("OpenNDS deauthentication requested.", "success");
+        await loadPage("sessions");
+        return;
+      }
+      if (action === "export-vouchers") { await exportVouchers(); return; }
+      if (action === "verify-audit") {
+        const result = await api("/admin/audit/verify");
+        showToast("Voucher audit: " + (result.status || "verified"), "success"); return;
+      }
+      if (action === "export-audit") { await download("/admin/audit/export", "openlink-voucher-history.jsonl"); return; }
+      if (action === "verify-provider") {
+        const result = await api("/admin/provider-pass/history/verify");
+        showToast("Provider Pass history: " + (result.status || "verified"), "success"); return;
+      }
+      if (action === "export-provider") { await download("/admin/provider-pass/history/export", "openlink-provider-pass-history.jsonl"); return; }
+      if (target.dataset.nav) {
+        state.sidebarOpen = false;
+        await loadPage(target.dataset.nav);
+      }
+    } catch (error) {
+      showToast(error.message || "The operation failed.", "error");
+    }
+  }
+
+  document.addEventListener("submit", handleSubmit);
+  document.addEventListener("click", event => {
+    const nav = event.target.closest("[data-nav]");
+    const action = event.target.closest("[data-action]");
+    if (action) handleAction(action);
+    else if (nav) handleAction(nav);
+    if (event.target.id === "mobile-scrim") { state.sidebarOpen = false; render(); }
+  });
+  document.addEventListener("input", event => {
+    if (event.target.id !== "voucher-search") return;
+    const term = event.target.value.toLowerCase();
+    document.querySelectorAll("[data-voucher-row]").forEach(row => {
+      row.hidden = !row.textContent.toLowerCase().includes(term);
+    });
+  });
+
+  (async () => {
+    try {
+      const response = await api("/admin/stats");
+      state.authenticated = true;
+      state.stats = response;
+      await loadPage("dashboard");
+    } catch (error) {
+      if (error.status === 401) renderLogin();
+      else if (error.code === "password_change_required") {
+        state.authenticated = true;
+        state.mustChangePassword = true;
+        await loadPage("settings");
+      } else renderLogin("Administrator session unavailable. Sign in to continue.");
+    }
+  })();
+})();
