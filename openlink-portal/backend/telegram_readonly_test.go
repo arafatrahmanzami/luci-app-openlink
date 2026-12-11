@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -239,5 +240,131 @@ func TestTelegramStatePathStaysInPersistentDataDirectory(t *testing.T) {
 	t.Cleanup(func() { dataDir = previous })
 	if filepath.Dir(telegramStatePath()) != dataDir {
 		t.Fatalf("Telegram state path escaped persistent data directory: %s", telegramStatePath())
+	}
+}
+
+
+func TestTelegramSafeDisplayTextAndMaskedMAC(t *testing.T) {
+	if got := telegramSafeDisplayText("  Phone\n<script>  ", 20); strings.ContainsAny(got, "\r\n") || got != "Phone<script>" {
+		t.Fatalf("safe display text = %q", got)
+	}
+	if got := telegramSafeDisplayText("Very long device name", 4); got != "Very" {
+		t.Fatalf("bounded display text = %q", got)
+	}
+	if got := telegramMaskedMAC("02:11:22:33:44:55"); got != "**:**:**:33:44:55" {
+		t.Fatalf("masked MAC = %q", got)
+	}
+	if got := telegramMaskedMAC("not-a-mac"); got != "MAC unavailable" {
+		t.Fatalf("invalid MAC display = %q", got)
+	}
+}
+
+func TestBuildTelegramUsersReplyIsBoundedAndRedacted(t *testing.T) {
+	views := make([]adminSessionView, 12)
+	labels := make(map[string]string)
+	for i := range views {
+		mac := fmt.Sprintf("02:00:00:00:00:%02x", i+1)
+		views[i] = adminSessionView{
+			MAC: mac, IP: fmt.Sprintf("192.168.254.%d", i+10),
+			State: ndsStateAuthenticated, Authorized: true,
+		}
+		labels[mac] = fmt.Sprintf("Guest phone %d", i+1)
+	}
+	views[0].VoucherLinked = true
+	views[0].VoucherID = 42
+	views[0].VoucherName = "Daily plan"
+	expiry := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	views[0].ExpiresAt = &expiry
+	views[1].Allowlisted = true
+	reply := buildTelegramUsersReply(views, labels, true)
+	if !strings.Contains(reply, "Current OpenNDS clients: 12") ||
+		!strings.Contains(reply, "voucher #42") ||
+		!strings.Contains(reply, "OpenLink allowlist") ||
+		!strings.Contains(reply, "Showing 10 of 12 clients.") {
+		t.Fatalf("user reply missing safe session metadata: %s", reply)
+	}
+	if strings.Contains(reply, "02:00:00:00:00:01") || strings.Contains(reply, "02:00:00:00:00:0c") {
+		t.Fatal("user reply exposed a full MAC address")
+	}
+	if strings.Contains(reply, "raw-session-token") || strings.Contains(reply, "REDEEMABLE-CODE") {
+		t.Fatal("user reply exposed session or voucher credentials")
+	}
+	if missing := buildTelegramUsersReply(views[:1], nil, false); !strings.Contains(missing, "labels were unavailable") {
+		t.Fatalf("missing device metadata should be disclosed as unavailable: %s", missing)
+	}
+}
+
+func TestTelegramVoucherStatusAndReplyNeverExposeCodes(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	active := Voucher{
+		ID: 1, Code: "SECRET-CODE-1", Name: "Daily package",
+		IsUsed: true, StartTime: now.Add(-time.Hour), Duration: 1440,
+	}
+	unused := Voucher{
+		ID: 2, Code: "SECRET-CODE-2", Name: "Unused package",
+		Expiration: now.Add(24 * time.Hour), Duration: 60,
+	}
+	expired := Voucher{
+		ID: 3, Code: "SECRET-CODE-3", Name: "Expired package",
+		IsUsed: true, StartTime: now.Add(-48 * time.Hour), Duration: 60,
+	}
+	if status, _ := telegramVoucherStatus(active, now); status != "active" {
+		t.Fatalf("active voucher status = %q", status)
+	}
+	if status, _ := telegramVoucherStatus(unused, now); status != "unused" {
+		t.Fatalf("unused voucher status = %q", status)
+	}
+	if status, _ := telegramVoucherStatus(expired, now); status != "expired" {
+		t.Fatalf("expired voucher status = %q", status)
+	}
+	reply := buildTelegramVouchersReply([]Voucher{active, unused, expired}, now)
+	for _, want := range []string{"active: 1", "unused: 1", "expired: 1", "Voucher codes are intentionally not returned."} {
+		if !strings.Contains(reply, want) {
+			t.Errorf("voucher reply missing %q: %s", want, reply)
+		}
+	}
+	for _, secret := range []string{active.Code, unused.Code, expired.Code} {
+		if strings.Contains(reply, secret) {
+			t.Errorf("voucher reply exposed redeemable code %q", secret)
+		}
+	}
+}
+
+func TestTelegramTopReplyUsesDailyVoucherAccountingNotDeviceRanking(t *testing.T) {
+	report := adminDataReportResponse{
+		PeriodUsageAvailable: true,
+		TopDailyVoucherUsage: []adminVoucherPeriodUsage{
+			{VoucherID: 9, PlanName: "Daily plan", DailyUploadUsedBytes: 4 * 1024 * 1024, DailyDownloadUsedBytes: 8 * 1024 * 1024},
+		},
+	}
+	reply := buildTelegramTopVoucherUsageReply(report)
+	if !strings.Contains(reply, "voucher-level, not a per-device ranking") ||
+		!strings.Contains(reply, "Daily plan") ||
+		!strings.Contains(reply, "4.00 MiB") ||
+		!strings.Contains(reply, "8.00 MiB") {
+		t.Fatalf("daily voucher top reply = %s", reply)
+	}
+	report.PeriodUsageAvailable = false
+	report.PeriodUsageReason = "test ledger unavailable"
+	reply = buildTelegramTopVoucherUsageReply(report)
+	if !strings.Contains(reply, "Daily quota ledger unavailable") ||
+		!strings.Contains(reply, "test ledger unavailable") {
+		t.Fatalf("unavailable daily ledger reply = %s", reply)
+	}
+}
+
+func TestTelegramFormatBytes(t *testing.T) {
+	tests := []struct {
+		value uint64
+		want string
+	}{
+		{value: 12, want: "12 B"},
+		{value: 1536, want: "1.5 KiB"},
+		{value: 3 * 1024 * 1024, want: "3.00 MiB"},
+	}
+	for _, test := range tests {
+		if got := telegramFormatBytes(test.value); got != test.want {
+			t.Errorf("telegramFormatBytes(%d) = %q, want %q", test.value, got, test.want)
+		}
 	}
 }
