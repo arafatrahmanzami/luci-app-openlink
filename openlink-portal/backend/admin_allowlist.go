@@ -474,7 +474,7 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 	}
 	for _, value := range desiredEntries {
 		mac := preemptiveMACFromUCIValue(value)
-		if manual, exists := manualByMAC[mac]; exists {
+		if _, exists := manualByMAC[mac]; exists {
 			return macAllowlistUCIPlan{}, fmt.Errorf("MAC %s already has a manually managed OpenNDS preemptive entry; resolve that entry before managing it in OpenLink", mac)
 		}
 	}
@@ -580,7 +580,7 @@ func applyMACAllowlistUCIWithRollback(oldEntries, desiredEntries []string, rollb
 		}
 		verifyErr := fmt.Errorf("OpenNDS did not retain the expected preemptive entry for %s", preemptiveMACFromUCIValue(value))
 		if rollbackOnVerifyFailure {
-			if _, rollbackErr := applyMACAllowlistUCIWithRollback(desiredEntries, oldEntries, false); rollbackErr != nil {
+			if _, _, rollbackErr := applyMACAllowlistUCIWithRollback(desiredEntries, oldEntries, false); rollbackErr != nil {
 				return false, false, fmt.Errorf("%v; restoring the previous OpenNDS allowlist also failed: %w", verifyErr, rollbackErr)
 			}
 		}
