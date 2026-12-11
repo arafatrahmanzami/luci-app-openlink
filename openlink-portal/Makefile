@@ -112,7 +112,10 @@ define Package/openlink-portal/install
 
 	# Install the compiled React admin panel
 	$(INSTALL_DIR) $(1)/www/voucher/admin
-	$(CP) ./files/admin/* $(1)/www/voucher/admin/
+	# Install only the current static admin UI. The hashed legacy bundle remains in source history but is not packaged.
+	$(INSTALL_DATA) ./files/admin/index.html $(1)/www/voucher/admin/index.html
+	$(INSTALL_DATA) ./files/admin/app.js $(1)/www/voucher/admin/app.js
+	$(INSTALL_DATA) ./files/admin/app.css $(1)/www/voucher/admin/app.css
 
 	# Install init script
 	$(INSTALL_DIR) $(1)/etc/init.d
