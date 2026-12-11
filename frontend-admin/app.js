@@ -414,8 +414,8 @@
       '<div class="field"><label for="allow-timeout">Session timeout (minutes)</label><input id="allow-timeout" name="session_timeout_minutes" type="number" min="0" max="10080" value="' + esc(number(x.session_timeout_minutes)) + '"></div>' +
       '<div class="field"><label for="allow-up-rate">Upload rate (kbit/s)</label><input id="allow-up-rate" name="upload_rate_kbps" type="number" min="0" max="10000000" value="' + esc(number(x.upload_rate_kbps)) + '"></div>' +
       '<div class="field"><label for="allow-down-rate">Download rate (kbit/s)</label><input id="allow-down-rate" name="download_rate_kbps" type="number" min="0" max="10000000" value="' + esc(number(x.download_rate_kbps)) + '"></div>' +
-      '<div class="field"><label for="allow-up-quota">Upload quota (kB)</label><input id="allow-up-quota" name="upload_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.upload_quota_kb)) + '"></div>' +
-      '<div class="field"><label for="allow-down-quota">Download quota (kB)</label><input id="allow-down-quota" name="download_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.download_quota_kb)) + '"></div>' +
+      '<div class="field"><label for="allow-up-quota">Upload quota (kB per session)</label><input id="allow-up-quota" name="upload_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.upload_quota_kb)) + '"></div>' +
+      '<div class="field"><label for="allow-down-quota">Download quota (kB per session)</label><input id="allow-down-quota" name="download_quota_kb" type="number" min="0" max="2147483647" value="' + esc(number(x.download_quota_kb)) + '"></div>' +
       '<div class="field full"><label class="check-label"><input name="device_enabled" type="checkbox"' + (x.enabled === false ? "" : " checked") + '> Allow this device</label></div>' +
       '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save device" : "Add device") + '</button></div></form></section>';
     return pageIntro("Device allowlist", "Optional saved-device access without voucher entry.",
@@ -429,7 +429,7 @@
       entryForm +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Saved devices</h3><p class="card-desc">A zero value inherits the OpenNDS gateway default.</p></div><span class="pill">' +
       devices.length + " / " + esc(data.max_devices || 32) + " devices</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Entry</th><th>Session timeout</th><th>Upload / download rate</th><th>Upload / download quota</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Entry</th><th>Session timeout</th><th>Upload / download rate</th><th>Upload / download quota per session</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
       '<div class="empty">No devices are on the allowlist. The normal voucher portal remains in effect.</div>') +
       "</section>";
   }
