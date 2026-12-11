@@ -253,3 +253,65 @@ func TestAdminDevicesHandlerRejectsUnknownFieldsAndUnsupportedMethods(t *testing
 		t.Fatalf("PATCH status = %d, want 405", methodResult.Code)
 	}
 }
+
+
+func TestBuildAdminDevicesResponseIncludesSafeSessionTelemetry(t *testing.T) {
+	now := time.Now().UTC()
+	started := now.Add(-5 * time.Minute)
+	ends := now.Add(55 * time.Minute)
+	lastActive := now.Add(-10 * time.Second)
+	downloadAverage := 120.5
+	uploadAverage := 10.25
+	downloadLimit := uint64(15000)
+	uploadLimit := uint64(5000)
+	downloadQuota := uint64(204800)
+	uploadQuota := uint64(102400)
+	record := testAdminDeviceRecord("02:00:00:00:00:01", "Named phone", now)
+	client := adminOpenNDSClientRecord{
+		MAC: record.MAC, IP: "192.168.254.25", Token: "private-session-token",
+		State: ndsStateAuthenticated, ClientInterface: "wlan1-2", ClientType: "cpd_can",
+		SessionStartedAt: &started, SessionEndsAt: &ends, LastActiveAt: &lastActive,
+		SessionUsageAvailable: true, SessionDownloadKB: 12345, SessionUploadKB: 6789,
+		SessionDownloadAverageKbps: &downloadAverage, SessionUploadAverageKbps: &uploadAverage,
+		DownloadRateLimitKbps: &downloadLimit, UploadRateLimitKbps: &uploadLimit,
+		DownloadQuotaKB: &downloadQuota, UploadQuotaKB: &uploadQuota,
+	}
+	response := buildAdminDevicesResponse([]adminDeviceRecord{record}, []adminOpenNDSClientRecord{client}, true)
+	if response.OnlineCount != 1 || response.RegisteredCount != 1 || len(response.Devices) != 1 {
+		t.Fatalf("device counts = %#v", response)
+	}
+	device := response.Devices[0]
+	if device.Name != "Named phone" || device.OnlineState != "online" ||
+		device.ClientInterface != "wlan1-2" || device.ClientType != "cpd_can" ||
+		!device.SessionUsageAvailable || device.SessionDownloadKB != 12345 ||
+		device.SessionUploadKB != 6789 || device.SessionStartedAt == nil ||
+		!device.SessionStartedAt.Equal(started) || device.SessionEndsAt == nil ||
+		!device.SessionEndsAt.Equal(ends) || device.LastActiveAt == nil ||
+		!device.LastActiveAt.Equal(lastActive) {
+		t.Fatalf("device telemetry = %#v", device)
+	}
+	if device.DownloadRateLimitKbps == nil || *device.DownloadRateLimitKbps != 15000 ||
+		device.UploadRateLimitKbps == nil || *device.UploadRateLimitKbps != 5000 ||
+		device.DownloadQuotaKB == nil || *device.DownloadQuotaKB != 204800 ||
+		device.UploadQuotaKB == nil || *device.UploadQuotaKB != 102400 {
+		t.Fatalf("device applied rate/quota values = %#v", device)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private-session-token") {
+		t.Fatal("device telemetry response exposed the OpenNDS session token")
+	}
+}
+
+func TestBuildAdminDevicesResponseDoesNotShowOfflineSessionUsage(t *testing.T) {
+	now := time.Now().UTC()
+	record := testAdminDeviceRecord("02:00:00:00:00:01", "Offline phone", now)
+	response := buildAdminDevicesResponse([]adminDeviceRecord{record}, nil, true)
+	if len(response.Devices) != 1 || response.Devices[0].OnlineState != "offline" ||
+		response.Devices[0].SessionUsageAvailable || response.Devices[0].SessionUploadKB != 0 ||
+		response.Devices[0].SessionDownloadKB != 0 {
+		t.Fatalf("offline device must not carry stale session counters: %#v", response.Devices)
+	}
+}
