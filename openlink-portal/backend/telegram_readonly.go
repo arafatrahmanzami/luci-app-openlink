@@ -13,10 +13,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -139,6 +139,10 @@ func readTelegramBotConfig(path string) (telegramBotConfig, error) {
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0600 {
 		return telegramBotConfig{}, errors.New("Telegram configuration must be a regular mode-0600 secret file")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 {
+		return telegramBotConfig{}, errors.New("Telegram configuration file must be owned by root")
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -474,15 +478,27 @@ func runTelegramRemoteControl(ctx context.Context, config telegramBotConfig, cli
 			}
 			continue
 		}
-		backoff = 2 * time.Second
 		lastPoll = time.Now().UTC()
 		updateTelegramRuntimeStatus(true, true, len(config.AdminUserIDs), lastPoll, "")
+		processFailed := false
 		for _, update := range updates {
 			if err := processTelegramUpdate(ctx, client, config, &state, update, lastCommand, time.Now()); err != nil {
 				updateTelegramRuntimeStatus(true, false, len(config.AdminUserIDs), lastPoll, "Telegram update could not be processed")
+				processFailed = true
 				break
 			}
 		}
+		if processFailed {
+			if !waitTelegramBackoff(ctx, backoff) {
+				return
+			}
+			backoff *= 2
+			if backoff > 2*time.Minute {
+				backoff = 2 * time.Minute
+			}
+			continue
+		}
+		backoff = 2 * time.Second
 	}
 }
 
