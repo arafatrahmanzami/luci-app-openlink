@@ -11,6 +11,8 @@
     stats: null,
     vouchers: [],
     sessions: null,
+    devices: null,
+    editingDevice: null,
     allowlist: null,
     editingAllowlist: null,
     audit: [],
@@ -29,6 +31,7 @@
     { group: "Overview" },
     { id: "dashboard", label: "Dashboard", icon: "▦" },
     { id: "vouchers", label: "Vouchers", icon: "▤" },
+    { id: "devices", label: "Connected devices", icon: "▧" },
     { id: "sessions", label: "Live sessions", icon: "◉" },
     { id: "allowlist", label: "MAC allowlist", icon: "⌘" },
     { group: "Operations" },
@@ -42,6 +45,7 @@
   const titles = {
     dashboard: ["Overview", "Your hotspot at a glance"],
     vouchers: ["Voucher management", "Create, edit and review access vouchers"],
+    devices: ["Connected devices", "Saved device labels joined with a fresh OpenNDS snapshot"],
     sessions: ["Live sessions", "A request-scoped snapshot from OpenNDS"],
     allowlist: ["Device allowlist", "Optional persistent OpenNDS pre-emptive access"],
     payments: ["Payment operations", "Read-only view of provider-backed payment records"],
@@ -213,6 +217,7 @@
   async function loadPage(page) {
     state.page = page;
     state.editingVoucher = null;
+    state.editingDevice = null;
     state.editingAllowlist = null;
     renderLoading((titles[page] || titles.dashboard)[0]);
     try {
@@ -222,6 +227,8 @@
         state.vouchers = await api("/admin/vouchers");
       } else if (page === "sessions") {
         state.sessions = await api("/admin/sessions");
+      } else if (page === "devices") {
+        state.devices = await api("/admin/devices");
       } else if (page === "allowlist") {
         state.allowlist = await api("/admin/allowlist");
       } else if (page === "payments") {
@@ -390,6 +397,50 @@
       "</section>";
   }
 
+
+  function renderDevices() {
+    const data = state.devices || {};
+    const devices = Array.isArray(data.devices) ? data.devices : [];
+    const editing = state.editingDevice;
+    const x = editing || {};
+    const rows = devices.map(device => {
+      const address = device.ip || device.last_known_ip || "Address unavailable";
+      const status = device.online_state || "unknown";
+      return "<tr><td><span class=\\"table-primary\\">" + esc(device.name || "Unnamed device") + "</span>" +
+        "<span class=\\"table-secondary mono\\">" + esc(device.mac) + "</span>" +
+        (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') + "</td>" +
+        "<td>" + esc(address) + "</td>" +
+        "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
+        "<td>" + esc(device.last_seen_at ? dateTime(device.last_seen_at) : "—") + "</td>" +
+        '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
+        (device.registered ? "Edit label" : "Add label") + "</button> " +
+        (device.registered ? '<button class="btn small danger" data-action="remove-device-label" data-mac="' + esc(device.mac) + '" type="button">Remove label</button>' : "") +
+        "</td></tr>";
+    }).join("");
+    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit device label" : "Add a device label") +
+      '</h3><p class="card-desc">Store a friendly name and optional note. This is device metadata only.</p></div>' +
+      (editing ? button("Cancel edit", "cancel-device-edit", "soft small") : "") + "</div>" +
+      '<form data-form="device-entry"><div class="form-grid">' +
+      '<div class="field"><label for="device-name">Device name</label><input id="device-name" name="name" maxlength="64" value="' + esc(x.name || "") + '" required></div>' +
+      '<div class="field"><label for="device-mac">MAC address</label><input id="device-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
+      '<div class="field full"><label for="device-notes">Notes (optional)</label><input id="device-notes" name="notes" maxlength="160" value="' + esc(x.notes || "") + '" placeholder="Optional identifying note"></div>' +
+      '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save label" : "Add device") + "</button></div></form></section>";
+    return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline.",
+      button("Refresh snapshot", "refresh-page", "primary")) +
+      (data.online_status_available === false ? notice("OpenNDS status is currently unavailable. Devices are marked unknown rather than incorrectly shown as offline.", "warn") : "") +
+      notice("A device label is descriptive metadata only. Adding or removing a label does not authorize, block, disconnect or change the speed policy of any device.", "info") +
+      '<div class="grid metrics-grid">' +
+        metric("Online", number(data.online_count), "Present in the OpenNDS snapshot", "◉", "var(--teal-soft)") +
+        metric("Offline", number(data.offline_count), "Saved devices not in the snapshot", "○", "var(--amber-soft)") +
+        metric("Saved labels", number(data.registered_count), "Persistent device directory", "▧") +
+      "</div>" + form +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot.</p></div><span class="pill">' +
+      devices.length + " visible</span></div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Last seen</th><th>Actions</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+        '<div class="empty"><strong>No devices in this snapshot</strong><span>Saved labels will remain here when added.</span></div>') +
+      "</section>";
+  }
+
   function renderAllowlist() {
     const data = state.allowlist || { enabled: false, devices: [], pending_restart: false, max_devices: 32 };
     const devices = Array.isArray(data.devices) ? data.devices : [];
@@ -548,6 +599,7 @@
     if (state.page === "dashboard") content = renderDashboard();
     else if (state.page === "vouchers") content = renderVouchers();
     else if (state.page === "sessions") content = renderSessions();
+    else if (state.page === "devices") content = renderDevices();
     else if (state.page === "allowlist") content = renderAllowlist();
     else if (state.page === "payments") content = renderPayments();
     else if (state.page === "audit") content = renderAudit();
@@ -626,6 +678,14 @@
         await login(form);
       } else if (type === "voucher-create" || type === "voucher-edit") {
         await submitVoucher(form, type === "voucher-edit");
+      } else if (type === "device-entry") {
+        const f = form.elements;
+        await api("/admin/devices", { method: "POST", body: {
+          mac: f.mac.value.trim(), name: f.name.value.trim(), notes: f.notes.value.trim()
+        }});
+        state.editingDevice = null;
+        showToast("Device label saved. Network access was not changed.", "success");
+        await loadPage("devices");
       } else if (type === "allowlist-policy") {
         await api("/admin/allowlist", { method: "POST", body: {
           enabled: !!form.elements.allowlist_enabled.checked,
@@ -711,6 +771,20 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "edit-device") {
+        state.editingDevice = ((state.devices && state.devices.devices) || []).find(device => String(device.mac).toLowerCase() === String(target.dataset.mac || "").toLowerCase()) || null;
+        render();
+        return;
+      }
+      if (action === "cancel-device-edit") { state.editingDevice = null; render(); return; }
+      if (action === "remove-device-label") {
+        const mac = target.dataset.mac;
+        if (!mac || !window.confirm("Remove the saved label and notes for " + mac + "? This will not disconnect the device or change its network access policy.")) return;
+        await api("/admin/devices", { method: "DELETE", body: { mac } });
+        showToast("Saved device label removed. Network access was not changed.", "success");
+        await loadPage("devices");
+        return;
+      }
       if (action === "cancel-edit") { state.editingVoucher = null; render(); return; }
       if (action === "edit-voucher") {
         state.editingVoucher = state.vouchers.find(v => number(v.id) === number(target.dataset.id)) || null;
