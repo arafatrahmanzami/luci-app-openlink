@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strconv"
 	"sort"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func adminMACAllowlistHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		devices, err := normalizeAndValidateMACAllowlistDevices(request.Devices)
 		if err != nil {
-			http.Error(w, `{"error":`+jsonString(err.Error())+`}`, http.StatusBadRequest)
+			http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, http.StatusBadRequest)
 			return
 		}
 
@@ -592,4 +593,3 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var _ = os.ErrNotExist
