@@ -193,6 +193,16 @@ pre.json { max-height: 150px; overflow: auto; padding: 12px; border-radius: 12px
 .traffic-time { overflow: hidden; color: var(--muted); font-size: 8px; text-align: center; white-space: nowrap; }
 .traffic-empty { display: grid; place-items: center; width: 100%; min-height: 80px; color: var(--muted); font-size: 12px; }
 
+
+.hotspot-tool-tabs { display: flex; gap: 7px; flex-wrap: wrap; margin: 0 0 20px; padding: 7px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.hotspot-tool-tab { flex: 1 1 auto; min-width: 82px; min-height: 38px; padding: 8px 12px; border: 1px solid transparent; border-radius: 11px; color: var(--muted); background: transparent; font-size: 12px; font-weight: 750; }
+.hotspot-tool-tab:hover { color: var(--text); background: var(--panel-soft); }
+.hotspot-tool-tab.active, .hotspot-tool-tab[aria-selected="true"] { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 20%, var(--line)); background: var(--brand-soft); }
+@media (max-width: 480px) {
+  .hotspot-tool-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hotspot-tool-tab { min-width: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
