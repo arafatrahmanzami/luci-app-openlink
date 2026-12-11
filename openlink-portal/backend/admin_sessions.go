@@ -16,24 +16,24 @@ import (
 )
 
 type adminOpenNDSClientRecord struct {
-	MAC   string @TAG@json:"mac"@TAG@
-	IP    string @TAG@json:"ip"@TAG@
-	Token string @TAG@json:"token"@TAG@
-	State string @TAG@json:"state"@TAG@
+	MAC   string `json:"mac"`
+	IP    string `json:"ip"`
+	Token string `json:"token"`
+	State string `json:"state"`
 
-	ClientInterface           string @TAG@json:"clientif,omitempty"@TAG@
-	ClientType                string @TAG@json:"client_type,omitempty"@TAG@
-	SessionStartRaw           string @TAG@json:"session_start,omitempty"@TAG@
-	SessionEndRaw             string @TAG@json:"session_end,omitempty"@TAG@
-	LastActiveRaw             string @TAG@json:"last_active,omitempty"@TAG@
-	SessionDownloadRawKB      string @TAG@json:"download_this_session,omitempty"@TAG@
-	SessionUploadRawKB        string @TAG@json:"upload_this_session,omitempty"@TAG@
-	SessionDownloadAverageRaw string @TAG@json:"download_session_avg,omitempty"@TAG@
-	SessionUploadAverageRaw   string @TAG@json:"upload_session_avg,omitempty"@TAG@
-	DownloadRateLimitRawKbps  string @TAG@json:"download_rate_limit_threshold,omitempty"@TAG@
-	UploadRateLimitRawKbps    string @TAG@json:"upload_rate_limit_threshold,omitempty"@TAG@
-	DownloadQuotaRawKB       string @TAG@json:"download_quota,omitempty"@TAG@
-	UploadQuotaRawKB         string @TAG@json:"upload_quota,omitempty"@TAG@
+	ClientInterface           string `json:"clientif,omitempty"`
+	ClientType                string `json:"client_type,omitempty"`
+	SessionStartRaw           string `json:"session_start,omitempty"`
+	SessionEndRaw             string `json:"session_end,omitempty"`
+	LastActiveRaw             string `json:"last_active,omitempty"`
+	SessionDownloadRawKB      string `json:"download_this_session,omitempty"`
+	SessionUploadRawKB        string `json:"upload_this_session,omitempty"`
+	SessionDownloadAverageRaw string `json:"download_session_avg,omitempty"`
+	SessionUploadAverageRaw   string `json:"upload_session_avg,omitempty"`
+	DownloadRateLimitRawKbps  string `json:"download_rate_limit_threshold,omitempty"`
+	UploadRateLimitRawKbps    string `json:"upload_rate_limit_threshold,omitempty"`
+	DownloadQuotaRawKB       string `json:"download_quota,omitempty"`
+	UploadQuotaRawKB         string `json:"upload_quota,omitempty"`
 
 	SessionStartedAt           *time.Time `json:"-"`
 	SessionEndsAt              *time.Time `json:"-"`
