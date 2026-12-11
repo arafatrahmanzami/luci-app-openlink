@@ -354,7 +354,7 @@ func unquoteUCIValue(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'' {
 		value = value[1 : len(value)-1]
-		value = strings.ReplaceAll(value, `'\\''`, "'")
+		value = strings.ReplaceAll(value, `'\''`, "'")
 	}
 	return value
 }
@@ -430,6 +430,18 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 		}
 	}
 
+	autoRun := false // OpenNDS 11.2 defaults auto_run to dormant.
+	if value, exists := uciSnapshotValue(snapshot, "opennds."+section+".auto_run"); exists {
+		switch value {
+		case "0":
+			autoRun = false
+		case "1":
+			autoRun = true
+		default:
+			return macAllowlistUCIPlan{}, errors.New("OpenNDS auto_run option has an invalid value")
+		}
+	}
+
 	var currentEntries []string
 	for _, line := range strings.Split(snapshot, "\n") {
 		prefix := "opennds." + section + ".preemptivemac="
@@ -487,7 +499,7 @@ func planMACAllowlistUCI(snapshot string, oldEntries, desiredEntries []string) (
 	for _, value := range desiredEntries {
 		commands = append(commands, []string{"add_list", "opennds." + section + ".preemptivemac=" + value})
 	}
-	return macAllowlistUCIPlan{Section: section, Commands: commands, PreservedEntries: preservedEntries, ServiceEnabled: enabled}, nil
+	return macAllowlistUCIPlan{Section: section, Commands: commands, PreservedEntries: preservedEntries, ServiceEnabled: enabled && autoRun}, nil
 }
 
 func countString(values []string, target string) int {
@@ -647,7 +659,7 @@ func adminMACAllowlistApplyHandler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":          "saved_service_disabled",
 			"pending_restart": true,
-			"message":         "OpenNDS is disabled. The configuration is saved and will be loaded when OpenNDS is enabled.",
+			"message":         "OpenNDS is disabled or configured to remain dormant. The allowlist is saved and will take effect when OpenNDS is enabled and started.",
 		})
 		return
 	}
