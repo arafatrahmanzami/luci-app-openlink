@@ -26,6 +26,7 @@ required_routes="
 /admin/system
 /admin/blocked
 /admin/blocked/apply
+/admin/notifications
 /admin/allowlist
 /admin/allowlist/apply
 /admin/audit
@@ -89,3 +90,8 @@ grep -Fq 'function renderBlockedDevices' frontend-admin/app.js
 grep -Fq 'apply-blocked' frontend-admin/app.js
 grep -Fq 'blocked-policy' frontend-admin/app.js
 grep -Fq 'member ports' frontend-admin/app.js
+grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
+grep -Fq 'function renderNotifications' frontend-admin/app.js
+grep -Fq 'notifications-ack-all' frontend-admin/app.js
+grep -Fq 'notifications-clear' frontend-admin/app.js
+grep -Fq 'maxAdminNotifications = 200' openlink-portal/backend/admin_notifications.go
