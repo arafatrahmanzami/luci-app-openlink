@@ -88,6 +88,22 @@ func TestBuildAdminSessionViewsMatchesTokenAndHidesSecrets(t *testing.T) {
 	}
 }
 
+func TestAnnotateAdminSessionAllowlistStateUsesAppliedEntries(t *testing.T) {
+	views := []adminSessionView{
+		{MAC: "02:00:00:00:00:01"},
+		{MAC: "02:00:00:00:00:02"},
+	}
+	state := macAllowlistState{
+		AppliedEntries: []string{
+			"mac=02:00:00:00:00:01;sessiontimeout=0;uploadrate=0;downloadrate=0;uploadquota=0;downloadquota=0",
+		},
+	}
+	annotateAdminSessionAllowlistState(views, state)
+	if !views[0].Allowlisted || views[1].Allowlisted {
+		t.Fatalf("allowlist session labels = %#v, want only first device allowlisted", views)
+	}
+}
+
 func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) {
 	for _, test := range []struct {
 		name       string
