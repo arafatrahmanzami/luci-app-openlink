@@ -22,6 +22,7 @@ By contrast, OpenNDS documents `trustedmac` as unconditional access with no usag
 - Saved policy and device records live in `/data/mac_allowlist.json`, written atomically with mode `0600`.
 - Existing sysupgrade keep rules already preserve `/data`; no new top-level backup exception is needed.
 - The first implementation caps the list at 32 devices to keep configuration and admin payloads bounded.
+- Devices are added by explicit administrator entry; OpenLink does not scan the LAN or auto-discover client MAC addresses.
 - Device names are 1–64 bytes and reject control characters.
 - MAC addresses must be six-byte unicast, non-zero addresses. Locally administered/private MACs are accepted because phones and tablets commonly use per-network randomized addresses.
 - Duplicate addresses are rejected after normalization.
