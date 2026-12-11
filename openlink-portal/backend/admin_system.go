@@ -130,8 +130,7 @@ func readAdminSystemText(readFile func(string) ([]byte, error), path string) str
 
 func parseOpenWrtRelease(data []byte) map[string]string {
 	values := make(map[string]string)
-	for _, line := range strings.Split(string(data), "
-") {
+	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
