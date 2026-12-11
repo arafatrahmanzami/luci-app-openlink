@@ -1,0 +1,139 @@
+# Screenshot-derived hotspot feature parity and implementation plan
+
+Date: 2026-12-11
+
+## Source and confidence
+
+This document records a feature inventory transcribed from a user-provided Gemini conversation summarising screenshots of a third-party hotspot interface and Telegram bot. The original image files were not attached to this repository review. Therefore:
+
+- Items explicitly listed under “screenshot-described” are treated as requirements reported by that transcript, not independently verified runtime behavior.
+- Suggestions written by Gemini after its screenshot summary are labelled “proposed”, not screenshot evidence.
+- OpenLink statuses below are based on the release-candidate source at the time of this review, not a live MIR3 test.
+- No third-party source code, assets, branding, endpoint paths or implementation details are copied. OpenLink will implement its own compatible feature set against OpenWrt/openNDS.
+
+Candidate baseline reviewed: `release-candidate/mipsle-20261129`, PR #1, head `6d63ea89ec8f7a1f73b867839ed8d853402e2300`. PR #1 remains draft/open/unmerged; `main` and the MIR3 router remain untouched.
+
+## Feature parity matrix
+
+| Reported feature | Candidate status | Evidence / required work |
+|---|---|---|
+| Hotspot runs locally on the router without a user-operated public-IP server | **Present in architecture; device acceptance pending** | The portal/FAS and OpenLink backend run on the router. The existing architecture does not require a separate OpenLink-hosted management server. Verify offline/local behavior on MIR3 before claiming runtime acceptance. |
+| Remote Telegram control without a public IP | **Missing** | No Telegram bot client/service or command handlers were found in the candidate. Design an optional outbound long-polling client; see Remote-control design below. |
+| Dashboard cards for online, allowed and blocked devices | **Partial** | Current dashboard shows voucher lifecycle metrics and an on-demand OpenNDS authenticated-client count. It does not provide three authoritative device categories. |
+| Live upload/download graph and since-boot totals | **Missing** | No interface throughput or since-boot network counter view exists in the rebuilt dashboard. Add only from validated kernel/interface counters; label reset-on-reboot behavior. |
+| Router/admin profile with IP, MAC, session duration, model and firmware | **Missing from rebuilt dashboard** | Read system identity from trusted local system sources. Never infer firmware/model from browser data. Show the administrator's actual LAN interface/address separately from guest-client inventory. |
+| Notifications for new connections and payment events, with clear-all | **Missing** | Voucher audit and Provider Pass history are not a notification centre. Build a bounded local event feed. Clearing the feed must not delete immutable voucher/security audit records. Payment events may be displayed only as provider-reported/order states, never as proof of cash receipt. |
+| Connected devices: label, IP, MAC, network zone, online state, usage and speed | **Partial** | Live Sessions currently lists OpenNDS clients with MAC/IP/state, exact voucher association when provable, start/expiry details and a safe disconnect action. Persistent user labels, zone classification, byte counters and live per-device rates are absent. |
+| Per-device speed-limit selector | **Partial** | Voucher-specific and pre-emptive allowlist rate policies exist. A general live-session device override UI is absent. Any new override must have explicit ownership, limits, expiry and rollback semantics; do not write ad hoc firewall rules. |
+| Online, saved-allowed (including offline), and blocked-device views | **Partial / missing** | Online OpenNDS sessions and saved preemptive allowlist entries are available in separate views. Offline presence/status correlation is absent. A persistent blocked-device inventory and unblock workflow are missing. |
+| MAC-address device blocking form and blocked list | **Missing** | No persistent per-device denylist UI/backend exists. OpenNDS's documented FQDN/IP authenticated-user block lists are not the same feature as blocking a client device by MAC. Research the supported OpenWrt/OpenNDS enforcement model before implementation. |
+| Manual payment requests showing plan, amount, channel, transaction reference and client | **Not equivalent; defer financial actions** | OpenLink currently has a provider-neutral hosted-checkout/order foundation and read-only admin order status. The described manual transaction-reference request queue is a different workflow. Do not label user-entered references as provider-verified payment. |
+| User sees pending payment status, auto-refresh and cancellation | **Partial / different flow** | Hosted checkout and order status/return handling exist; a manual-request state machine and customer cancellation control are not established by the current UI. Any future payment-facing workflow requires authorised adult/business operation and authoritative provider rules. |
+| Home/Connected/Settings/Profile/Hotspot Tools and Summary/Requests/Users/Vouchers/Blocked/Data tabs | **Partial** | Rebuilt UI currently has Dashboard, Vouchers, Live Sessions, MAC Allowlist, Payments, Voucher Audit, Provider Pass history and Settings. Several requested views remain absent. |
+| Telegram commands: /list, /users, /voucher(s), /online, /top, /income, /banned, /stats, /speed, /set, /reboot, /log, /help | **Missing** | No bot implementation found. Command-by-command mapping and permissions are in the Telegram section below. |
+| One-tap plan approval, expiry warnings and Telegram inline actions | **Proposed, not confirmed screenshot behavior** | Gemini presented these as additional suggestions. Keep them as optional follow-on requirements, not as claims about the pictured system. |
+
+## Confirmed OpenLink source baseline
+
+The current rebuilt admin frontend is dependency-free vanilla JavaScript and uses the same-origin authenticated admin API. Its implemented views are:
+
+- Dashboard: voucher face value, voucher states, request-scoped OpenNDS authenticated-client count, six-month voucher-value summary, plans and redeemed client subnets. Voucher value is explicitly not represented as provider-confirmed cash receipts.
+- Vouchers: search/export, create/batch, edit/delete, lifetime limits, speed limits, idle timeout, reusable-device policy and daily/monthly upload/download quotas with timezone.
+- Live Sessions: OpenNDS authenticated and preauthenticated clients, voucher binding only where token/MAC/IP match exactly, session timing and deauthentication of an authenticated session.
+- MAC Allowlist: optional persistent `preemptivemac` entries, saved separately from applying them, bounded at 32 devices in this release, per-device timeout/rates/quotas, ownership metadata and safe OpenNDS apply/retry behavior.
+- Voucher Audit and Provider Pass history: separate history/integrity views.
+- Payments: read-only plan/provider/order/refund status. Merchant credentials, merchant activation, reconciliation and refunds are not exposed in this dashboard.
+- Settings: portal brand/theme and administrator password controls.
+
+Important distinctions:
+
+1. `preemptivemac` is conditional, monitored access with per-client time/rate/quota policies. It is not the same as OpenNDS `trustedmac`, which grants unconditional access without the same usage controls. Continue to avoid `trustedmac` for this feature.
+2. The current live-session API queries OpenNDS on demand; it does not run a polling daemon. It does not return raw session tokens or redeemable voucher codes.
+3. The current dashboard's online count is specifically the count of OpenNDS clients in the Authenticated state. Do not count preauthenticated clients as online Internet-authorised clients.
+4. Current per-voucher accounting and quota enforcement must not be conflated with a general per-device traffic history or router-wide interface throughput graph.
+5. A MAC address is not strong device identity. Randomised/private MACs and spoofing can change or defeat simple MAC matching.
+
+## Local-first and remote-control design
+
+### Local hotspot
+
+Keep the captive portal, voucher/authentication path, local management API and durable runtime data on the router. The local portal and local voucher flow must remain usable independently of Telegram availability. No public IP address or user-operated VPS is required for local administration.
+
+### Telegram transport
+
+Use Telegram Bot API `getUpdates` long polling from the router as an optional outbound client. This avoids requiring an inbound public IP or webhook listener, but **does require the router to have working outbound Internet/DNS/TLS connectivity to Telegram**. If the WAN link or Telegram is unavailable, the local hotspot continues and remote commands queue only within Telegram's documented update-retention window.
+
+The bot must be disabled by default and must:
+
+- Accept private-chat commands only from explicitly configured numeric administrator user/chat IDs; reject groups, unknown users and forwarded messages by default.
+- Keep the bot token in a root-readable secret file, never UCI, browser JavaScript, logs, screenshots, source control or chat messages. Do not expose a token-entry field in the public admin UI.
+- Persist the last successfully handled update ID atomically; safely handle duplicate updates, restarts and malformed payloads.
+- Use bounded long-poll timeouts, request deadlines, rate limits, message-size limits and exponential backoff. Do not create a high-frequency polling loop.
+- Never provide a shell, arbitrary command execution, UCI passthrough, arbitrary file read/write, package installation, sysupgrade or unrestricted reboot interface.
+- Route each command through the same validated backend service methods and state ownership rules as the local UI. Never create a second implementation of voucher or firewall policy.
+- Write a privacy-minimised admin action record for every accepted or rejected command, without tokens, passwords, voucher redeemable codes or payment secrets.
+- Require a second confirmation for disruptive actions such as disconnect, device block/unblock, policy change and reboot. Confirmations must be short-lived, bound to the same administrator and target, and consumed once.
+- Include an explicit local disable switch and a clear indication when Telegram is disconnected or its last successful poll is stale.
+
+### Initial command mapping
+
+| Command | Safe initial behavior | Dependencies / limits |
+|---|---|---|
+| `/help` | Show enabled commands and permission descriptions | No router mutation |
+| `/stats` | Return current dashboard snapshot and source timestamp | Clearly label unavailable values |
+| `/online` | Return request-scoped OpenNDS authenticated/preauthenticated counts and a bounded client list | Do not expose raw tokens or voucher codes |
+| `/users` | Return a privacy-minimised view of voucher records and saved device labels | No credential or full redeemable-code disclosure |
+| `/vouchers` | List voucher metadata, expiry/status and remaining quota where known | Never disclose redeemable codes in a group or unsolicited context |
+| `/voucher` | Defer remote creation until command authorization, audit and idempotency are tested | Creation is a privileged entitlement change; confirmation and duplicate protection required |
+| `/banned` | List the OpenLink-owned device denylist | Not available until denylist enforcement is implemented |
+| `/speed` | Read current policy first; allow a bounded, confirmed update only after per-device policy ownership is implemented | Do not change global network rates through free-form values |
+| `/top` | Defer until reliable, privacy-minimised per-client daily usage accounting exists | No invented ranking from incomplete counters |
+| `/log` | Show a limited number of redacted administrative events | Must not include passwords, tokens or payment secrets |
+| `/set` | Do not expose generic settings mutation. Add only explicit allowlisted settings one by one | No arbitrary UCI keys/values |
+| `/reboot` | Optional later phase; two-step confirmation and audit, with local UI still available after restart | Never combine with install/upgrade actions |
+| `/list`, `/income` | Read-only order/payment status only, if exposed to an authorised adult/business operator | No manual transaction approval, settlement assertion, reconciliation, refund or merchant credential action in this teen-facing development workflow |
+
+Inline buttons must call the same command authorization path as text commands. A callback must be re-authorized against the caller's numeric user ID; possession of a forwarded or copied button is not permission.
+
+## Device inventory, allow/deny and telemetry design
+
+- Base the connected guest-device view on a bounded OpenNDS client snapshot. Do not scan the LAN or infer devices from ARP/neighbour caches as if they were authenticated hotspot clients.
+- Store optional friendly labels separately from authentication identity and voucher records. A label must never grant access.
+- Display network zone only when it can be derived from trusted local interface/bridge membership. Do not infer a LAN/Hotspot distinction from IP string patterns alone.
+- Maintain the allowlist as a distinct preemptive-access policy. Maintain any future denylist as a separate explicitly owned policy; never mix deny rules with `trustedmac` or overwrite administrator-managed firewall/OpenNDS entries.
+- Before any per-device block/unblock implementation, confirm the available openNDS 11.2/OpenWrt enforcement mechanism and its effect on authenticated, preauthenticated and reconnecting clients. A disconnect alone is not a persistent block.
+- Use documented kernel interface counters for router/bridge totals and label them “since current boot”. Counters reset across reboot and may include traffic other than guest clients depending on interface selection.
+- Use per-client bytes/rates only when the actual MIR3 OpenNDS JSON/BinAuth or OpenLink-owned accounting source provides them with known direction and reset semantics. Do not fabricate values or infer traffic from voucher face value.
+- Avoid a background polling daemon on the MIR3. Prefer on-demand snapshots and low-frequency, bounded sampling initiated by an open dashboard view. Measure CPU/RAM on hardware before enabling graphs by default.
+
+## Notification model
+
+Create a bounded, local event feed for events such as guest client connected/disconnected, voucher redeemed/expired, allowlist/denylist change, administrative action and system warning. Each event should have a timestamp, event type, redacted device identifier/label and source. Payment-related notices, if ever shown, must say “provider-reported order status” and carry no claim of settlement unless verified by the configured provider integration.
+
+“Clear notifications” should clear/acknowledge only the notification feed. It must not erase voucher audit chains, security/admin audit records or financial order history. Retention, maximum entry count and privacy behavior must be documented.
+
+## Payment boundary
+
+The screenshot-described manual TrxID/request/approve/reject flow is not the same as OpenLink's hosted-checkout provider-neutral order foundation. Do not accept a user-entered transaction reference as payment proof. Keep the rebuilt admin Payments view read-only in this development workflow. Merchant API contracts, credentials, live/sandbox activation, transaction reconciliation, payment approval and refunds require the authorised adult/business operator process and authoritative provider documentation.
+
+## Implementation sequence and acceptance gates
+
+1. **Device inventory foundation:** define a separate, bounded device registry for friendly names and metadata; join it to OpenNDS live sessions only by validated MAC/IP and do not grant access through labels. Add API and tests first.
+2. **Router profile and traffic snapshots:** return only explicit local system/interface fields; validate interface selection and the semantics of since-boot counters. For client traffic, first capture and inspect real MIR3 `ndsctl json` and BinAuth fields read-only.
+3. **Persistent device deny policy:** investigate OpenNDS 11.2 and fw4/nftables options; specify owned state, precedence, reconnect behavior, apply/rollback and migration. Implement only after tests prove it cannot overwrite existing administrator policy.
+4. **Notifications and reports:** add bounded event storage and acknowledgement; retain append-only security/voucher history separately. Add daily per-client ranking only after trustworthy per-client counters exist.
+5. **Telegram read-only pilot:** implement optional outbound long polling, strict administrator allowlist, help/stats/online/log, update persistence, rate limiting and audit. No mutation commands in the first pilot.
+6. **Telegram mutations:** add one command at a time after the matching local UI/API feature has its own tests; require per-command authorization, idempotency and one-time confirmation. Reboot is a later optional action.
+7. **Navigation/UI:** group Dashboard, Connected Devices, Allowed, Blocked, Vouchers, Data/Reports, Notifications, Hotspot Tools, Telegram and Settings into responsive mobile navigation. Do not add empty tabs that imply nonexistent behavior.
+8. **MIR3 acceptance:** all source checks, X-WRT 26.10 APK builds and inspections, signature/trust checks, offline package solver/rollback tests, resource measurements and controlled hardware acceptance remain mandatory. Keep the router untouched until those gates pass.
+
+## Non-goals and safety invariants
+
+- No copying of third-party proprietary code or exact branding.
+- No public-IP/VPS requirement for local hotspot operation.
+- No dependency on Telegram for captive authentication or local administration.
+- No arbitrary shell/UCI command execution from Telegram.
+- No LAN-wide device scanning.
+- No unverified traffic, payment, income or settlement numbers.
+- No payment approval, merchant credential handling, reconciliation or refund actions in this development workflow.
+- No router deployment, firmware change, package install, reboot or backup deletion as part of this source-only parity review.
