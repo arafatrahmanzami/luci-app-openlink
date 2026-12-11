@@ -171,6 +171,11 @@ func buildAdminSessionViews(clients []adminOpenNDSClientRecord, vouchers []Vouch
 // annotateAdminSessionAllowlistState labels sessions using the last
 // successfully applied OpenLink-owned preemptivemac entries, not unsaved intent.
 func annotateAdminSessionAllowlistState(views []adminSessionView, state macAllowlistState) {
+	// A config update is not an active runtime policy until OpenNDS has
+	// restarted successfully and the pending state has been cleared.
+	if state.PendingRestart {
+		return
+	}
 	applied := make(map[string]struct{}, len(state.AppliedEntries))
 	for _, entry := range state.AppliedEntries {
 		if mac := preemptiveMACFromUCIValue(entry); mac != "" {
