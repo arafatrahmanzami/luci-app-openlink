@@ -401,6 +401,7 @@ func renderBlockedDeviceNFT(ports []string, macs []string) (string, error) {
 	}
 	lines := []string{
 		"# OpenLink managed device denylist v1. Do not edit manually.",
+		"destroy table bridge " + blockedFirewallTable,
 		"table bridge " + blockedFirewallTable + " {",
 		"    set " + blockedFirewallPortsSet + " {",
 		"        type ifname",
