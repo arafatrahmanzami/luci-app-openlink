@@ -291,41 +291,29 @@ func saveBlockedDeviceStateLocked(state blockedDeviceState) error {
 
 func renderBlockedDeviceNFT(bridge string, macs []string) (string, error) {
 	bridge, err := validateLinuxInterfaceName(bridge)
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	normalized, err := normalizeBlockedMACs(macs)
-	if err != nil {
-		return "", err
+	if err != nil { return "", err }
+	quote := string(rune(34))
+	lines := []string{
+		"# OpenLink managed device denylist v1. Do not edit manually.",
+		"table bridge " + blockedFirewallTable + " {",
+		"    set " + blockedFirewallSet + " {",
+		"        type ether_addr",
 	}
-	var b strings.Builder
-	b.WriteString("# OpenLink managed device denylist v1. Do not edit manually.
-")
-	b.WriteString("table bridge " + blockedFirewallTable + " {
-")
-	b.WriteString("    set " + blockedFirewallSet + " {
-")
-	b.WriteString("        type ether_addr
-")
 	if len(normalized) > 0 {
-		b.WriteString("        elements = { " + strings.Join(normalized, ", ") + " }
-")
+		lines = append(lines, "        elements = { " + strings.Join(normalized, ", ") + " }")
 	}
-	b.WriteString("    }
-")
-	b.WriteString("    chain " + blockedFirewallChain + " {
-")
-	b.WriteString("        type filter hook prerouting priority -200; policy accept;
-")
-	b.WriteString("        ibrname "" + bridge + "" ether saddr @" + blockedFirewallSet + " counter drop comment "OpenLink persistent guest-device denylist"
-")
-	b.WriteString("    }
-")
-	b.WriteString("}
-")
-	return b.String(), nil
+	lines = append(lines,
+		"    }",
+		"    chain " + blockedFirewallChain + " {",
+		"        type filter hook prerouting priority -200; policy accept;",
+		"        ibrname " + quote + bridge + quote + " ether saddr @" + blockedFirewallSet + " counter drop comment " + quote + "OpenLink persistent guest-device denylist" + quote,
+		"    }",
+		"}",
+	)
+	return strings.Join(lines, string(rune(10))) + string(rune(10)), nil
 }
-
 func writeBlockedNFTAtomic(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -397,8 +385,7 @@ func readOpenNDSGatewayBridge(runner blockedCommandRunner, stat func(string) err
 func parseBlockedFirewallInclude(snapshot string) (blockedFirewallInclude, error) {
 	prefix := "firewall." + blockedFirewallSection
 	include := blockedFirewallInclude{}
-	for _, rawLine := range strings.Split(snapshot, "
-") {
+	for _, rawLine := range strings.Split(snapshot, string(rune(10))) {
 		line := strings.TrimSpace(rawLine)
 		if line == prefix+"=include" {
 			if include.Exists {
@@ -440,8 +427,7 @@ func blockedFirewallIncludeOwned(include blockedFirewallInclude) bool {
 }
 
 func parseUCIChangesOnlyBlockedSection(changes string) error {
-	for _, rawLine := range strings.Split(strings.TrimSpace(changes), "
-") {
+	for _, rawLine := range strings.Split(strings.TrimSpace(changes), string(rune(10))) {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
@@ -498,25 +484,21 @@ func deleteBlockedFirewallInclude(runner blockedCommandRunner) error {
 
 func inspectBlockedNFTTable(runner blockedCommandRunner, expectedBridge string, expectedMACs []string) (bool, error) {
 	output, err := runBlockedCommand(runner, "/usr/sbin/nft", []string{"list", "table", "bridge", blockedFirewallTable}, nil)
-	if err != nil {
-		return false, err
-	}
+	if err != nil { return false, err }
 	text := string(output)
+	quote := string(rune(34))
 	if !strings.Contains(text, "table bridge "+blockedFirewallTable) ||
 		!strings.Contains(text, "set "+blockedFirewallSet) ||
 		!strings.Contains(text, "chain "+blockedFirewallChain) ||
-		!strings.Contains(text, "ibrname ""+expectedBridge+""") ||
+		!strings.Contains(text, "ibrname "+quote+expectedBridge+quote) ||
 		!strings.Contains(text, "ether saddr @"+blockedFirewallSet) {
 		return false, errors.New("active nftables table does not contain the expected bridge-scoped OpenLink deny rule")
 	}
 	for _, mac := range expectedMACs {
-		if !strings.Contains(text, mac) {
-			return false, fmt.Errorf("active nftables deny set is missing expected MAC %s", mac)
-		}
+		if !strings.Contains(text, mac) { return false, fmt.Errorf("active nftables deny set is missing expected MAC %s", mac) }
 	}
 	return true, nil
 }
-
 func validateBlockedRuleset(runner blockedCommandRunner) error {
 	output, err := runBlockedCommand(runner, "/sbin/fw4", []string{"print"}, nil)
 	if err != nil {
