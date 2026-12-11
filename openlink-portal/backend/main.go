@@ -144,6 +144,7 @@ func main() {
 	}
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
+	startTelegramRemoteControl()
 
 	// Validate optional HTTPS management before exposing administrator routes.
 	// A bad certificate, invalid bind or listener error must not take down the
@@ -194,6 +195,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/system", adminNetworkOnly(authMiddleware(adminSystemHandler)))
 	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
 	mux.Handle("/admin/notifications", adminNetworkOnly(authMiddleware(adminNotificationsHandler)))
+	mux.Handle("/admin/telegram/status", adminNetworkOnly(authMiddleware(adminTelegramStatusHandler)))
 	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
 	mux.Handle("/admin/allowlist", adminNetworkOnly(authMiddleware(adminMACAllowlistHandler)))
 	mux.Handle("/admin/allowlist/apply", adminNetworkOnly(authMiddleware(adminMACAllowlistApplyHandler)))
