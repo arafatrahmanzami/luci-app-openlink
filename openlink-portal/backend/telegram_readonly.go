@@ -94,7 +94,7 @@ type telegramMessage struct {
 
 var (
 	telegramStatusMu sync.RWMutex
-	telegramStatus   = telegramRuntimeStatus{Commands: []string{"/help", "/stats", "/online", "/log"}}
+	telegramStatus   = telegramRuntimeStatus{Commands: []string{"/help", "/stats", "/online", "/users", "/vouchers", "/banned", "/top", "/log"}}
 )
 
 func validateTelegramBotConfig(config telegramBotConfig) (telegramBotConfig, error) {
@@ -298,10 +298,248 @@ func telegramCommandName(text string) string {
 	return strings.ToLower(command)
 }
 
+
+func telegramSafeDisplayText(value string, maxRunes int) string {
+	value = strings.TrimSpace(value)
+	var builder strings.Builder
+	count := 0
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if count >= maxRunes {
+			break
+		}
+		builder.WriteRune(r)
+		count++
+	}
+	return strings.TrimSpace(builder.String())
+}
+
+func telegramMaskedMAC(value string) string {
+	mac, err := net.ParseMAC(strings.TrimSpace(value))
+	if err != nil || len(mac) != 6 {
+		return "MAC unavailable"
+	}
+	canonical := strings.ToLower(mac.String())
+	return "**:**:**:" + canonical[9:]
+}
+
+func telegramVoucherStatus(voucher Voucher, now time.Time) (string, string) {
+	if !voucher.IsUsed {
+		if !voucher.Expiration.IsZero() {
+			if now.After(voucher.Expiration) {
+				return "expired unused", voucher.Expiration.UTC().Format(time.RFC3339)
+			}
+			return "unused", voucher.Expiration.UTC().Format(time.RFC3339)
+		}
+		return "unused", "not started"
+	}
+	if voucher.Duration > 0 && !voucher.StartTime.IsZero() {
+		expires := voucher.StartTime.Add(time.Duration(voucher.Duration) * time.Minute)
+		status := "active"
+		if !now.Before(expires) {
+			status = "expired"
+		}
+		return status, expires.UTC().Format(time.RFC3339)
+	}
+	if !voucher.Expiration.IsZero() {
+		return "redeemed", voucher.Expiration.UTC().Format(time.RFC3339)
+	}
+	return "redeemed", "expiry unavailable"
+}
+
+func telegramUsersReply() string {
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		return "OpenNDS user snapshot is unavailable."
+	}
+	vouchers, voucherErr := getVouchers()
+	if voucherErr != nil {
+		return "Voucher/session metadata is unavailable; current OpenNDS clients are still shown."
+	}
+	views := buildAdminSessionViews(clients, vouchers, time.Now())
+	macAllowlistMu.Lock()
+	allowlist, allowlistErr := loadMACAllowlistStateLocked()
+	macAllowlistMu.Unlock()
+	if allowlistErr == nil {
+		annotateAdminSessionAllowlistState(views, allowlist)
+	}
+	labels := make(map[string]string)
+	adminDevicesMu.Lock()
+	registry, registryErr := loadAdminDeviceRegistryLocked()
+	adminDevicesMu.Unlock()
+	if registryErr == nil {
+		for _, device := range registry.Devices {
+			labels[strings.ToLower(device.MAC)] = device.Name
+		}
+	}
+	if len(views) == 0 {
+		return "No OpenNDS guest clients are present in the current snapshot."
+	}
+	lines := make([]string, 0, 10)
+	for i, view := range views {
+		if i >= 10 {
+			break
+		}
+		name := telegramSafeDisplayText(labels[strings.ToLower(view.MAC)], 40)
+		if name == "" {
+			name = "Guest device"
+		}
+		address := view.IP
+		if address == "" || net.ParseIP(address) == nil {
+			address = "address unavailable"
+		}
+		details := view.State
+		if view.VoucherLinked {
+			details += " · voucher #" + strconv.Itoa(view.VoucherID)
+			if view.ExpiresAt != nil {
+				details += " · expires " + view.ExpiresAt.UTC().Format(time.RFC3339)
+			}
+		} else if view.Allowlisted {
+			details += " · OpenLink allowlist"
+		} else {
+			details += " · no verified voucher link"
+		}
+		lines = append(lines, fmt.Sprintf("%s (%s) — %s — %s",
+			name, telegramMaskedMAC(view.MAC), address, details))
+	}
+	reply := fmt.Sprintf("Current OpenNDS clients: %d\n%s", len(views), strings.Join(lines, "\n"))
+	if len(views) > len(lines) {
+		reply += fmt.Sprintf("\nShowing %d of %d clients.", len(lines), len(views))
+	}
+	if allowlistErr != nil || registryErr != nil {
+		reply += "\nSome saved device/allowlist labels were unavailable."
+	}
+	return reply
+}
+
+func telegramVouchersReply(now time.Time) string {
+	vouchers, err := getVouchers()
+	if err != nil {
+		return "Voucher records are unavailable."
+	}
+	if len(vouchers) == 0 {
+		return "No voucher records are stored."
+	}
+	active, unused, expired := 0, 0, 0
+	lines := make([]string, 0, 10)
+	for _, voucher := range vouchers {
+		status, expiry := telegramVoucherStatus(voucher, now)
+		switch status {
+		case "active":
+			active++
+		case "unused":
+			unused++
+		case "expired", "expired unused":
+			expired++
+		}
+		if len(lines) < 10 {
+			name := telegramSafeDisplayText(voucher.Name, 40)
+			if name == "" {
+				name = "Voucher plan"
+			}
+			lines = append(lines, fmt.Sprintf("#%d %s — %s — %d min — %s",
+				voucher.ID, name, status, voucher.Duration, expiry))
+		}
+	}
+	reply := fmt.Sprintf("Voucher records: %d · active: %d · unused: %d · expired: %d\nVoucher codes are intentionally not returned.\n%s",
+		len(vouchers), active, unused, expired, strings.Join(lines, "\n"))
+	if len(vouchers) > len(lines) {
+		reply += fmt.Sprintf("\nShowing %d of %d records.", len(lines), len(vouchers))
+	}
+	return reply
+}
+
+func telegramBlockedReply() string {
+	blockedDeviceMu.Lock()
+	state, err := loadBlockedDeviceStateLocked()
+	blockedDeviceMu.Unlock()
+	if err != nil {
+		return "Blocked-device state is unavailable."
+	}
+	enforcement := "disabled"
+	if state.Enabled {
+		switch {
+		case blockedStateNeedsApply(state):
+			enforcement = "pending Apply"
+		case !state.Applied || state.AppliedBridge == "" || len(state.AppliedPorts) == 0:
+			enforcement = "not applied"
+		default:
+			bridge, bridgeErr := readOpenNDSGatewayBridge(blockedExecRunner{}, nil)
+			if bridgeErr != nil || bridge != state.AppliedBridge {
+				enforcement = "stale — OpenNDS bridge unavailable or changed"
+			} else {
+				ports, portsErr := readOpenNDSBridgePorts(bridge, nil)
+				if portsErr != nil || !equalBlockedPorts(ports, state.AppliedPorts) {
+					enforcement = "stale — guest bridge ports changed"
+				} else if _, verifyErr := inspectBlockedNFTTable(blockedExecRunner{}, ports, state.AppliedMACs); verifyErr != nil {
+					enforcement = "unverified — active nftables policy could not be confirmed"
+				} else {
+					enforcement = "active"
+				}
+			}
+		}
+	}
+	if len(state.Devices) == 0 {
+		return "Saved blocked devices: 0\nEnforcement: " + enforcement
+	}
+	lines := make([]string, 0, 10)
+	for i, device := range state.Devices {
+		if i >= 10 {
+			break
+		}
+		name := telegramSafeDisplayText(device.Name, 40)
+		if name == "" {
+			name = "Unnamed device"
+		}
+		reason := telegramSafeDisplayText(device.Reason, 48)
+		line := name + " (" + telegramMaskedMAC(device.MAC) + ")"
+		if reason != "" {
+			line += " — " + reason
+		}
+		lines = append(lines, line)
+	}
+	reply := fmt.Sprintf("Saved blocked devices: %d\nPolicy: %s\n%s",
+		len(state.Devices), enforcement, strings.Join(lines, "\n"))
+	if len(state.Devices) > len(lines) {
+		reply += fmt.Sprintf("\nShowing %d of %d devices.", len(lines), len(state.Devices))
+	}
+	return reply
+}
+
+func telegramTopVoucherUsageReply() string {
+	report, err := readAdminDataReport(time.Now())
+	if err != nil {
+		return "Voucher data report is unavailable."
+	}
+	if !report.PeriodUsageAvailable {
+		return "Daily quota ledger unavailable: " + report.PeriodUsageReason
+	}
+	if len(report.TopDailyVoucherUsage) == 0 {
+		return "No daily recurring quota policies are currently configured."
+	}
+	lines := make([]string, 0, 5)
+	for i, row := range report.TopDailyVoucherUsage {
+		if i >= 5 {
+			break
+		}
+		name := telegramSafeDisplayText(row.PlanName, 36)
+		if name == "" {
+			name = "Voucher #" + strconv.Itoa(row.VoucherID)
+		}
+		used := saturatingQuotaAdd(row.DailyUploadUsedBytes, row.DailyDownloadUsedBytes)
+		lines = append(lines, fmt.Sprintf("%s — ↑ %s / ↓ %s (settled)",
+			name, bytesHuman(row.DailyUploadUsedBytes), bytesHuman(row.DailyDownloadUsedBytes)))
+		_ = used
+	}
+	return "Top daily voucher quota usage (voucher-level, not a per-device ranking):\n" + strings.Join(lines, "\n")
+}
+
 func telegramReadOnlyReply(command string) (string, error) {
 	switch command {
 	case "help":
-		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
+		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/users — current clients and verified session summary\n/vouchers — voucher metadata and lifecycle states (no codes)\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
 
 	case "stats":
 		vouchers, err := getVouchers()
@@ -327,8 +565,17 @@ func telegramReadOnlyReply(command string) (string, error) {
 				preauthenticated++
 			}
 		}
-		return fmt.Sprintf("Voucher records: %d\nRedeemed: %d\nUnused: %d\nOpenNDS authenticated: %d\nOpenNDS pre-authenticated: %d\nSnapshot: %s",
-			len(vouchers), used, len(vouchers)-used, authenticated, preauthenticated, time.Now().UTC().Format(time.RFC3339)), nil
+		summary := readAdminDashboardDeviceSummary(clients, true)
+		allowed := "unavailable"
+		if summary.AllowlistAvailable {
+			allowed = strconv.Itoa(summary.AllowlistSavedCount)
+		}
+		blocked := "unavailable"
+		if summary.BlockedStateAvailable {
+			blocked = strconv.Itoa(summary.BlockedSavedCount)
+		}
+		return fmt.Sprintf("Voucher records: %d\nRedeemed: %d\nUnused: %d\nOpenNDS authenticated: %d\nOpenNDS pre-authenticated: %d\nSaved allowed devices: %s\nSaved blocked devices: %s\nSnapshot: %s",
+			len(vouchers), used, len(vouchers)-used, authenticated, preauthenticated, allowed, blocked, time.Now().UTC().Format(time.RFC3339)), nil
 
 	case "online":
 		clients, err := readAdminOpenNDSClients()
@@ -358,6 +605,18 @@ func telegramReadOnlyReply(command string) (string, error) {
 		}
 		return header + "\n\n" + strings.Join(lines, "\n"), nil
 
+	case "users":
+		return telegramUsersReply(), nil
+
+	case "vouchers":
+		return telegramVouchersReply(time.Now()), nil
+
+	case "banned":
+		return telegramBlockedReply(), nil
+
+	case "top":
+		return telegramTopVoucherUsageReply(), nil
+
 	case "log":
 		adminNotificationsMu.Lock()
 		state, err := loadAdminNotificationStateLocked()
@@ -385,7 +644,7 @@ func telegramReadOnlyReply(command string) (string, error) {
 func recordTelegramReadOnlyAction(command string) {
 	safeCommand := "unrecognized"
 	switch command {
-	case "help", "stats", "online", "log":
+	case "help", "stats", "online", "users", "vouchers", "banned", "top", "log":
 		safeCommand = command
 	}
 	if err := recordAdminNotification(adminNotification{
@@ -447,7 +706,7 @@ func updateTelegramRuntimeStatus(enabled, connected bool, adminCount int, lastPo
 	telegramStatus = telegramRuntimeStatus{
 		Enabled: enabled, Connected: connected, AdminCount: adminCount,
 		LastPollAt: lastPoll, LastError: lastError,
-		Commands: []string{"/help", "/stats", "/online", "/log"},
+		Commands: []string{"/help", "/stats", "/online", "/users", "/vouchers", "/banned", "/top", "/log"},
 	}
 	telegramStatusMu.Unlock()
 }
