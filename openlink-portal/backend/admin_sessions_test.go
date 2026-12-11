@@ -172,7 +172,7 @@ func TestAdminSessionsDeauthenticateRequiresAuthenticatedSnapshot(t *testing.T) 
 
 
 func TestParseAdminOpenNDSClientsParsesOpenNDS112SessionTelemetry(t *testing.T) {
-	data := []byte(\`{
+	data := []byte(`{
 		"client_list_length":"1",
 		"clients":{
 			"02:00:00:00:00:01":{
@@ -195,7 +195,7 @@ func TestParseAdminOpenNDSClientsParsesOpenNDS112SessionTelemetry(t *testing.T) 
 				"upload_quota":"102400"
 			}
 		}
-	}\`)
+	}`)
 	clients, err := parseAdminOpenNDSClients(data)
 	if err != nil {
 		t.Fatalf("parseAdminOpenNDSClients() error = %v", err)
@@ -230,7 +230,7 @@ func TestParseAdminOpenNDSClientsParsesOpenNDS112SessionTelemetry(t *testing.T) 
 }
 
 func TestParseAdminOpenNDSClientsTreatsNullLimitsAsUnlimited(t *testing.T) {
-	data := []byte(\`{
+	data := []byte(`{
 		"clients":{
 			"02:00:00:00:00:01":{
 				"mac":"02:00:00:00:00:01",
@@ -247,7 +247,7 @@ func TestParseAdminOpenNDSClientsTreatsNullLimitsAsUnlimited(t *testing.T) {
 				"upload_session_avg":"0.00"
 			}
 		}
-	}\`)
+	}`)
 	clients, err := parseAdminOpenNDSClients(data)
 	if err != nil {
 		t.Fatal(err)
@@ -263,16 +263,16 @@ func TestParseAdminOpenNDSClientsTreatsNullLimitsAsUnlimited(t *testing.T) {
 }
 
 func TestParseAdminOpenNDSClientsRejectsMalformedTelemetry(t *testing.T) {
-	base := \`{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"192.168.254.20","state":"Authenticated","download_this_session":"1","upload_this_session":"1","download_session_avg":"1.0","upload_session_avg":"1.0"}}}\`
+	base := `{"clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"192.168.254.20","state":"Authenticated","download_this_session":"1","upload_this_session":"1","download_session_avg":"1.0","upload_session_avg":"1.0"}}}`
 	tests := []struct {
 		name string
 		old  string
 		new  string
 	}{
-		{name: "download counter", old: \`"download_this_session":"1"\`, new: \`"download_this_session":"bad"\`},
-		{name: "upload counter", old: \`"upload_this_session":"1"\`, new: \`"upload_this_session":"-1"\`},
-		{name: "NaN average", old: \`"download_session_avg":"1.0"\`, new: \`"download_session_avg":"NaN"\`},
-		{name: "negative rate limit", old: \`"upload_session_avg":"1.0"\`, new: \`"upload_session_avg":"-1.0"\`},
+		{name: "download counter", old: `"download_this_session":"1"`, new: `"download_this_session":"bad"`},
+		{name: "upload counter", old: `"upload_this_session":"1"`, new: `"upload_this_session":"-1"`},
+		{name: "NaN average", old: `"download_session_avg":"1.0"`, new: `"download_session_avg":"NaN"`},
+		{name: "negative rate limit", old: `"upload_session_avg":"1.0"`, new: `"upload_session_avg":"-1.0"`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
