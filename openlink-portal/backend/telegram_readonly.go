@@ -382,6 +382,22 @@ func telegramReadOnlyReply(command string) (string, error) {
 	}
 }
 
+func recordTelegramReadOnlyAction(command string) {
+	safeCommand := "unrecognized"
+	switch command {
+	case "help", "stats", "online", "log":
+		safeCommand = command
+	}
+	if err := recordAdminNotification(adminNotification{
+		Type: "telegram_readonly_command",
+		Severity: "info",
+		Message: "An allowlisted Telegram administrator requested the read-only command /" + safeCommand + ".",
+		Source: "telegram_admin",
+	}); err != nil {
+		log.Printf("OpenLink Telegram command audit notification could not be saved")
+	}
+}
+
 func processTelegramUpdate(
 	ctx context.Context,
 	client telegramAPIClient,
@@ -416,6 +432,7 @@ func processTelegramUpdate(
 			if err := client.sendMessage(ctx, message.Chat.ID, reply); err != nil {
 				return err
 			}
+			recordTelegramReadOnlyAction(command)
 		}
 	}
 	state.UpdateOffset = update.UpdateID + 1
