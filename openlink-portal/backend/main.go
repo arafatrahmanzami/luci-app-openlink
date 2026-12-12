@@ -194,6 +194,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/system", adminNetworkOnly(authMiddleware(adminSystemHandler)))
 	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
 	mux.Handle("/admin/notifications", adminNetworkOnly(authMiddleware(adminNotificationsHandler)))
+	mux.Handle("/admin/device-identity/reviews", adminNetworkOnly(authMiddleware(adminIdentityReviewHandler)))
 	mux.Handle("/admin/telegram/status", adminNetworkOnly(authMiddleware(adminTelegramStatusHandler)))
 	mux.Handle("/admin/reports", adminNetworkOnly(authMiddleware(adminDataReportHandler)))
 	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
@@ -862,6 +863,9 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
 	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode)
 	if err != nil {
+		if reviewErr := recordIdentityReviewFailure("voucher", err, browserID, clientMAC, clientIP); reviewErr != nil {
+			log.Printf("Could not persist voucher identity review item: %v", reviewErr)
+		}
 		log.Printf("Could not resolve voucher device identity: %v", err)
 		http.Error(w, `{"error":"The selected device identity could not be verified. Check the identity mode and reconnect."}`, deviceIdentityHTTPStatus(err))
 		return
