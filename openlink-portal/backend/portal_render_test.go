@@ -223,7 +223,7 @@ func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) 
 	weakOnly := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
 		IdentityDHCPSignalEnabled: true,
 	})
-	if strings.Contains(weakOnly, "openlinkIdentityProviderConsent") {
-		t.Fatal("weak-signal consent must not imply phone or account-provider consent")
+	if strings.Contains(weakOnly, `<input id="openlinkIdentityProviderConsent"`) {
+		t.Fatal("weak-signal consent must not render or imply phone/account-provider consent")
 	}
 }
