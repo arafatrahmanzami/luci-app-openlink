@@ -268,3 +268,37 @@ func TestAttachAdminDeviceUsageSummariesIncludesRecentSessionsWithoutTokenDigest
 		t.Fatal("admin device usage response exposed a session token digest")
 	}
 }
+
+func TestAttachAdminDeviceUsageSummariesKeepsUnlabelledOfflineDevicesVisible(t *testing.T) {
+	const token = "usage-session-token-offline-unlabelled"
+	now := time.Date(2026, 12, 12, 11, 0, 0, 0, time.UTC)
+	started := now.Add(-3 * time.Minute)
+	deviceHash := strings.Repeat("c", 64)
+	isolateDeviceUsageStorage(t, []Voucher{{
+		ID: 75,
+		DeviceBindings: []DeviceBinding{{
+			DeviceHash: deviceHash, IP: "192.0.2.75",
+			MAC: "02:00:00:00:00:75", SessionToken: token, UpdatedAt: started,
+		}},
+	}})
+	if err := recordOpenNDSDeauthUsage(
+		token, "02:00:00:00:00:75", "3072", "4096",
+		strconv.FormatInt(started.Unix(), 10), strconv.FormatInt(now.Unix(), 10),
+		"client_deauth", "ol1:75:"+deviceHash, now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	response := adminDevicesResponse{OnlineStatusAvailable: true, Devices: []adminDeviceView{}}
+	attachAdminDeviceUsageSummaries(&response)
+	if !response.UsageHistoryAvailable || len(response.Devices) != 1 ||
+		response.OfflineCount != 1 || response.UnknownCount != 0 {
+		t.Fatalf("offline usage-only device not included: %#v", response)
+	}
+	device := response.Devices[0]
+	if device.MAC != "02:00:00:00:00:75" || device.Registered || device.OnlineState != "offline" ||
+		device.LastKnownIP != "192.0.2.75" || device.LifetimeDownloadBytes != "3072" ||
+		device.LifetimeUploadBytes != "4096" || device.RecordedSessions != 1 ||
+		len(device.RecentUsageSessions) != 1 {
+		t.Fatalf("offline usage-only device record = %#v", device)
+	}
+}
