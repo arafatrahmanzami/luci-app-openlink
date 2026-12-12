@@ -18,6 +18,26 @@ func isolateIdentityReviewStore(t *testing.T) {
 	t.Cleanup(func() { dataDir = oldDir })
 }
 
+func TestRecordIdentityReviewDisabledDoesNotWrite(t *testing.T) {
+	isolateIdentityReviewStore(t)
+	oldReader := openLinkIdentityReviewEnabledReader
+	openLinkIdentityReviewEnabledReader = func() bool { return false }
+	t.Cleanup(func() { openLinkIdentityReviewEnabledReader = oldReader })
+
+	if err := recordIdentityReviewFailure(
+		"voucher",
+		errors.New("browser identity is required in Browser-only mode"),
+		"",
+		"02:11:22:33:44:55",
+		"192.168.254.123",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(identityReviewPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("disabled review capture created a store: %v", err)
+	}
+}
+
 func TestRecordIdentityReviewFailureStoresMinimalPendingRecord(t *testing.T) {
 	isolateIdentityReviewStore(t)
 	setDeviceIdentityModeForTest(t, deviceIdentityHybrid)
