@@ -428,13 +428,13 @@ func TestProviderPassHTTPRejectsNonPost(t *testing.T) {
 func TestProviderPassHTTPDeauthsWhenDuplicateFoundAfterAuthorization(t *testing.T) {
 	f := newProviderPassHTTPTestHandler(t, []byte("Yes"), nil)
 
-	f.deps.claim = func(
+	f.deps.claimWithQuota = func(
 		_ string,
 		_ string,
 		_ time.Time,
-		authorize func() error,
+		authorize func() (AccessQuotaClaim, error),
 	) error {
-		if err := authorize(); err != nil {
+		if _, err := authorize(); err != nil {
 			return err
 		}
 		return errProviderPassAlreadyClaimed
