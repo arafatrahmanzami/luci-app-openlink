@@ -199,6 +199,8 @@ func manualPaymentAccount(channel string) (string, error) {
 	return account, nil
 }
 
+var manualPaymentAccountReader = manualPaymentAccount
+
 func manualPaymentChannelLabel(channel string) string {
 	switch channel {
 	case "bkash": return "bKash"
@@ -219,7 +221,7 @@ func manualPaymentPlanChannels(plan paymentPlan) []string {
 	channels := make([]string, 0, len(plan.ManualChannels))
 	for _, channel := range plan.ManualChannels {
 		channel = strings.ToLower(strings.TrimSpace(channel))
-		if account, err := manualPaymentAccount(channel); err == nil && account != "" {
+		if account, err := manualPaymentAccountReader(channel); err == nil && account != "" {
 			channels = append(channels, channel)
 		}
 	}
@@ -382,7 +384,7 @@ func createManualPaymentRequest(planID, channel, reference, phone string, client
 	if err != nil { return manualPaymentRequest{}, "", err }
 	ip := net.ParseIP(strings.TrimSpace(client.IP)).To4()
 	if ip == nil || now.IsZero() { return manualPaymentRequest{}, "", errors.New("trusted OpenNDS client address or request time is invalid") }
-	if _, err := manualPaymentAccount(channel); err != nil { return manualPaymentRequest{}, "", err }
+	if _, err := manualPaymentAccountReader(channel); err != nil { return manualPaymentRequest{}, "", err }
 	plans, err := loadPaymentPlans()
 	if err != nil { return manualPaymentRequest{}, "", err }
 	var selected *paymentPlan
@@ -604,7 +606,7 @@ func manualPaymentPortalHandler(w http.ResponseWriter,r *http.Request){
 	if len(portalPlans)==0{http.NotFound(w,r);return}
 	channels:=make([]manualPaymentPortalChannel,0,len(channelSet))
 	for channel:=range channelSet{
-		account,accountErr:=manualPaymentAccount(channel);if accountErr!=nil{continue}
+		account,accountErr:=manualPaymentAccountReader(channel);if accountErr!=nil{continue}
 		channels=append(channels,manualPaymentPortalChannel{ID:channel,Label:manualPaymentChannelLabel(channel),Account:account})
 	}
 	sort.Slice(channels,func(i,j int)bool{return channels[i].ID<channels[j].ID})
