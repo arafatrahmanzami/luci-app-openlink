@@ -44,7 +44,7 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The latest code-fix head is `d7184ca00f1bfc25c96e649c8149fb3cda48fb71`. Source validation passed on the renderer-fix checkpoint in [run #2226](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040247481); exact-head validation including the new duplicate-ID regression test and backend r79 recipe was running in [run #2228](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040255228) at the last check. Broker validation passed in [run #787](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040179754).
+The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The current branch head is `905f4b515457e77b35a46baf5fd521459c1bf1e8`. Source validation passed on code/package-marker checkpoint `e54eb8608bc1ac7730dc389309e3ea19d13907d0` in [run #2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) and duplicate PR run [#2231](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608821); broker validation passed in [#789](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608828). Current head adds only the OpenNDS compatibility review document.
 
 ### Current experimental package set
 
@@ -54,7 +54,7 @@ The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #
 | LuCI application — `luci-app-openlink` | 1.0-r78 | `mipsel_24kc` |
 | Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r59 | `noarch` |
 
-The previous X-WRT 26.10 SDK package workflow [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built and inspected the r78/r78/r59 set from source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed both APK-reader metadata/extraction checks and its archive checksums were independently verified. That r78 backend predates the latest portal privacy-withdrawal UI fix. The backend recipe is now r79; a fresh r79/r78/r59 SDK package build is queued after exact-head source validation. Do not substitute the prior r78 bundle for the r79 candidate. Exact hashes for the prior bundle remain in [the compatibility record](docs/COMPATIBILITY.md).
+The prior X-WRT 26.10 SDK package workflow [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built and inspected the historical r78/r78/r59 set from source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed both APK-reader metadata/extraction checks and archive checksum verification. That backend predates the privacy-withdrawal UI fix. Current SDK run #2230 has passed SDK download and target/ABI checks; pinned feed/host-tool preparation is in progress. Package compilation, dual-reader inspection and artifact upload have not yet completed. The previous r78 bundle is historical only and must not be substituted for backend r79.
 
 **All CI APKs are unsigned experimental outputs, not installation-approved packages.** They have not been verified with the router's trusted keyring or tested by the router's normal-trust APK solver.
 
@@ -68,7 +68,7 @@ Candidate source includes SSLCOMMERZ hosted checkout, a direct bKash v1.2.0-beta
 
 ### OpenNDS compatibility and recurring quotas
 
-OpenNDS upstream issue [#778](https://github.com/openNDS/openNDS/issues/778) was implemented on the openNDS 12.0.0beta branch. OpenLink stores per-voucher idle-timeout policy and passes the optional ninth `ndsctl auth` argument, but the last supplied MIR3 inventory reports openNDS 11.2.0-r1, which ignores that argument and continues to use the global timeout.
+OpenNDS upstream issue [#778](https://github.com/openNDS/openNDS/issues/778) was implemented by commit `b70fdc9` after the v11.2.0 release and is present on the 12.0.0beta development line. OpenLink stores per-voucher idle-timeout policy and passes the optional ninth `ndsctl auth` argument. The last supplied MIR3 inventory reports openNDS 11.2.0-r1; exact X-WRT backport status is unverified, so check the installed binary or exact vendor source before relying on this override. When unsupported, the global idle timeout remains effective.
 
 For recurring daily/monthly quotas, upstream issue [#779](https://github.com/openNDS/openNDS/issues/779) remains open; maintainers do not plan native calendar accounting and recommend keeping the ledger in FAS/BinAuth while using openNDS's per-session directional quotas. OpenLink's candidate implements a durable voucher-wide ledger, independent daily/monthly upload/download accounting, concurrent-session reservations, BinAuth settlement, calendar boundary handling and startup recovery. The controls default to zero/disabled. Reboot, boundary and actual captive re-prompt behavior remain hardware acceptance tasks. See [quota architecture](docs/QUOTA-ARCHITECTURE.md).
 
