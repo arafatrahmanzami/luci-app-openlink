@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -196,21 +194,6 @@ func freeTrialStageHandlerWithDeps(
 		return
 	}
 
-	deviceID := strings.TrimSpace(r.FormValue("device_id"))
-	if len(deviceID) != 64 {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is missing or invalid"})
-		return
-	}
-	if _, err := hex.DecodeString(deviceID); err != nil {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is invalid"})
-		return
-	}
-
-	digest := sha256.Sum256([]byte(deviceID))
-	deviceHash := hex.EncodeToString(digest[:])
-
 	// Preferred FAS flow: resolve an opaque, IP-bound handle and revalidate
 	// its RHID against OpenNDS. The browser never supplies the raw client token.
 	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
@@ -263,6 +246,13 @@ func freeTrialStageHandlerWithDeps(
 		}
 	}
 
+	deviceHash, clientMAC, identityErr := openLinkDeviceHashForMAC(client.MAC)
+	if identityErr != nil {
+		writeTrialJSONResponse(w, http.StatusUnauthorized,
+			map[string]interface{}{"error": "OpenNDS client identity is unavailable"})
+		return
+	}
+
 	trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
 	if trialNDSDefaultsErr != nil {
 		http.Error(w, "Could not read OpenNDS configuration", http.StatusInternalServerError)
@@ -309,6 +299,7 @@ func freeTrialStageHandlerWithDeps(
 			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
 		)
 		if authorized {
+			quota.MAC = clientMAC
 			return quota, nil
 		}
 		if !stateVerified {
