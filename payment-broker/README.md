@@ -17,6 +17,20 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 
 The OpenLink router integration includes an outbound signed HTTPS client, provider-specific administrator payment plans, a customer checkout page at `/payment`, a hosted-checkout redirect and a return/status flow. The router fetches authenticated broker status and invokes the existing one-time voucher fulfilment path only for a provider-verified order. The broker never connects to the router or issues the voucher.
 
+## Optional identity verification services
+
+The broker now has server-side identity-verification routes for Twilio Verify SMS, Google OpenID Connect and Meta/Facebook Login. Provider secrets remain exclusively in the hosted broker environment. The router authenticates its broker requests with the existing per-site HMAC key; verified provider subjects are returned only as a site-keyed HMAC digest. The broker does not return account email, phone number, OAuth tokens or profile fields.
+
+Configure only the providers that the hotspot operator intends to offer:
+
+- **SMS:** Twilio Verify. Configure an API Key SID, API Key secret and Verify Service SID. The customer phone number is sent to Twilio over HTTPS in E.164 format; Twilio generates and checks the one-time code. The broker limits new verifications per phone and per router client IP, and limits code attempts per flow.
+- **Google:** register an OAuth web client and set the exact redirect URI to `https://pay.example.com/identity/google/callback`. The broker requests only the `openid` scope, validates the ID-token RS256 signature against Google's published signing keys, and checks issuer, audience, expiry, nonce and state. It does not request email or profile information.
+- **Facebook:** register a Meta Login app and set the exact redirect URI to `https://pay.example.com/identity/facebook/callback`. The broker validates the access token with Meta's `debug_token` endpoint, verifies the returned user ID with the Graph API and `appsecret_proof`, and requests only `public_profile`. It does not request email, friends, pages or unrelated profile fields.
+
+OAuth state, nonce, SMS phone number and provider token are held only in bounded in-memory flows with a ten-minute expiry. A broker restart invalidates unfinished flows. No OTP, phone number, OAuth access token, email or raw provider subject is written to broker order storage or logs. Each site receives an HMAC digest derived with its own site key, so the same account is not represented by a cross-site stable identifier.
+
+These routes do not become active merely because the code is present. The relevant provider credentials and exact callback registrations must be configured on the hosted broker. Use test accounts first. The hotspot operator must provide a clear, voluntary notice and obtain any required guardian consent before processing children's phone or account data. An account/phone proof means control of that account or phone at verification time; it is not hardware identity and does not independently prove a physical device.
+
 ## Nagad and Rocket status
 
 **Via SSLCOMMERZ hosted checkout — supported conditionally, not yet merchant-accepted.** SSLCOMMERZ's current public merchant information lists Nagad and Rocket among its standard payment channels, and its December 2026 campaign also names both among participating wallet/MFS partners:
