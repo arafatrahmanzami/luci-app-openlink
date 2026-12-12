@@ -399,6 +399,7 @@ func identityStartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	broker, err := openLinkIdentityBrokerClient()
 	if err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Hosted identity verification is not configured"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -406,6 +407,7 @@ func identityStartHandler(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	flow, err := broker.createIdentityFlow(ctx, request.Factor, request.Phone, client.IP)
 	if err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Could not start identity verification. Check provider configuration or try again later."}`, http.StatusBadGateway)
 		return
 	}
@@ -414,6 +416,7 @@ func identityStartHandler(w http.ResponseWriter, r *http.Request) {
 		ClientIP: client.IP, ClientMAC: client.MAC, ExpiresAt: flow.ExpiresAt,
 	}
 	if err := saveLocalIdentityFlow(flow.FlowID, local); err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Identity verification capacity is full; try again later"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -450,6 +453,7 @@ func identityFlowStatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	broker, err := openLinkIdentityBrokerClient()
 	if err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Hosted identity verification is unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -457,11 +461,16 @@ func identityFlowStatusHandler(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := broker.identityFlow(ctx, local.BrokerID)
 	if err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Could not read identity verification status"}`, http.StatusBadGateway)
 		return
 	}
+	if result.Status == "failed" {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+	}
 	if result.Status == "verified" {
 		if err := completeLocalIdentityFlow(request.FlowID, request.FASSessionID, result); err != nil {
+			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 			http.Error(w, `{"error":"Verified identity result could not be attached to this guest session"}`, http.StatusConflict)
 			return
 		}
@@ -504,6 +513,7 @@ func identitySMSVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	broker, err := openLinkIdentityBrokerClient()
 	if err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Hosted identity verification is unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -511,10 +521,15 @@ func identitySMSVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := broker.checkIdentitySMS(ctx, local.BrokerID, request.Code)
 	if err != nil {
+		status, statusErr := broker.identityFlow(ctx, local.BrokerID)
+		if statusErr != nil || status.Status == "failed" {
+			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+		}
 		http.Error(w, `{"error":"SMS code was not accepted. Check the code or request a new one."}`, http.StatusBadRequest)
 		return
 	}
 	if err := completeLocalIdentityFlow(request.FlowID, request.FASSessionID, result); err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 		http.Error(w, `{"error":"Verified SMS result could not be attached to this guest session"}`, http.StatusConflict)
 		return
 	}
@@ -700,7 +715,9 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 	}, "|")
 	if err := recordIdentitySignal("browser", client.MAC, client.IP, canonical); err != nil {
 		if strings.Contains(err.Error(), "differs") {
-			_ = recordIdentityReviewFailure("voucher", err, "consented-browser-signal", client.MAC, client.IP)
+			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "consented-browser-signal", client.MAC, client.IP)
+		} else {
+			_ = recordIdentityReviewUnavailable("voucher", "consented-browser-signal", client.MAC, client.IP)
 		}
 		http.Error(w, `{"error":"Browser signal could not be recorded; continue without this optional weak signal"}`, http.StatusServiceUnavailable)
 		return
@@ -763,7 +780,9 @@ func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
 	canonical := strings.Join([]string{vendor, userClass, requested}, "|")
 	if err := recordIdentitySignal("dhcp", mac, ip.To4().String(), canonical); err != nil {
 		if strings.Contains(err.Error(), "differs") {
-			_ = recordIdentityReviewFailure("voucher", err, "", mac, ip.To4().String())
+			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", mac, ip.To4().String())
+		} else {
+			_ = recordIdentityReviewUnavailable("voucher", "", mac, ip.To4().String())
 		}
 		http.Error(w, "DHCP signal could not be recorded", http.StatusServiceUnavailable)
 		return
