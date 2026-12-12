@@ -140,6 +140,10 @@ The separate hosted-checkout feature supports SSLCOMMERZ and direct bKash adapte
 
 **Payment acceptance is incomplete:** no genuine merchant sandbox end-to-end transaction has been completed for SSLCOMMERZ or bKash, and the broker is not deployed with merchant credentials. Direct Nagad and Rocket adapters are not implemented. A possible Rocket wallet channel through SSLCOMMERZ requires confirmation for the actual merchant account. Manual provider information can still be displayed independently of online checkout.
 
+**Manual payment requests are implemented in the release-candidate source:** when an administrator enables manual payment for a plan, a customer with a valid OpenNDS/FAS session can submit the selected plan/channel, transaction reference and payer phone. OpenLink creates a pending request, displays a request ID and one-time cancellation code, and provides a separate track-later page. The customer can check status and cancel only while the request is still pending. The authenticated admin Requests page can move a request to review, reject it with a note, or approve it only after the operator records a verification note and explicitly confirms that the merchant-side amount, channel and reference were independently checked. Voucher issuance is tied to the request ID to make approval retries idempotent.
+
+**This is not automatic payment verification:** OpenLink does not query bKash, Nagad, Rocket or a bank for these manual requests. A customer-supplied transaction reference or screenshot is not settlement proof. Do not approve a request until the authorized merchant account confirms the exact transfer. This manual workflow is separate from the still-unaccepted SSLCOMMERZ and bKash online adapters.
+
 Merchant onboarding, identity checks, business contracts and provider credentials must be managed by an authorized adult/business representative. Never place merchant secrets in this repository, chat, screenshots or CI artifacts.
 
 ### 6. Guest network, wireless, DHCP, and firewall configuration
