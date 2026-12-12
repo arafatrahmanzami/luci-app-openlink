@@ -27,7 +27,12 @@
                         ;;
                     *)
                         if [ -r "$OPENLINK_DHCP_PREVIOUS" ]; then
-                            . "$OPENLINK_DHCP_PREVIOUS" "$@" || OPENLINK_DHCP_STATUS=$?
+                            # Isolate legacy hook exit/set/positional-parameter
+                            # changes, then continue OpenLink capture regardless
+                            # of that hook's return status.
+                            (
+                                . "$OPENLINK_DHCP_PREVIOUS" "$@"
+                            ) || OPENLINK_DHCP_STATUS=$?
                         else
                             logger -t openlink-dhcp "previous dhcpscript is no longer readable; skipping chain"
                             OPENLINK_DHCP_STATUS=1
