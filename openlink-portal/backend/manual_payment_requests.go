@@ -1,0 +1,680 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	manualPaymentStoreVersion = 1
+	maxManualPaymentRequests  = 2000
+	maxManualPaymentStoreSize = 4 * 1024 * 1024
+	manualPaymentRequestTTL   = 24 * time.Hour
+	manualPaymentRateWindow   = 10 * time.Minute
+	manualPaymentRateLimit    = 3
+)
+
+var (
+	manualPaymentRequestsMu sync.Mutex
+	manualPaymentFulfillmentMu sync.Mutex
+	manualPaymentRateMu sync.Mutex
+	manualPaymentRate = make(map[string]manualPaymentRateWindow)
+)
+
+type manualPaymentRateWindow struct {
+	StartedAt time.Time
+	Count int
+}
+
+type manualPaymentRequest struct {
+	ID string "json:\"id\""
+	PlanID string "json:\"plan_id\""
+	PlanName string "json:\"plan_name\""
+	AmountMinor int64 "json:\"amount_minor\""
+	Currency string "json:\"currency\""
+	Channel string "json:\"channel\""
+	TransactionReference string "json:\"transaction_reference\""
+	PayerPhone string "json:\"payer_phone\""
+	ClientIP string "json:\"client_ip\""
+	ClientMAC string "json:\"client_mac\""
+	Status string "json:\"status\""
+	ReviewNote string "json:\"review_note,omitempty\""
+	ReviewedAt time.Time "json:\"reviewed_at,omitempty\""
+	VoucherID int "json:\"voucher_id,omitempty\""
+	VoucherSpec PaymentVoucherSpec "json:\"voucher_spec\""
+	CancelTokenHash string "json:\"cancel_token_hash\""
+	CreatedAt time.Time "json:\"created_at\""
+	UpdatedAt time.Time "json:\"updated_at\""
+}
+
+type manualPaymentRequestStore struct {
+	Version int "json:\"version\""
+	Requests []manualPaymentRequest "json:\"requests\""
+}
+
+type manualPaymentRequestView struct {
+	ID string "json:\"id\""
+	PlanID string "json:\"plan_id\""
+	PlanName string "json:\"plan_name\""
+	AmountMinor int64 "json:\"amount_minor\""
+	Currency string "json:\"currency\""
+	Channel string "json:\"channel\""
+	TransactionReference string "json:\"transaction_reference\""
+	PayerPhone string "json:\"payer_phone\""
+	ClientIP string "json:\"client_ip,omitempty\""
+	ClientMAC string "json:\"client_mac,omitempty\""
+	Status string "json:\"status\""
+	ReviewNote string "json:\"review_note,omitempty\""
+	ReviewedAt time.Time "json:\"reviewed_at,omitempty\""
+	VoucherID int "json:\"voucher_id,omitempty\""
+	VoucherSpec PaymentVoucherSpec "json:\"voucher_spec\""
+	CreatedAt time.Time "json:\"created_at\""
+	UpdatedAt time.Time "json:\"updated_at\""
+}
+
+type manualPaymentCustomerView struct {
+	ID string "json:\"id\""
+	PlanName string "json:\"plan_name\""
+	AmountMinor int64 "json:\"amount_minor\""
+	Currency string "json:\"currency\""
+	Channel string "json:\"channel\""
+	TransactionReference string "json:\"transaction_reference\""
+	Status string "json:\"status\""
+	ReviewNote string "json:\"review_note,omitempty\""
+	CreatedAt time.Time "json:\"created_at\""
+	UpdatedAt time.Time "json:\"updated_at\""
+	CanCancel bool "json:\"can_cancel\""
+	VoucherCode string "json:\"voucher_code,omitempty\""
+}
+
+func manualPaymentRequestsPath() string {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" { dir = "/data" }
+	return filepath.Join(dir, "manual_payment_requests.json")
+}
+
+func manualPaymentHistoryPath() string {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" { dir = "/data" }
+	return filepath.Join(dir, "manual_payment_history.jsonl")
+}
+
+func validManualPaymentChannel(channel string) bool {
+	switch channel {
+	case "bkash", "nagad", "rocket":
+		return true
+	default:
+		return false
+	}
+}
+
+func validManualPaymentRequestStatus(status string) bool {
+	switch status {
+	case "pending", "under_review", "approving", "approved", "rejected", "cancelled", "expired":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateManualPaymentReference(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if len(value) < 3 || len(value) > 64 {
+		return "", errors.New("transaction reference must be between 3 and 64 characters")
+	}
+	for _, c := range value {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+			return "", errors.New("transaction reference contains unsupported characters")
+		}
+	}
+	return value, nil
+}
+
+func validateManualPaymentPhone(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if len(value) < 8 || len(value) > 24 {
+		return "", errors.New("payer phone number must contain 8 to 24 characters")
+	}
+	var normalized strings.Builder
+	digitCount := 0
+	for i, c := range value {
+		switch {
+		case c >= '0' && c <= '9':
+			normalized.WriteRune(c)
+			digitCount++
+		case c == '+' && i == 0:
+			normalized.WriteRune(c)
+		case c == ' ' || c == '-' || c == '(' || c == ')':
+		default:
+			return "", errors.New("payer phone number contains unsupported characters")
+		}
+	}
+	if digitCount < 8 || digitCount > 15 {
+		return "", errors.New("payer phone number must contain between 8 and 15 digits")
+	}
+	return normalized.String(), nil
+}
+
+func readOpenLinkUCIOption(option string) string {
+	if option == "" || strings.ContainsAny(option, ". \t\r\n") { return "" }
+	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
+	if err != nil { return "" }
+	return strings.TrimSpace(string(output))
+}
+
+func manualPaymentAccount(channel string) (string, error) {
+	if !validManualPaymentChannel(channel) {
+		return "", errors.New("unsupported manual payment channel")
+	}
+	if readOpenLinkUCIOption("provider_payment_enabled") != "1" {
+		return "", errors.New("manual payment details are disabled by the administrator")
+	}
+	option := map[string]string{"bkash":"provider_bkash","nagad":"provider_nagad","rocket":"provider_rocket"}[channel]
+	account := strings.TrimSpace(readOpenLinkUCIOption(option))
+	if len(account) < 5 || len(account) > 64 {
+		return "", errors.New("this manual payment channel is not configured")
+	}
+	for _, r := range account {
+		if r < 0x20 || r == 0x7f { return "", errors.New("configured manual payment account contains invalid characters") }
+	}
+	return account, nil
+}
+
+func manualPaymentChannelLabel(channel string) string {
+	switch channel {
+	case "bkash": return "bKash"
+	case "nagad": return "Nagad"
+	case "rocket": return "Rocket"
+	default: return channel
+	}
+}
+
+func manualPaymentInstructions() string {
+	value := strings.TrimSpace(readOpenLinkUCIOption("provider_payment_instructions"))
+	if len(value) > 1024 { value = value[:1024] }
+	return value
+}
+
+func manualPaymentPlanChannels(plan paymentPlan) []string {
+	if !plan.ManualEnabled || readOpenLinkUCIOption("provider_payment_enabled") != "1" { return nil }
+	channels := make([]string, 0, len(plan.ManualChannels))
+	for _, channel := range plan.ManualChannels {
+		channel = strings.ToLower(strings.TrimSpace(channel))
+		if account, err := manualPaymentAccount(channel); err == nil && account != "" {
+			channels = append(channels, channel)
+		}
+	}
+	sort.Strings(channels)
+	return channels
+}
+
+func manualPaymentPortalEnabled() bool {
+	plans, err := loadPaymentPlans()
+	if err != nil { return false }
+	for _, plan := range plans {
+		if plan.Enabled && len(manualPaymentPlanChannels(plan)) > 0 { return true }
+	}
+	return false
+}
+
+func validManualPaymentToken(value string) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(raw) == 32
+}
+
+func newManualPaymentSecret() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil { return "", fmt.Errorf("generate cancellation code: %w", err) }
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+func manualPaymentSecretHash(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+func validateManualPaymentRequest(request manualPaymentRequest) error {
+	if !validPaymentOrderID(request.ID) || !validPaymentToken(request.PlanID, 1, 64) ||
+		strings.TrimSpace(request.PlanName) == "" || len([]rune(request.PlanName)) > 128 ||
+		request.AmountMinor < 1000 || request.AmountMinor > maxPaymentAmountMinor ||
+		request.Currency != "BDT" || !validManualPaymentChannel(request.Channel) ||
+		!validManualPaymentRequestStatus(request.Status) ||
+		len(request.TransactionReference) < 3 || len(request.TransactionReference) > 64 ||
+		len(request.PayerPhone) < 8 || len(request.PayerPhone) > 24 ||
+		net.ParseIP(request.ClientIP) == nil || request.ClientMAC == "" ||
+		!validStoredDeviceHash(request.CancelTokenHash) ||
+		request.CreatedAt.IsZero() || request.UpdatedAt.IsZero() ||
+		len(request.ReviewNote) > 512 || request.VoucherID < 0 {
+		return errors.New("invalid manual payment request record")
+	}
+	if normalized, err := normalizePaymentVoucherSpec(request.VoucherSpec); err != nil || normalized != request.VoucherSpec {
+		return errors.New("invalid manual payment voucher specification")
+	}
+	if request.Status == "approved" && request.VoucherID <= 0 {
+		return errors.New("approved manual payment request has no voucher")
+	}
+	return nil
+}
+
+func emptyManualPaymentRequestStore() manualPaymentRequestStore {
+	return manualPaymentRequestStore{Version: manualPaymentStoreVersion, Requests: []manualPaymentRequest{}}
+}
+
+func loadManualPaymentRequestsLocked() (manualPaymentRequestStore, error) {
+	store := emptyManualPaymentRequestStore()
+	data, err := os.ReadFile(manualPaymentRequestsPath())
+	if errors.Is(err, os.ErrNotExist) { return store, nil }
+	if err != nil { return manualPaymentRequestStore{}, fmt.Errorf("read manual payment requests: %w", err) }
+	if len(data) > maxManualPaymentStoreSize { return manualPaymentRequestStore{}, errors.New("manual payment request database exceeds the size limit") }
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&store); err != nil { return manualPaymentRequestStore{}, fmt.Errorf("decode manual payment requests: %w", err) }
+	if decoder.Decode(&struct{}{}) != io.EOF { return manualPaymentRequestStore{}, errors.New("manual payment request database contains trailing data") }
+	if store.Version != manualPaymentStoreVersion || store.Requests == nil || len(store.Requests) > maxManualPaymentRequests {
+		return manualPaymentRequestStore{}, errors.New("unsupported or oversized manual payment request database")
+	}
+	seenIDs := make(map[string]struct{}, len(store.Requests))
+	seenReferences := make(map[string]struct{}, len(store.Requests))
+	for i, request := range store.Requests {
+		if err := validateManualPaymentRequest(request); err != nil { return manualPaymentRequestStore{}, fmt.Errorf("manual payment request %d: %w", i, err) }
+		if _, exists := seenIDs[request.ID]; exists { return manualPaymentRequestStore{}, errors.New("duplicate manual payment request ID") }
+		seenIDs[request.ID] = struct{}{}
+		referenceKey := request.Channel + ":" + strings.ToLower(request.TransactionReference)
+		if _, exists := seenReferences[referenceKey]; exists { return manualPaymentRequestStore{}, errors.New("duplicate manual payment transaction reference") }
+		seenReferences[referenceKey] = struct{}{}
+	}
+	return store, nil
+}
+
+func saveManualPaymentRequestsLocked(store manualPaymentRequestStore) error {
+	if store.Version != manualPaymentStoreVersion || len(store.Requests) > maxManualPaymentRequests { return errors.New("invalid manual payment request database") }
+	for _, request := range store.Requests {
+		if err := validateManualPaymentRequest(request); err != nil { return err }
+	}
+	data, err := json.MarshalIndent(store, "", "  ")
+	if err != nil { return fmt.Errorf("encode manual payment request database: %w", err) }
+	if len(data) > maxManualPaymentStoreSize { return errors.New("manual payment request database exceeds the size limit") }
+	if err := os.MkdirAll(dataDir, 0755); err != nil { return fmt.Errorf("create manual payment request directory: %w", err) }
+	if err := writeJSONAtomic(manualPaymentRequestsPath(), store, 0600); err != nil { return fmt.Errorf("persist manual payment requests: %w", err) }
+	return nil
+}
+
+func expireManualPaymentRequestsLocked(store *manualPaymentRequestStore, now time.Time) bool {
+	changed := false
+	for i := range store.Requests {
+		request := &store.Requests[i]
+		if request.Status == "pending" && now.Sub(request.CreatedAt) >= manualPaymentRequestTTL {
+			request.Status = "expired"
+			request.UpdatedAt = now.UTC()
+			changed = true
+		}
+	}
+	return changed
+}
+
+func allowManualPaymentRequest(clientIP string, now time.Time) bool {
+	ip := net.ParseIP(clientIP).To4()
+	if ip == nil { return false }
+	key := ip.String()
+	manualPaymentRateMu.Lock()
+	defer manualPaymentRateMu.Unlock()
+	for existing, window := range manualPaymentRate {
+		if now.Sub(window.StartedAt) >= manualPaymentRateWindow { delete(manualPaymentRate, existing) }
+	}
+	window := manualPaymentRate[key]
+	if window.StartedAt.IsZero() || now.Sub(window.StartedAt) >= manualPaymentRateWindow {
+		manualPaymentRate[key] = manualPaymentRateWindow{StartedAt: now, Count: 1}
+		return true
+	}
+	if window.Count >= manualPaymentRateLimit { return false }
+	window.Count++
+	manualPaymentRate[key] = window
+	return true
+}
+
+func recordManualPaymentHistory(action string, request manualPaymentRequest, actor string) {
+	entry := struct {
+		At time.Time "json:\"at\""
+		Action string "json:\"action\""
+		RequestID string "json:\"request_id\""
+		Status string "json:\"status\""
+		Channel string "json:\"channel\""
+		Amount int64 "json:\"amount_minor\""
+		Actor string "json:\"actor\""
+	}{At:time.Now().UTC(),Action:action,RequestID:request.ID,Status:request.Status,Channel:request.Channel,Amount:request.AmountMinor,Actor:actor}
+	data, err := json.Marshal(entry)
+	if err != nil { log.Printf("OpenLink manual payment audit serialization failed"); return }
+	file, err := os.OpenFile(manualPaymentHistoryPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil { log.Printf("OpenLink manual payment audit append failed: %v", err); return }
+	if err := file.Chmod(0600); err != nil { _ = file.Close(); log.Printf("OpenLink manual payment audit permission check failed"); return }
+	if _, err := file.Write(append(data, '\n')); err != nil { log.Printf("OpenLink manual payment audit write failed: %v", err) }
+	if err := file.Sync(); err != nil { log.Printf("OpenLink manual payment audit sync failed: %v", err) }
+	_ = file.Close()
+}
+
+func createManualPaymentRequest(planID, channel, reference, phone string, client ndsClientInfo, now time.Time) (manualPaymentRequest, string, error) {
+	planID = strings.TrimSpace(planID)
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	reference, err := validateManualPaymentReference(reference)
+	if err != nil { return manualPaymentRequest{}, "", err }
+	phone, err = validateManualPaymentPhone(phone)
+	if err != nil { return manualPaymentRequest{}, "", err }
+	mac, err := canonicalOpenLinkClientMAC(client.MAC)
+	if err != nil { return manualPaymentRequest{}, "", err }
+	ip := net.ParseIP(strings.TrimSpace(client.IP)).To4()
+	if ip == nil || now.IsZero() { return manualPaymentRequest{}, "", errors.New("trusted OpenNDS client address or request time is invalid") }
+	if _, err := manualPaymentAccount(channel); err != nil { return manualPaymentRequest{}, "", err }
+	plans, err := loadPaymentPlans()
+	if err != nil { return manualPaymentRequest{}, "", err }
+	var selected *paymentPlan
+	for i := range plans {
+		if !plans[i].Enabled || !plans[i].ManualEnabled || plans[i].ID != planID { continue }
+		for _, available := range manualPaymentPlanChannels(plans[i]) {
+			if available == channel { selected = &plans[i]; break }
+		}
+	}
+	if selected == nil { return manualPaymentRequest{}, "", errors.New("the selected plan and manual payment channel are not available") }
+	secret, err := newManualPaymentSecret()
+	if err != nil { return manualPaymentRequest{}, "", err }
+	var rawID [16]byte
+	if _, err := rand.Read(rawID[:]); err != nil { return manualPaymentRequest{}, "", fmt.Errorf("generate manual payment request ID: %w", err) }
+	spec, err := normalizePaymentVoucherSpec(selected.VoucherSpec)
+	if err != nil { return manualPaymentRequest{}, "", err }
+	request := manualPaymentRequest{
+		ID:hex.EncodeToString(rawID[:]),PlanID:selected.ID,PlanName:selected.Name,
+		AmountMinor:selected.AmountMinor,Currency:"BDT",Channel:channel,
+		TransactionReference:reference,PayerPhone:phone,ClientIP:ip.String(),ClientMAC:mac,
+		Status:"pending",VoucherSpec:spec,CancelTokenHash:manualPaymentSecretHash(secret),
+		CreatedAt:now.UTC(),UpdatedAt:now.UTC(),
+	}
+	manualPaymentRequestsMu.Lock()
+	store, err := loadManualPaymentRequestsLocked()
+	if err != nil { manualPaymentRequestsMu.Unlock(); return manualPaymentRequest{},"",err }
+	expireManualPaymentRequestsLocked(&store,now)
+	for _, existing := range store.Requests {
+		if existing.Channel == channel && strings.EqualFold(existing.TransactionReference,reference) {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentRequest{},"",errors.New("this transaction reference has already been submitted for this payment channel")
+		}
+	}
+	if len(store.Requests) >= maxManualPaymentRequests {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentRequest{},"",errors.New("manual payment request storage is full; ask the operator to archive completed requests")
+	}
+	store.Requests=append(store.Requests,request)
+	if err:=saveManualPaymentRequestsLocked(store); err!=nil { manualPaymentRequestsMu.Unlock(); return manualPaymentRequest{},"",err }
+	manualPaymentRequestsMu.Unlock()
+	recordManualPaymentHistory("submitted",request,"customer")
+	_ = recordAdminNotification(adminNotification{Type:"manual_payment_request",Severity:"info",Message:"A customer submitted a manual payment request for operator review.",Source:"manual_payment"})
+	return request,secret,nil
+}
+
+func manualPaymentRequestViewOf(request manualPaymentRequest) manualPaymentRequestView {
+	return manualPaymentRequestView{
+		ID:request.ID,PlanID:request.PlanID,PlanName:request.PlanName,
+		AmountMinor:request.AmountMinor,Currency:request.Currency,Channel:request.Channel,
+		TransactionReference:request.TransactionReference,PayerPhone:request.PayerPhone,
+		ClientIP:request.ClientIP,ClientMAC:request.ClientMAC,Status:request.Status,
+		ReviewNote:request.ReviewNote,ReviewedAt:request.ReviewedAt,VoucherID:request.VoucherID,
+		VoucherSpec:request.VoucherSpec,CreatedAt:request.CreatedAt,UpdatedAt:request.UpdatedAt,
+	}
+}
+
+func voucherForManualPaymentRequest(id string) (Voucher,bool,error) {
+	vouchers,err:=getVouchers()
+	if err!=nil{return Voucher{},false,err}
+	for _,voucher:=range vouchers {if voucher.ManualPaymentRequestID==id{return voucher,true,nil}}
+	return Voucher{},false,nil
+}
+
+func getVoucherByID(id int) (Voucher,error) {
+	dataMutex.RLock()
+	defer dataMutex.RUnlock()
+	for _,voucher:=range vouchersCache {if voucher.ID==id{return voucher,nil}}
+	return Voucher{},errors.New("voucher not found")
+}
+
+func manualPaymentCustomerViewOf(request manualPaymentRequest) manualPaymentCustomerView {
+	view:=manualPaymentCustomerView{
+		ID:request.ID,PlanName:request.PlanName,AmountMinor:request.AmountMinor,Currency:request.Currency,
+		Channel:request.Channel,TransactionReference:request.TransactionReference,Status:request.Status,
+		ReviewNote:request.ReviewNote,CreatedAt:request.CreatedAt,UpdatedAt:request.UpdatedAt,
+		CanCancel:request.Status=="pending",
+	}
+	if request.Status=="approved"&&request.VoucherID>0 {
+		if voucher,err:=getVoucherByID(request.VoucherID);err==nil{view.VoucherCode=voucher.Code}
+	}
+	return view
+}
+
+func manualPaymentCustomerRequest(requestID,cancelToken string,now time.Time)(manualPaymentRequest,error){
+	if !validPaymentOrderID(requestID)||!validManualPaymentToken(cancelToken){return manualPaymentRequest{},errors.New("invalid manual payment request credentials")}
+	manualPaymentRequestsMu.Lock()
+	defer manualPaymentRequestsMu.Unlock()
+	store,err:=loadManualPaymentRequestsLocked()
+	if err!=nil{return manualPaymentRequest{},err}
+	if expireManualPaymentRequestsLocked(&store,now){if err:=saveManualPaymentRequestsLocked(store);err!=nil{return manualPaymentRequest{},err}}
+	for _,request:=range store.Requests {
+		if request.ID!=requestID{continue}
+		hash:=manualPaymentSecretHash(cancelToken)
+		if subtle.ConstantTimeCompare([]byte(hash),[]byte(request.CancelTokenHash))!=1{return manualPaymentRequest{},errors.New("manual payment request credentials are invalid")}
+		return request,nil
+	}
+	return manualPaymentRequest{},errors.New("manual payment request not found")
+}
+
+func cancelManualPaymentRequest(requestID,cancelToken string,now time.Time)(manualPaymentRequest,error){
+	if !validPaymentOrderID(requestID)||!validManualPaymentToken(cancelToken){return manualPaymentRequest{},errors.New("invalid manual payment request credentials")}
+	manualPaymentRequestsMu.Lock()
+	store,err:=loadManualPaymentRequestsLocked()
+	if err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequest{},err}
+	expireManualPaymentRequestsLocked(&store,now)
+	for i:=range store.Requests {
+		request:=&store.Requests[i]
+		if request.ID!=requestID{continue}
+		hash:=manualPaymentSecretHash(cancelToken)
+		if subtle.ConstantTimeCompare([]byte(hash),[]byte(request.CancelTokenHash))!=1{manualPaymentRequestsMu.Unlock();return manualPaymentRequest{},errors.New("manual payment request credentials are invalid")}
+		if request.Status!="pending"{manualPaymentRequestsMu.Unlock();return manualPaymentRequest{},fmt.Errorf("manual payment request can no longer be cancelled from status %s",request.Status)}
+		request.Status="cancelled";request.UpdatedAt=now.UTC()
+		if err:=saveManualPaymentRequestsLocked(store);err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequest{},err}
+		updated:=*request
+		manualPaymentRequestsMu.Unlock()
+		recordManualPaymentHistory("cancelled",updated,"customer")
+		return updated,nil
+	}
+	manualPaymentRequestsMu.Unlock()
+	return manualPaymentRequest{},errors.New("manual payment request not found")
+}
+
+func listManualPaymentRequests(now time.Time)([]manualPaymentRequestView,error){
+	manualPaymentRequestsMu.Lock()
+	defer manualPaymentRequestsMu.Unlock()
+	store,err:=loadManualPaymentRequestsLocked()
+	if err!=nil{return nil,err}
+	if expireManualPaymentRequestsLocked(&store,now){if err:=saveManualPaymentRequestsLocked(store);err!=nil{return nil,err}}
+	sort.Slice(store.Requests,func(i,j int)bool{return store.Requests[i].CreatedAt.After(store.Requests[j].CreatedAt)})
+	result:=make([]manualPaymentRequestView,0,len(store.Requests))
+	for _,request:=range store.Requests{result=append(result,manualPaymentRequestViewOf(request))}
+	return result,nil
+}
+
+func reviewManualPaymentRequest(requestID,action,note string,confirmed bool,runtime *nftRuntime)(manualPaymentRequestView,error){
+	if !validPaymentOrderID(requestID){return manualPaymentRequestView{},errors.New("invalid manual payment request ID")}
+	note=strings.TrimSpace(note)
+	if len(note)>512{return manualPaymentRequestView{},errors.New("review note must not exceed 512 bytes")}
+	switch action {
+	case "review":
+	case "reject": if len(note)<8{return manualPaymentRequestView{},errors.New("a review note of at least 8 characters is required to reject a request")}
+	case "approve": if !confirmed||len(note)<12{return manualPaymentRequestView{},errors.New("approval requires explicit payment verification confirmation and a review note of at least 12 characters")}
+	default:return manualPaymentRequestView{},errors.New("unsupported manual payment review action")
+	}
+	if action=="approve"{manualPaymentFulfillmentMu.Lock();defer manualPaymentFulfillmentMu.Unlock()}
+	manualPaymentRequestsMu.Lock()
+	store,err:=loadManualPaymentRequestsLocked()
+	if err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},err}
+	if expireManualPaymentRequestsLocked(&store,time.Now()){if err:=saveManualPaymentRequestsLocked(store);err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},err}}
+	index:=-1
+	for i:=range store.Requests{if store.Requests[i].ID==requestID{index=i;break}}
+	if index<0{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},errors.New("manual payment request not found")}
+	request:=store.Requests[index]
+	if action=="approve" {
+		if request.Status=="approved"{manualPaymentRequestsMu.Unlock();return manualPaymentRequestViewOf(request),nil}
+		if request.Status!="pending"&&request.Status!="under_review"&&request.Status!="approving"{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},fmt.Errorf("manual payment request is not eligible for approval from status %s",request.Status)}
+		request.Status="approving";request.ReviewNote=note;request.ReviewedAt=time.Now().UTC();request.UpdatedAt=request.ReviewedAt
+		store.Requests[index]=request
+		if err:=saveManualPaymentRequestsLocked(store);err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},err}
+		manualPaymentRequestsMu.Unlock()
+		voucher,found,findErr:=voucherForManualPaymentRequest(request.ID)
+		if findErr!=nil{return manualPaymentRequestView{},findErr}
+		if !found {
+			spec,specErr:=normalizePaymentVoucherSpec(request.VoucherSpec)
+			if specErr!=nil{return manualPaymentRequestView{},specErr}
+			price:=float64(request.AmountMinor)/100
+			voucher,err=addVoucherWithQuota(Voucher{
+				Name:spec.Name,Duration:spec.DurationMinutes,Price:price,DataLimit:spec.DataLimitMB,
+				UploadLimit:spec.UploadLimitKbit,DownloadLimit:spec.DownloadLimitKbit,IdleTimeout:spec.IdleTimeoutMinutes,
+				IsReusable:spec.Reusable,MaxDevices:spec.MaxDevices,ManualPaymentRequestID:request.ID,
+			},runtime,"")
+			if err!=nil{return manualPaymentRequestView{},fmt.Errorf("voucher issuance failed and approval is retryable: %w",err)}
+		}
+		manualPaymentRequestsMu.Lock()
+		latest,loadErr:=loadManualPaymentRequestsLocked()
+		if loadErr!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},loadErr}
+		for j:=range latest.Requests {
+			if latest.Requests[j].ID!=request.ID{continue}
+			latest.Requests[j].Status="approved";latest.Requests[j].VoucherID=voucher.ID
+			latest.Requests[j].ReviewNote=note;latest.Requests[j].ReviewedAt=time.Now().UTC();latest.Requests[j].UpdatedAt=latest.Requests[j].ReviewedAt
+			if saveErr:=saveManualPaymentRequestsLocked(latest);saveErr!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},fmt.Errorf("voucher was issued but request status persistence failed; retry approval to reconcile: %w",saveErr)}
+			updated:=latest.Requests[j];manualPaymentRequestsMu.Unlock()
+			recordManualPaymentHistory("approved",updated,"admin")
+			_ = recordAdminNotification(adminNotification{Type:"manual_payment_approved",Severity:"info",Message:"A manual payment request was approved after operator review and a voucher was issued.",Source:"manual_payment"})
+			return manualPaymentRequestViewOf(updated),nil
+		}
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentRequestView{},errors.New("manual payment request disappeared during approval")
+	}
+	if request.Status!="pending"&&request.Status!="under_review"{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},fmt.Errorf("manual payment request cannot be changed from status %s",request.Status)}
+	if action=="review"{request.Status="under_review"}else{request.Status="rejected"}
+	request.ReviewNote=note;request.ReviewedAt=time.Now().UTC();request.UpdatedAt=request.ReviewedAt
+	store.Requests[index]=request
+	if err:=saveManualPaymentRequestsLocked(store);err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},err}
+	manualPaymentRequestsMu.Unlock()
+	recordManualPaymentHistory(action,request,"admin")
+	_ = recordAdminNotification(adminNotification{Type:"manual_payment_"+action,Severity:"info",Message:"A manual payment request was updated by an authorized operator.",Source:"manual_payment"})
+	return manualPaymentRequestViewOf(request),nil
+}
+
+func manualPaymentPortalHandler(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodGet{w.Header().Set("Allow",http.MethodGet);http.Error(w,"Method not allowed",http.StatusMethodNotAllowed);return}
+	w.Header().Set("Content-Type","text/html; charset=utf-8");w.Header().Set("Cache-Control","no-store")
+	fasID:=strings.TrimSpace(r.URL.Query().Get("fas_session"))
+	if fasID==""{http.Error(w,"Reconnect to the captive portal and try again",http.StatusUnauthorized);return}
+	_,client,err:=resolveOpenLinkFASSession(fasID,r.RemoteAddr)
+	if err!=nil{http.Error(w,"Your captive portal session expired. Reconnect and try again.",http.StatusUnauthorized);return}
+	plans,err:=loadPaymentPlans()
+	if err!=nil{http.Error(w,"Manual payment is temporarily unavailable",http.StatusServiceUnavailable);return}
+	portalPlans:=make([]manualPaymentPortalPlan,0,len(plans))
+	channelSet:=make(map[string]struct{})
+	for _,plan:=range plans{
+		if !plan.Enabled{continue}
+		channels:=manualPaymentPlanChannels(plan)
+		if len(channels)==0{continue}
+		portalPlans=append(portalPlans,manualPaymentPortalPlan{ID:plan.ID,Name:plan.Name,Price:paymentAmountLabel(plan.AmountMinor),Channels:channels})
+		for _,channel:=range channels{channelSet[channel]=struct{}{}}
+	}
+	if len(portalPlans)==0{http.NotFound(w,r);return}
+	channels:=make([]manualPaymentPortalChannel,0,len(channelSet))
+	for channel:=range channelSet{
+		account,accountErr:=manualPaymentAccount(channel);if accountErr!=nil{continue}
+		channels=append(channels,manualPaymentPortalChannel{ID:channel,Label:manualPaymentChannelLabel(channel),Account:account})
+	}
+	sort.Slice(channels,func(i,j int)bool{return channels[i].ID<channels[j].ID})
+	brand,err:=getSetting("brand_name");if err!=nil||strings.TrimSpace(brand)==""{brand="OpenLink"}
+	fmt.Fprint(w,"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>",html.EscapeString(brand)," manual payment</title><style>body{font-family:system-ui,sans-serif;background:#f3f5f8;color:#18212b;margin:0;padding:16px}.card{max-width:560px;margin:4vh auto;background:white;padding:22px;border:1px solid #d9e0e8;border-radius:14px}label{display:block;font-weight:650;margin:14px 0 6px}input,select,button{box-sizing:border-box;width:100%;padding:12px;border:1px solid #c8d1dc;border-radius:8px;font:inherit}button{margin-top:16px;background:#1458a6;color:white;border:0;font-weight:700}.account{border:1px solid #dce2ea;border-radius:9px;padding:12px;margin:10px 0}.notice{padding:12px;background:#fff8e7;border-left:4px solid #b7791f;margin:14px 0}</style></head><body><main class=\"card\"><h1>Manual payment request</h1><p>Select the access plan, transfer the exact amount to the displayed merchant account, then submit the transaction reference and payer phone number.</p><div class=\"notice\"><strong>Important:</strong> This creates a request for operator review. A transaction reference or screenshot is not proof of settlement. Never enter a wallet PIN or one-time code.</div>")
+	for _,channel:=range channels{fmt.Fprint(w,"<div class=\"account\"><strong>",html.EscapeString(channel.Label),"</strong><div>",html.EscapeString(channel.Account),"</div></div>")}
+	instructions:=manualPaymentInstructions();if instructions!=""{fmt.Fprint(w,"<div class=\"account\"><strong>Merchant instructions</strong><p>",html.EscapeString(instructions),"</p></div>")}
+	fmt.Fprint(w,"<form method=\"post\" action=\"/payment/manual/request\"><input type=\"hidden\" name=\"fas_session\" value=\"",html.EscapeString(fasID),"\"><label for=\"plan\">Access plan</label><select id=\"plan\" name=\"plan_id\" required>")
+	for _,plan:=range portalPlans{fmt.Fprint(w,"<option value=\"",html.EscapeString(plan.ID),"\" data-channels=\"",html.EscapeString(strings.Join(plan.Channels,",")),"\">",html.EscapeString(plan.Name)," — ",html.EscapeString(plan.Price),"</option>")}
+	fmt.Fprint(w,"</select><label for=\"channel\">Payment channel</label><select id=\"channel\" name=\"channel\" required></select><label for=\"reference\">Transaction reference / TrxID</label><input id=\"reference\" name=\"transaction_reference\" maxlength=\"64\" required autocomplete=\"off\"><label for=\"phone\">Payer phone number</label><input id=\"phone\" name=\"payer_phone\" maxlength=\"24\" required inputmode=\"tel\"><button type=\"submit\">Submit payment request</button></form><p>Pending requests expire after 24 hours. You can cancel a request only while its status is pending.</p></main><script>(()=>{const p=document.getElementById('plan'),c=document.getElementById('channel');function u(){const a=(p.options[p.selectedIndex].dataset.channels||'').split(',').filter(Boolean);c.replaceChildren();a.forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent={bkash:'bKash',nagad:'Nagad',rocket:'Rocket'}[x]||x;c.appendChild(o)});}p.addEventListener('change',u);u();})();</script></body></html>")
+	_ = client
+}
+
+func manualPaymentRequestHandler(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodPost{w.Header().Set("Allow",http.MethodPost);http.Error(w,"Method not allowed",http.StatusMethodNotAllowed);return}
+	r.Body=http.MaxBytesReader(w,r.Body,4096)
+	if err:=r.ParseForm();err!=nil{http.Error(w,"Invalid manual payment request",http.StatusBadRequest);return}
+	fasID:=strings.TrimSpace(r.PostFormValue("fas_session"))
+	if fasID==""{http.Error(w,"Reconnect to the captive portal and try again",http.StatusUnauthorized);return}
+	_,client,err:=resolveOpenLinkFASSession(fasID,r.RemoteAddr)
+	if err!=nil{http.Error(w,"Your captive portal session expired. Reconnect and try again.",http.StatusUnauthorized);return}
+	if !allowManualPaymentRequest(client.IP,time.Now()){http.Error(w,"Too many payment requests from this network address. Try again later.",http.StatusTooManyRequests);return}
+	request,token,err:=createManualPaymentRequest(r.PostFormValue("plan_id"),r.PostFormValue("channel"),r.PostFormValue("transaction_reference"),r.PostFormValue("payer_phone"),client,time.Now())
+	if err!=nil{status:=http.StatusBadRequest;if strings.Contains(err.Error(),"already been submitted"){status=http.StatusConflict}else if strings.Contains(err.Error(),"storage is full"){status=http.StatusServiceUnavailable};http.Error(w,html.EscapeString(err.Error()),status);return}
+	idJSON,_:=json.Marshal(request.ID);tokenJSON,_:=json.Marshal(token)
+	w.Header().Set("Content-Type","text/html; charset=utf-8");w.Header().Set("Cache-Control","no-store");w.WriteHeader(http.StatusCreated)
+	fmt.Fprint(w,"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Payment request</title><style>body{font-family:system-ui,sans-serif;background:#f3f5f8;color:#18212b;margin:0;padding:16px}.card{max-width:560px;margin:4vh auto;background:white;padding:22px;border:1px solid #d9e0e8;border-radius:14px}.row{border:1px solid #dce2ea;border-radius:8px;padding:12px;margin:10px 0;overflow-wrap:anywhere}.notice{background:#fff8e7;border-left:4px solid #b7791f;padding:12px}button{width:100%;padding:12px;border:0;border-radius:8px;background:#5d6878;color:white;font:inherit;font-weight:700;margin-top:10px}</style></head><body><main class=\"card\"><h1>Payment request submitted</h1><p>",html.EscapeString(request.PlanName)," — ",html.EscapeString(paymentAmountLabel(request.AmountMinor))," via ",html.EscapeString(manualPaymentChannelLabel(request.Channel)),"</p><div class=\"notice\">Your request is pending operator review. The transaction reference is not proof of settlement. An operator must check the merchant account before approval.</div><div class=\"row\"><strong>Request ID</strong><div>",html.EscapeString(request.ID),"</div></div><div class=\"row\"><strong>Transaction reference</strong><div>",html.EscapeString(request.TransactionReference),"</div></div><div class=\"row\"><strong>Cancellation code</strong><div>",html.EscapeString(token),"</div></div><p id=\"status\">Checking status…</p><p id=\"note\"></p><p id=\"voucher\"></p><button id=\"cancel\" type=\"button\">Cancel pending request</button><p>Keep the request ID and cancellation code. The code is stored in this browser when possible; copy it privately in case browser storage is cleared.</p></main><script>const requestID=",string(idJSON),",cancelToken=",string(tokenJSON),";const statusNode=document.getElementById('status'),note=document.getElementById('note'),voucher=document.getElementById('voucher'),cancel=document.getElementById('cancel');try{localStorage.setItem('openlink-manual-request-v1',JSON.stringify({request_id:requestID,cancel_token:cancelToken}));}catch(e){}async function call(path){const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:requestID,cancel_token:cancelToken})});const t=await r.text();let d={};try{d=JSON.parse(t)}catch(e){}if(!r.ok)throw new Error(d.error||'Request failed');return d;}async function refresh(){try{const d=await call('/payment/manual/status');statusNode.textContent='Status: '+d.status;note.textContent=d.review_note||'';voucher.textContent=d.voucher_code?'Voucher code: '+d.voucher_code:'';cancel.disabled=!d.can_cancel;cancel.textContent=d.can_cancel?'Cancel pending request':'Cancellation unavailable';return !['approved','rejected','cancelled','expired'].includes(d.status);}catch(e){statusNode.textContent=e.message;return true;}}cancel.addEventListener('click',async()=>{if(!confirm('Cancel this payment request?'))return;cancel.disabled=true;try{await call('/payment/manual/cancel');await refresh();}catch(e){statusNode.textContent=e.message;cancel.disabled=false;}});refresh().then(active=>{if(active){const timer=setInterval(async()=>{if(!await refresh())clearInterval(timer);},15000);}});</script></body></html>")
+}
+
+func decodeManualPaymentCustomerCredentials(w http.ResponseWriter,r *http.Request)(string,string,bool){
+	r.Body=http.MaxBytesReader(w,r.Body,2048)
+	var payload struct { RequestID string "json:\"request_id\"" ; CancelToken string "json:\"cancel_token\"" }
+	decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(&payload);err!=nil||decoder.Decode(&struct{}{})!=io.EOF{http.Error(w,"{\"error\":\"Invalid request body\"}",http.StatusBadRequest);return "","",false}
+	return strings.TrimSpace(payload.RequestID),strings.TrimSpace(payload.CancelToken),true
+}
+
+func manualPaymentCustomerStatusHandler(w http.ResponseWriter,r *http.Request){
+	w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
+	if r.Method!=http.MethodPost{w.Header().Set("Allow",http.MethodPost);http.Error(w,"{\"error\":\"POST required\"}",http.StatusMethodNotAllowed);return}
+	id,token,ok:=decodeManualPaymentCustomerCredentials(w,r);if !ok{return}
+	request,err:=manualPaymentCustomerRequest(id,token,time.Now())
+	if err!=nil{http.Error(w,"{\"error\":\"Manual payment request was not found or credentials are invalid\"}",http.StatusNotFound);return}
+	_ = json.NewEncoder(w).Encode(manualPaymentCustomerViewOf(request))
+}
+
+func manualPaymentCustomerCancelHandler(w http.ResponseWriter,r *http.Request){
+	w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
+	if r.Method!=http.MethodPost{w.Header().Set("Allow",http.MethodPost);http.Error(w,"{\"error\":\"POST required\"}",http.StatusMethodNotAllowed);return}
+	id,token,ok:=decodeManualPaymentCustomerCredentials(w,r);if !ok{return}
+	request,err:=cancelManualPaymentRequest(id,token,time.Now())
+	if err!=nil{http.Error(w,"{\"error\":\"Manual payment request cannot be cancelled\"}",http.StatusConflict);return}
+	_ = json.NewEncoder(w).Encode(manualPaymentCustomerViewOf(request))
+}
+
+func adminManualPaymentRequestsHandler(w http.ResponseWriter,r *http.Request){
+	w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
+	switch r.Method{
+	case http.MethodGet:
+		requests,err:=listManualPaymentRequests(time.Now());if err!=nil{http.Error(w,"{\"error\":\"Manual payment requests are unavailable\"}",http.StatusInternalServerError);return}
+		_ = json.NewEncoder(w).Encode(requests)
+	case http.MethodPost:
+		r.Body=http.MaxBytesReader(w,r.Body,4096)
+		var payload struct{Action string "json:\"action\"";RequestID string "json:\"request_id\"";ReviewNote string "json:\"review_note\"";OperatorConfirmed bool "json:\"operator_confirmed\""}
+		decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
+		if err:=decoder.Decode(&payload);err!=nil||decoder.Decode(&struct{}{})!=io.EOF{http.Error(w,"{\"error\":\"Invalid manual payment review request\"}",http.StatusBadRequest);return}
+		updated,err:=reviewManualPaymentRequest(strings.TrimSpace(payload.RequestID),strings.TrimSpace(payload.Action),payload.ReviewNote,payload.OperatorConfirmed,newNftRuntime())
+		if err!=nil{log.Printf("OpenLink manual payment review failed: request_id=%s error=%v",payload.RequestID,err);http.Error(w,"{\"error\":\"Manual payment request could not be updated; verify the request and retry if approval is pending reconciliation\"}",http.StatusConflict);return}
+		_ = json.NewEncoder(w).Encode(updated)
+	default:
+		w.Header().Set("Allow","GET, POST");http.Error(w,"{\"error\":\"Method not allowed\"}",http.StatusMethodNotAllowed)
+	}
+}
