@@ -322,3 +322,60 @@ func TestRequiredIdentityFactorsRemainMandatoryAfterModeChanges(t *testing.T) {
 		t.Fatal("missing proofs must still block access after switching the base mode")
 	}
 }
+
+func TestOptionalIdentitySignalRevocationDeletesSavedAndPendingData(t *testing.T) {
+	isolatePendingDHCPSignals(t)
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
+
+	oldKeyPath := identitySignalCredentialKeyPath
+	keyPath := filepath.Join(t.TempDir(), "credential.key")
+	if err := os.WriteFile(keyPath, []byte(strings.Repeat("r", 32)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	identitySignalCredentialKeyPath = keyPath
+	t.Cleanup(func() { identitySignalCredentialKeyPath = oldKeyPath })
+
+	const mac = "02:00:00:00:00:41"
+	const ip = "192.0.2.41"
+	if err := setIdentitySignalConsent(mac, true); err != nil {
+		t.Fatalf("could not create consent record: %v", err)
+	}
+	if err := recordIdentitySignal("browser", mac, ip, "chromium|android|en|small|medium"); err != nil {
+		t.Fatalf("could not create browser signal: %v", err)
+	}
+	if err := recordIdentitySignal("dhcp", mac, ip, "vendor|user|1,3,6,15"); err != nil {
+		t.Fatalf("could not create DHCP signal: %v", err)
+	}
+	if err := recordPendingDHCPSignal(mac, ip, "pending-vendor", "pending-user", "1,3,6"); err != nil {
+		t.Fatalf("could not create pending DHCP signal: %v", err)
+	}
+	if consented, err := hasIdentitySignalConsent(mac); err != nil || !consented {
+		t.Fatalf("precondition: consent record not active: consented=%v err=%v", consented, err)
+	}
+
+	if err := revokeOptionalIdentitySignals(mac); err != nil {
+		t.Fatalf("optional identity signal revocation failed: %v", err)
+	}
+	if consented, err := hasIdentitySignalConsent(mac); err != nil || consented {
+		t.Fatalf("consent remains active after revocation: consented=%v err=%v", consented, err)
+	}
+	identitySignalMu.Lock()
+	pendingCount := len(pendingDHCPSignals)
+	identitySignalMu.Unlock()
+	if pendingCount != 0 {
+		t.Fatalf("pending DHCP observations remain after revocation: %d", pendingCount)
+	}
+	data, err := os.ReadFile(identitySignalPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state identitySignalState
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Signals) != 0 {
+		t.Fatalf("saved weak signal records remain after revocation: %#v", state.Signals)
+	}
+}
