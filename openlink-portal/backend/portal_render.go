@@ -98,7 +98,6 @@ func isSupportedPortalTheme(theme string) bool {
 	}
 }
 
-
 // renderIdentityVerificationUI adds only the identity controls explicitly enabled
 // by the hotspot operator. All additional account/phone factors are optional
 // settings, but an enabled factor becomes a requirement before access is granted.
@@ -254,6 +253,6 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     finally { browser.disabled = false; }
   });
 })();
-</script>`;
+</script>`
 	return panel.String(), script
 }
