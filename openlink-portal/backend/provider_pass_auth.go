@@ -253,7 +253,7 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
-		ndsDefaults, err := deps.readNDSLimits()
+	ndsDefaults, err := deps.readNDSLimits()
 	if err != nil {
 		log.Printf("Could not read OpenNDS provider-pass defaults: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
