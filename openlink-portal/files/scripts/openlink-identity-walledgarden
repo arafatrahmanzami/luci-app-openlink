@@ -1,0 +1,271 @@
+#!/bin/sh
+# Explicit, reversible OpenNDS FQDN walled-garden setup for OAuth sign-in.
+# Package installation never edits OpenNDS or dnsmasq configuration.
+set -eu
+
+UCI_BIN="${OPENLINK_IDENTITY_WG_UCI:-uci}"
+DNSMASQ_BIN="${OPENLINK_IDENTITY_WG_DNSMASQ:-dnsmasq}"
+JSONFILTER_BIN="${OPENLINK_IDENTITY_WG_JSONFILTER:-jsonfilter}"
+OPENNDS_INIT="${OPENLINK_IDENTITY_WG_OPENNDS_INIT:-/etc/init.d/opennds}"
+BROKER_CONFIG="${OPENLINK_IDENTITY_WG_BROKER_CONFIG:-/etc/openlink/payment-broker.json}"
+STATE_DIR="${OPENLINK_IDENTITY_WG_STATE_DIR:-/etc/openlink}"
+STATE="$STATE_DIR/identity-walledgarden.added"
+SECTION="opennds.@opennds[0]"
+
+usage() {
+    echo "Usage: $0 enable|disable|status" >&2
+    exit 2
+}
+
+uci_get() {
+    "$UCI_BIN" -q get "$1" 2>/dev/null || true
+}
+
+list_has() {
+    option="$1"
+    wanted="$2"
+    values="$(uci_get "$option" | tr '\n' ' ')"
+    for value in $values; do
+        [ "$value" = "$wanted" ] && return 0
+    done
+    return 1
+}
+
+normalize_host() {
+    value="$1"
+    case "$value" in
+        ""|*[!A-Za-z0-9.-]*|.*|*.|*..*)
+            echo "Invalid identity broker DNS hostname." >&2
+            return 1
+            ;;
+    esac
+    case "$value" in
+        *[!0-9.]*)
+            ;;
+        *)
+            echo "The identity broker URL must use a DNS hostname, not an IP literal." >&2
+            return 1
+            ;;
+    esac
+    [ "${#value}" -le 253 ] || {
+        echo "Identity broker hostname is too long." >&2
+        return 1
+    }
+    printf '%s' "$value" | tr 'A-Z' 'a-z'
+}
+
+parse_broker_origin() {
+    [ -r "$BROKER_CONFIG" ] || {
+        echo "Private broker configuration is missing: $BROKER_CONFIG" >&2
+        return 1
+    }
+    url="$("$JSONFILTER_BIN" -i "$BROKER_CONFIG" -e '@.url' 2>/dev/null || true)"
+    case "$url" in
+        https://*) rest="${url#https://}" ;;
+        *)
+            echo "Identity broker URL must use HTTPS." >&2
+            return 1
+            ;;
+    esac
+    case "$rest" in
+        */|*?*|*#*|*@*|*/*)
+            echo "Identity broker URL must be an HTTPS origin without credentials, path, query or fragment." >&2
+            return 1
+            ;;
+    esac
+    case "$rest" in
+        *:*)
+            BROKER_HOST_RAW="${rest%:*}"
+            BROKER_PORT="${rest##*:}"
+            ;;
+        *)
+            BROKER_HOST_RAW="$rest"
+            BROKER_PORT="443"
+            ;;
+    esac
+    BROKER_HOST="$(normalize_host "$BROKER_HOST_RAW")" || return 1
+    case "$BROKER_PORT" in
+        ""|*[!0-9]*)
+            echo "Identity broker URL has an invalid TCP port." >&2
+            return 1
+            ;;
+    esac
+    [ "$BROKER_PORT" -ge 1 ] && [ "$BROKER_PORT" -le 65535 ] || {
+        echo "Identity broker URL has an invalid TCP port." >&2
+        return 1
+    }
+}
+
+append_domain() {
+    case " $REQUIRED_DOMAINS " in
+        *" $1 "*) ;;
+        *) REQUIRED_DOMAINS="$REQUIRED_DOMAINS $1" ;;
+    esac
+}
+
+append_port() {
+    case " $REQUIRED_PORTS " in
+        *" $1 "*) ;;
+        *) REQUIRED_PORTS="$REQUIRED_PORTS $1" ;;
+    esac
+}
+
+check_prerequisites() {
+    [ "$(uci_get openlink.settings.device_identity_mode)" = "risk_hybrid" ] || {
+        echo "Select Risk-based Hybrid in OpenLink settings first." >&2
+        return 1
+    }
+    GOOGLE_ENABLED="$(uci_get openlink.settings.identity_google_account_enabled)"
+    FACEBOOK_ENABLED="$(uci_get openlink.settings.identity_facebook_account_enabled)"
+    [ "$GOOGLE_ENABLED" = "1" ] || [ "$FACEBOOK_ENABLED" = "1" ] || {
+        echo "Enable Google and/or Facebook account verification in OpenLink settings first." >&2
+        return 1
+    }
+
+    dnsmasq_version="$("$DNSMASQ_BIN" --version 2>&1)" || {
+        echo "Could not inspect the installed dnsmasq build." >&2
+        return 1
+    }
+    case "$dnsmasq_version" in
+        *no-nftset*|!*nftset*)
+            echo "OAuth FQDN walled garden requires dnsmasq-full with nftset support. No OpenNDS settings were changed." >&2
+            return 1
+            ;;
+    esac
+
+    "$UCI_BIN" -q show opennds | grep -Fq 'opennds.@opennds[0]=' || {
+        echo "The first OpenNDS UCI section is unavailable; inspect /etc/config/opennds before enabling." >&2
+        return 1
+    }
+    parse_broker_origin || return 1
+
+    REQUIRED_DOMAINS=""
+    REQUIRED_PORTS="443"
+    if [ "$GOOGLE_ENABLED" = "1" ]; then
+        for domain in accounts.google.com www.gstatic.com ssl.gstatic.com fonts.gstatic.com fonts.googleapis.com; do
+            append_domain "$domain"
+        done
+    fi
+    if [ "$FACEBOOK_ENABLED" = "1" ]; then
+        for domain in www.facebook.com facebook.com connect.facebook.net fbcdn.net static.xx.fbcdn.net; do
+            append_domain "$domain"
+        done
+    fi
+    append_domain "$BROKER_HOST"
+    [ "$BROKER_PORT" = "443" ] || append_port "$BROKER_PORT"
+}
+
+restore_entries() {
+    file="$1"
+    [ -r "$file" ] || return 0
+    while IFS='|' read -r kind value; do
+        [ -n "$kind" ] && [ -n "$value" ] || continue
+        case "$kind" in
+            domain)
+                case "$value" in
+                    *[!A-Za-z0-9.-]*|.*|*.|*..*) continue ;;
+                esac
+                "$UCI_BIN" -q del_list "$SECTION.walledgarden_fqdn_list=$value" 2>/dev/null || true
+                ;;
+            port)
+                case "$value" in
+                    ""|*[!0-9]*) continue ;;
+                esac
+                "$UCI_BIN" -q del_list "$SECTION.walledgarden_port_list=$value" 2>/dev/null || true
+                ;;
+        esac
+    done < "$file"
+}
+
+reapply_entries() {
+    file="$1"
+    [ -r "$file" ] || return 0
+    while IFS='|' read -r kind value; do
+        [ -n "$kind" ] && [ -n "$value" ] || continue
+        case "$kind" in
+            domain) "$UCI_BIN" add_list "$SECTION.walledgarden_fqdn_list=$value" || return 1 ;;
+            port) "$UCI_BIN" add_list "$SECTION.walledgarden_port_list=$value" || return 1 ;;
+        esac
+    done < "$file"
+}
+
+restart_opennds() {
+    "$OPENNDS_INIT" restart
+}
+
+case "${1-}" in
+    status)
+        echo "OpenNDS OAuth walled garden: $([ -f "$STATE" ] && echo enabled || echo disabled)"
+        if [ -f "$STATE" ]; then
+            cat "$STATE"
+        fi
+        exit 0
+        ;;
+    enable)
+        [ ! -e "$STATE" ] || {
+            echo "OAuth walled garden helper is already enabled. Disable and re-enable after changing providers or broker URL." >&2
+            exit 1
+        }
+        check_prerequisites
+        mkdir -p "$STATE_DIR"
+        chmod 0700 "$STATE_DIR"
+        umask 077
+        tmp="$STATE.tmp.$$"
+        : > "$tmp"
+        chmod 0600 "$tmp"
+
+        for domain in $REQUIRED_DOMAINS; do
+            if ! list_has "$SECTION.walledgarden_fqdn_list" "$domain"; then
+                "$UCI_BIN" add_list "$SECTION.walledgarden_fqdn_list=$domain" || {
+                    restore_entries "$tmp"
+                    rm -f "$tmp"
+                    echo "Could not stage an OpenNDS FQDN entry; no service restart was attempted." >&2
+                    exit 1
+                }
+                printf 'domain|%s\n' "$domain" >> "$tmp"
+            fi
+        done
+        for port in $REQUIRED_PORTS; do
+            if ! list_has "$SECTION.walledgarden_port_list" "$port"; then
+                "$UCI_BIN" add_list "$SECTION.walledgarden_port_list=$port" || {
+                    restore_entries "$tmp"
+                    rm -f "$tmp"
+                    echo "Could not stage an OpenNDS port entry; no service restart was attempted." >&2
+                    exit 1
+                }
+                printf 'port|%s\n' "$port" >> "$tmp"
+            fi
+        done
+
+        mv "$tmp" "$STATE"
+        if ! "$UCI_BIN" commit opennds || ! restart_opennds; then
+            restore_entries "$STATE"
+            "$UCI_BIN" commit opennds || true
+            restart_opennds || true
+            rm -f "$STATE"
+            echo "Could not activate the OAuth walled garden; helper-added values were rolled back where possible." >&2
+            exit 1
+        fi
+        echo "OAuth walled garden enabled for the configured provider login endpoints and hosted broker."
+        echo "Review with '$0 status'; restore helper-added list entries with '$0 disable'."
+        ;;
+    disable)
+        [ -f "$STATE" ] || {
+            echo "No OpenLink OAuth walled-garden state file exists." >&2
+            exit 1
+        }
+        restore_entries "$STATE"
+        if ! "$UCI_BIN" commit opennds || ! restart_opennds; then
+            reapply_entries "$STATE" || true
+            "$UCI_BIN" commit opennds || true
+            restart_opennds || true
+            echo "Could not restore the prior OpenNDS configuration; helper state was retained for retry." >&2
+            exit 1
+        fi
+        rm -f "$STATE"
+        echo "OpenLink OAuth walled garden disabled; only helper-added values were removed."
+        ;;
+    *)
+        usage
+        ;;
+esac
