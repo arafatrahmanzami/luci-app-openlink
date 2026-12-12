@@ -93,14 +93,40 @@ Identity resolution failures after a trusted OpenNDS FAS session has been resolv
 The queue stores the selected policy, factor-presence flag, failure category, OpenNDS-observed MAC/IP and timestamps. It does not store raw browser IDs, OTPs, phone numbers, OAuth tokens or browser-fingerprint attributes. Duplicate failures are coalesced for 15 minutes. Pending work is retained; resolved history is bounded. Inspection is not an automatic merge, approval or access grant. Linking identities later must be a separate explicit audited action with independent verification and conflict checks.
 
 
-## Risk-based Hybrid mode
+## Risk-based Hybrid mode — implemented source behavior
 
-The LuCI policy selector now includes `risk_hybrid`. Its current implementation deliberately uses the existing conflict-safe Browser + OpenNDS MAC alias resolver as the device-identity baseline. It does not yet consume SMS OTP, Google/Facebook account bindings, DHCP fingerprints or browser fingerprints. Their UCI defaults are all disabled. The LuCI description explicitly marks those adapters as unavailable until separately implemented, configured, tested and privacy-reviewed.
+The LuCI selector offers `risk_hybrid`, which retains the conflict-safe Browser + OpenNDS MAC resolver as its device-linking baseline. The additional factors are now implemented as separate, default-off controls. They are not silently enabled by selecting Risk-based Hybrid.
 
-The intended factor boundaries are:
+### Verified account and phone factors
 
-- SMS OTP: a separate verified phone-control/account factor. It is not a device ID and must be delivered by an explicitly configured SMS provider through a protected broker.
-- Google / Facebook: verified account binding using provider-specific server-side validation; account IDs are not hardware IDs. Google keys accounts by the OIDC `sub` claim, not email.
-- DHCP requested-options/vendor/user-class: weak, spoofable client-environment evidence collected only through an explicitly enabled dnsmasq lease hook. It cannot merge device identities.
-- Browser characteristics: optional, clearly disclosed consent only; minimal, keyed-hash evidence; no Canvas, WebGL, audio, font enumeration or covert fingerprinting. It cannot merge identities or independently grant access.
-- Conflicts or insufficient confidence continue to fail closed and enter the admin review queue when manual review capture is enabled.
+When the hotspot operator enables one or more provider factors, each enabled factor is required before voucher redemption, Free Trial or Provider Pass authorization:
+
+- **SMS OTP:** Twilio Verify sends and checks a one-time code. The guest enters an international-format phone number. The broker holds the number only in a bounded, ten-minute in-memory flow; the router receives a site-keyed subject digest, not the phone number. Rate limits and a five-attempt code limit apply.
+- **Google account:** Google OpenID Connect requests only the `openid` scope. The hosted broker exchanges the authorization code and validates the ID-token signature, issuer, audience, expiry, nonce and state. It uses the verified `sub` claim, not email.
+- **Facebook account:** Meta/Facebook Login requests only `public_profile`. The broker validates the access token against the app, checks its expiry and user ID, and confirms that the Graph API subject matches. It does not request email, friends, pages or unrelated profile data.
+
+The router ties each flow to the current opaque OpenNDS FAS session, client IP and OpenNDS-observed MAC. A proof expires with that session flow, cannot be transferred to another client, and is consumed after successful authorization. Verified Google/Facebook subjects are represented by site-keyed HMAC digests. Their local bindings are stored in `/data/device_identity_bindings.json` with mode `0600` and a bounded expiry. A verified account already bound to another logical device is rejected and sent to manual identity review; OpenLink does not auto-merge devices or transfer the account binding.
+
+The hosted broker requires operator-managed provider credentials and callback registration. It reads them only from its protected deployment environment:
+
+- Twilio Verify: API Key SID, API Key secret and Verify Service SID.
+- Google: OAuth web client ID and secret; callback `https://<broker-host>/identity/google/callback`.
+- Meta: app ID and app secret; callback `https://<broker-host>/identity/facebook/callback`.
+
+The broker must be publicly reachable over HTTPS for provider callbacks. No provider secret belongs on the router, in the repository, in CI artifacts or in chat. The features remain off until the authorized operator configures and tests the broker.
+
+### Weak device-environment signals
+
+- **DHCP fingerprint:** The optional dnsmasq hook captures bounded vendor-class, user-class and requested-option data on lease add/renew events. It records only a keyed digest with a seven-day expiry. The helper `/usr/libexec/openlink-dhcp-fingerprint-hook enable|disable|status` explicitly installs or removes the hook. On enable it saves the existing `dhcp.@dnsmasq[0].dhcpscript`, chains that executable first, and refuses to overwrite unexpected or changed hook state. Package installation does not change DHCP configuration.
+- **Browser fingerprint signal:** A guest must actively tick the consent box. OpenLink collects only coarse browser family, OS family, language bucket, screen class and CPU class. It does not inspect Canvas, WebGL, AudioContext, fonts or exact screen dimensions. The router stores only a purpose-separated keyed digest with a seven-day expiry.
+
+DHCP and browser signals are weak, spoofable risk evidence only. They never authenticate a guest, grant access, deny access or merge logical devices. A changed recent signal can create an administrator review item. A guest may continue without the optional browser signal; the consent box is not preselected.
+
+### Defaults, privacy and operator review
+
+All five factor flags remain default-off in UCI. The required provider-factor set is exactly the subset enabled by the operator while `device_identity_mode=risk_hybrid`. If an enabled provider factor is not configured or unavailable, authorization fails closed instead of silently skipping it. SMS proves temporary control of a phone number; Google/Facebook prove account control; none proves immutable physical-device identity.
+
+The authenticated administrator review queue remains the escalation path for missing proofs, conflicting saved account/device bindings and changed weak signals. It records the category and OpenNDS session context, never raw OTPs, phone numbers, OAuth tokens, account subjects or fingerprint values. Inspection never automatically merges identities or grants access.
+
+Account and phone verification are personal-data processing. Before enabling these factors, the hotspot operator must provide a clear, voluntary notice, limit the purpose and retention, and obtain any consent legally required for the person using the hotspot. Obtain parent/guardian consent where law requires it for a child. The deployment operator must configure provider credentials and test their sandbox/callback registrations before enabling the factors in production.
+
