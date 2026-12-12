@@ -101,14 +101,14 @@ The customer portal can display a Free Internet Trial action when it is enabled 
 - Disabled by default.
 - Configurable trial duration in minutes.
 - Independent upload and download rate settings in kbit/s; **0** means no OpenLink-specific rate cap.
-- A browser identity can claim one trial under the current claim policy.
+- By default, a browser-profile identity can claim one trial under the current claim policy. The optional Risk-based Hybrid policy can additionally link the browser profile to the OpenNDS-observed MAC and require selected phone/account proofs.
 - Optional combined upload + download data allowance in decimal MB; **0** means unlimited.
 - The data cap uses one nftables quota counter and does not require a polling daemon.
 - The feature can be enabled or disabled in LuCI without removing the portal or voucher functionality.
 
 When the data cap is exhausted, nftables drops further traffic for that client. OpenNDS may keep the session authenticated until its normal deauthentication/timeout event, so an immediate portal re-prompt is not guaranteed.
 
-**Identity limitation:** the current browser identity is a random value stored in that browser profile and hashed by the backend. It is not a hardware ID or tamper-proof device identity. Clearing browser storage, using another browser profile, or switching devices can create a different identity.
+**Identity limitation:** the default browser identity is a random value stored in that browser profile and hashed by the backend; it is not a hardware ID or tamper-proof device identity. Risk-based Hybrid can use the OpenNDS-observed MAC as a second device alias and can require selected SMS/Google/Facebook proofs. Phone/account proofs establish control of that phone/account, not a physical device. Optional DHCP and coarse browser-environment signals are weak, guest-consented review evidence only.
 
 ### 4. Provider Contact Pass
 
@@ -119,7 +119,7 @@ Provider Contact Pass is a separate optional way to grant general internet acces
 - Renewal choices include **Once (lifetime)**, **daily**, **monthly**, and **yearly** calendar policies, plus a configurable rolling interval of **1–10,000 minutes, hours, days, weeks, months, or years**.
 - Separate upload and download speed limits; both must be positive before the pass can be enabled.
 - Optional combined upload + download data allowance per successful renewal period in decimal MB; **0** means unlimited.
-- Claim tracking uses the same browser-profile identity model described above.
+- By default, claim tracking uses the browser-profile identity model described above. Risk-based Hybrid can also use OpenNDS MAC aliases and the configured required-provider proofs before a claim is accepted.
 
 Each successful renewal cycle receives a separate nftables quota counter. On exhaustion, traffic is dropped; OpenNDS may not immediately redirect the client to the portal until its normal session cleanup occurs.
 
@@ -363,7 +363,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Administrator transport:** an optional separate management-only HTTPS listener is implemented and disabled by default. Certificate issuance/trust, narrow firewall reachability and MIR3 runtime acceptance remain open; HTTP does not encrypt administrator credentials or cookies.
 - **Quota exhaustion and portal re-prompt:** nftables can block traffic after the combined quota is exhausted, but this alone does not prove immediate OpenNDS deauthentication or a captive-portal re-prompt.
 - **Payments:** SSLCOMMERZ and direct bKash adapters exist in source with mocked tests, but neither has completed a genuine merchant sandbox acceptance test. Direct Nagad and Rocket adapters are not implemented. Manual provider information is not payment verification.
-- **Device identity:** Trial/Pass identity uses a random browser-profile value hashed by the backend; it is not a hardware ID or tamper-proof device identity.
+- **Device identity:** Browser-only remains the default Trial/Pass identity policy. Risk-based Hybrid adds OpenNDS MAC aliasing and separately configured required phone/account proofs; none is hardware attestation. Optional DHCP/browser signals are review-only, explicitly consented and revocable.
 - **Music theme audio:** the visual theme exists, but no playable licensed MP3 is included.
 - **Other targets:** only the MIPSLE ramips/mt7620 SDK package build is covered by this candidate. Other targets require their own SDK builds and device tests.
 
