@@ -1076,13 +1076,13 @@ o = s:taboption("general", Flag, "identity_google_account_enabled", translate("R
 o.default = "0"
 o.rmempty = false
 o.retain = true
-o.description = translate("Uses Google OpenID Connect through the hosted HTTPS identity broker. Requires a registered OAuth web client and exact callback URL on the broker. Only the verified account subject digest is bound; email and profile details are not requested.")
+o.description = translate("Uses Google OpenID Connect through the hosted HTTPS identity broker. Requires a registered OAuth web client and exact callback URL on the broker. Preauthenticated guests also need the OpenNDS HTTPS FQDN walled garden using dnsmasq-full with nftset support; after reviewing existing entries, run /usr/libexec/openlink-identity-walledgarden enable. The backend refuses OAuth if these prerequisites are missing. Only the verified account subject digest is bound; email and profile details are not requested.")
 
 o = s:taboption("general", Flag, "identity_facebook_account_enabled", translate("Require Facebook account verification"))
 o.default = "0"
 o.rmempty = false
 o.retain = true
-o.description = translate("Uses Meta/Facebook Login through the hosted HTTPS identity broker. Requires a registered Meta app and exact callback URL on the broker. Only the validated account subject digest is bound; email, friends and unrelated profile details are not requested.")
+o.description = translate("Uses Meta/Facebook Login through the hosted HTTPS identity broker. Requires a registered Meta app and exact callback URL on the broker. Preauthenticated guests also need the OpenNDS HTTPS FQDN walled garden using dnsmasq-full with nftset support; after reviewing existing entries, run /usr/libexec/openlink-identity-walledgarden enable. The backend refuses OAuth if these prerequisites are missing. Only the validated account subject digest is bound; email, friends and unrelated profile details are not requested.")
 
 o = s:taboption("general", Flag, "identity_dhcp_fingerprint_enabled", translate("Collect weak DHCP fingerprint signal"))
 o.default = "0"
@@ -1098,7 +1098,7 @@ o.description = translate("The guest must explicitly tick a consent box. Only co
 
 o = s:taboption("general", DummyValue, "_identity_optional_factors_status", translate("Identity verification service status"))
 o.rawhtml = false
-o.default = translate("Provider factors are implemented in the hosted broker and remain unavailable until its protected service credentials and exact callback URLs are configured. Never put provider secrets on this router or in this repository. When enabled, each selected factor is required for voucher, Free Trial and Provider Pass authorization. DHCP/browser signals remain non-authoritative.")
+o.default = translate("Provider factors are implemented in the hosted broker and remain unavailable until its protected service credentials and exact callback URLs are configured. Google/Facebook also require a verified OpenNDS FQDN walled garden and dnsmasq nftset support; the helper is explicit and reversible, not automatic. Never put provider secrets on this router or in this repository. When enabled, each selected factor is required for voucher, Free Trial and Provider Pass authorization. DHCP/browser signals remain non-authoritative.")
 o.description = translate("Google/Facebook prove account control; SMS proves temporary phone control. None proves immutable physical-device identity. Obtain informed consent and any legally required parent/guardian consent before enabling personal-data factors.");
 
 -- Administrator credentials are updated through a separate authenticated
