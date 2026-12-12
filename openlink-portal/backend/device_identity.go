@@ -5,13 +5,54 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
-	"sort"
+	"os/exec"
 	"strings"
 )
 
+// Device identity modes intentionally preserve the original browser behavior
+// unless the operator explicitly chooses another policy.
+const (
+	deviceIdentityBrowser = "browser"
+	deviceIdentityMAC     = "mac"
+	deviceIdentityHybrid  = "hybrid"
+)
+
+var openLinkDeviceIdentityModeReader = readOpenLinkDeviceIdentityMode
+
+func readOpenLinkDeviceIdentityMode() (string, error) {
+	output, err := exec.Command("uci", "-q", "get", "openlink.settings.device_identity_mode").Output()
+	if err != nil {
+		// Firmware upgraded from a package without this option keeps the
+		// original browser-only behavior.
+		return deviceIdentityBrowser, nil
+	}
+	mode := strings.TrimSpace(string(output))
+	if mode == "" {
+		mode = deviceIdentityBrowser
+	}
+	switch mode {
+	case deviceIdentityBrowser, deviceIdentityMAC, deviceIdentityHybrid:
+		return mode, nil
+	default:
+		return "", errors.New("OpenLink device identity mode is invalid")
+	}
+}
+
+func browserDeviceIdentityHash(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if len(value) != 64 {
+		return "", errors.New("browser device identifier is missing or invalid")
+	}
+	if _, err := hex.DecodeString(value); err != nil {
+		return "", errors.New("browser device identifier is invalid")
+	}
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // canonicalOpenLinkClientMAC accepts only a six-byte unicast MAC reported by
-// OpenNDS. A MAC is a network identifier, not a cryptographically immutable
-// hardware identity; private/randomized MACs and spoofing remain possible.
+// OpenNDS. A MAC is a network identifier, not immutable hardware attestation;
+// private/randomized MACs and spoofing remain possible.
 func canonicalOpenLinkClientMAC(value string) (string, error) {
 	mac, err := net.ParseMAC(strings.TrimSpace(value))
 	if err != nil || len(mac) != 6 {
@@ -43,63 +84,214 @@ func validStoredDeviceHash(value string) bool {
 	return err == nil
 }
 
-// openLinkDeviceHashForMAC returns a stable hash of the MAC resolved from the
-// OpenNDS session. It first reuses an existing hash already associated with
-// that MAC so voucher records created by the previous browser-ID implementation
-// continue to match after this migration.
-func openLinkDeviceHashForMAC(value string) (string, string, error) {
-	mac, err := canonicalOpenLinkClientMAC(value)
-	if err != nil {
-		return "", "", err
-	}
-
-	candidates := make([]string, 0, 4)
-	vouchers, voucherErr := getVouchers()
-	if voucherErr == nil {
-		for _, voucher := range vouchers {
-			for _, binding := range voucher.DeviceBindings {
-				if strings.EqualFold(binding.MAC, mac) && validStoredDeviceHash(binding.DeviceHash) {
-					candidates = append(candidates, binding.DeviceHash)
-				}
-			}
+func uniqueDeviceHash(values []string) (string, error) {
+	unique := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if validStoredDeviceHash(value) {
+			unique[value] = struct{}{}
 		}
 	}
+	if len(unique) > 1 {
+		return "", errors.New("device identity aliases match multiple existing records; refusing to merge them automatically")
+	}
+	for value := range unique {
+		return value, nil
+	}
+	return "", nil
+}
+
+func voucherContainsDeviceHash(voucher Voucher, hash string) bool {
+	if !validStoredDeviceHash(hash) {
+		return false
+	}
+	for _, existing := range voucher.DeviceHashes {
+		if existing == hash {
+			return true
+		}
+	}
+	for _, binding := range voucher.DeviceBindings {
+		if binding.DeviceHash == hash {
+			return true
+		}
+	}
+	return false
+}
+
+func voucherHashesForMAC(voucher Voucher, mac string) []string {
+	var matches []string
+	if mac == "" {
+		return matches
+	}
+	for _, binding := range voucher.DeviceBindings {
+		if strings.EqualFold(binding.MAC, mac) && validStoredDeviceHash(binding.DeviceHash) {
+			matches = append(matches, binding.DeviceHash)
+		}
+	}
+	return matches
+}
+
+func accessClaimHashesForMAC(mac string) []string {
+	var matches []string
+	if mac == "" {
+		return matches
+	}
 	dataMutex.RLock()
+	defer dataMutex.RUnlock()
 	for _, claim := range freeTrialClaimsCache {
 		if strings.EqualFold(claim.MAC, mac) && validStoredDeviceHash(claim.DeviceHash) {
-			candidates = append(candidates, claim.DeviceHash)
+			matches = append(matches, claim.DeviceHash)
 		}
 	}
 	for _, claim := range providerPassClaimsCache {
 		if strings.EqualFold(claim.MAC, mac) && validStoredDeviceHash(claim.DeviceHash) {
-			candidates = append(candidates, claim.DeviceHash)
+			matches = append(matches, claim.DeviceHash)
 		}
 	}
-	dataMutex.RUnlock()
-
-	if len(candidates) > 0 {
-		sort.Strings(candidates)
-		return candidates[0], mac, nil
-	}
-	return hashOpenLinkClientMAC(mac), mac, nil
+	return matches
 }
 
-// openLinkDeviceHashForVoucherMAC is voucher-specific because historical
-// vouchers may have been redeemed from different browser profiles before this
-// MAC-based identity migration. Reuse the hash already bound to this voucher
-// and MAC; otherwise use the new deterministic MAC-derived hash.
-func openLinkDeviceHashForVoucherMAC(voucherCode, value string) (string, string, error) {
-	mac, err := canonicalOpenLinkClientMAC(value)
+func accessClaimContainsBrowserHash(hash string) bool {
+	if !validStoredDeviceHash(hash) {
+		return false
+	}
+	dataMutex.RLock()
+	defer dataMutex.RUnlock()
+	for _, claim := range freeTrialClaimsCache {
+		if claim.DeviceHash == hash {
+			return true
+		}
+	}
+	for _, claim := range providerPassClaimsCache {
+		if claim.DeviceHash == hash {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveVoucherDeviceIdentity links the submitted browser identifier and the
+// MAC verified by OpenNDS to the logical identity already stored on a voucher.
+// In hybrid mode either stable alias can recover the same record. If they
+// point to different records, the request fails closed rather than merging.
+func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, mode string) (string, string, error) {
+	browserHash, browserErr := browserDeviceIdentityHash(browserID)
+	if browserErr != nil {
+		browserHash = ""
+	}
+	mac := ""
+	if strings.TrimSpace(clientMAC) != "" {
+		if canonical, err := canonicalOpenLinkClientMAC(clientMAC); err == nil {
+			mac = canonical
+		}
+	}
+	macMatches, err := uniqueDeviceHash(voucherHashesForMAC(voucher, mac))
+	if err != nil {
+		return "", "", err
+	}
+	browserKnown := browserHash != "" && voucherContainsDeviceHash(voucher, browserHash)
+
+	switch mode {
+	case deviceIdentityBrowser:
+		if browserHash == "" {
+			return "", "", errors.New("browser identity is required in Browser-only mode")
+		}
+		return browserHash, mac, nil
+	case deviceIdentityMAC:
+		if mac == "" {
+			return "", "", errors.New("OpenNDS client MAC is required in MAC-only mode")
+		}
+		if macMatches != "" {
+			return macMatches, mac, nil
+		}
+		return hashOpenLinkClientMAC(mac), mac, nil
+	case deviceIdentityHybrid:
+		if browserHash == "" && mac == "" {
+			return "", "", errors.New("neither browser nor OpenNDS MAC identity is available")
+		}
+		if browserKnown && macMatches != "" && browserHash != macMatches {
+			return "", "", errors.New("browser and MAC identities refer to different saved voucher devices")
+		}
+		if macMatches != "" {
+			return macMatches, mac, nil
+		}
+		if browserHash != "" {
+			return browserHash, mac, nil
+		}
+		return hashOpenLinkClientMAC(mac), mac, nil
+	default:
+		return "", "", errors.New("unsupported OpenLink device identity mode")
+	}
+}
+
+// resolveAccessDeviceIdentity uses the same alias rules for Free Trial and
+// Provider Pass claims. A MAC match can recover a record after browser storage
+// is cleared; a browser match can recover it after a MAC randomization change.
+func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, string, error) {
+	browserHash, browserErr := browserDeviceIdentityHash(browserID)
+	if browserErr != nil {
+		browserHash = ""
+	}
+	mac := ""
+	if strings.TrimSpace(clientMAC) != "" {
+		if canonical, err := canonicalOpenLinkClientMAC(clientMAC); err == nil {
+			mac = canonical
+		}
+	}
+	macMatches, err := uniqueDeviceHash(accessClaimHashesForMAC(mac))
+	if err != nil {
+		return "", "", err
+	}
+	browserKnown := accessClaimContainsBrowserHash(browserHash)
+
+	switch mode {
+	case deviceIdentityBrowser:
+		if browserHash == "" {
+			return "", "", errors.New("browser identity is required in Browser-only mode")
+		}
+		return browserHash, mac, nil
+	case deviceIdentityMAC:
+		if mac == "" {
+			return "", "", errors.New("OpenNDS client MAC is required in MAC-only mode")
+		}
+		if macMatches != "" {
+			return macMatches, mac, nil
+		}
+		return hashOpenLinkClientMAC(mac), mac, nil
+	case deviceIdentityHybrid:
+		if browserHash == "" && mac == "" {
+			return "", "", errors.New("neither browser nor OpenNDS MAC identity is available")
+		}
+		if browserKnown && macMatches != "" && browserHash != macMatches {
+			return "", "", errors.New("browser and MAC identities refer to different saved access claims")
+		}
+		if macMatches != "" {
+			return macMatches, mac, nil
+		}
+		if browserHash != "" {
+			return browserHash, mac, nil
+		}
+		return hashOpenLinkClientMAC(mac), mac, nil
+	default:
+		return "", "", errors.New("unsupported OpenLink device identity mode")
+	}
+}
+
+func openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode string) (string, string, error) {
+	mode, err := openLinkDeviceIdentityModeReader()
 	if err != nil {
 		return "", "", err
 	}
 	voucher, err := getVoucherByCode(voucherCode)
-	if err == nil {
-		for _, binding := range voucher.DeviceBindings {
-			if strings.EqualFold(binding.MAC, mac) && validStoredDeviceHash(binding.DeviceHash) {
-				return binding.DeviceHash, mac, nil
-			}
-		}
+	if err != nil {
+		return "", "", err
 	}
-	return hashOpenLinkClientMAC(mac), mac, nil
+	return resolveVoucherDeviceIdentity(browserID, clientMAC, *voucher, mode)
+}
+
+func openLinkDeviceHashForAccessIdentity(browserID, clientMAC string) (string, string, error) {
+	mode, err := openLinkDeviceIdentityModeReader()
+	if err != nil {
+		return "", "", err
+	}
+	return resolveAccessDeviceIdentity(browserID, clientMAC, mode)
 }
