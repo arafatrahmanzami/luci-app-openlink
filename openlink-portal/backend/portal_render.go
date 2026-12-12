@@ -156,7 +156,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 		panel.WriteString(`<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25);">
 <label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> ` + consentText + `</label>
 <button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional signals</button>
-<button id="openlinkIdentitySignalRevoke" type="button" style="margin:7px 0 0 6px;">Withdraw optional signal consent and delete saved weak signals</button>
+
 </div>`)
 	}
 	panel.WriteString(`</div></details>`)
