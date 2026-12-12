@@ -186,4 +186,8 @@ grep -Fq 'Twilio Verify' payment-broker/README.md
 grep -Fq 'openlink-dhcp-script-wrapper' openlink-portal/Makefile
 grep -Fq 'openlink-dhcp-fingerprint-hook' openlink-portal/Makefile
 grep -Fq '/etc/openlink/dhcp-fingerprint-hook.original' openlink-portal/files/sysupgrade/keep.d/openlink
+grep -Fq 'USER_DHCPSCRIPT' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
+grep -Fq '. "$USER_DHCPSCRIPT"' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
+sh tests/dhcp-script-wrapper.sh
+
 echo "Optional identity routes, settings, provider callbacks, DHCP hooks and backup coverage passed."
