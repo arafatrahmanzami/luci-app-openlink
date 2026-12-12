@@ -72,6 +72,9 @@ case "${1-}" in
                 ORIGINAL=""
                 ;;
             /*)
+                case "$CURRENT" in
+                    *[!A-Za-z0-9_./-]*) echo "Existing dhcpscript path contains unsupported characters; refusing to alter it." >&2; exit 1 ;;
+                esac
                 [ -x "$CURRENT" ] || { echo "Existing dhcpscript is not executable: $CURRENT" >&2; exit 1; }
                 ORIGINAL="$CURRENT"
                 ;;
