@@ -863,7 +863,7 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
 	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode)
 	if err != nil {
-		if reviewErr := recordIdentityReviewFailure("voucher", err, browserID, clientMAC, clientIP); reviewErr != nil {
+		if reviewErr := recordIdentityReviewFailure("voucher", err, browserID, ndsClient.MAC, clientIP); reviewErr != nil {
 			log.Printf("Could not persist voucher identity review item: %v", reviewErr)
 		}
 		log.Printf("Could not resolve voucher device identity: %v", err)
