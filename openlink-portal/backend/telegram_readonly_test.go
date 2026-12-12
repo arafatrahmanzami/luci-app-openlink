@@ -411,7 +411,7 @@ func TestBuildTelegramSpeedReplyBoundsRowsAndHandlesNoAuthenticatedClients(t *te
 	clients := make([]adminOpenNDSClientRecord, 12)
 	for i := range clients {
 		clients[i] = adminOpenNDSClientRecord{
-			MAC: fmt.Sprintf("02:00:00:00:00:%02x", i+1),
+			MAC:   fmt.Sprintf("02:00:00:00:00:%02x", i+1),
 			State: ndsStateAuthenticated,
 		}
 	}
