@@ -368,7 +368,6 @@ func TestTelegramFormatBytes(t *testing.T) {
 	}
 }
 
-
 func TestBuildTelegramSpeedReplyShowsOnlyCurrentAuthenticatedPolicy(t *testing.T) {
 	downloadLimit := uint64(12000)
 	uploadLimit := uint64(4000)
