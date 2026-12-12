@@ -102,23 +102,26 @@ func isSupportedPortalTheme(theme string) bool {
 // by the hotspot operator. All additional account/phone factors are optional
 // settings, but an enabled factor becomes a requirement before access is granted.
 func renderIdentityVerificationUI(settings portalDisplaySettings) (string, string) {
-	if !settings.IdentitySMSOTPEnabled && !settings.IdentityGoogleEnabled &&
-		!settings.IdentityFacebookEnabled && !settings.IdentityBrowserSignalEnabled &&
-		!settings.IdentityDHCPSignalEnabled {
-		return "", ""
-	}
 	var panel strings.Builder
-	panel.WriteString(`<section id="openlinkIdentityVerification" style="margin:16px 0;padding:14px;border:1px solid rgba(128,128,128,.35);border-radius:10px;text-align:left;">
-<h3 style="margin:0 0 8px;">Additional verification</h3>`)
+	panel.WriteString(`<details id="openlinkIdentityVerification" style="margin:12px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:10px;text-align:left;">
+<summary style="cursor:pointer;font-weight:600;">Privacy choices and additional verification</summary>
+<div style="padding-top:10px;">`)
 	if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
 		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Complete the required phone or account verification before connecting. This proves control of a phone number or account, not ownership of a physical device.</p>`)
 		panel.WriteString(`<div style="margin:10px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:8px;">
 <label style="display:block;"><input id="openlinkIdentityProviderConsent" type="checkbox"> I voluntarily consent to sending my phone number to the configured SMS verification provider, or to being redirected to Google/Meta for account sign-in. OpenLink receives only a keyed verification result, not my email or profile details. This verifies phone/account control, not my physical device. If local law requires parent/guardian consent, I will obtain it before continuing.</label>
 </div>`)
-	} else {
-		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">The weak browser or DHCP signals below are voluntary. You may skip them and continue; they do not authenticate you or decide access by themselves.</p>`)
+	} else if settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled {
+		if settings.IdentityRiskHybridEnabled {
+			panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">The weak browser or DHCP signals below are voluntary. You may skip them and continue; they do not authenticate you or decide access by themselves.</p>`)
+		} else {
+			panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Optional weak-signal collection is currently disabled because the Device Identity Policy is not Risk-based Hybrid. You can still withdraw prior consent and delete saved weak signals below.</p>`)
+		}
+	} else if !settings.IdentitySMSOTPEnabled && !settings.IdentityGoogleEnabled && !settings.IdentityFacebookEnabled {
+		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">No optional identity collection is currently enabled. This privacy control also lets you withdraw any earlier weak-signal consent and delete saved weak signals for this device.</p>`)
 	}
-	panel.WriteString(`<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>`)
+	panel.WriteString(`<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>
+<button id="openlinkIdentitySignalRevoke" type="button" style="margin:4px 0 10px;">Withdraw optional signal consent and delete saved weak signals</button>`)
 	if settings.IdentitySMSOTPEnabled {
 		panel.WriteString(`<div id="openlinkIdentitySMS" style="margin:12px 0;">
 <label for="openlinkIdentityPhone">Phone number (international format)</label>
@@ -139,7 +142,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 	if settings.IdentityDHCPSignalEnabled {
 		panel.WriteString(`<p style="margin:10px 0;font-size:.9rem;">This hotspot may observe limited DHCP client categories (vendor class, user class and requested options). They remain in temporary memory until you consent, then only a keyed digest is retained for up to seven days. This is a weak review signal and never grants or denies access by itself.</p>`)
 	}
-	if settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled {
+	if settings.IdentityRiskHybridEnabled && (settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled) {
 		var consentParts []string
 		if settings.IdentityBrowserSignalEnabled {
 			consentParts = append(consentParts, "coarse browser and device categories (browser family, operating-system family, language bucket, screen class and CPU class)")
@@ -154,7 +157,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 <button id="openlinkIdentitySignalRevoke" type="button" style="margin:7px 0 0 6px;">Withdraw optional signal consent and delete saved weak signals</button>
 </div>`)
 	}
-	panel.WriteString(`</section>`)
+	panel.WriteString(`</div></details>`)
 
 	script := `<script>
 (function () {
@@ -328,7 +331,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 })();
 </script>`
 	browserEnabled := "false"
-	if settings.IdentityBrowserSignalEnabled {
+	if settings.IdentityRiskHybridEnabled && settings.IdentityBrowserSignalEnabled {
 		browserEnabled = "true"
 	}
 	script = strings.ReplaceAll(script, "{{BROWSER_SIGNAL_ENABLED}}", browserEnabled)
