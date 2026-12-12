@@ -186,7 +186,6 @@ func TestAdminIdentityReviewHandlerRequiresManualInspectionNote(t *testing.T) {
 	}
 }
 
-
 func TestRecordIdentityReviewUnavailableCreatesPendingAdminItem(t *testing.T) {
 	isolateIdentityReviewStore(t)
 	setDeviceIdentityModeForTest(t, deviceIdentityRiskHybrid)
