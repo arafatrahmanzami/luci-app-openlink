@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-13
 
-The current candidate target is backend r79, LuCI r78 and meta r59. Portal privacy-withdrawal fix and regression test passed source/MIPSLE checks in #2228/#2229; marker checkpoint checks passed in #2230/#2231, with broker #789 successful. SDK run #2230 has downloaded and ABI-checked the SDK; pinned feed/host-tool preparation is in progress. Package build/inspection remains pending. The previous r78/r78/r59 bundle is historical only; CI signing remains disabled.
+The current candidate target is backend r79, LuCI r78 and meta r59. Code-fix and package-marker source/MIPSLE checks passed in #2228/#2229/#2230/#2231; broker #789 passed on that checkpoint. The latest docs-head source check #2237 is still running and broker #794 passed. SDK run #2230 downloaded and ABI-checked the SDK; pinned feed/host-tool preparation is in progress. Package build/inspection remains pending. The previous r78/r78/r59 bundle is historical only; CI signing remains disabled.
 
 The new SMS/Google/Facebook provider proofs, guest-consented weak DHCP/browser signals, fail-closed Risk-based Hybrid behavior, admin identity review queue, privacy withdrawal and OAuth walled-garden gate are implemented and pass source/broker tests. Live provider credentials, callback registration and merchant/provider sandbox acceptance remain outstanding. All additional factors remain off by default.
 
