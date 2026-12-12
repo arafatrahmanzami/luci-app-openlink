@@ -42,7 +42,14 @@ chmod 0755 "$TMP/wrapper"
     printf 'parent\n' >> "$TEST_LOG"
 )
 printf 'previous\ncurl\nparent\n' > "$TMP/expected"
-cmp "$TMP/expected" "$TMP/log"
+if ! cmp -s "$TMP/expected" "$TMP/log"; then
+    echo "DHCP wrapper test failed at line $LINENO" >&2
+    echo "Expected:" >&2
+    cat -A "$TMP/expected" >&2
+    echo "Actual:" >&2
+    cat -A "$TMP/log" >&2
+    exit 1
+fi
 
 # A previous user hook may call "exit". The OpenLink wrapper must contain that
 # exit in its nested shell so the stock dnsmasq parent still continues.
