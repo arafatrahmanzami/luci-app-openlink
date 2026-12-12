@@ -1044,6 +1044,15 @@ s:tab("general", translate("General Settings"))
 o = s:taboption("general", Flag, "enabled", translate("Enable Portal"))
 o.rmempty = false; o.retain = true
 
+o = s:taboption("general", ListValue, "device_identity_mode", translate("Device Identity Policy"))
+o:value("browser", translate("Browser only (legacy-compatible)"))
+o:value("mac", translate("OpenNDS-observed MAC only"))
+o:value("hybrid", translate("Hybrid (browser + OpenNDS MAC)"))
+o.default = "browser"
+o.rmempty = false
+o.retain = true
+o.description = translate("Browser only preserves the original profile-based behavior. MAC only uses the client MAC resolved by OpenNDS; private/randomized MACs or spoofing can change or defeat it, so it is not hardware attestation. Hybrid links both identifiers to one logical device: either can recover the record if the other changes or browser storage is cleared. If the two identifiers point to different saved records, OpenLink refuses the automatic merge. Existing installations remain in Browser-only mode unless the operator changes this setting.")
+
 -- Administrator credentials are updated through a separate authenticated
 -- package-local POST endpoint. They are never written into UCI or held across
 -- the checked-Apply confirmation window.
