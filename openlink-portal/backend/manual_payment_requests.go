@@ -181,15 +181,17 @@ func readOpenLinkUCIOption(option string) string {
 	return strings.TrimSpace(string(output))
 }
 
+var manualPaymentUCIOptionReader = readOpenLinkUCIOption
+
 func manualPaymentAccount(channel string) (string, error) {
 	if !validManualPaymentChannel(channel) {
 		return "", errors.New("unsupported manual payment channel")
 	}
-	if readOpenLinkUCIOption("provider_payment_enabled") != "1" {
+	if manualPaymentUCIOptionReader("provider_payment_enabled") != "1" {
 		return "", errors.New("manual payment details are disabled by the administrator")
 	}
 	option := map[string]string{"bkash":"provider_bkash","nagad":"provider_nagad","rocket":"provider_rocket"}[channel]
-	account := strings.TrimSpace(readOpenLinkUCIOption(option))
+	account := strings.TrimSpace(manualPaymentUCIOptionReader(option))
 	if len(account) < 5 || len(account) > 64 {
 		return "", errors.New("this manual payment channel is not configured")
 	}
@@ -211,7 +213,7 @@ func manualPaymentChannelLabel(channel string) string {
 }
 
 func manualPaymentInstructions() string {
-	value := strings.TrimSpace(readOpenLinkUCIOption("provider_payment_instructions"))
+	value := strings.TrimSpace(manualPaymentUCIOptionReader("provider_payment_instructions"))
 	if len(value) > 1024 { value = value[:1024] }
 	return value
 }
