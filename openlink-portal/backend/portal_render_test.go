@@ -193,6 +193,9 @@ func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
 		"I voluntarily consent to collecting limited DHCP client categories",
 		"temporary memory until you consent",
 		"Share optional signals",
+		"openlinkIdentitySignalRevoke",
+		"Withdraw optional signal consent and delete saved weak signals",
+		"Saved browser/DHCP weak signals for this device were deleted.",
 		"var browserSignalEnabled = false;",
 	} {
 		if !strings.Contains(got, want) {
