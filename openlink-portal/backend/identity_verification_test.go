@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -249,10 +251,8 @@ func TestDHCPSignalStaysInMemoryUntilExplicitConsent(t *testing.T) {
 		state.Signals[0].Factor != "dhcp" || len(state.Signals[0].Digest) != 64 {
 		t.Fatalf("unexpected persisted DHCP digest state: %#v", state)
 	}
-	if _, err := commitPendingDHCPSignal(mac, ip); err != nil {
-		t.Fatal(err)
-	} else if committed, _ := commitPendingDHCPSignal(mac, ip); committed {
-		t.Fatal("same pending DHCP observation was committed more than once")
+	if committed, err := commitPendingDHCPSignal(mac, ip); err != nil || committed {
+		t.Fatalf("same pending DHCP observation was committed more than once: committed=%v err=%v", committed, err)
 	}
 }
 
