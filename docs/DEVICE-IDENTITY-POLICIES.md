@@ -45,3 +45,42 @@ The same resolver is used for voucher redemption, Free Trial and Provider Pass s
 ## Validation
 
 Source tests cover the three policies, recovery after browser-storage loss, recovery after MAC changes, single-signal fallback, conflicting aliases, multiple stored MAC aliases and backfilling MACs into legacy browser-only access claims. CI and MIR3 acceptance must pass before treating this source change as release-ready.
+
+## Additional identity signals: feasibility and privacy boundary
+
+The captive portal must not attempt to collect identifiers that the browser or OpenNDS cannot legitimately provide. The following signals were assessed separately from the three selectable policies above.
+
+| Signal | Can the router portal obtain it? | What it actually proves | OpenLink decision |
+|---|---|---|---|
+| IMEI / MEID / cellular device serial | No, not from a browser captive portal. Modern Android restricts non-resettable identifiers such as IMEI and serial number to privileged/system-level access. | A carrier/device identifier, if obtained by an appropriately privileged native application; not available to this web portal. | Not collected; no root, privileged-app or permission bypass. |
+| Bluetooth hardware MAC | No. The Wi-Fi router does not receive Bluetooth radio addresses. Web Bluetooth is a permission-gated BLE interaction API, not an API for reading a phone's Bluetooth MAC. It also requires a secure context and explicit user interaction, and browser support is not universal. | At most, permission to interact with a selected BLE peripheral; not a reliable phone hardware identity. | Not collected; do not prompt users to pair a Bluetooth device for hotspot access. |
+| Google / Gmail account | Only through a separate, explicit Google sign-in flow with a registered OAuth/OIDC client and secure callback. | A Google account, not a physical device. Use the verified OIDC `sub` subject as the stable account key; do not use the email address as the key. | Not implemented. Could be considered later only as an optional account-binding factor, separate from device identity. |
+| Facebook account | Only through a separate, explicit Facebook Login flow, Meta app registration and applicable permission/review requirements. | A Meta account, not a physical device. | Not implemented. Could be considered later only as optional account binding, separate from device identity. |
+| Phone number / SMS OTP | Only if a user supplies a number and a configured SMS provider verifies it. | Control of a phone number at verification time, not ownership of a physical device. Numbers can be shared or reassigned. | Not implemented. Treat as a personal-data account factor, never as a hardware identifier. |
+| DHCP fingerprint (for example, DHCP Option 55) | Potentially visible to the router's DHCP service if the relevant request data is explicitly logged or collected. It is not supplied as an immutable identity by the captive-portal browser. | A rough client implementation / OS-family clue. It can overlap, change or be spoofed; it is not a unique device ID. | Not used for authentication, trial eligibility or device merging. Avoid persistent collection; use only short-lived diagnostics if a separately justified troubleshooting feature is ever added. |
+| Browser fingerprint (Canvas, WebGL, AudioContext, fonts, screen and similar attributes) | Technically, some browser characteristics can be sampled by scripts, subject to browser protections. | A probabilistic profile, not an authenticated or immutable device identity. It can change and can create cross-session tracking. | Deliberately not implemented. No covert canvas, WebGL, audio, font or cross-signal fingerprinting. |
+| OpenNDS-observed Wi-Fi MAC | Yes. OpenNDS resolves the active guest client and passes its network MAC to OpenLink. | A network-interface address on this SSID, not hardware attestation. It can be randomized or spoofed. | Supported by MAC-only and Hybrid policies, with the limitations described above. |
+
+### Account sign-in is not device identity
+
+Google and Facebook sign-in can, in principle, help a service recognize a returning account across more than one device. It cannot prove that the same physical device is being used, and users can use different accounts. It must therefore never silently replace the selected Browser, MAC or Hybrid device policy.
+
+If account binding is ever added, it must be a separate, optional account-security feature with a clear user action and notice. The provider token must be verified server-side (including signature, issuer, audience, expiry and anti-CSRF/state protections). Store only a keyed, purpose-specific digest of the provider subject where feasible; do not retain an email address, contact list, profile photo, social graph or unrelated profile fields for hotspot identity. The sign-in must be optional and must not be presented as a device scan.
+
+A Google sign-in implementation requires Google Identity Services / OpenID Connect and a registered client. Google documents that the `sub` claim, rather than email, is the account identifier. Facebook Login likewise requires a registered Meta app and user-facing permission flow. Both need provider connectivity and a secure HTTPS callback; they are not a purely local, offline router feature.
+
+### Privacy and legal safeguards
+
+OpenLink's default remains Browser only, and the portal must not silently turn on extra identity collection. Before any account, phone or additional personal-data factor is enabled, the hotspot operator must establish and document the lawful purpose, data fields, necessity, proportionality, retention period, recipients/transfers, security controls and a practical way to withdraw consent or request deletion. A user must be told what is collected and why.
+
+The official Bangladesh Personal Data Protection Act, 2026 states in section 5(2) that consent must be voluntary, specific, clear and revocable, and that the data subject must be informed about purpose, retention period, transfers and withdrawal. Section 9 requires a parent or legal guardian's consent for processing a child's personal data and requires the child's rights and interests to be protected. This repository note is an engineering safeguard, not a legal opinion; an operator should obtain qualified local legal review before enabling optional account or phone identity features.
+
+### Implementation boundary
+
+For the current MIR3/OpenNDS deployment, the supported device identity signals are still only:
+
+1. Browser profile token (Browser only).
+2. OpenNDS-observed guest MAC (MAC only).
+3. Both linked using the Hybrid resolver, with conflict rejection.
+
+IMEI, Bluetooth MAC, Google account, Facebook account, phone number, DHCP fingerprint and browser fingerprint are not silently added to these modes. Any future account-binding feature requires a separate product/security review, an explicit opt-in flow, verified HTTPS provider integration, a documented retention/deletion lifecycle and its own tests. Browser fingerprinting and attempts to obtain restricted hardware identifiers remain out of scope.
