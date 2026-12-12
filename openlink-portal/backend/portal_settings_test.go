@@ -269,10 +269,9 @@ func TestBuildPortalDisplaySettingsLoadsBusinessProfile(t *testing.T) {
 	}
 }
 
-
 func TestPortalDisplaySettingsExposeDHCPSignalOnlyInRiskHybrid(t *testing.T) {
 	values := map[string]string{
-		"device_identity_mode": "risk_hybrid",
+		"device_identity_mode":              "risk_hybrid",
 		"identity_dhcp_fingerprint_enabled": "1",
 	}
 	settings := buildPortalDisplaySettings(values)
