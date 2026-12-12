@@ -187,7 +187,6 @@ func TestBrokerIdentityFlowIdentifiersAndHashes(t *testing.T) {
 	}
 }
 
-
 func isolatePendingDHCPSignals(t *testing.T) {
 	t.Helper()
 	identitySignalMu.Lock()
