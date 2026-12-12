@@ -112,6 +112,9 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 <h3 style="margin:0 0 8px;">Additional verification</h3>`)
 	if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
 		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Complete the required phone or account verification before connecting. This proves control of a phone number or account, not ownership of a physical device.</p>`)
+		panel.WriteString(`<div style="margin:10px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:8px;">
+<label style="display:block;"><input id="openlinkIdentityProviderConsent" type="checkbox"> I voluntarily consent to sending my phone number to the configured SMS verification provider, or to being redirected to Google/Meta for account sign-in. OpenLink receives only a keyed verification result, not my email or profile details. This verifies phone/account control, not my physical device. If local law requires parent/guardian consent, I will obtain it before continuing.</label>
+</div>`)
 	} else {
 		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">The weak browser or DHCP signals below are voluntary. You may skip them and continue; they do not authenticate you or decide access by themselves.</p>`)
 	}
@@ -178,6 +181,14 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     if (!response.ok) throw new Error(data && data.error ? data.error : "Identity verification request failed.");
     return data;
   }
+  function providerConsentAllowed() {
+    var consent = document.getElementById("openlinkIdentityProviderConsent");
+    if (!consent || !consent.checked) {
+      say("Please read the phone/account verification notice and tick the consent box before continuing.");
+      return false;
+    }
+    return true;
+  }
   function delay(ms) { return new Promise(function (resolve) { window.setTimeout(resolve, ms); }); }
   async function pollOAuth(flow, popup) {
     var end = Date.parse(flow.expires_at);
@@ -209,6 +220,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     say("The verification session expired. Start the verification again.");
   }
   async function startOAuth(factor) {
+    if (!providerConsentAllowed()) return;
     // Open a blank popup synchronously inside the click gesture; opening it
     // after awaiting the broker request is blocked by several browsers.
     var popup = window.open("about:blank", "openlink_" + factor + "_identity", "popup,width=520,height=680");
@@ -218,7 +230,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     }
     try {
       say("Opening " + factor + " sign-in…");
-      var flow = await post("/identity/start", { factor: factor });
+      var flow = await post("/identity/start", { factor: factor, provider_consent: true });
       flows[factor] = flow.flow_id;
       popup.location.replace(flow.authorization_url);
       pollOAuth(flow, popup);
@@ -229,11 +241,12 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
   }
   var smsSend = document.getElementById("openlinkIdentitySMSSend");
   if (smsSend) smsSend.addEventListener("click", async function () {
+    if (!providerConsentAllowed()) return;
     var phone = document.getElementById("openlinkIdentityPhone").value.trim();
     smsSend.disabled = true;
     try {
       say("Requesting an SMS verification code…");
-      var flow = await post("/identity/start", { factor: "sms", phone: phone });
+      var flow = await post("/identity/start", { factor: "sms", phone: phone, provider_consent: true });
       flows.sms = flow.flow_id;
       document.getElementById("openlinkIdentitySMSCheck").hidden = false;
       say("A verification code was requested. Enter the code sent to your phone.");
