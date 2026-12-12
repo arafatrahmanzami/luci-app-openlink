@@ -23,7 +23,7 @@ const (
 	maxDeviceUsageDevices           = 512
 	maxDeviceUsageRecentSessions    = 10
 	maxDeviceUsageSeenSessionHashes = 32
-	maxDeviceUsageLedgerBytes       = 1 << 20
+	maxDeviceUsageLedgerBytes       = 4 << 20
 )
 
 var deviceUsageMu sync.Mutex
@@ -69,14 +69,15 @@ type adminDeviceUsageSessionView struct {
 }
 
 type adminDeviceUsageSummary struct {
-	LifetimeUploadBytes    string
-	LifetimeDownloadBytes  string
-	LifetimeUploadLabel    string
-	LifetimeDownloadLabel  string
-	RecordedSessions       uint64
-	FirstRecordedSessionAt time.Time
-	LastRecordedSessionAt  time.Time
-	RecentSessions         []adminDeviceUsageSessionView
+	LastKnownIP             string
+	LifetimeUploadBytes     string
+	LifetimeDownloadBytes   string
+	LifetimeUploadLabel     string
+	LifetimeDownloadLabel   string
+	RecordedSessions        uint64
+	FirstRecordedSessionAt  time.Time
+	LastRecordedSessionAt   time.Time
+	RecentSessions          []adminDeviceUsageSessionView
 }
 
 func deviceUsageLedgerPath() string {
@@ -478,6 +479,7 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 			})
 		}
 		result[record.MAC] = adminDeviceUsageSummary{
+			LastKnownIP:             record.LastKnownIP,
 			LifetimeUploadBytes:    strconv.FormatUint(record.TotalUploadBytes, 10),
 			LifetimeDownloadBytes:  strconv.FormatUint(record.TotalDownloadBytes, 10),
 			LifetimeUploadLabel:    formatDeviceUsageBytes(record.TotalUploadBytes),
