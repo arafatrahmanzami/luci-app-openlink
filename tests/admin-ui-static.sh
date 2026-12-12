@@ -188,7 +188,8 @@ grep -Fq 'openlink-dhcp-fingerprint-hook' openlink-portal/Makefile
 grep -Fq '/etc/openlink/dhcp-fingerprint-hook.original' openlink-portal/files/sysupgrade/keep.d/openlink
 grep -Fq 'USER_DHCPSCRIPT' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
 grep -Fq '. "$USER_DHCPSCRIPT"' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
-grep -Fq 'USER_DHCPSCRIPT' /dev/null 2>/dev/null || true
+grep -Fq 'DNSMASQ_INIT="/etc/init.d/dnsmasq"' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
+grep -Fq 'section_count=' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
 sh tests/dhcp-script-wrapper.sh
 
 echo "Optional identity routes, settings, provider callbacks, DHCP hooks and backup coverage passed."
