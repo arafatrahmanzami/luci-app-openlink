@@ -225,7 +225,9 @@ func identityReviewReason(err error) string {
 	}
 	message := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(message, "different saved"):
+	case strings.Contains(message, "different saved"),
+		strings.Contains(message, "differs"),
+		strings.Contains(message, "conflict"):
 		return "conflicting_signals"
 	case strings.Contains(message, "aliases match"),
 		strings.Contains(message, "multiple existing"),
@@ -248,12 +250,31 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 		return nil
 	}
 	status := deviceIdentityHTTPStatus(identityErr)
-	// This function is called only after a trusted OpenNDS FAS session has
-	// been resolved and an identity resolver returned an error. 400/401/409
-	// therefore represent missing, invalid or ambiguous identity signals;
-	// internal configuration failures remain out of the manual queue.
+	// Only queue identity-resolver outcomes from a trusted FAS session.
+	// Provider-service outages use recordIdentityReviewUnavailable separately.
 	if status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusConflict {
 		return nil
+	}
+	return recordIdentityReviewEvent(feature, identityReviewReason(identityErr), browserID, clientMAC, clientIP)
+}
+
+// recordIdentityReviewUnavailable records a provider/verifier outage after the
+// router has already resolved the current trusted OpenNDS FAS session. It does
+// not include provider responses, phone numbers, OTPs or account identifiers.
+func recordIdentityReviewUnavailable(feature, browserID, clientMAC, clientIP string) error {
+	return recordIdentityReviewEvent(feature, "identity_unavailable", browserID, clientMAC, clientIP)
+}
+
+// recordIdentityReviewEvent stores only bounded presence/context metadata.
+// MAC/IP help the authenticated operator inspect the current OpenNDS session;
+// no raw browser token, phone, OAuth token or fingerprint data is retained.
+func recordIdentityReviewEvent(feature, reason, browserID, clientMAC, clientIP string) error {
+	if !openLinkIdentityReviewEnabledReader() {
+		return nil
+	}
+	if reason != "conflicting_signals" && reason != "multiple_saved_matches" &&
+		reason != "missing_required_signal" && reason != "identity_unavailable" {
+		return errors.New("identity review reason is invalid")
 	}
 	policy, err := openLinkDeviceIdentityModeReader()
 	if err != nil || policy == "" {
@@ -261,7 +282,7 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 	}
 	item := identityReviewItem{
 		Feature:              feature,
-		Reason:               identityReviewReason(identityErr),
+		Reason:               reason,
 		Policy:               policy,
 		BrowserSignalPresent: strings.TrimSpace(browserID) != "",
 		Status:               "pending",
@@ -291,7 +312,6 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 				existing.BrowserSignalPresent == item.BrowserSignalPresent &&
 				existing.MAC == item.MAC && existing.IP == item.IP &&
 				now.Sub(existing.CreatedAt) >= 0 && now.Sub(existing.CreatedAt) < identityReviewDedupeWindow {
-				// Identical unresolved failures are represented by one review item.
 				return nil
 			}
 		}
@@ -306,9 +326,6 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 	item.ID = id
 	state.Items = append(state.Items, item)
 
-	// Retain pending items. Resolved entries older than the retention window
-	// are pruned first; if the bounded store is still full, keep existing data
-	// and reject the new item rather than dropping unresolved reviews.
 	retained := make([]identityReviewItem, 0, len(state.Items))
 	for _, existing := range state.Items {
 		if existing.Status != "pending" && now.Sub(existing.CreatedAt) > identityReviewRetention {
