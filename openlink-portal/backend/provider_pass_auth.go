@@ -268,12 +268,6 @@ func providerPassStageHandlerWithDeps(
 			map[string]interface{}{"error": "The verified account is already associated with a different saved device; administrator review is required"})
 		return
 	}
-	if err := commitIdentityAccountBindings(deviceHash, identityProofs); err != nil {
-		writeTrialJSONResponse(w, http.StatusServiceUnavailable,
-			map[string]interface{}{"error": "Verified account binding could not be saved"})
-		return
-	}
-
 	ndsDefaults, err := deps.readNDSLimits()
 	if err != nil {
 		log.Printf("Could not read OpenNDS provider-pass defaults: %v", err)
@@ -335,6 +329,21 @@ func providerPassStageHandlerWithDeps(
 		)
 		if authorized {
 			quota.MAC = clientMAC
+			if bindErr := commitIdentityAccountBindings(deviceHash, identityProofs); bindErr != nil {
+				out, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
+				deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(out)
+				if !deauthConfirmed {
+					return quota, fmt.Errorf("%w: Provider Pass identity-binding cleanup is unknown: %v", errNDSAuthOutcomeUnknown, bindErr)
+				}
+				authorized = false
+				if quotaRollback != nil {
+					if rollbackErr := quotaRollback(); rollbackErr != nil {
+						log.Printf("Could not roll back Provider Pass quota after identity-binding failure: %v", rollbackErr)
+					}
+					quotaRollback = nil
+				}
+				return AccessQuotaClaim{}, fmt.Errorf("verified account binding rejected: %w", bindErr)
+			}
 			return quota, nil
 		}
 		if !stateVerified {
