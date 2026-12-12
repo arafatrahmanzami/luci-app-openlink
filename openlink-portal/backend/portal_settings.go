@@ -13,6 +13,7 @@ import (
 type portalDisplaySettings struct {
 	FreeTrialEnabled     bool
 	PaymentEnabled       bool
+	ManualPaymentEnabled bool
 	ProviderPassEnabled  bool
 	ProviderInfoHTML     string
 	BusinessName         string
