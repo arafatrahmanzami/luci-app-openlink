@@ -623,14 +623,6 @@ func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		custom := strings.TrimSpace(r.PostFormValue("custom"))
-		if err := settleVoucherPeriodQuotaDeauth(token, incoming, outgoing, hasCounters, custom); err != nil {
-			// Preserve the voucher binding and lifetime nft mapping when recurring
-			// accounting is uncertain. Access-pass cleanup is independent and safe.
-			if accessErr := finalizeAccessNDSDeauth(token, newNftRuntime()); accessErr != nil {
-				return fmt.Errorf("settle recurring voucher quota: %v; finalize access quota: %w", err, accessErr)
-			}
-			return fmt.Errorf("settle recurring voucher quota: %w", err)
-		}
 		mac := strings.TrimSpace(r.PostFormValue("mac"))
 		reason := strings.TrimSpace(r.PostFormValue("method"))
 		sessionStart := strings.TrimSpace(r.PostFormValue("session_start"))
@@ -640,9 +632,17 @@ func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 			reason, custom, time.Now().UTC(),
 		); err != nil {
 			// Device history is observational, not an access-control ledger.
-			// Do not leave an already-deauthenticated client mapping attached
-			// to an IP that DHCP may assign to another device.
+			// Preserve the callback data even when recurring quota settlement
+			// later needs recovery; never block deauthentication cleanup.
 			log.Printf("OpenLink device usage history unavailable for deauthenticated session: %v", err)
+		}
+		if err := settleVoucherPeriodQuotaDeauth(token, incoming, outgoing, hasCounters, custom); err != nil {
+			// Preserve the voucher binding and lifetime nft mapping when recurring
+			// accounting is uncertain. Access-pass cleanup is independent and safe.
+			if accessErr := finalizeAccessNDSDeauth(token, newNftRuntime()); accessErr != nil {
+				return fmt.Errorf("settle recurring voucher quota: %v; finalize access quota: %w", err, accessErr)
+			}
+			return fmt.Errorf("settle recurring voucher quota: %w", err)
 		}
 		runtime := newNftRuntime()
 		if err := finalizeVoucherNDSDeauth(token, runtime); err != nil {
