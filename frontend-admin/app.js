@@ -1034,6 +1034,7 @@
     return pageIntro("Payments", "Inspect provider capabilities, plans and stored order status.",
       button("Refresh", "refresh-page", "primary")) +
       notice("Financial controls are intentionally read-only in this dashboard. Provider secrets, merchant activation, sandbox acceptance, reconciliation and refunds must be handled through the authorised adult/business operator process. A payment channel label alone is not proof of settlement.", "warn") +
+      '<p class="subtle"><a href="/admin/payment-plans.html">Configure hosted payment plans and manual request channels</a></p>' +
       '<div class="grid three-col">' +
         '<section class="card"><div class="card-head"><h3>Hosted broker</h3>' + statusPill(broker.configured ? "configured" : "not configured") + "</div><div class=\"kv-list\">" +
           '<div class="kv"><span>Broker URL</span><strong>' + esc(broker.url || "Not configured") + "</strong></div>" +
