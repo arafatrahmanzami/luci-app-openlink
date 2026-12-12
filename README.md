@@ -44,7 +44,7 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The current branch head is `905f4b515457e77b35a46baf5fd521459c1bf1e8`. Source validation passed on code/package-marker checkpoint `e54eb8608bc1ac7730dc389309e3ea19d13907d0` in [run #2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) and duplicate PR run [#2231](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608821); broker validation passed in [#789](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608828). Current head adds only the OpenNDS compatibility review document.
+The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The current branch head is `05634b141056ec1b6b1c711d5b7ea6080a2e73cd`. Code/package-marker validation passed on `e54eb8608bc1ac7730dc389309e3ea19d13907d0` in source runs #2230/#2231; the later exact documentation head is running source validation in [#2237](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49041811588). Broker validation passed on the exact current head in [#794](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49041811598).
 
 ### Current experimental package set
 
