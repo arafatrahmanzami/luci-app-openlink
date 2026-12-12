@@ -248,7 +248,7 @@ func providerPassStageHandlerWithDeps(
 	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
 	if identityErr != nil {
 		log.Printf("Could not resolve Provider Pass device identity: %v", identityErr)
-		writeTrialJSONResponse(w, http.StatusUnauthorized,
+		writeTrialJSONResponse(w, deviceIdentityHTTPStatus(identityErr),
 			map[string]interface{}{"error": "The selected device identity could not be verified"})
 		return
 	}
