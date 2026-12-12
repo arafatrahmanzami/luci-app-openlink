@@ -241,6 +241,7 @@ func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux 
 	mux.HandleFunc("/payment/return", paymentReturnHandler)
 	mux.HandleFunc("/payment/status", paymentStatusHandler)
 	mux.HandleFunc("/payment/manual", manualPaymentPortalHandler)
+	mux.HandleFunc("/payment/manual/track", manualPaymentTrackingPageHandler)
 	mux.HandleFunc("/payment/manual/request", manualPaymentRequestHandler)
 	mux.HandleFunc("/payment/manual/status", manualPaymentCustomerStatusHandler)
 	mux.HandleFunc("/payment/manual/cancel", manualPaymentCustomerCancelHandler)
