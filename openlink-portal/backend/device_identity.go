@@ -373,7 +373,7 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 			return macMatches, mac, nil
 		}
 		return hashOpenLinkClientMAC(mac), mac, nil
-	case deviceIdentityHybrid:
+	case deviceIdentityHybrid, deviceIdentityRiskHybrid:
 		if browserHash == "" && mac == "" {
 			return "", "", errors.New("neither browser nor OpenNDS MAC identity is available")
 		}
