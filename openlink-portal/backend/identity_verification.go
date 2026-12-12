@@ -584,7 +584,7 @@ type identitySignalConsentRecord struct {
 }
 
 type identitySignalConsentState struct {
-	Version  int                          `json:"version"`
+	Version  int                           `json:"version"`
 	Consents []identitySignalConsentRecord `json:"consents"`
 }
 
@@ -766,7 +766,6 @@ func revokeOptionalIdentitySignals(clientMAC string) error {
 	}
 	return nil
 }
-
 
 func identitySignalPath() string {
 	return filepath.Join(dataDir, "device_identity_signals.json")
