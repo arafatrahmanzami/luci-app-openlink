@@ -277,7 +277,6 @@ func TestHybridBackfillsMACForLegacyBrowserOnlyAccessClaim(t *testing.T) {
 	}
 }
 
-
 func TestRiskHybridAccessIdentityUsesHybridResolver(t *testing.T) {
 	isolateVoucherDatabase(t)
 	isolateFreeTrialDatabase(t)
