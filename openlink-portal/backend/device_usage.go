@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+	"encoding/base64"
 	"net"
 	"os"
 	"path/filepath"
@@ -188,7 +188,7 @@ func saveDeviceUsageLedgerLocked(ledger deviceUsageLedger) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(normalized)
+	data, err := json.MarshalIndent(normalized, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode device usage ledger: %w", err)
 	}
@@ -262,10 +262,10 @@ func parseDeviceUsageVoucherCustom(custom string) (int, string, bool, error) {
 	}
 	decoded := custom
 	if !strings.HasPrefix(decoded, "ol1:") {
-		raw, err := hex.DecodeString("") // Keep the empty-custom path independent of base64 aliases.
-		_ = raw
-		_ = err
-		decodedBytes, decodeErr := decodeNDSCustomData(custom)
+		decodedBytes, decodeErr := base64.StdEncoding.DecodeString(custom)
+		if decodeErr != nil {
+			decodedBytes, decodeErr = base64.RawStdEncoding.DecodeString(custom)
+		}
 		if decodeErr != nil {
 			return 0, "", false, nil
 		}
@@ -325,7 +325,7 @@ func recordOpenNDSDeauthUsage(
 	}
 	if bindingMatches == 1 {
 		if !hasVoucherCustom || customVoucherID != voucherID ||
-			customDeviceHash != strings.ToLower(binding.DeviceHash) {
+			(binding.DeviceHash != "" && customDeviceHash != strings.ToLower(binding.DeviceHash)) {
 			return errors.New("OpenNDS custom data does not match the active voucher binding")
 		}
 	} else if hasVoucherCustom {
@@ -397,7 +397,7 @@ func recordOpenNDSDeauthUsage(
 		deviceIndex = len(ledger.Devices) - 1
 	}
 	record := &ledger.Devices[deviceIndex]
-	if record.SessionCount == math.MaxUint64 {
+	if record.SessionCount == ^uint64(0) {
 		return errors.New("device usage session counter is exhausted")
 	}
 	if record.SessionCount == 0 || started.Before(record.FirstSessionAt) {
