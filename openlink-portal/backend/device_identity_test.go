@@ -81,6 +81,30 @@ func TestMACOnlyModeUsesOpenNDSMACAndRequiresIt(t *testing.T) {
 	}
 }
 
+func TestRiskHybridUsesHybridIdentityAliases(t *testing.T) {
+	browserID := strings.Repeat("9", 64)
+	browserHash, err := browserDeviceIdentityHash(browserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voucher := Voucher{DeviceBindings: []DeviceBinding{{
+		DeviceHash: browserHash,
+		MAC:        "02:00:00:00:00:61",
+	}}}
+	got, mac, err := resolveVoucherDeviceIdentity("", "02:00:00:00:00:61", voucher, deviceIdentityRiskHybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != browserHash || mac != "02:00:00:00:00:61" {
+		t.Fatalf("risk-hybrid identity = hash %q MAC %q", got, mac)
+	}
+
+	if _, _, err := resolveVoucherDeviceIdentity(browserID, "02:00:00:00:00:62",
+		Voucher{DeviceHashes: []string{browserHash}}, deviceIdentityRiskHybrid); err == nil {
+		t.Fatal("risk-hybrid accepted conflicting browser and MAC aliases")
+	}
+}
+
 func TestHybridRecoversExistingDeviceAfterBrowserStorageIsCleared(t *testing.T) {
 	const priorHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	voucher := Voucher{DeviceBindings: []DeviceBinding{{
