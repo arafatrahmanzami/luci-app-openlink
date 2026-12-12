@@ -1087,7 +1087,19 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 			dhcpStatus = "unavailable"
 		} else {
-			dhcpStatus = "waiting_next_lease"
+			committed, commitErr := commitPendingDHCPSignal(client.MAC, client.IP)
+			switch {
+			case commitErr != nil && strings.Contains(commitErr.Error(), "differs"):
+				_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", client.MAC, client.IP)
+				dhcpStatus = "changed_review"
+			case commitErr != nil:
+				_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+				dhcpStatus = "unavailable"
+			case committed:
+				dhcpStatus = "recorded"
+			default:
+				dhcpStatus = "waiting_next_lease"
+			}
 		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1170,29 +1182,35 @@ func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	vendorClass := boundedSignalField(r.PostFormValue("vendor_class"), 160)
+	userClass := boundedSignalField(r.PostFormValue("user_class"), 160)
+	requestedOptions := boundedSignalField(r.PostFormValue("requested_options"), 256)
+	if vendorClass == "" && userClass == "" && requestedOptions == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	// Capture only into the capped process-memory buffer. The raw DHCP
+	// attributes are never persisted unless this device later gives consent
+	// through its current FAS session.
+	if err := recordPendingDHCPSignal(mac, ip.To4().String(), vendorClass, userClass, requestedOptions); err != nil {
+		_ = recordIdentityReviewUnavailable("voucher", "", mac, ip.To4().String())
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	consented, consentErr := hasIdentitySignalConsent(mac)
 	if consentErr != nil || !consented {
-		// Do not read or persist vendor/user/requested-option attributes until
-		// this exact device has opted in from a trusted FAS session.
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	canonical := strings.Join([]string{
-		boundedSignalField(r.PostFormValue("vendor_class"), 160),
-		boundedSignalField(r.PostFormValue("user_class"), 160),
-		boundedSignalField(r.PostFormValue("requested_options"), 256),
-	}, "|")
-	if canonical == "||" {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if err := recordIdentitySignal("dhcp", mac, ip.To4().String(), canonical); err != nil {
-		if strings.Contains(err.Error(), "differs") {
+	committed, commitErr := commitPendingDHCPSignal(mac, ip.To4().String())
+	if commitErr != nil {
+		if strings.Contains(commitErr.Error(), "differs") {
 			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", mac, ip.To4().String())
 		} else {
 			_ = recordIdentityReviewUnavailable("voucher", "", mac, ip.To4().String())
 		}
 	}
+	_ = committed
 	w.WriteHeader(http.StatusNoContent)
 }
 
