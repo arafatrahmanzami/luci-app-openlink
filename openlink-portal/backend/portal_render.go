@@ -171,7 +171,11 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
           say(result.factor + " account verified. Continue with the portal.", true);
           return;
         }
-        if (result.status === "failed") throw new Error("The account verification was not completed.");
+        if (result.status === "failed") {
+          if (popup && !popup.closed) popup.close();
+          say("The account verification was not completed. Start it again to retry.");
+          return;
+        }
       } catch (error) {
         if (Date.now() >= end) break;
         if (popup && popup.closed) {
