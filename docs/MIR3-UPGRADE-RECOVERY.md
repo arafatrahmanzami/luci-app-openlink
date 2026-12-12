@@ -1,6 +1,6 @@
 # MIR3 candidate package audit and recovery runbook
 
-> **Current authoritative status — 13 December 2026:** Candidate branch `release-candidate/mipsle-20261129`, current docs head `905f4b515457e77b35a46baf5fd521459c1bf1e8`, PR #1 open/draft/unmerged. `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`. Candidate package targets: backend r79, LuCI r78, meta r59.
+> **Current authoritative status — 13 December 2026:** Candidate branch `release-candidate/mipsle-20261129`, current docs head `05634b141056ec1b6b1c711d5b7ea6080a2e73cd`, PR #1 open/draft/unmerged. `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`. Package targets: backend r79, LuCI r78, meta r59.
 
 > **Current package status:** SDK run [#2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) downloaded the official X-WRT 26.10 SDK and passed target/ABI checks. Pinned feed and host-tool preparation is still in progress. The three package compile steps, APK 3.0.2-r5 compatibility reader, package metadata/payload inspection and artifact upload have not completed. The prior unsigned r78/r78/r59 artifact #16644237407 is a historical baseline and does not contain the backend r79 privacy-withdrawal fix.
 
@@ -13,7 +13,7 @@
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Branch: `release-candidate/mipsle-20261129`.
 - PR #1: open, draft, unmerged; base `main` SHA `73297e567a113397b43ff02d10fb7844c695c23b`.
-- Source/MIPSLE validation passed on the code/package-marker checkpoint in [run #2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) and duplicate PR run [#2231](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608821). Hosted broker validation passed in [#789](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608828). Current `905f...` docs checkpoint and subsequent documentation refreshes do not change package source.
+- Source/MIPSLE validation passed on code/package-marker checkpoint in #2230/#2231. Exact latest docs head validation is running in [#2237](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49041811588); broker validation passed in [#794](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49041811598).
 - Current package targets: `openlink-portal 1.0-r79`, `luci-app-openlink 1.0-r78`, `luci-app-openlink-captive-portal 1.0-r59`. Existing LuCI/meta dependency floors accept backend r79.
 - The backend r79 revision includes the guest privacy-withdrawal duplicate-ID fix and a rendering regression test. The old r78 artifact is not a replacement for it.
 - SDK target verified: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK. Feed/host-tool preparation is still active; no current APK bundle is claimed.
