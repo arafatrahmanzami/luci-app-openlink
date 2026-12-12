@@ -1294,6 +1294,17 @@
     if (scrim && state.sidebarOpen) scrim.classList.add("show");
   }
 
+  async function refreshCurrentView(fallbackPage) {
+    if (state.page !== "hotspot-tools") {
+      await loadPage(fallbackPage);
+      return;
+    }
+    stopSessionTrafficSampling();
+    await loadHotspotToolTab(state.hotspotToolTab);
+    render();
+    if (state.hotspotToolTab === "users") startSessionTrafficSampling();
+  }
+
   async function login(form) {
     const password = form.elements.password.value;
     await api("/admin/login", { method: "POST", body: { password } });
@@ -1346,7 +1357,7 @@
       showToast(created + " voucher(s) created.", "success");
     }
     state.editingVoucher = null;
-    await loadPage("vouchers");
+    await refreshCurrentView("vouchers");
   }
 
   async function handleSubmit(event) {
@@ -1366,7 +1377,7 @@
         }});
         state.editingDevice = null;
         showToast("Device label saved. Network access was not changed.", "success");
-        await loadPage("devices");
+        await refreshCurrentView("devices");
       } else if (type === "blocked-policy") {
         const enabled = !!form.elements.blocked_enabled.checked;
         await api("/admin/blocked", { method: "POST", body: {
@@ -1374,7 +1385,7 @@
           devices: (state.blocked && state.blocked.devices) || []
         }});
         showToast("Block policy saved. Apply the firewall changes to activate them.", "success");
-        await loadPage("blocked");
+        await refreshCurrentView("blocked");
       } else if (type === "blocked-device") {
         const f = form.elements;
         const device = { mac: f.mac.value.trim(), name: f.name.value.trim(), reason: f.reason.value.trim() };
@@ -1387,14 +1398,14 @@
         }});
         state.editingBlocked = null;
         showToast("Blocked entry saved. It is not active until Apply succeeds.", "success");
-        await loadPage("blocked");
+        await refreshCurrentView("blocked");
       } else if (type === "allowlist-policy") {
         await api("/admin/allowlist", { method: "POST", body: {
           enabled: !!form.elements.allowlist_enabled.checked,
           devices: (state.allowlist && state.allowlist.devices) || []
         }});
         showToast("Allowlist policy saved. Apply the changes to activate them.", "success");
-        await loadPage("allowlist");
+        await refreshCurrentView("allowlist");
       } else if (type === "allowlist-device") {
         const f = form.elements;
         const device = {
@@ -1417,7 +1428,7 @@
         }});
         state.editingAllowlist = null;
         showToast("Device saved. Apply the changes to activate them.", "success");
-        await loadPage("allowlist");
+        await refreshCurrentView("allowlist");
       } else if (type === "settings") {
         await api("/admin/update-settings", { method: "POST", body: {
           brand_name: form.elements.brand_name.value.trim(),
@@ -1425,7 +1436,7 @@
         }});
         state.brand = form.elements.brand_name.value.trim() || "OpenLink";
         showToast("Appearance settings saved.", "success");
-        await loadPage("settings");
+        await refreshCurrentView("settings");
       } else if (type === "password") {
         const oldPassword = form.elements.old_password.value;
         const newPassword = form.elements.new_password.value;
@@ -1436,7 +1447,7 @@
         form.reset();
         state.mustChangePassword = false;
         showToast("Administrator password changed.", "success");
-        await loadPage("settings");
+        await refreshCurrentView("settings");
       }
     } catch (error) {
       showToast(error.message || "The operation failed.", "error");
@@ -1467,6 +1478,7 @@
       }
       if (action === "logout") {
         stopTrafficSampling();
+        stopSessionTrafficSampling();
         await api("/admin/logout", { method: "POST" });
         state.authenticated = false;
         state.mustChangePassword = false;
@@ -1500,7 +1512,7 @@
         if (!mac || !window.confirm("Remove the saved label and notes for " + mac + "? This will not disconnect the device or change its network access policy.")) return;
         await api("/admin/devices", { method: "DELETE", body: { mac } });
         showToast("Saved device label removed. Network access was not changed.", "success");
-        await loadPage("devices");
+        await refreshCurrentView("devices");
         return;
       }
       if (action === "cancel-edit") { state.editingVoucher = null; render(); return; }
@@ -1513,7 +1525,7 @@
         if (!window.confirm("Delete voucher #" + id + "? Active client sessions may need cleanup.")) return;
         await api("/admin/delete", { method: "POST", body: { id } });
         showToast("Voucher deleted.", "success");
-        await loadPage("vouchers");
+        await refreshCurrentView("vouchers");
         return;
       }
       if (action === "edit-allowlist") {
@@ -1549,14 +1561,14 @@
         const devices = ((state.blocked && state.blocked.devices) || []).filter(device => String(device.mac).toLowerCase() !== String(mac).toLowerCase());
         await api("/admin/blocked", { method: "POST", body: { enabled: !!(state.blocked && state.blocked.enabled), devices } });
         showToast("Blocked entry removed from saved state. Apply to remove the active rule.", "success");
-        await loadPage("blocked");
+        await refreshCurrentView("blocked");
         return;
       }
       if (action === "apply-blocked") {
         if (!window.confirm("Apply the persistent blocked-device policy? firewall4 will reload. The rule matches the current member ports of the OpenNDS guest bridge; guest traffic may be briefly interrupted. Continue?")) return;
         const result = await api("/admin/blocked/apply", { method: "POST", body: {} });
         showToast(result.active ? "Blocked-device policy is active on " + result.bridge + "." : "Blocked-device policy status updated.", "success");
-        await loadPage("blocked");
+        await refreshCurrentView("blocked");
         return;
       }
       if (action === "cancel-allowlist-edit") {
@@ -1573,14 +1585,14 @@
           devices
         }});
         showToast("Device removed. Apply changes to activate the removal.", "success");
-        await loadPage("allowlist");
+        await refreshCurrentView("allowlist");
         return;
       }
       if (action === "apply-allowlist") {
         if (!window.confirm("Apply the saved MAC allowlist? OpenNDS will restart and guest sessions may be interrupted briefly. Continue?")) return;
         const result = await api("/admin/allowlist/apply", { method: "POST", body: {} });
         showToast(result.status === "applied" ? "Allowlist applied. OpenNDS restarted." : (result.message || "Allowlist configuration saved; OpenNDS is disabled."), "success");
-        await loadPage("allowlist");
+        await refreshCurrentView("allowlist");
         return;
       }
       if (action === "disconnect-session") {
@@ -1588,7 +1600,7 @@
         if (!mac || !window.confirm("Disconnect the authenticated OpenNDS session for " + mac + "?")) return;
         await api("/admin/sessions/deauthenticate", { method: "POST", body: { mac } });
         showToast("OpenNDS deauthentication requested.", "success");
-        await loadPage("sessions");
+        await refreshCurrentView("sessions");
         return;
       }
       if (action === "export-vouchers") { await exportVouchers(); return; }
@@ -1638,7 +1650,7 @@
       else if (error.code === "password_change_required") {
         state.authenticated = true;
         state.mustChangePassword = true;
-        await loadPage("settings");
+        await refreshCurrentView("settings");
       } else renderLogin("Administrator session unavailable. Sign in to continue.");
     }
   })();
