@@ -233,6 +233,21 @@ func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) 
 	}
 }
 
+func TestWeakSignalPrivacyWithdrawalControlHasOneUniqueID(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentityBrowserSignalEnabled: true,
+		IdentityDHCPSignalEnabled:    true,
+		IdentityRiskHybridEnabled:    true,
+	})
+	if count := strings.Count(got, `id="openlinkIdentitySignalRevoke"`); count != 1 {
+		t.Fatalf("privacy withdrawal control rendered %d times, want one unique control", count)
+	}
+	if count := strings.Count(got, `getElementById("openlinkIdentitySignalRevoke")`); count != 1 {
+		t.Fatalf("privacy withdrawal handler lookup rendered %d times, want one", count)
+	}
+}
+
 func TestPrivacyWithdrawalControlRemainsAvailableWhenNoFactorsAreEnabled(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
