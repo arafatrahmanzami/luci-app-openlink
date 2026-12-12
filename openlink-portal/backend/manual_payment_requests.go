@@ -231,7 +231,7 @@ func manualPaymentPortalEnabled() bool {
 	plans, err := loadPaymentPlans()
 	if err != nil { return false }
 	for _, plan := range plans {
-		if plan.Enabled && len(manualPaymentPlanChannels(plan)) > 0 { return true }
+		if len(manualPaymentPlanChannels(plan)) > 0 { return true }
 	}
 	return false
 }
@@ -387,7 +387,7 @@ func createManualPaymentRequest(planID, channel, reference, phone string, client
 	if err != nil { return manualPaymentRequest{}, "", err }
 	var selected *paymentPlan
 	for i := range plans {
-		if !plans[i].Enabled || !plans[i].ManualEnabled || plans[i].ID != planID { continue }
+		if !plans[i].ManualEnabled || plans[i].ID != planID { continue }
 		for _, available := range manualPaymentPlanChannels(plans[i]) {
 			if available == channel { selected = &plans[i]; break }
 		}
@@ -595,7 +595,7 @@ func manualPaymentPortalHandler(w http.ResponseWriter,r *http.Request){
 	portalPlans:=make([]manualPaymentPortalPlan,0,len(plans))
 	channelSet:=make(map[string]struct{})
 	for _,plan:=range plans{
-		if !plan.Enabled{continue}
+		
 		channels:=manualPaymentPlanChannels(plan)
 		if len(channels)==0{continue}
 		portalPlans=append(portalPlans,manualPaymentPortalPlan{ID:plan.ID,Name:plan.Name,Price:paymentAmountLabel(plan.AmountMinor),Channels:channels})
