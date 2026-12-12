@@ -144,6 +144,16 @@
       <label class="check"><input id="plan-reusable" type="checkbox"> Reusable voucher</label>
       <label class="check"><input id="plan-enabled" type="checkbox" checked> Enable this plan for customers</label>
     </div>
+    <section class="plan">
+      <h3>Manual payment requests (separate from hosted checkout)</h3>
+      <p>Enable this plan for customers who transfer funds to the displayed merchant account and submit a transaction reference for operator review. References are not automatically verified and do not issue a voucher until an authorized operator confirms the merchant-side transaction.</p>
+      <div class="grid">
+        <label class="check"><input id="plan-manual-enabled" type="checkbox"> Enable manual requests for this plan</label>
+        <label class="check"><input id="plan-manual-bkash" type="checkbox"> bKash</label>
+        <label class="check"><input id="plan-manual-nagad" type="checkbox"> Nagad</label>
+        <label class="check"><input id="plan-manual-rocket" type="checkbox"> Rocket</label>
+      </div>
+    </section>
     <div class="actions"><button type="submit">Add plan and save</button><button type="button" class="secondary" id="reload">Reload saved plans</button></div>
   </form>
   <p><small>Amount limits follow the payment provider contract. A saved plan affects new orders only; each payment order keeps its own immutable price and voucher-term snapshot. An idle timeout of 0 inherits the gateway-wide authidletimeout. Per-client enforcement requires openNDS 12; openNDS 11.2 continues using the global timeout.</small></p>
@@ -296,7 +306,7 @@
       const configured=providerIsConfigured(provider);
       const idleTimeout = Number(plan.voucher_spec.idle_timeout_minutes || 0);
       const idleLabel = idleTimeout === 0 ? 'global idle timeout' : idleTimeout + ' min idle timeout';
-      const details = el('p', plan.id + ' · ' + provider + ' (' + (configured ? 'configured' : 'not configured / unavailable') + ') · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + idleLabel + ' · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · ' + (plan.enabled ? 'enabled' : 'disabled'));
+      const details = el('p', plan.id + ' · ' + provider + ' (' + (configured ? 'configured' : 'not configured / unavailable') + ') · ' + plan.voucher_spec.duration_minutes + ' minutes · data ' + plan.voucher_spec.data_limit_mb + ' MB · upload ' + plan.voucher_spec.upload_limit_kbit + ' kbit/s · download ' + plan.voucher_spec.download_limit_kbit + ' kbit/s · ' + idleLabel + ' · ' + (plan.voucher_spec.reusable ? 'reusable' : 'single-use') + ' · ' + plan.voucher_spec.max_devices + ' device(s) · hosted ' + (plan.enabled ? 'enabled' : 'disabled') + ' · manual ' + (plan.manual_enabled ? (plan.manual_channels || []).join('/') : 'disabled'));
       card.appendChild(details);
       const actions = el('div'); actions.className = 'actions';
       const toggle = el('button', plan.enabled ? 'Disable plan' : 'Enable plan'); toggle.type='button'; toggle.className='secondary';
@@ -327,8 +337,11 @@
       const provider=document.getElementById('plan-provider').value;
       if (!['sslcommerz','bkash'].includes(provider)) throw new Error('Unsupported payment provider.');
       const enabled=document.getElementById('plan-enabled').checked;
-      if (enabled && !providerIsConfigured(provider)) throw new Error('This provider is not confirmed as configured on the broker. Save the plan disabled or configure the broker first.');
-      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),idle_timeout_minutes:integer('plan-idle-timeout',35791394,0),reusable,max_devices:integer('plan-devices',16,1)}};
+      const manualEnabled=document.getElementById('plan-manual-enabled').checked;
+      const manualChannels=['bkash','nagad','rocket'].filter(channel=>document.getElementById('plan-manual-'+channel).checked);
+      if (enabled && !providerIsConfigured(provider)) throw new Error('This hosted payment provider is not confirmed on the broker. Save hosted checkout disabled or configure the broker first. Manual-only plans do not need a hosted broker.');
+      if (manualEnabled && manualChannels.length===0) throw new Error('Choose at least one manual payment channel.');
+      const plan={id,name,provider,amount_minor:moneyToPaisa(document.getElementById('plan-price').value),enabled,manual_enabled:manualEnabled,manual_channels:manualChannels,voucher_spec:{name,duration_minutes:integer('plan-duration',2147483647,1),data_limit_mb:integer('plan-data',2147483647,0),upload_limit_kbit:integer('plan-upload',2147483647,0),download_limit_kbit:integer('plan-download',2147483647,0),idle_timeout_minutes:integer('plan-idle-timeout',35791394,0),reusable,max_devices:integer('plan-devices',16,1)}};
       await save([...plans,plan]);
       event.target.reset(); document.getElementById('plan-duration').value='60';document.getElementById('plan-data').value='0';document.getElementById('plan-upload').value='0';document.getElementById('plan-download').value='0';document.getElementById('plan-idle-timeout').value='0';document.getElementById('plan-devices').value='1';document.getElementById('plan-enabled').checked=true;
     } catch(error) { setStatus(error.message,true); }
