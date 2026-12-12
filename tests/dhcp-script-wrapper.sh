@@ -74,7 +74,8 @@ stage="legacy hook calling exit"
     DNSMASQ_USER_CLASS0="class-test"
     DNSMASQ_REQUESTED_OPTIONS="1,3,6,15"
     export PATH TEST_LOG DNSMASQ_INTERFACE DNSMASQ_VENDOR_CLASS DNSMASQ_USER_CLASS0 DNSMASQ_REQUESTED_OPTIONS
-    . "$TMP/wrapper" add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    set -- add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    . "$TMP/wrapper"
     printf 'parent\n' >> "$TEST_LOG"
 )
 printf 'previous-exit\ncurl\nparent\n' > "$TMP/expected"
