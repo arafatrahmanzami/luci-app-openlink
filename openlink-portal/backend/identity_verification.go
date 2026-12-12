@@ -348,12 +348,12 @@ func commitIdentityAccountBindings(deviceHash string, proofs map[string]localIde
 }
 
 type identityPortalRequest struct {
-	FASSessionID   string `json:"fas_session"`
-	Factor         string `json:"factor,omitempty"`
-	Phone          string `json:"phone,omitempty"`
-	FlowID         string `json:"flow_id,omitempty"`
-	Code           string `json:"code,omitempty"`
-	ProviderConsent bool  `json:"provider_consent,omitempty"`
+	FASSessionID    string `json:"fas_session"`
+	Factor          string `json:"factor,omitempty"`
+	Phone           string `json:"phone,omitempty"`
+	FlowID          string `json:"flow_id,omitempty"`
+	Code            string `json:"code,omitempty"`
+	ProviderConsent bool   `json:"provider_consent,omitempty"`
 }
 
 func decodeIdentityPortalRequest(w http.ResponseWriter, r *http.Request, target *identityPortalRequest) bool {
