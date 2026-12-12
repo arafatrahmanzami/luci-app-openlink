@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"encoding/base64"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,11 +19,11 @@ import (
 )
 
 const (
-	deviceUsageLedgerVersion       = 1
-	maxDeviceUsageDevices          = 512
-	maxDeviceUsageRecentSessions   = 10
+	deviceUsageLedgerVersion        = 1
+	maxDeviceUsageDevices           = 512
+	maxDeviceUsageRecentSessions    = 10
 	maxDeviceUsageSeenSessionHashes = 32
-	maxDeviceUsageLedgerBytes      = 1 << 20
+	maxDeviceUsageLedgerBytes       = 1 << 20
 )
 
 var deviceUsageMu sync.Mutex
@@ -34,15 +34,15 @@ type deviceUsageLedger struct {
 }
 
 type deviceUsageRecord struct {
-	MAC                  string               `json:"mac"`
-	LastKnownIP          string               `json:"last_known_ip,omitempty"`
-	TotalUploadBytes     uint64               `json:"total_upload_bytes"`
-	TotalDownloadBytes   uint64               `json:"total_download_bytes"`
-	SessionCount         uint64               `json:"session_count"`
-	FirstSessionAt       time.Time            `json:"first_session_at"`
-	LastSessionAt        time.Time            `json:"last_session_at"`
-	RecentSessions       []deviceUsageSession `json:"recent_sessions"`
-	SeenSessionHashes    []string             `json:"seen_session_hashes"`
+	MAC                string               `json:"mac"`
+	LastKnownIP        string               `json:"last_known_ip,omitempty"`
+	TotalUploadBytes   uint64               `json:"total_upload_bytes"`
+	TotalDownloadBytes uint64               `json:"total_download_bytes"`
+	SessionCount       uint64               `json:"session_count"`
+	FirstSessionAt     time.Time            `json:"first_session_at"`
+	LastSessionAt      time.Time            `json:"last_session_at"`
+	RecentSessions     []deviceUsageSession `json:"recent_sessions"`
+	SeenSessionHashes  []string             `json:"seen_session_hashes"`
 }
 
 type deviceUsageSession struct {
@@ -57,13 +57,13 @@ type deviceUsageSession struct {
 }
 
 type adminDeviceUsageSummary struct {
-	LifetimeUploadBytes       string
-	LifetimeDownloadBytes     string
-	LifetimeUploadLabel       string
-	LifetimeDownloadLabel     string
-	RecordedSessions          uint64
-	FirstRecordedSessionAt    time.Time
-	LastRecordedSessionAt     time.Time
+	LifetimeUploadBytes    string
+	LifetimeDownloadBytes  string
+	LifetimeUploadLabel    string
+	LifetimeDownloadLabel  string
+	RecordedSessions       uint64
+	FirstRecordedSessionAt time.Time
+	LastRecordedSessionAt  time.Time
 }
 
 func deviceUsageLedgerPath() string {
@@ -453,13 +453,13 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 	result := make(map[string]adminDeviceUsageSummary, len(ledger.Devices))
 	for _, record := range ledger.Devices {
 		result[record.MAC] = adminDeviceUsageSummary{
-			LifetimeUploadBytes: strconv.FormatUint(record.TotalUploadBytes, 10),
-			LifetimeDownloadBytes: strconv.FormatUint(record.TotalDownloadBytes, 10),
-			LifetimeUploadLabel: formatDeviceUsageBytes(record.TotalUploadBytes),
-			LifetimeDownloadLabel: formatDeviceUsageBytes(record.TotalDownloadBytes),
-			RecordedSessions: record.SessionCount,
+			LifetimeUploadBytes:    strconv.FormatUint(record.TotalUploadBytes, 10),
+			LifetimeDownloadBytes:  strconv.FormatUint(record.TotalDownloadBytes, 10),
+			LifetimeUploadLabel:    formatDeviceUsageBytes(record.TotalUploadBytes),
+			LifetimeDownloadLabel:  formatDeviceUsageBytes(record.TotalDownloadBytes),
+			RecordedSessions:       record.SessionCount,
 			FirstRecordedSessionAt: record.FirstSessionAt,
-			LastRecordedSessionAt: record.LastSessionAt,
+			LastRecordedSessionAt:  record.LastSessionAt,
 		}
 	}
 	return result, nil
