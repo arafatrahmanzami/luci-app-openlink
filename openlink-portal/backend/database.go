@@ -68,6 +68,7 @@ type Voucher struct {
 	IsReusable             bool            `json:"is_reusable"`
 	MaxDevices             int             `json:"max_devices,omitempty"`
 	PaymentOrderID         string          `json:"payment_order_id,omitempty"`
+	ManualPaymentRequestID string          `json:"manual_payment_request_id,omitempty"`
 	IsUsed                 bool            `json:"is_used"`
 	StartTime              time.Time       `json:"start_time,omitempty"`
 	UserIP                 string          `json:"user_ip,omitempty"`
@@ -437,6 +438,7 @@ func loadData() error {
 	}
 
 	seenPaymentOrders := make(map[string]struct{})
+	seenManualPaymentRequests := make(map[string]struct{})
 	for i, voucher := range loadedVouchers {
 		if err := validateVoucherPeriodQuotaPolicy(voucher); err != nil {
 			return fmt.Errorf("voucher %d has an invalid recurring quota policy: %w", voucher.ID, err)
@@ -452,6 +454,15 @@ func loadData() error {
 		}
 		seenPaymentOrders[voucher.PaymentOrderID] = struct{}{}
 	}
+		if voucher.ManualPaymentRequestID != "" {
+			if !validPaymentOrderID(voucher.ManualPaymentRequestID) {
+				return fmt.Errorf("voucher %d has an invalid manual payment request link", i)
+			}
+			if _, exists := seenManualPaymentRequests[voucher.ManualPaymentRequestID]; exists {
+				return errors.New("multiple vouchers reference the same manual payment request")
+			}
+			seenManualPaymentRequests[voucher.ManualPaymentRequestID] = struct{}{}
+		}
 
 	// Publish caches only after every database file has parsed successfully.
 	vouchersCache = loadedVouchers
