@@ -30,11 +30,10 @@ OpenNDS 11.2 `ndsctl auth` assigns a client's session start/end, upload/download
 
 ### Validation and package state
 
-- Telemetry parser, backend session/device response, frontend build and MIPSLE smoke cross-compile passed in [source CI run #1603](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48859010552).
-- That run's MIPSLE smoke artifact [#16593607989](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48859010552/artifacts/16593607989) has SHA-256 `9dfa5a396ade31f377c8075869d407c88f924e179277e90f1e5d654fedb44217`. It is a smoke-test binary, not an installable package.
-- The newer Telegram aliases/navigation test and current full validation are tracked separately; do not treat run #1603 as covering those subsequent edits.
+- [Latest PR source-validation run #1620](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48924805703) passed on the current PR head `4ccfbcf14716e31a172fa4420550fa8eda6e08a7`. It covers Go formatting, all Go unit/regression tests, vet, govulncheck, admin frontend build/Node syntax/static checks, shell syntax, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep rules, Lua 5.1, LuCI transaction tests, voucher-list regression, tracked JSON validation and the MIPSLE backend smoke build.
+- MIPSLE smoke artifact [#16595930721](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48924805703/artifacts/16595930721), SHA-256 `06ee1893e14bff26d8f7a5e39cbe603691513506c923c6dc31a257eb34c7d46d`; formatted Go source artifact [#16595411006](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/48924805703/artifacts/16595411006), SHA-256 `12267aa9c69c48a253a1e2aab22bd97b1e063e3cfb3563c89846752ca9555b34`. The MIPSLE smoke artifact is a test binary, not an installable package.
 - Current Makefile revisions are backend r65, LuCI r66 (requires backend r65), and convenience meta-package r47 (requires LuCI r66/backend r65).
-- The APK SDK workflow is manual-dispatch only to avoid starting a costly SDK/Go/APK host-tool build on every source push. It has not been run for these current revisions. No installable APKs have been produced, signed, solver-checked or installed.
+- The APK SDK workflow `.github/workflows/xwrt-sdk-package-build.yml` is manual-dispatch only by design; the source-validation workflow reports its package job as skipped. It has not been dispatched for these revisions. No installable APKs have been produced, signed, solver-checked or installed.
 
 ## Implementation checkpoint — Data reports, Hotspot Tools and Telegram read-only inventory
 
