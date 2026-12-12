@@ -52,6 +52,14 @@ func renderPortalThemeWithSettings(
 	page = strings.ReplaceAll(page, "{{PROVIDER_PASS_DISPLAY}}", providerPassDisplay)
 	page = strings.ReplaceAll(page, "{{PROVIDER_INFO}}", settings.ProviderInfoHTML)
 
+	identityPanel, identityScript := renderIdentityVerificationUI(settings)
+	if identityPanel != "" && strings.Contains(page, "</form>") {
+		page = strings.Replace(page, "</form>", "</form>"+identityPanel, 1)
+		if strings.Contains(page, "</body>") {
+			page = strings.Replace(page, "</body>", identityScript+"</body>", 1)
+		}
+	}
+
 	manualPaymentDisplay := "display:none;"
 	if settings.ManualPaymentEnabled {
 		manualPaymentDisplay = ""
@@ -88,4 +96,164 @@ func isSupportedPortalTheme(theme string) bool {
 	default:
 		return false
 	}
+}
+
+
+// renderIdentityVerificationUI adds only the identity controls explicitly enabled
+// by the hotspot operator. All additional account/phone factors are optional
+// settings, but an enabled factor becomes a requirement before access is granted.
+func renderIdentityVerificationUI(settings portalDisplaySettings) (string, string) {
+	if !settings.IdentitySMSOTPEnabled && !settings.IdentityGoogleEnabled &&
+		!settings.IdentityFacebookEnabled && !settings.IdentityBrowserSignalEnabled {
+		return "", ""
+	}
+	var panel strings.Builder
+	panel.WriteString(`<section id="openlinkIdentityVerification" style="margin:16px 0;padding:14px;border:1px solid rgba(128,128,128,.35);border-radius:10px;text-align:left;">
+<h3 style="margin:0 0 8px;">Additional verification</h3>
+<p style="margin:0 0 10px;font-size:.92rem;">Complete the enabled checks before connecting. Phone or account verification proves control of that phone or account, not the physical device.</p>
+<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>`)
+	if settings.IdentitySMSOTPEnabled {
+		panel.WriteString(`<div id="openlinkIdentitySMS" style="margin:12px 0;">
+<label for="openlinkIdentityPhone">Phone number (international format)</label>
+<input id="openlinkIdentityPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+8801XXXXXXXXX" style="display:block;width:100%;max-width:320px;margin:5px 0;padding:9px;">
+<button id="openlinkIdentitySMSSend" type="button">Send verification code</button>
+<div id="openlinkIdentitySMSCheck" hidden style="margin-top:8px;">
+<label for="openlinkIdentityCode">One-time code</label>
+<input id="openlinkIdentityCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" style="display:block;width:100%;max-width:180px;margin:5px 0;padding:9px;">
+<button id="openlinkIdentitySMSVerify" type="button">Verify code</button>
+</div></div>`)
+	}
+	if settings.IdentityGoogleEnabled {
+		panel.WriteString(`<button id="openlinkIdentityGoogle" type="button" style="margin:5px;">Continue with Google</button>`)
+	}
+	if settings.IdentityFacebookEnabled {
+		panel.WriteString(`<button id="openlinkIdentityFacebook" type="button" style="margin:5px;">Continue with Facebook</button>`)
+	}
+	if settings.IdentityBrowserSignalEnabled {
+		panel.WriteString(`<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25);">
+<label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> I consent to sharing a small set of coarse browser/device categories as an optional weak signal. No Canvas, WebGL, audio, fonts, exact screen size or cross-site tracking is collected.</label>
+<button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional browser signal</button>
+</div>`)
+	}
+	panel.WriteString(`</section>`)
+
+	script := `<script>
+(function () {
+  var root = document.getElementById("openlinkIdentityVerification");
+  if (!root) return;
+  var fas = window.OPENLINK_FAS_SESSION || "";
+  var status = document.getElementById("openlinkIdentityStatus");
+  var flows = {};
+  function say(message, good) {
+    if (!status) return;
+    status.textContent = message;
+    status.style.color = good ? "#18794e" : "";
+  }
+  async function post(path, body) {
+    if (!fas) throw new Error("Reconnect to the guest Wi-Fi portal before verifying identity.");
+    var response = await fetch(path, {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ fas_session: fas }, body || {}))
+    });
+    var data = await response.json();
+    if (!response.ok) throw new Error(data && data.error ? data.error : "Identity verification request failed.");
+    return data;
+  }
+  function delay(ms) { return new Promise(function (resolve) { window.setTimeout(resolve, ms); }); }
+  async function pollOAuth(flow, popup) {
+    var end = Date.parse(flow.expires_at);
+    while (Date.now() < end) {
+      await delay(1500);
+      try {
+        var result = await post("/identity/status", { flow_id: flow.flow_id });
+        if (result.status === "verified") {
+          if (popup && !popup.closed) popup.close();
+          say(result.factor + " account verified. Continue with the portal.", true);
+          return;
+        }
+        if (result.status === "failed") throw new Error("The account verification was not completed.");
+      } catch (error) {
+        if (Date.now() >= end) break;
+        if (popup && popup.closed) {
+          // The callback may have completed just before the browser closed the popup.
+          await delay(500);
+        } else {
+          say(error.message || "Checking account verification…");
+        }
+      }
+    }
+    if (popup && !popup.closed) popup.close();
+    say("The verification session expired. Start the verification again.");
+  }
+  async function startOAuth(factor) {
+    try {
+      say("Opening " + factor + " sign-in…");
+      var flow = await post("/identity/start", { factor: factor });
+      var popup = window.open(flow.authorization_url, "openlink_" + factor + "_identity", "popup,width=520,height=680");
+      if (!popup) throw new Error("The sign-in window was blocked. Allow popups for this hotspot portal and try again.");
+      flows[factor] = flow.flow_id;
+      pollOAuth(flow, popup);
+    } catch (error) { say(error.message || "Could not start account verification."); }
+  }
+  var smsSend = document.getElementById("openlinkIdentitySMSSend");
+  if (smsSend) smsSend.addEventListener("click", async function () {
+    var phone = document.getElementById("openlinkIdentityPhone").value.trim();
+    smsSend.disabled = true;
+    try {
+      say("Requesting an SMS verification code…");
+      var flow = await post("/identity/start", { factor: "sms", phone: phone });
+      flows.sms = flow.flow_id;
+      document.getElementById("openlinkIdentitySMSCheck").hidden = false;
+      say("A verification code was requested. Enter the code sent to your phone.");
+    } catch (error) { say(error.message || "Could not send the verification code."); }
+    finally { smsSend.disabled = false; }
+  });
+  var smsVerify = document.getElementById("openlinkIdentitySMSVerify");
+  if (smsVerify) smsVerify.addEventListener("click", async function () {
+    if (!flows.sms) { say("Request an SMS code first."); return; }
+    smsVerify.disabled = true;
+    try {
+      await post("/identity/verify", { flow_id: flows.sms, code: document.getElementById("openlinkIdentityCode").value.trim() });
+      say("Phone verification complete. Continue with the portal.", true);
+    } catch (error) { say(error.message || "SMS code was not accepted."); }
+    finally { smsVerify.disabled = false; }
+  });
+  var google = document.getElementById("openlinkIdentityGoogle");
+  if (google) google.addEventListener("click", function () { startOAuth("google"); });
+  var facebook = document.getElementById("openlinkIdentityFacebook");
+  if (facebook) facebook.addEventListener("click", function () { startOAuth("facebook"); });
+  var browser = document.getElementById("openlinkIdentityBrowserSend");
+  if (browser) browser.addEventListener("click", async function () {
+    if (!document.getElementById("openlinkIdentityBrowserConsent").checked) {
+      say("Tick the consent box first, or continue without the optional browser signal.");
+      return;
+    }
+    browser.disabled = true;
+    try {
+      var ua = navigator.userAgent || "";
+      var browserFamily = /Firefox\//.test(ua) ? "firefox" :
+        (/Edg\//.test(ua) ? "chromium" : (/Chrome\//.test(ua) || /Chromium\//.test(ua) ? "chromium" : (/Safari\//.test(ua) ? "safari" : "other")));
+      var platformText = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ua;
+      var platform = /Android/i.test(platformText) ? "android" :
+        (/iPhone|iPad|iPod|iOS/i.test(platformText) ? "ios" :
+        (/Windows/i.test(platformText) ? "windows" :
+        (/Mac/i.test(platformText) ? "macos" : (/Linux/i.test(platformText) ? "linux" : "other"))));
+      var lang = String(navigator.language || "").toLowerCase();
+      var language = lang.indexOf("bn") === 0 ? "bn" : (lang.indexOf("en") === 0 ? "en" : "other");
+      var width = Math.min(window.screen && window.screen.width || 0, 4096);
+      var screenClass = width > 0 && width < 600 ? "small" : (width < 1200 ? "medium" : "large");
+      var cores = Number(navigator.hardwareConcurrency || 0);
+      var cpuClass = !cores ? "unknown" : (cores <= 4 ? "low" : (cores <= 8 ? "medium" : "high"));
+      await post("/identity/browser-signal", {
+        consent: true, browser: browserFamily, platform: platform,
+        language: language, screen_class: screenClass, cpu_class: cpuClass
+      });
+      say("Optional coarse browser signal recorded. You may continue.", true);
+    } catch (error) { say(error.message || "Optional browser signal could not be recorded."); }
+    finally { browser.disabled = false; }
+  });
+})();
+</script>`;
+	return panel.String(), script
 }
