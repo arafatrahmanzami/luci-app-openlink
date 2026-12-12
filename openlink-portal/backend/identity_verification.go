@@ -401,6 +401,14 @@ func identityStartHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
 		return
 	}
+	if request.Factor == "google" || request.Factor == "facebook" {
+		if gardenErr := identityOAuthWalledGardenReady(); gardenErr != nil {
+			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+			log.Printf("OAuth identity sign-in is not reachable from the preauthenticated network: %v", gardenErr)
+			http.Error(w, `{"error":"Google/Facebook sign-in is not ready on this hotspot. The operator must configure the OpenNDS OAuth walled garden and dnsmasq nftset support."}`, http.StatusServiceUnavailable)
+			return
+		}
+	}
 	broker, err := openLinkIdentityBrokerClient()
 	if err != nil {
 		_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
