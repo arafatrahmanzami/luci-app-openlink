@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-13 — identity verification, payment review, and r78 package checkpoint
+
+- Added default-off Risk-based Hybrid identity factors: hosted Twilio Verify SMS OTP, Google OIDC, Meta/Facebook Login, guest-consented bounded DHCP signal collection and coarse consent-based browser environment signals. Provider proofs are bound to the active OpenNDS FAS session, client IP and OpenNDS-observed MAC. Weak DHCP/browser signals remain review evidence only and cannot authenticate, grant/deny access or merge identities.
+- Added the administrator Identity Review queue, manual inspection/dismissal workflow, pending-count indicator and popup. Uncertain/conflicting identity outcomes are not silently resolved.
+- Added reversible, explicit helpers for the optional DHCP observation hook and OAuth FQDN walled-garden entries; neither is activated by package installation. Google/Meta login fails closed if dnsmasq nftset and the OpenNDS walled garden are not ready.
+- Refreshed the payment roadmap: SSLCOMMERZ hosted checkout and direct bKash source adapters have mocked tests but no genuine merchant sandbox acceptance. Direct Nagad/Rocket remain blocked on provider-issued merchant contracts. Bangla QR automatic fulfillment requires an acquiring institution's merchant API/transaction confirmation contract. Manual payment approval remains operator-verified.
+- Corrected the release documentation after independently verifying the r78/r78/r59 X-WRT APK artifact. Package workflow #2210 built and inspected all three packages with APK 3.0.5-r4 and APK 3.0.2-r5 readers. Artifact #16644237407 was downloaded; the outer ZIP, inner tar.gz and top-level SHA256SUMS manifest passed independent checks. CI packages are unsigned and not approved for installation.
+- Source validation and MIPSLE smoke tests passed on the documentation-equivalent source head in run #2221; hosted payment/identity broker checks passed on exact candidate head 8ddb972fd25ebfc28c11f2320e9bbcd9d228a384 in run #785. The exact-head source check #2222 was queued at the last check.
+- No router, package, UCI, firewall, network, wireless, OpenNDS, service, feed, reboot or sysupgrade operation was performed. Preserve all existing MIR3 backups and rollback archives; signing, normal-trust solver, kernel-module compatibility, resource measurements, merchant sandbox and hardware acceptance remain open.
+
+## 2026-12-07 — recurring directional voucher quotas and recovery hardening
+
+- Added separate per-voucher daily upload/download and monthly upload/download limits with an explicit IANA timezone. LuCI exposes the fields on single creation, batch creation and voucher editing; zero remains disabled/unlimited.
+- Added a durable mode-0600 ledger at /data/voucher_period_quotas.json, schema v2, with an atomic fail-closed migration path for pre-release v1 reservations.
+- Added independent per-direction/per-period session reservations, OpenNDS 11.2 KiB quota conversion, BinAuth byte-counter settlement, idempotent callbacks, one-shot local-calendar boundary deauthentication and conservative restart recovery.
+- Confirmed OpenNDS 11.2 counter mapping: bytes_outgoing is upload; bytes_incoming is download. Direct ndsctl custom data is raw; FAS base64 custom data is also accepted.
+- Recovery now checks the exact token first, and when OpenNDS returns an empty list, validates the entire ndsctl JSON client list—including count, client IP/MAC, token and all four OpenNDS client states—before declaring the session absent and charging the outstanding reservation conservatively. An incomplete or ambiguous list remains fail-closed.
+- Added regression coverage for mixed daily/monthly directions, concurrent sessions, duplicate settlement, lost callbacks, schema migration, absent-token confirmation and known unrelated OpenNDS states.
+- Full-client-list absence confirmation is now shared by both recurring-ledger and lifetime nftables startup recovery. A verified absent token is conservatively settled and finalized without retrying an expected-to-fail deauth command; ambiguous results remain fail-closed. Source regression coverage passed in run 47799506837.
+- Startup ordering was corrected so v1-to-v2 recurring-ledger migration and recurring session recovery complete before the lifetime nftables reconciler can finalize absent sessions. This prevents legacy reservations from being cleared before their allowance is conservatively settled.
+- Candidate package revisions advance to backend r52, LuCI r58 and meta r37. The r51/r57/r36 build predates this startup-order correction and is intermediate only.
+- Candidate package revisions advance to backend r51, LuCI r57 and meta r36. The in-progress r50/r56/r35 build is an intermediate artifact and must not be treated as the latest source build.
+- Source validation and X-WRT package build passed in run 47801810891; artifact 16053371362 contains backend r52, LuCI r58 and meta r37. Public CI signing is disabled, so signatures, offline solver checks and MIR3 acceptance remain release gates. The live router remains untouched.
+
 ## 2026-12-07 — recurring directional voucher quotas and recovery hardening
 
 - Added separate per-voucher daily upload/download and monthly upload/download limits with an explicit IANA timezone. LuCI exposes the fields on single creation, batch creation and voucher editing; zero remains disabled/unlimited.
