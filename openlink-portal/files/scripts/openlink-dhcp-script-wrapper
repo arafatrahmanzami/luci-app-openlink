@@ -1,65 +1,83 @@
 #!/bin/sh
-# OpenLink dnsmasq hook wrapper. It chains the operator's previous dhcpscript
-# first, then forwards only bounded weak DHCP characteristics to the router-local
-# identity endpoint. It never authorizes, blocks or disconnects a DHCP client.
-set -u
+# OpenLink dnsmasq user-hook wrapper.
+#
+# IMPORTANT: OpenWrt's stock /usr/lib/dnsmasq/dhcp-script.sh SOURCES the
+# configured USER_DHCPSCRIPT and then continues with its own hotplug work.
+# Therefore this file must not exit the parent shell or change its options.
+# The subshell isolates both the previous hook and OpenLink's temporary vars.
+(
+    set -u
 
-STATE="/etc/openlink/dhcp-fingerprint-hook.original"
-PREVIOUS=""
-if [ -f "$STATE" ]; then
-    IFS= read -r PREVIOUS < "$STATE" || PREVIOUS=""
-fi
+    OPENLINK_DHCP_STATE="/etc/openlink/dhcp-fingerprint-hook.original"
+    OPENLINK_DHCP_PREVIOUS=""
+    OPENLINK_DHCP_STATUS=0
 
-STATUS=0
-if [ -n "$PREVIOUS" ]; then
-    case "$PREVIOUS" in
-        /*)
-            case "$PREVIOUS" in
-                *[!A-Za-z0-9_./-]*) logger -t openlink-dhcp "saved dhcpscript path contains unsupported characters; refusing to execute it"; STATUS=1 ;;
-                *)
-            if [ -x "$PREVIOUS" ]; then
-                "$PREVIOUS" "$@" || STATUS=$?
-            else
-                logger -t openlink-dhcp "previous dhcpscript is no longer executable; skipping chain"
-                STATUS=1
-            fi
-            ;;
-            esac
-            ;;
-        *) logger -t openlink-dhcp "invalid saved dhcpscript path; refusing to execute it"; STATUS=1 ;;
-    esac
-fi
+    if [ -f "$OPENLINK_DHCP_STATE" ]; then
+        IFS= read -r OPENLINK_DHCP_PREVIOUS < "$OPENLINK_DHCP_STATE" || OPENLINK_DHCP_PREVIOUS=""
+    fi
 
-ACTION="${1-}"
-MAC="${2-}"
-IP="${3-}"
-INTERFACE="${DNSMASQ_INTERFACE-}"
-VENDOR="${DNSMASQ_VENDOR_CLASS-}"
-USER_CLASS="${DNSMASQ_USER_CLASS0-}"
-REQUESTED="${DNSMASQ_REQUESTED_OPTIONS-}"
+    # Chain the pre-existing user hook first, preserving the dnsmasq hook
+    # environment and arguments. Its "exit" or shell option changes are
+    # contained in this child shell.
+    if [ -n "$OPENLINK_DHCP_PREVIOUS" ]; then
+        case "$OPENLINK_DHCP_PREVIOUS" in
+            /*)
+                case "$OPENLINK_DHCP_PREVIOUS" in
+                    *[!A-Za-z0-9_./-]*)
+                        logger -t openlink-dhcp "saved dhcpscript path contains unsupported characters; refusing to source it"
+                        OPENLINK_DHCP_STATUS=1
+                        ;;
+                    *)
+                        if [ -r "$OPENLINK_DHCP_PREVIOUS" ]; then
+                            . "$OPENLINK_DHCP_PREVIOUS" "$@" || OPENLINK_DHCP_STATUS=$?
+                        else
+                            logger -t openlink-dhcp "previous dhcpscript is no longer readable; skipping chain"
+                            OPENLINK_DHCP_STATUS=1
+                        fi
+                        ;;
+                esac
+                ;;
+            *)
+                logger -t openlink-dhcp "invalid saved dhcpscript path; refusing to source it"
+                OPENLINK_DHCP_STATUS=1
+                ;;
+        esac
+    fi
 
-# Only lease add/renew signals are useful. Values are bounded again by Go.
-# dnsmasq can emit "old" lease notifications without complete DHCP fields.
-# Skip those events instead of persisting incomplete or misleading fingerprints.
-if [ "${DNSMASQ_DATA_MISSING-0}" = "1" ]; then
-    exit "$STATUS"
-fi
+    OPENLINK_DHCP_ACTION="${1-}"
+    OPENLINK_DHCP_MAC="${2-}"
+    OPENLINK_DHCP_IP="${3-}"
+    OPENLINK_DHCP_INTERFACE="${DNSMASQ_INTERFACE-}"
+    OPENLINK_DHCP_VENDOR="${DNSMASQ_VENDOR_CLASS-}"
+    OPENLINK_DHCP_USER_CLASS="${DNSMASQ_USER_CLASS0-}"
+    OPENLINK_DHCP_REQUESTED="${DNSMASQ_REQUESTED_OPTIONS-}"
 
-case "$ACTION" in
-    add|old)
-        if [ -n "$INTERFACE" ] && command -v curl >/dev/null 2>&1; then
-            curl --silent --show-error --fail --max-time 2 \
-                -H 'Content-Type: application/x-www-form-urlencoded' \
-                --data-urlencode "action=$ACTION" \
-                --data-urlencode "mac=$MAC" \
-                --data-urlencode "ip=$IP" \
-                --data-urlencode "interface=$INTERFACE" \
-                --data-urlencode "vendor_class=$VENDOR" \
-                --data-urlencode "user_class=$USER_CLASS" \
-                --data-urlencode "requested_options=$REQUESTED" \
-                http://127.0.0.1:7891/internal/dhcp-identity-event >/dev/null 2>&1 || true
-        fi
-        ;;
-esac
+    # dnsmasq marks startup replay events whose original DHCP options are not
+    # present. They are not useful for fingerprinting and are skipped.
+    if [ "${DNSMASQ_DATA_MISSING-0}" != "1" ]; then
+        case "$OPENLINK_DHCP_ACTION" in
+            add|old)
+                if [ -n "$OPENLINK_DHCP_INTERFACE" ] && command -v curl >/dev/null 2>&1; then
+                    curl --silent --show-error --fail --max-time 2 \
+                        -H 'Content-Type: application/x-www-form-urlencoded' \
+                        --data-urlencode "action=$OPENLINK_DHCP_ACTION" \
+                        --data-urlencode "mac=$OPENLINK_DHCP_MAC" \
+                        --data-urlencode "ip=$OPENLINK_DHCP_IP" \
+                        --data-urlencode "interface=$OPENLINK_DHCP_INTERFACE" \
+                        --data-urlencode "vendor_class=$OPENLINK_DHCP_VENDOR" \
+                        --data-urlencode "user_class=$OPENLINK_DHCP_USER_CLASS" \
+                        --data-urlencode "requested_options=$OPENLINK_DHCP_REQUESTED" \
+                        http://127.0.0.1:7891/internal/dhcp-identity-event >/dev/null 2>&1 || true
+                fi
+                ;;
+        esac
+    fi
 
-exit "$STATUS"
+    # A legacy-hook failure must not prevent dnsmasq's own hotplug processing.
+    : "$OPENLINK_DHCP_STATUS"
+)
+
+# This file is sourced by dnsmasq. Do not use "exit" or "return" here:
+# return is invalid when tested as a standalone script, while exit kills the
+# stock parent hook. A no-op leaves the caller running normally.
+:
