@@ -249,6 +249,9 @@ func freeTrialStageHandlerWithDeps(
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
 	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
 	if identityErr != nil {
+		if reviewErr := recordIdentityReviewFailure("free_trial", identityErr, browserID, client.MAC, client.IP); reviewErr != nil {
+			log.Printf("Could not persist Free Trial identity review item: %v", reviewErr)
+		}
 		log.Printf("Could not resolve Free Trial device identity: %v", identityErr)
 		writeTrialJSONResponse(w, deviceIdentityHTTPStatus(identityErr),
 			map[string]interface{}{"error": "The selected device identity could not be verified"})
