@@ -200,3 +200,31 @@ func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
 		}
 	}
 }
+
+
+func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentitySMSOTPEnabled: true,
+		IdentityGoogleEnabled: true,
+		IdentityFacebookEnabled: true,
+	})
+	for _, want := range []string{
+		"openlinkIdentityProviderConsent",
+		"I voluntarily consent to sending my phone number",
+		"providerConsentAllowed()",
+		"if (!providerConsentAllowed()) return;",
+		"provider_consent: true",
+		"not my email or profile details",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("provider consent UI/script missing %q", want)
+		}
+	}
+	weakOnly := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentityDHCPSignalEnabled: true,
+	})
+	if strings.Contains(weakOnly, "openlinkIdentityProviderConsent") {
+		t.Fatal("weak-signal consent must not imply phone or account-provider consent")
+	}
+}
