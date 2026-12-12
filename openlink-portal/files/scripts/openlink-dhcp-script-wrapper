@@ -73,7 +73,7 @@
 
     # A legacy-hook failure must not prevent dnsmasq's own hotplug processing.
     : "$OPENLINK_DHCP_STATUS"
-)
+) || :
 
 # This file is sourced by dnsmasq. Do not use "exit" or "return" here:
 # return is invalid when tested as a standalone script, while exit kills the
