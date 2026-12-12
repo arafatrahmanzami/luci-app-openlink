@@ -21,6 +21,7 @@ type portalDisplaySettings struct {
 	IdentityBrowserSignalEnabled bool
 	IdentityDHCPSignalEnabled    bool
 	IdentityRiskHybridEnabled    bool
+	IdentityMandatoryFactorMisconfigured bool
 	ProviderInfoHTML             string
 	BusinessName                 string
 	BusinessTagline              string
@@ -250,7 +251,11 @@ func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings 
 		IdentityFacebookEnabled:      values["device_identity_mode"] == "risk_hybrid" && values["identity_facebook_account_enabled"] == "1",
 		IdentityBrowserSignalEnabled: values["device_identity_mode"] == "risk_hybrid" && values["identity_browser_fingerprint_enabled"] == "1",
 		IdentityDHCPSignalEnabled:    values["device_identity_mode"] == "risk_hybrid" && values["identity_dhcp_fingerprint_enabled"] == "1",
-		IdentityRiskHybridEnabled:    values["device_identity_mode"] == "risk_hybrid",
+		IdentityRiskHybridEnabled: values["device_identity_mode"] == "risk_hybrid",
+		IdentityMandatoryFactorMisconfigured: values["device_identity_mode"] != "risk_hybrid" &&
+			(values["identity_sms_otp_enabled"] == "1" ||
+				values["identity_google_account_enabled"] == "1" ||
+				values["identity_facebook_account_enabled"] == "1"),
 		BusinessName:                 strings.TrimSpace(values["provider_business_name"]),
 		BusinessTagline:              strings.TrimSpace(values["provider_tagline"]),
 		BusinessAddress:              strings.TrimSpace(values["provider_address"]),
