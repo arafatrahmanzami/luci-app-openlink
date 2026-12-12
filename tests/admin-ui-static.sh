@@ -156,6 +156,8 @@ grep -Fq 'risk_hybrid' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
 
 # Customer manual-payment request lifecycle and admin review workflow.
 grep -Fq 'mux.HandleFunc("/payment/manual", manualPaymentPortalHandler)' openlink-portal/backend/main.go
+grep -Fq 'mux.HandleFunc("/payment/manual/track", manualPaymentTrackingPageHandler)' openlink-portal/backend/main.go
+grep -Fq 'func manualPaymentTrackingPageHandler' openlink-portal/backend/manual_payment_requests.go
 grep -Fq 'mux.HandleFunc("/payment/manual/request", manualPaymentRequestHandler)' openlink-portal/backend/main.go
 grep -Fq 'mux.HandleFunc("/payment/manual/status", manualPaymentCustomerStatusHandler)' openlink-portal/backend/main.go
 grep -Fq 'mux.HandleFunc("/payment/manual/cancel", manualPaymentCustomerCancelHandler)' openlink-portal/backend/main.go
