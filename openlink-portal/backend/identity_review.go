@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"fmt"
 	"net"
 	"net/http"
@@ -195,10 +196,10 @@ func identityReviewReason(err error) string {
 	}
 	message := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(message, "different saved"),
-		strings.Contains(message, "aliases match"):
+	case strings.Contains(message, "different saved"):
 		return "conflicting_signals"
-	case strings.Contains(message, "multiple existing"),
+	case strings.Contains(message, "aliases match"),
+		strings.Contains(message, "multiple existing"),
 		strings.Contains(message, "multiple stored"):
 		return "multiple_saved_matches"
 	case strings.Contains(message, "required"),
@@ -292,6 +293,7 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 
 func adminIdentityReviewHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
 		identityReviewMu.Lock()
@@ -318,6 +320,10 @@ func adminIdentityReviewHandler(w http.ResponseWriter, r *http.Request) {
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&request); err != nil {
 			http.Error(w, `{"error":"Invalid identity review request"}`, http.StatusBadRequest)
+			return
+		}
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			http.Error(w, `{"error":"Identity review request must contain one JSON object"}`, http.StatusBadRequest)
 			return
 		}
 		if request.Action != "inspect" && request.Action != "dismiss" {
