@@ -331,17 +331,12 @@ func providerPassStageHandlerWithDeps(
 		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Provider Pass authorization: %w", authErr)
 	}
 
-	if dataLimitMB > 0 {
-		if deps.claimWithQuota == nil {
-			err = errors.New("Provider Pass data quota claim handler is unavailable")
-		} else {
-			err = deps.claimWithQuota(deviceHash, policy, now, authorize)
-		}
+	// Persist the OpenNDS-observed MAC even when the pass has no data cap.
+	// The durable claim store is the identity source, not browser storage.
+	if deps.claimWithQuota == nil {
+		err = errors.New("Provider Pass identity claim handler is unavailable")
 	} else {
-		err = deps.claim(deviceHash, policy, now, func() error {
-			_, authorizeErr := authorize()
-			return authorizeErr
-		})
+		err = deps.claimWithQuota(deviceHash, policy, now, authorize)
 	}
 
 	if err != nil {
