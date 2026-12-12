@@ -247,6 +247,21 @@ func freeTrialStageHandlerWithDeps(
 	}
 
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	var identityProofs map[string]localIdentityProof
+	if len(requiredIdentityFactors()) > 0 && fasSessionID == "" {
+		writeTrialJSONResponse(w, http.StatusPreconditionRequired,
+			map[string]interface{}{"error": "Reconnect through the current OpenNDS FAS portal to complete the required identity checks"})
+		return
+	}
+	if fasSessionID != "" {
+		identityProofs, err = enforceRequiredIdentityFactors(fasSessionID)
+		if err != nil {
+			_ = recordIdentityReviewFailure("free_trial", err, browserID, client.MAC, client.IP)
+			writeTrialJSONResponse(w, http.StatusPreconditionRequired,
+				map[string]interface{}{"error": "Additional identity verification is required before claiming a free trial"})
+			return
+		}
+	}
 	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
 	if identityErr != nil {
 		if reviewErr := recordIdentityReviewFailure("free_trial", identityErr, browserID, client.MAC, client.IP); reviewErr != nil {
@@ -255,6 +270,17 @@ func freeTrialStageHandlerWithDeps(
 		log.Printf("Could not resolve Free Trial device identity: %v", identityErr)
 		writeTrialJSONResponse(w, deviceIdentityHTTPStatus(identityErr),
 			map[string]interface{}{"error": "The selected device identity could not be verified"})
+		return
+	}
+	if err := validateIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		_ = recordIdentityReviewFailure("free_trial", err, browserID, client.MAC, client.IP)
+		writeTrialJSONResponse(w, http.StatusConflict,
+			map[string]interface{}{"error": "The verified account is already associated with a different saved device; administrator review is required"})
+		return
+	}
+	if err := commitIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+			map[string]interface{}{"error": "Verified account binding could not be saved"})
 		return
 	}
 
@@ -388,6 +414,7 @@ func freeTrialStageHandlerWithDeps(
 	}
 
 	if fasSessionID != "" {
+		consumeIdentityProofs(fasSessionID)
 		deps.deleteFASSession(fasSessionID)
 	}
 
