@@ -3,8 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -40,7 +40,7 @@ type identityReviewItem struct {
 }
 
 type identityReviewState struct {
-	Version int                 `json:"version"`
+	Version int                  `json:"version"`
 	Items   []identityReviewItem `json:"items"`
 }
 
