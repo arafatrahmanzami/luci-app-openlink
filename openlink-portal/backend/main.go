@@ -858,7 +858,7 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode)
 	if err != nil {
 		log.Printf("Could not resolve voucher device identity: %v", err)
-		http.Error(w, `{"error":"The selected device identity could not be verified. Check the identity mode and reconnect."}`, http.StatusUnauthorized)
+		http.Error(w, `{"error":"The selected device identity could not be verified. Check the identity mode and reconnect."}`, deviceIdentityHTTPStatus(err))
 		return
 	}
 
