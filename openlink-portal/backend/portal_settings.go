@@ -15,6 +15,10 @@ type portalDisplaySettings struct {
 	PaymentEnabled       bool
 	ManualPaymentEnabled bool
 	ProviderPassEnabled  bool
+	IdentitySMSOTPEnabled bool
+	IdentityGoogleEnabled bool
+	IdentityFacebookEnabled bool
+	IdentityBrowserSignalEnabled bool
 	ProviderInfoHTML     string
 	BusinessName         string
 	BusinessTagline      string
@@ -239,6 +243,10 @@ func renderBusinessServicesHTML(raw string) string {
 func buildPortalDisplaySettings(values map[string]string) portalDisplaySettings {
 	settings := portalDisplaySettings{
 		FreeTrialEnabled:     values["free_trial_enabled"] == "1",
+		IdentitySMSOTPEnabled: values["device_identity_mode"] == "risk_hybrid" && values["identity_sms_otp_enabled"] == "1",
+		IdentityGoogleEnabled: values["device_identity_mode"] == "risk_hybrid" && values["identity_google_account_enabled"] == "1",
+		IdentityFacebookEnabled: values["device_identity_mode"] == "risk_hybrid" && values["identity_facebook_account_enabled"] == "1",
+		IdentityBrowserSignalEnabled: values["device_identity_mode"] == "risk_hybrid" && values["identity_browser_fingerprint_enabled"] == "1",
 		BusinessName:         strings.TrimSpace(values["provider_business_name"]),
 		BusinessTagline:      strings.TrimSpace(values["provider_tagline"]),
 		BusinessAddress:      strings.TrimSpace(values["provider_address"]),
