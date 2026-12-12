@@ -291,3 +291,34 @@ func TestUnconsentedPendingDHCPSignalExpiresWithoutPersistence(t *testing.T) {
 		t.Fatalf("expired, unconsented DHCP observation created persistent data: %v", err)
 	}
 }
+
+
+func TestRequiredIdentityFactorsRemainMandatoryAfterModeChanges(t *testing.T) {
+	oldModeReader := openLinkDeviceIdentityModeReader
+	oldFeatureReader := identityFeatureEnabledReader
+	openLinkDeviceIdentityModeReader = func() (string, error) {
+		return deviceIdentityBrowser, nil
+	}
+	identityFeatureEnabledReader = func(option string) bool {
+		return option == "identity_google_account_enabled" ||
+			option == "identity_sms_otp_enabled"
+	}
+	t.Cleanup(func() {
+		openLinkDeviceIdentityModeReader = oldModeReader
+		identityFeatureEnabledReader = oldFeatureReader
+	})
+
+	if identityRiskHybridEnabled() {
+		t.Fatal("test setup unexpectedly selected risk-hybrid mode")
+	}
+	got := requiredIdentityFactors()
+	want := []string{"sms", "google"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("required factors after mode change = %#v, want %#v", got, want)
+	}
+	if _, err := enforceRequiredIdentityFactors("fas-new", ndsClientInfo{
+		IP: "192.0.2.99", MAC: "02:00:00:00:00:99",
+	}); err == nil {
+		t.Fatal("missing proofs must still block access after switching the base mode")
+	}
+}
