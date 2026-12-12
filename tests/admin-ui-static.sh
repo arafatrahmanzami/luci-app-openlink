@@ -194,6 +194,15 @@ grep -Fq 'USER_DHCPSCRIPT' openlink-portal/files/scripts/openlink-dhcp-fingerpri
 grep -Fq '. "$USER_DHCPSCRIPT"' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
 grep -Fq 'DNSMASQ_INIT="/etc/init.d/dnsmasq"' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
 grep -Fq 'section_count=' openlink-portal/files/scripts/openlink-dhcp-fingerprint-hook
+grep -Fq 'identityOAuthWalledGardenReady' openlink-portal/backend/identity_walledgarden.go
+grep -Fq 'walledgarden_fqdn_list' openlink-portal/backend/identity_walledgarden.go
+grep -Fq 'nftset' openlink-portal/backend/identity_walledgarden.go
+grep -Fq 'ProviderConsent' openlink-portal/backend/identity_verification.go
+grep -Fq 'openlinkIdentityProviderConsent' openlink-portal/backend/portal_render.go
+grep -Fq 'provider_consent: true' openlink-portal/backend/portal_render.go
+grep -Fq 'openlink-identity-walledgarden' openlink-portal/Makefile
+grep -Fq '/etc/openlink/identity-walledgarden.added' openlink-portal/files/sysupgrade/keep.d/openlink
 sh tests/dhcp-script-wrapper.sh
+sh tests/identity-walledgarden-helper.sh
 
-echo "Optional identity routes, settings, provider callbacks, DHCP hooks and backup coverage passed."
+echo "Optional identity routes, consent, OAuth walled garden, provider callbacks, DHCP hooks and backup coverage passed."
