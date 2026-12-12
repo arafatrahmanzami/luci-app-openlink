@@ -79,6 +79,7 @@ func newFreeTrialHTTPTestHandler(
 		},
 		sleep: func(time.Duration) {},
 		claim: claimFreeTrialWithSession,
+		claimWithQuota: claimFreeTrialWithAccessQuota,
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
