@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -48,6 +49,34 @@ type identityReviewResponse struct {
 	Items        []identityReviewItem `json:"items"`
 	PendingCount int                  `json:"pending_count"`
 	MaxRecords   int                  `json:"max_records"`
+	Enabled      bool                 `json:"enabled"`
+	PopupEnabled bool                 `json:"popup_enabled"`
+}
+
+var openLinkIdentityReviewEnabledReader = func() bool {
+	return readOpenLinkIdentityReviewFlag("identity_review_enabled", true)
+}
+
+var openLinkIdentityReviewPopupEnabledReader = func() bool {
+	return readOpenLinkIdentityReviewFlag("identity_review_popup_enabled", true)
+}
+
+func readOpenLinkIdentityReviewFlag(option string, defaultValue bool) bool {
+	if option != "identity_review_enabled" && option != "identity_review_popup_enabled" {
+		return defaultValue
+	}
+	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
+	if err != nil {
+		return defaultValue
+	}
+	switch strings.TrimSpace(string(output)) {
+	case "1":
+		return true
+	case "0":
+		return false
+	default:
+		return defaultValue
+	}
 }
 
 type identityReviewRequest struct {
@@ -215,7 +244,7 @@ func identityReviewReason(err error) string {
 // MAC/IP are included only to help the authenticated operator inspect the
 // current OpenNDS guest session. Repeated failures are coalesced to limit flash writes.
 func recordIdentityReviewFailure(feature string, identityErr error, browserID, clientMAC, clientIP string) error {
-	if identityErr == nil {
+	if identityErr == nil || !openLinkIdentityReviewEnabledReader() {
 		return nil
 	}
 	status := deviceIdentityHTTPStatus(identityErr)
@@ -308,8 +337,10 @@ func adminIdentityReviewHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		response := identityReviewResponse{
-			Items:      state.Items,
-			MaxRecords: maxIdentityReviewRecords,
+			Items:        state.Items,
+			MaxRecords:   maxIdentityReviewRecords,
+			Enabled:      openLinkIdentityReviewEnabledReader(),
+			PopupEnabled: openLinkIdentityReviewPopupEnabledReader(),
 		}
 		for _, item := range state.Items {
 			if item.Status == "pending" {
