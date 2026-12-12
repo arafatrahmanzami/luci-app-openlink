@@ -140,7 +140,6 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 (function () {
   var root = document.getElementById("openlinkIdentityVerification");
   if (!root) return;
-  var fas = window.OPENLINK_FAS_SESSION || "";
   var status = document.getElementById("openlinkIdentityStatus");
   var flows = {};
   function say(message, good) {
@@ -149,6 +148,9 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     status.style.color = good ? "#18794e" : "";
   }
   async function post(path, body) {
+    // The FAS bootstrap is appended after the rendered theme scripts, so read
+    // the opaque handle at request time rather than during initial script eval.
+    var fas = window.OPENLINK_FAS_SESSION || "";
     if (!fas) throw new Error("Reconnect to the guest Wi-Fi portal before verifying identity.");
     var response = await fetch(path, {
       method: "POST", cache: "no-store", credentials: "same-origin",
@@ -190,14 +192,23 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
     say("The verification session expired. Start the verification again.");
   }
   async function startOAuth(factor) {
+    // Open a blank popup synchronously inside the click gesture; opening it
+    // after awaiting the broker request is blocked by several browsers.
+    var popup = window.open("about:blank", "openlink_" + factor + "_identity", "popup,width=520,height=680");
+    if (!popup) {
+      say("The sign-in window was blocked. Allow popups for this hotspot portal and try again.");
+      return;
+    }
     try {
       say("Opening " + factor + " sign-in…");
       var flow = await post("/identity/start", { factor: factor });
-      var popup = window.open(flow.authorization_url, "openlink_" + factor + "_identity", "popup,width=520,height=680");
-      if (!popup) throw new Error("The sign-in window was blocked. Allow popups for this hotspot portal and try again.");
       flows[factor] = flow.flow_id;
+      popup.location.replace(flow.authorization_url);
       pollOAuth(flow, popup);
-    } catch (error) { say(error.message || "Could not start account verification."); }
+    } catch (error) {
+      if (!popup.closed) popup.close();
+      say(error.message || "Could not start account verification.");
+    }
   }
   var smsSend = document.getElementById("openlinkIdentitySMSSend");
   if (smsSend) smsSend.addEventListener("click", async function () {
