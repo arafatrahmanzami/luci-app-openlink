@@ -2,7 +2,7 @@
 
 ## Current candidate safety notice — 2026-12-13
 
-The current candidate recipes target backend r79, LuCI r78 and meta-package r59. Source/MIPSLE validation passed on the code-fix and marker checkpoints in #2228/#2229/#2230/#2231; broker checks passed in #789. SDK run #2230 downloaded the official X-WRT SDK and passed target/ABI checks. Pinned feed/host-tool preparation is in progress; package compilation and inspection remain pending. The previous r78/r78/r59 artifact #16644237407 is a historical baseline only.
+The current candidate recipes target backend r79, LuCI r78 and meta-package r59. Code/source and package-marker checks passed in #2228/#2229/#2230/#2231; broker run #789 passed on the package-marker checkpoint. The latest docs-head source check #2237 is still running and broker run #794 passed. SDK run #2230 downloaded the official X-WRT SDK and passed target/ABI checks; pinned feed/host-tool preparation is still in progress. Package compilation and inspection remain pending. The previous r78/r78/r59 artifact #16644237407 is a historical baseline only.
 
 All CI APKs are unsigned. They have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment, runtime RSS measurement or hardware acceptance. The last supplied router inventory reports kernel 6.18.55 while the SDK kernel package metadata is 6.18.64; never install a 6.18.64 kernel module on that router. The backend depends on kmod-nft-bridge, whose correct live-router compatibility must be proven separately.
 
