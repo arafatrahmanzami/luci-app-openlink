@@ -228,6 +228,15 @@ func TestDHCPSignalStaysInMemoryUntilExplicitConsent(t *testing.T) {
 	if pendingCount != 1 {
 		t.Fatalf("pending DHCP record count = %d, want 1", pendingCount)
 	}
+	if committed, err := commitPendingDHCPSignal(mac, ip); err != nil || committed {
+		t.Fatalf("unconsented DHCP observation must not commit: committed=%v err=%v", committed, err)
+	}
+	if _, err := os.Stat(identitySignalPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unconsented DHCP observation created persistent signal data: %v", err)
+	}
+	if err := setIdentitySignalConsent(mac, true); err != nil {
+		t.Fatalf("could not store explicit DHCP consent: %v", err)
+	}
 
 	committed, err := commitPendingDHCPSignal(mac, ip)
 	if err != nil || !committed {
