@@ -577,100 +577,196 @@ type identitySignalState struct {
 
 var identitySignalMu sync.Mutex
 
-type pendingDHCPSignal struct {
-	MAC       string
-	IP        string
-	Canonical string
-	SeenAt    time.Time
-	ExpiresAt time.Time
+type identitySignalConsentRecord struct {
+	MACHash   string    `json:"mac_hash"`
+	GrantedAt time.Time `json:"granted_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
-var pendingDHCPSignals = make(map[string]pendingDHCPSignal)
-
-func pendingDHCPSignalKey(mac, ip string) string {
-	return mac + "|" + ip
+type identitySignalConsentState struct {
+	Version  int                          `json:"version"`
+	Consents []identitySignalConsentRecord `json:"consents"`
 }
 
-// prunePendingDHCPSignalsLocked is called only while identitySignalMu is held.
-func prunePendingDHCPSignalsLocked(now time.Time) {
-	for key, signal := range pendingDHCPSignals {
-		if !now.Before(signal.ExpiresAt) {
-			delete(pendingDHCPSignals, key)
+func identitySignalConsentPath() string {
+	return filepath.Join(dataDir, "device_identity_signal_consents.json")
+}
+
+func keyedDHCPSignalConsentMAC(clientMAC string) (string, error) {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return "", err
+	}
+	key, err := identitySignalKey()
+	if err != nil {
+		return "", err
+	}
+	h := hmac.New(sha256.New, key)
+	_, _ = h.Write([]byte("openlink-dhcp-signal-consent-v1\n" + mac))
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func loadIdentitySignalConsentLocked() (identitySignalConsentState, error) {
+	data, err := os.ReadFile(identitySignalConsentPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return identitySignalConsentState{Version: 1, Consents: []identitySignalConsentRecord{}}, nil
+	}
+	if err != nil {
+		return identitySignalConsentState{}, err
+	}
+	var state identitySignalConsentState
+	if err := json.Unmarshal(data, &state); err != nil || state.Version != 1 ||
+		len(state.Consents) > maxIdentitySignalConsents {
+		return identitySignalConsentState{}, errors.New("identity signal consent store is invalid")
+	}
+	if state.Consents == nil {
+		state.Consents = []identitySignalConsentRecord{}
+	}
+	for _, consent := range state.Consents {
+		if len(consent.MACHash) != 64 || consent.GrantedAt.IsZero() ||
+			!consent.ExpiresAt.After(consent.GrantedAt) ||
+			consent.ExpiresAt.After(consent.GrantedAt.Add(identitySignalConsentTTL+time.Minute)) {
+			return identitySignalConsentState{}, errors.New("identity signal consent store has an invalid record")
+		}
+		if _, err := hex.DecodeString(consent.MACHash); err != nil {
+			return identitySignalConsentState{}, errors.New("identity signal consent store has an invalid MAC digest")
 		}
 	}
+	return state, nil
 }
 
-func recordPendingDHCPSignal(clientMAC, clientIP, vendorClass, userClass, requestedOptions string) error {
-	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+func saveIdentitySignalConsentLocked(state identitySignalConsentState) error {
+	if len(state.Consents) > maxIdentitySignalConsents {
+		return errors.New("identity signal consent store is full")
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return err
+	}
+	state.Version = 1
+	if state.Consents == nil {
+		state.Consents = []identitySignalConsentRecord{}
+	}
+	return writeJSONAtomic(identitySignalConsentPath(), state, 0600)
+}
+
+func pruneIdentitySignalConsents(state identitySignalConsentState, now time.Time) identitySignalConsentState {
+	kept := make([]identitySignalConsentRecord, 0, len(state.Consents))
+	for _, consent := range state.Consents {
+		if now.Before(consent.ExpiresAt) {
+			kept = append(kept, consent)
+		}
+	}
+	state.Consents = kept
+	return state
+}
+
+func hasIdentitySignalConsent(clientMAC string) (bool, error) {
+	macHash, err := keyedDHCPSignalConsentMAC(clientMAC)
+	if err != nil {
+		return false, err
+	}
+	identitySignalMu.Lock()
+	defer identitySignalMu.Unlock()
+	state, err := loadIdentitySignalConsentLocked()
+	if err != nil {
+		return false, err
+	}
+	now := time.Now().UTC()
+	pruned := pruneIdentitySignalConsents(state, now)
+	active := false
+	for _, consent := range pruned.Consents {
+		if consent.MACHash == macHash && now.Before(consent.ExpiresAt) {
+			active = true
+			break
+		}
+	}
+	if len(pruned.Consents) != len(state.Consents) {
+		if err := saveIdentitySignalConsentLocked(pruned); err != nil {
+			return false, err
+		}
+	}
+	return active, nil
+}
+
+func setIdentitySignalConsent(clientMAC string, granted bool) error {
+	macHash, err := keyedDHCPSignalConsentMAC(clientMAC)
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(strings.TrimSpace(clientIP))
-	if ip == nil || ip.To4() == nil {
-		return errors.New("pending DHCP signal IP is invalid")
-	}
-	vendorClass = boundedSignalField(vendorClass, 160)
-	userClass = boundedSignalField(userClass, 160)
-	requestedOptions = boundedSignalField(requestedOptions, 256)
-	if vendorClass == "" && userClass == "" && requestedOptions == "" {
-		return errors.New("pending DHCP signal is empty")
-	}
-	canonical := strings.Join([]string{vendorClass, userClass, requestedOptions}, "|")
-	now := time.Now().UTC()
-	key := pendingDHCPSignalKey(mac, ip.To4().String())
-
 	identitySignalMu.Lock()
-	defer identitySignalMu.Unlock()
-	prunePendingDHCPSignalsLocked(now)
-	if _, exists := pendingDHCPSignals[key]; !exists && len(pendingDHCPSignals) >= maxPendingDHCPSignals {
-		oldestKey := ""
-		var oldest time.Time
-		for candidate, signal := range pendingDHCPSignals {
-			if oldestKey == "" || signal.SeenAt.Before(oldest) {
-				oldestKey, oldest = candidate, signal.SeenAt
-			}
-		}
-		if oldestKey != "" {
-			delete(pendingDHCPSignals, oldestKey)
+	state, err := loadIdentitySignalConsentLocked()
+	if err != nil {
+		identitySignalMu.Unlock()
+		return err
+	}
+	now := time.Now().UTC()
+	state = pruneIdentitySignalConsents(state, now)
+	kept := make([]identitySignalConsentRecord, 0, len(state.Consents)+1)
+	for _, consent := range state.Consents {
+		if consent.MACHash != macHash {
+			kept = append(kept, consent)
 		}
 	}
-	pendingDHCPSignals[key] = pendingDHCPSignal{
-		MAC: mac, IP: ip.To4().String(), Canonical: canonical,
-		SeenAt: now, ExpiresAt: now.Add(pendingDHCPSignalTTL),
+	if granted {
+		kept = append(kept, identitySignalConsentRecord{
+			MACHash: macHash, GrantedAt: now, ExpiresAt: now.Add(identitySignalConsentTTL),
+		})
+	}
+	state.Consents = kept
+	if err := saveIdentitySignalConsentLocked(state); err != nil {
+		identitySignalMu.Unlock()
+		return err
+	}
+	identitySignalMu.Unlock()
+	if !granted {
+		return removeIdentitySignalsForClient(clientMAC, "dhcp")
 	}
 	return nil
 }
 
-// commitPendingDHCPSignal is called only after the guest has explicitly
-// consented in the captive portal. Raw DHCP option strings are removed from
-// RAM before the keyed digest is persisted.
-func commitPendingDHCPSignal(clientMAC, clientIP string) (bool, error) {
+func removeIdentitySignalsForClient(clientMAC string, factor string) error {
 	mac, err := canonicalOpenLinkClientMAC(clientMAC)
 	if err != nil {
-		return false, err
+		return err
 	}
-	ip := net.ParseIP(strings.TrimSpace(clientIP))
-	if ip == nil || ip.To4() == nil {
-		return false, errors.New("pending DHCP signal IP is invalid")
-	}
-	key := pendingDHCPSignalKey(mac, ip.To4().String())
-	now := time.Now().UTC()
-
 	identitySignalMu.Lock()
-	prunePendingDHCPSignalsLocked(now)
-	pending, ok := pendingDHCPSignals[key]
-	if ok {
-		delete(pendingDHCPSignals, key)
+	defer identitySignalMu.Unlock()
+	data, err := os.ReadFile(identitySignalPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	identitySignalMu.Unlock()
-	if !ok {
-		return false, nil
+	if err != nil {
+		return err
 	}
-	if err := recordIdentitySignal("dhcp", pending.MAC, pending.IP, pending.Canonical); err != nil {
-		return true, err
+	var state identitySignalState
+	if err := json.Unmarshal(data, &state); err != nil || state.Version != 1 {
+		return errors.New("identity signal store is invalid")
 	}
-	return true, nil
+	kept := make([]identitySignalRecord, 0, len(state.Signals))
+	for _, signal := range state.Signals {
+		if signal.MAC == mac && signal.Factor == factor {
+			continue
+		}
+		kept = append(kept, signal)
+	}
+	state.Signals = kept
+	return writeJSONAtomic(identitySignalPath(), state, 0600)
 }
+
+func revokeOptionalIdentitySignals(clientMAC string) error {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return err
+	}
+	if err := setIdentitySignalConsent(mac, false); err != nil {
+		return err
+	}
+	if err := removeIdentitySignalsForClient(mac, "browser"); err != nil {
+		return err
+	}
+	return nil
+}
+
 
 func identitySignalPath() string {
 	return filepath.Join(dataDir, "device_identity_signals.json")
@@ -772,11 +868,12 @@ func recordIdentitySignal(factor, clientMAC, clientIP, canonical string) error {
 type browserIdentitySignalRequest struct {
 	FASSessionID string `json:"fas_session"`
 	Consent      bool   `json:"consent"`
-	Browser      string `json:"browser"`
-	Platform     string `json:"platform"`
-	Language     string `json:"language"`
-	ScreenClass  string `json:"screen_class"`
-	CPUClass     string `json:"cpu_class"`
+	Revoke       bool   `json:"revoke,omitempty"`
+	Browser      string `json:"browser,omitempty"`
+	Platform     string `json:"platform,omitempty"`
+	Language     string `json:"language,omitempty"`
+	ScreenClass  string `json:"screen_class,omitempty"`
+	CPUClass     string `json:"cpu_class,omitempty"`
 }
 
 func validSignalChoice(value string, allowed ...string) bool {
@@ -801,8 +898,8 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		!request.Consent || strings.TrimSpace(request.FASSessionID) == "" {
-		http.Error(w, `{"error":"Explicit consent and a valid FAS session are required"}`, http.StatusBadRequest)
+		strings.TrimSpace(request.FASSessionID) == "" {
+		http.Error(w, `{"error":"A valid FAS session is required"}`, http.StatusBadRequest)
 		return
 	}
 	browserEnabled := identityFeatureEnabled("identity_browser_fingerprint_enabled")
@@ -814,6 +911,21 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
 	if err != nil {
 		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+		return
+	}
+	if request.Revoke {
+		if err := revokeOptionalIdentitySignals(client.MAC); err != nil {
+			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+			http.Error(w, `{"error":"Optional signal consent could not be withdrawn"}`, http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status": "revoked", "browser_signal": "revoked", "dhcp_signal": "revoked",
+		})
+		return
+	}
+	if !request.Consent {
+		http.Error(w, `{"error":"Explicit consent is required to share optional signals"}`, http.StatusBadRequest)
 		return
 	}
 
@@ -849,18 +961,11 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 
 	dhcpStatus := "disabled"
 	if dhcpEnabled {
-		available, commitErr := commitPendingDHCPSignal(client.MAC, client.IP)
-		switch {
-		case commitErr != nil && strings.Contains(commitErr.Error(), "differs"):
-			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", client.MAC, client.IP)
-			dhcpStatus = "changed_review"
-		case commitErr != nil:
+		if err := setIdentitySignalConsent(client.MAC, true); err != nil {
 			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
 			dhcpStatus = "unavailable"
-		case available:
-			dhcpStatus = "recorded"
-		default:
-			dhcpStatus = "not_available"
+		} else {
+			dhcpStatus = "waiting_next_lease"
 		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -876,6 +981,35 @@ func isLoopbackIdentityHookRequest(r *http.Request) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func dhcpIdentityConsentStatusHandler(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackIdentityHookRequest(r) {
+		http.Error(w, "loopback only", http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if !identityRiskHybridEnabled() || !identityFeatureEnabled("identity_dhcp_fingerprint_enabled") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	mac, err := canonicalOpenLinkClientMAC(r.URL.Query().Get("mac"))
+	if err != nil {
+		http.Error(w, "invalid DHCP client identity", http.StatusBadRequest)
+		return
+	}
+	consented, err := hasIdentitySignalConsent(mac)
+	if err != nil || !consented {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, "yes")
 }
 
 func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
@@ -914,17 +1048,28 @@ func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	err = recordPendingDHCPSignal(
-		mac, ip.To4().String(),
-		r.PostFormValue("vendor_class"),
-		r.PostFormValue("user_class"),
-		r.PostFormValue("requested_options"),
-	)
-	if err != nil {
-		// This hook must never interfere with DHCP or persist personal signal
-		// data before the guest has seen and accepted the portal notice.
+	consented, consentErr := hasIdentitySignalConsent(mac)
+	if consentErr != nil || !consented {
+		// Do not read or persist vendor/user/requested-option attributes until
+		// this exact device has opted in from a trusted FAS session.
 		w.WriteHeader(http.StatusNoContent)
 		return
+	}
+	canonical := strings.Join([]string{
+		boundedSignalField(r.PostFormValue("vendor_class"), 160),
+		boundedSignalField(r.PostFormValue("user_class"), 160),
+		boundedSignalField(r.PostFormValue("requested_options"), 256),
+	}, "|")
+	if canonical == "||" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := recordIdentitySignal("dhcp", mac, ip.To4().String(), canonical); err != nil {
+		if strings.Contains(err.Error(), "differs") {
+			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", mac, ip.To4().String())
+		} else {
+			_ = recordIdentityReviewUnavailable("voucher", "", mac, ip.To4().String())
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
