@@ -152,8 +152,11 @@ func TestOAuthStateIsSingleUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if completed.Status != "verified" || !validBrokerIdentitySubjectHash(completed.SubjectHash) {
+	if completed.Status != "verified" || len(completed.SubjectHash) != 64 {
 		t.Fatalf("unexpected completed OAuth flow: %#v", completed)
+	}
+	if _, err := hex.DecodeString(completed.SubjectHash); err != nil {
+		t.Fatalf("OAuth subject digest is not hexadecimal: %v", err)
 	}
 	if _, err := service.completeOAuth("state-once", "google-subject"); err == nil {
 		t.Fatal("OAuth state was accepted a second time")
