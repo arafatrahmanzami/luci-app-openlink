@@ -149,3 +149,37 @@ func TestSupportedPortalThemeAllowlist(t *testing.T) {
 		}
 	}
 }
+
+
+func TestIdentityPortalReadsFASBootstrapAtRequestTime(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentitySMSOTPEnabled: true,
+		IdentityGoogleEnabled: true,
+	})
+	postAt := strings.Index(got, "async function post(path, body)")
+	fasAt := strings.Index(got, "var fas = window.OPENLINK_FAS_SESSION || \"\"")
+	bootstrapLiteral := "var fas = window.OPENLINK_FAS_SESSION || \"\";"
+	if postAt < 0 || fasAt < postAt || !strings.Contains(got, bootstrapLiteral) {
+		t.Fatalf("identity script must read the FAS handle inside each request, not at initial script evaluation: %s", got)
+	}
+}
+
+func TestIdentityOAuthPopupOpensBeforeBrokerRequest(t *testing.T) {
+	got := renderPortalThemeWithSettings([]byte(`<html><body><form id="voucherForm"></form></body></html>`), "OpenLink",
+		portalDisplaySettings{IdentityGoogleEnabled: true})
+	start := strings.Index(got, "async function startOAuth(factor)")
+	if start < 0 {
+		t.Fatal("OAuth start function is missing")
+	}
+	end := strings.Index(got[start:], "  }")
+	if end < 0 {
+		t.Fatal("OAuth start function is incomplete")
+	}
+	function := got[start : start+end]
+	openAt := strings.Index(function, "window.open(")
+	awaitAt := strings.Index(function, "await post(\"/identity/start\"")
+	if openAt < 0 || awaitAt < 0 || openAt > awaitAt {
+		t.Fatalf("OAuth popup must open during the user click before awaiting the broker: %s", function)
+	}
+}
