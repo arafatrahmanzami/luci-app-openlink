@@ -103,7 +103,8 @@ func isSupportedPortalTheme(theme string) bool {
 // settings, but an enabled factor becomes a requirement before access is granted.
 func renderIdentityVerificationUI(settings portalDisplaySettings) (string, string) {
 	if !settings.IdentitySMSOTPEnabled && !settings.IdentityGoogleEnabled &&
-		!settings.IdentityFacebookEnabled && !settings.IdentityBrowserSignalEnabled {
+		!settings.IdentityFacebookEnabled && !settings.IdentityBrowserSignalEnabled &&
+		!settings.IdentityDHCPSignalEnabled {
 		return "", ""
 	}
 	var panel strings.Builder
@@ -128,10 +129,21 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 	if settings.IdentityFacebookEnabled {
 		panel.WriteString(`<button id="openlinkIdentityFacebook" type="button" style="margin:5px;">Continue with Facebook</button>`)
 	}
-	if settings.IdentityBrowserSignalEnabled {
+	if settings.IdentityDHCPSignalEnabled {
+		panel.WriteString(`<p style="margin:10px 0;font-size:.9rem;">This hotspot may observe limited DHCP client categories (vendor class, user class and requested options). They remain in temporary memory until you consent, then only a keyed digest is retained for up to seven days. This is a weak review signal and never grants or denies access by itself.</p>`)
+	}
+	if settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled {
+		var consentParts []string
+		if settings.IdentityBrowserSignalEnabled {
+			consentParts = append(consentParts, "coarse browser and device categories (browser family, operating-system family, language bucket, screen class and CPU class)")
+		}
+		if settings.IdentityDHCPSignalEnabled {
+			consentParts = append(consentParts, "limited DHCP client categories (vendor class, user class and requested options)")
+		}
+		consentText := html.EscapeString("I voluntarily consent to collecting " + strings.Join(consentParts, " and ") + " as optional weak risk signals. I understand these do not authenticate me or decide access by themselves.")
 		panel.WriteString(`<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25);">
-<label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> I consent to sharing a small set of coarse browser/device categories as an optional weak signal. No Canvas, WebGL, audio, fonts, exact screen size or cross-site tracking is collected.</label>
-<button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional browser signal</button>
+<label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> ` + consentText + `</label>
+<button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional signals</button>
 </div>`)
 	}
 	panel.WriteString(`</section>`)
@@ -141,6 +153,8 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
   var root = document.getElementById("openlinkIdentityVerification");
   if (!root) return;
   var status = document.getElementById("openlinkIdentityStatus");
+  var browserSignalEnabled = {{BROWSER_SIGNAL_ENABLED}};
+  var dhcpSignalEnabled = {{DHCP_SIGNAL_ENABLED}};
   var flows = {};
   function say(message, good) {
     if (!status) return;
@@ -240,34 +254,57 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
   var browser = document.getElementById("openlinkIdentityBrowserSend");
   if (browser) browser.addEventListener("click", async function () {
     if (!document.getElementById("openlinkIdentityBrowserConsent").checked) {
-      say("Tick the consent box first, or continue without the optional browser signal.");
+      say("Tick the consent box first, or continue without optional weak signals.");
       return;
     }
     browser.disabled = true;
     try {
-      var ua = navigator.userAgent || "";
-      var browserFamily = /Firefox\//.test(ua) ? "firefox" :
-        (/Edg\//.test(ua) ? "chromium" : (/Chrome\//.test(ua) || /Chromium\//.test(ua) ? "chromium" : (/Safari\//.test(ua) ? "safari" : "other")));
-      var platformText = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ua;
-      var platform = /Android/i.test(platformText) ? "android" :
-        (/iPhone|iPad|iPod|iOS/i.test(platformText) ? "ios" :
-        (/Windows/i.test(platformText) ? "windows" :
-        (/Mac/i.test(platformText) ? "macos" : (/Linux/i.test(platformText) ? "linux" : "other"))));
-      var lang = String(navigator.language || "").toLowerCase();
-      var language = lang.indexOf("bn") === 0 ? "bn" : (lang.indexOf("en") === 0 ? "en" : "other");
-      var width = Math.min(window.screen && window.screen.width || 0, 4096);
-      var screenClass = width > 0 && width < 600 ? "small" : (width < 1200 ? "medium" : "large");
-      var cores = Number(navigator.hardwareConcurrency || 0);
-      var cpuClass = !cores ? "unknown" : (cores <= 4 ? "low" : (cores <= 8 ? "medium" : "high"));
-      await post("/identity/browser-signal", {
-        consent: true, browser: browserFamily, platform: platform,
-        language: language, screen_class: screenClass, cpu_class: cpuClass
-      });
-      say("Optional coarse browser signal recorded. You may continue.", true);
-    } catch (error) { say(error.message || "Optional browser signal could not be recorded."); }
+      var payload = { consent: true };
+      if (browserSignalEnabled) {
+        var ua = navigator.userAgent || "";
+        var browserFamily = /Firefox\\//.test(ua) ? "firefox" :
+          (/Edg\\//.test(ua) ? "chromium" : (/Chrome\\//.test(ua) || /Chromium\\//.test(ua) ? "chromium" : (/Safari\\//.test(ua) ? "safari" : "other")));
+        var platformText = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ua;
+        var platform = /Android/i.test(platformText) ? "android" :
+          (/iPhone|iPad|iPod|iOS/i.test(platformText) ? "ios" :
+          (/Windows/i.test(platformText) ? "windows" :
+          (/Mac/i.test(platformText) ? "macos" : (/Linux/i.test(platformText) ? "linux" : "other"))));
+        var lang = String(navigator.language || "").toLowerCase();
+        var language = lang.indexOf("bn") === 0 ? "bn" : (lang.indexOf("en") === 0 ? "en" : "other");
+        var width = Math.min(window.screen && window.screen.width || 0, 4096);
+        var screenClass = width > 0 && width < 600 ? "small" : (width < 1200 ? "medium" : "large");
+        var cores = Number(navigator.hardwareConcurrency || 0);
+        var cpuClass = !cores ? "unknown" : (cores <= 4 ? "low" : (cores <= 8 ? "medium" : "high"));
+        Object.assign(payload, {
+          browser: browserFamily, platform: platform,
+          language: language, screen_class: screenClass, cpu_class: cpuClass
+        });
+      }
+      var result = await post("/identity/browser-signal", payload);
+      var details = [];
+      if (result.browser_signal === "recorded") details.push("browser signal");
+      if (result.browser_signal === "changed_review") details.push("browser signal change sent for admin review");
+      if (result.dhcp_signal === "recorded") details.push("DHCP signal");
+      if (result.dhcp_signal === "changed_review") details.push("DHCP signal change sent for admin review");
+      if (result.dhcp_signal === "not_available") details.push("no recent DHCP observation was available");
+      if (result.browser_signal === "unavailable" || result.dhcp_signal === "unavailable") {
+        details.push("some optional signals were unavailable");
+      }
+      say(details.length ? details.join("; ") + ". You may continue." : "No optional signal was available. You may continue.", true);
+    } catch (error) { say(error.message || "Optional signals could not be recorded."); }
     finally { browser.disabled = false; }
   });
 })();
 </script>`
+	browserEnabled := "false"
+	if settings.IdentityBrowserSignalEnabled {
+		browserEnabled = "true"
+	}
+	dhcpEnabled := "false"
+	if settings.IdentityDHCPSignalEnabled {
+		dhcpEnabled = "true"
+	}
+	script = strings.ReplaceAll(script, "{{BROWSER_SIGNAL_ENABLED}}", browserEnabled)
+	script = strings.ReplaceAll(script, "{{DHCP_SIGNAL_ENABLED}}", dhcpEnabled)
 	return panel.String(), script
 }
