@@ -245,6 +245,13 @@ func providerPassStageHandlerWithDeps(
 	}
 
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	identityProofs, proofErr := enforceRequiredIdentityFactors(fasSessionID)
+	if proofErr != nil {
+		_ = recordIdentityReviewFailure("provider_pass", proofErr, browserID, client.MAC, client.IP)
+		writeTrialJSONResponse(w, http.StatusPreconditionRequired,
+			map[string]interface{}{"error": "Additional identity verification is required before requesting a Provider Pass"})
+		return
+	}
 	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
 	if identityErr != nil {
 		if reviewErr := recordIdentityReviewFailure("provider_pass", identityErr, browserID, client.MAC, client.IP); reviewErr != nil {
@@ -253,6 +260,17 @@ func providerPassStageHandlerWithDeps(
 		log.Printf("Could not resolve Provider Pass device identity: %v", identityErr)
 		writeTrialJSONResponse(w, deviceIdentityHTTPStatus(identityErr),
 			map[string]interface{}{"error": "The selected device identity could not be verified"})
+		return
+	}
+	if err := validateIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		_ = recordIdentityReviewFailure("provider_pass", err, browserID, client.MAC, client.IP)
+		writeTrialJSONResponse(w, http.StatusConflict,
+			map[string]interface{}{"error": "The verified account is already associated with a different saved device; administrator review is required"})
+		return
+	}
+	if err := commitIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+			map[string]interface{}{"error": "Verified account binding could not be saved"})
 		return
 	}
 
@@ -403,6 +421,7 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
+	consumeIdentityProofs(fasSessionID)
 	deps.deleteFAS(fasSessionID)
 	writeTrialJSONResponse(w, http.StatusOK, map[string]interface{}{
 		"status":         "success",
