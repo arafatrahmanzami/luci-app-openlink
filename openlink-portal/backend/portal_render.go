@@ -154,7 +154,6 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
   if (!root) return;
   var status = document.getElementById("openlinkIdentityStatus");
   var browserSignalEnabled = {{BROWSER_SIGNAL_ENABLED}};
-  var dhcpSignalEnabled = {{DHCP_SIGNAL_ENABLED}};
   var flows = {};
   function say(message, good) {
     if (!status) return;
@@ -300,11 +299,6 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 	if settings.IdentityBrowserSignalEnabled {
 		browserEnabled = "true"
 	}
-	dhcpEnabled := "false"
-	if settings.IdentityDHCPSignalEnabled {
-		dhcpEnabled = "true"
-	}
 	script = strings.ReplaceAll(script, "{{BROWSER_SIGNAL_ENABLED}}", browserEnabled)
-	script = strings.ReplaceAll(script, "{{DHCP_SIGNAL_ENABLED}}", dhcpEnabled)
 	return panel.String(), script
 }
