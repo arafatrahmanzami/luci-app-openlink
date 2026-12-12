@@ -14,6 +14,8 @@
     notificationUnreadCount: 0,
     identityReviews: null,
     identityReviewPopupDismissed: false,
+    identityReviewTimer: null,
+    identityReviewPolling: false,
     telegram: null,
     reports: null,
     trafficSamples: [],
@@ -193,6 +195,7 @@
   }
 
   function renderLogin(message) {
+    stopIdentityReviewPolling();
     state.authenticated = false;
     root.innerHTML =
       '<main class="login-page"><section class="login-card">' +
@@ -312,7 +315,7 @@
         state.notifications = await api("/admin/notifications");
         state.notificationUnreadCount = number(state.notifications.unread_count);
       } else if (page === "identity-review") {
-        state.identityReviews = await api("/admin/device-identity/reviews");
+        // The shared page snapshot above already loaded the queue.
       } else if (page === "telegram") {
         state.telegram = await api("/admin/telegram/status");
       } else if (page === "data") {
@@ -354,6 +357,7 @@
         state.theme = state.settings.active_theme || "default";
       }
       render();
+      startIdentityReviewPolling();
       if (page === "dashboard") startTrafficSampling();
       if (page === "sessions" || page === "devices" ||
           (page === "hotspot-tools" && state.hotspotToolTab === "users")) startSessionTrafficSampling();
@@ -1339,8 +1343,9 @@
   }
 
   function renderIdentityReviewPopup() {
-    const pending = number(state.identityReviews && state.identityReviews.pending_count);
-    if (!pending || state.identityReviewPopupDismissed || state.page === "identity-review") return "";
+    const data = state.identityReviews || {};
+    const pending = number(data.pending_count);
+    if (!pending || data.popup_enabled === false || state.identityReviewPopupDismissed || state.page === "identity-review") return "";
     return '<div class="review-modal-backdrop" role="presentation">' +
       '<section class="review-modal" role="alertdialog" aria-modal="true" aria-labelledby="identity-review-title">' +
         '<div class="topbar-kicker">OpenLink security review</div>' +
@@ -1351,6 +1356,64 @@
           button("Review later", "identity-review-later", "soft") +
         "</div>" +
       "</section></div>";
+  }
+
+  function updateIdentityReviewChrome(previousPending) {
+    const data = state.identityReviews || {};
+    const pending = number(data.pending_count);
+    const nav = root.querySelector('[data-nav="identity-review"]');
+    if (nav) {
+      let badge = nav.querySelector(".nav-count");
+      if (pending > 0) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "nav-count";
+          nav.appendChild(badge);
+        }
+        badge.textContent = String(pending);
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+
+    if (pending > number(previousPending)) {
+      state.identityReviewPopupDismissed = false;
+    }
+    const modal = root.querySelector(".review-modal-backdrop");
+    const shouldShow = pending > 0 &&
+      data.popup_enabled !== false &&
+      !state.identityReviewPopupDismissed &&
+      state.page !== "identity-review";
+    if (shouldShow && !modal) {
+      root.insertAdjacentHTML("beforeend", renderIdentityReviewPopup());
+    } else if (!shouldShow && modal) {
+      modal.remove();
+    }
+  }
+
+  function stopIdentityReviewPolling() {
+    if (state.identityReviewTimer !== null) {
+      window.clearInterval(state.identityReviewTimer);
+      state.identityReviewTimer = null;
+    }
+    state.identityReviewPolling = false;
+  }
+
+  function startIdentityReviewPolling() {
+    if (state.identityReviewTimer !== null) return;
+    state.identityReviewTimer = window.setInterval(async () => {
+      if (!state.authenticated || document.hidden || state.identityReviewPolling) return;
+      state.identityReviewPolling = true;
+      const previousPending = number(state.identityReviews && state.identityReviews.pending_count);
+      try {
+        state.identityReviews = await api("/admin/device-identity/reviews");
+        updateIdentityReviewChrome(previousPending);
+      } catch (_) {
+        // Temporary admin API/network failures do not interrupt the current view.
+      } finally {
+        state.identityReviewPolling = false;
+      }
+    }, 30000);
   }
 
   function renderSettings() {
@@ -1593,6 +1656,7 @@
       if (action === "logout") {
         stopTrafficSampling();
         stopSessionTrafficSampling();
+        stopIdentityReviewPolling();
         await api("/admin/logout", { method: "POST" });
         state.authenticated = false;
         state.mustChangePassword = false;
