@@ -34,6 +34,7 @@
     providerHistory: [],
     paymentPlans: [],
     paymentOrders: [],
+    manualPaymentRequests: [],
     providerCapabilities: null,
     providerStatus: null,
     brokerStatus: null,
@@ -257,13 +258,15 @@
         api("/admin/payments/orders"),
         api("/admin/payments/providers"),
         api("/admin/payments/provider-config"),
-        api("/admin/payments/broker-config")
+        api("/admin/payments/broker-config"),
+        api("/admin/payments/manual-requests")
       ]);
       state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
       state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
       state.providerCapabilities = items[2];
       state.providerStatus = items[3];
       state.brokerStatus = items[4];
+      state.manualPaymentRequests = Array.isArray(items[5]) ? items[5] : [];
     } else if (tab === "users") {
       state.sessions = await api("/admin/sessions");
     } else if (tab === "vouchers") {
@@ -320,13 +323,15 @@
           api("/admin/payments/orders"),
           api("/admin/payments/providers"),
           api("/admin/payments/provider-config"),
-          api("/admin/payments/broker-config")
+          api("/admin/payments/broker-config"),
+          api("/admin/payments/manual-requests")
         ]);
         state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
         state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
         state.providerCapabilities = items[2];
         state.providerStatus = items[3];
         state.brokerStatus = items[4];
+        state.manualPaymentRequests = Array.isArray(items[5]) ? items[5] : [];
       } else if (page === "audit") {
         state.audit = await api("/admin/audit?limit=100");
       } else if (page === "provider-pass") {
@@ -1188,24 +1193,54 @@
   function renderHotspotRequests() {
     const orders = (state.paymentOrders || []).slice()
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const requests = (state.manualPaymentRequests || []).slice()
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const rows = orders.slice(0, 30).map(order =>
-      "<tr><td><span class=\"table-primary mono\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
-      "<span class=\"table-secondary\">" + esc(dateTime(order.created_at)) + "</span></td>" +
+      "<tr><td><span class=\\"table-primary mono\\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
+      "<span class=\\"table-secondary\\">" + esc(dateTime(order.created_at)) + "</span></td>" +
       "<td>" + esc(order.provider || "Provider unavailable") +
-      (order.payment_channel ? '<span class="table-secondary">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
+      (order.payment_channel ? '<span class=\\"table-secondary\\">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
       "<td>" + esc(moneyMinor(order.amount_minor)) + "</td>" +
       "<td>" + statusPill(order.status || "unknown") + "</td>" +
       "<td>" + statusPill(order.refund_status || "not requested") + "</td>" +
       "<td>" + (order.voucher_id ? "Voucher #" + esc(order.voucher_id) : "—") + "</td></tr>"
     ).join("");
-    return pageIntro("Requests", "Read-only view of provider-backed payment orders and their stored status.",
+    const manualRows = requests.slice(0, 100).map(request => {
+      let actions = "";
+      if (request.status === "pending") {
+        actions += button("Move to review", "manual-payment-review", "soft small", 'data-id="' + esc(request.id) + '"');
+        actions += button("Approve after verification", "manual-payment-approve", "primary small", 'data-id="' + esc(request.id) + '"');
+        actions += button("Reject", "manual-payment-reject", "danger small", 'data-id="' + esc(request.id) + '"');
+      } else if (request.status === "under_review" || request.status === "approving") {
+        actions += button(request.status === "approving" ? "Retry approval / reconcile" : "Approve after verification", "manual-payment-approve", "primary small", 'data-id="' + esc(request.id) + '"');
+        actions += button("Reject", "manual-payment-reject", "danger small", 'data-id="' + esc(request.id) + '"');
+      }
+      return "<tr><td><span class=\\"table-primary mono\\">" + esc(String(request.id || "").slice(-12)) + "</span><span class=\\"table-secondary\\">" + esc(dateTime(request.created_at)) + "</span></td>" +
+        "<td>" + esc(request.plan_name || request.plan_id) + "<span class=\\"table-secondary\\">" + esc(manualPaymentChannelLabelForUI(request.channel)) + "</span></td>" +
+        "<td>" + esc(moneyMinor(request.amount_minor)) + "</td>" +
+        "<td><span class=\\"mono\\">" + esc(request.transaction_reference) + "</span><span class=\\"table-secondary\\">Payer: " + esc(request.payer_phone) + "</span></td>" +
+        "<td><span class=\\"mono\\">" + esc(request.client_mac || "—") + "</span><span class=\\"table-secondary\\">" + esc(request.client_ip || "—") + "</span></td>" +
+        "<td>" + statusPill(request.status) + (request.voucher_id ? '<span class=\\"table-secondary\\">Voucher #' + esc(request.voucher_id) + "</span>" : "") + "</td>" +
+        "<td>" + (request.review_note ? esc(request.review_note) : "—") + "</td>" +
+        "<td><div class=\\"button-row\\">" + actions + "</div></td></tr>";
+    }).join("");
+    return pageIntro("Requests", "Review customer-submitted manual payment references and provider-backed online orders.",
       button("Refresh requests", "refresh-page", "soft")) +
-      notice("This view does not accept manual transaction IDs and does not approve or reject payments. A user-submitted reference is not proof of settlement. Payment verification and financial actions remain outside this development interface.", "warn") +
-      '<section class="card"><div class="card-head"><div><h3>Provider order status</h3><p class="card-desc">Only order state returned by the configured provider/broker is shown.</p></div><span class="pill">' + orders.length + " records</span></div>" +
+      notice("A manual reference is an unverified customer claim, not proof of payment. Approve only after an authorized operator has independently checked the merchant account and matched the exact amount, channel, transaction and payer. This page does not contact wallets or providers to verify manual transfers.", "warn") +
+      '<section class="card"><div class="card-head"><div><h3>Manual payment requests</h3><p class="card-desc">Customer submissions are stored as pending. Voucher issuance occurs only after explicit operator approval.</p></div><span class="pill">' + requests.length + " requests</span></div>" +
+      (manualRows ? '<div class="table-wrap"><table><thead><tr><th>Request</th><th>Plan / channel</th><th>Amount</th><th>Reference / payer</th><th>OpenNDS client</th><th>Status</th><th>Review note</th><th>Actions</th></tr></thead><tbody>' + manualRows + "</tbody></table></div>" :
+      '<div class="empty"><strong>No manual payment requests</strong><span>Customer requests will appear here after manual payment is enabled on a plan.</span></div>') +
+      (requests.length > 100 ? '<p class="subtle">Showing the latest 100 of ' + requests.length + " requests.</p>" : "") +
+      "</section>" +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Provider order status</h3><p class="card-desc">State returned by the configured hosted-payment provider/broker.</p></div><span class="pill">' + orders.length + " records</span></div>" +
       (rows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment state</th><th>Refund state</th><th>Voucher</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
-      '<div class="empty"><strong>No provider orders</strong><span>There are no stored provider-backed order records.</span></div>') +
+      '<div class="empty"><strong>No provider orders</strong><span>There are no provider-backed order records.</span></div>') +
       (orders.length > 30 ? '<p class="subtle">Showing the latest 30 of ' + orders.length + " stored order records.</p>" : "") +
       "</section>";
+  }
+
+  function manualPaymentChannelLabelForUI(channel) {
+    return ({ bkash: "bKash", nagad: "Nagad", rocket: "Rocket" })[String(channel || "").toLowerCase()] || String(channel || "unknown");
   }
 
   function renderHotspotTools() {
@@ -1501,6 +1536,42 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "manual-payment-review" || action === "manual-payment-approve" || action === "manual-payment-reject") {
+        const requestID = target.dataset.id || "";
+        if (!requestID) throw new Error("Missing manual payment request ID.");
+        let reviewNote = "";
+        let operatorConfirmed = false;
+        let apiAction = "review";
+        if (action === "manual-payment-review") {
+          reviewNote = window.prompt("Add an optional note for moving this request into operator review.", "Checking merchant-side transaction details");
+          if (reviewNote === null) return;
+        } else if (action === "manual-payment-reject") {
+          apiAction = "reject";
+          reviewNote = window.prompt("Explain why this manual payment request is rejected. The customer will see this note.");
+          if (reviewNote === null) return;
+          if (reviewNote.trim().length < 8) throw new Error("Enter a rejection note of at least 8 characters.");
+          if (!window.confirm("Reject this manual payment request? No voucher will be issued.")) return;
+        } else {
+          apiAction = "approve";
+          reviewNote = window.prompt("Record how the merchant-side transaction was independently verified (amount, channel and reference). This note is stored with the approval.");
+          if (reviewNote === null) return;
+          if (reviewNote.trim().length < 12) throw new Error("Enter a verification note of at least 12 characters.");
+          operatorConfirmed = window.confirm("I independently checked the authorized merchant account and verified the exact payment amount, channel and transaction reference. Approve and issue one voucher?");
+          if (!operatorConfirmed) return;
+        }
+        const result = await api("/admin/payments/manual-requests", { method: "POST", body: {
+          action: apiAction, request_id: requestID, review_note: reviewNote.trim(),
+          operator_confirmed: operatorConfirmed
+        }});
+        showToast(apiAction === "approve" ? "Manual request approved; voucher #" + result.voucher_id + " issued." :
+          apiAction === "reject" ? "Manual request rejected." : "Request moved to operator review.", "success");
+        if (state.page === "hotspot-tools") {
+          await loadHotspotToolTab("requests"); render();
+        } else {
+          await loadPage("payments");
+        }
+        return;
+      }
       if (action === "hotspot-tools-back") { await loadPage("dashboard"); return; }
       if (action === "hotspot-tool-tab") {
         const tab = target.dataset.tab;
