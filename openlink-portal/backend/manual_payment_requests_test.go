@@ -12,27 +12,16 @@ import (
 func isolateManualPaymentTest(t *testing.T) {
 	t.Helper()
 	oldDir := dataDir
-	oldAccountReader := manualPaymentAccountReader
-	oldOptionReader := manualPaymentUCIOptionReader
+	oldSettingsReader := manualPaymentSettingsReader
 	oldRate := manualPaymentRate
 	dataDir = t.TempDir()
-	manualPaymentUCIOptionReader = func(option string) string {
-		if option == "provider_payment_enabled" {
-			return "1"
-		}
-		return ""
-	}
-	manualPaymentAccountReader = func(channel string) (string, error) {
-		switch channel {
-		case "bkash":
-			return "01700000000", nil
-		case "nagad":
-			return "01800000000", nil
-		case "rocket":
-			return "01900000000", nil
-		default:
-			return "", errors.New("not configured")
-		}
+	manualPaymentSettingsReader = func() (map[string]string, error) {
+		return map[string]string{
+			"provider_payment_enabled": "1",
+			"provider_bkash": "01700000000",
+			"provider_nagad": "01800000000",
+			"provider_rocket": "01900000000",
+		}, nil
 	}
 	manualPaymentRateMu.Lock()
 	manualPaymentRate = make(map[string]manualPaymentRateWindow)
@@ -40,8 +29,7 @@ func isolateManualPaymentTest(t *testing.T) {
 	t.Setenv("OPENLINK_PAYMENT_PLANS_PATH", filepath.Join(dataDir, "payment_plans.json"))
 	t.Cleanup(func() {
 		dataDir = oldDir
-		manualPaymentAccountReader = oldAccountReader
-		manualPaymentUCIOptionReader = oldOptionReader
+		manualPaymentSettingsReader = oldSettingsReader
 		manualPaymentRateMu.Lock()
 		manualPaymentRate = oldRate
 		manualPaymentRateMu.Unlock()
