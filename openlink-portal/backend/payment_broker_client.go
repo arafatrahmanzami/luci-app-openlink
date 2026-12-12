@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -590,7 +589,6 @@ func (c *paymentBrokerClient) refundOrder(ctx context.Context, order PaymentOrde
 	}
 	return response, nil
 }
-
 
 type brokerIdentityFlow struct {
 	FlowID           string    `json:"flow_id"`
