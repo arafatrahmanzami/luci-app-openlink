@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -308,8 +309,11 @@ func TestSMSOTPApprovalReturnsOnlyKeyedDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status != "verified" || !validBrokerIdentitySubjectHash(result.SubjectHash) {
-		t.Fatalf("unexpected SMS verification result: %#v", result)
+	if result.Status != "verified" || len(result.SubjectHash) != 64 {
+		t.Fatalf("SMS verification returned a malformed subject digest: %#v", result)
+	}
+	if _, err := hex.DecodeString(result.SubjectHash); err != nil {
+		t.Fatalf("SMS verification returned a non-hex subject digest: %v", err)
 	}
 	if strings.Contains(fmt.Sprintf("%#v", result), "+8801712345678") {
 		t.Fatal("SMS phone number was returned to the router")
