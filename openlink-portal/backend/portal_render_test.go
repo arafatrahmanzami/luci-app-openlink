@@ -172,7 +172,7 @@ func TestIdentityOAuthPopupOpensBeforeBrokerRequest(t *testing.T) {
 	if start < 0 {
 		t.Fatal("OAuth start function is missing")
 	}
-	end := strings.Index(got[start:], "  }")
+	end := strings.Index(got[start:], "  var smsSend")
 	if end < 0 {
 		t.Fatal("OAuth start function is incomplete")
 	}
