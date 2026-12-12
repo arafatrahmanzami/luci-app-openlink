@@ -1020,7 +1020,6 @@ func loadConfig() (Config, error) {
 			GoogleClientSecret: os.Getenv("OPENLINK_IDENTITY_GOOGLE_CLIENT_SECRET"),
 			FacebookAppID: os.Getenv("OPENLINK_IDENTITY_FACEBOOK_APP_ID"),
 			FacebookAppSecret: os.Getenv("OPENLINK_IDENTITY_FACEBOOK_APP_SECRET"),
-			TwilioAccountSID: os.Getenv("OPENLINK_IDENTITY_TWILIO_ACCOUNT_SID"),
 			TwilioAPIKey: os.Getenv("OPENLINK_IDENTITY_TWILIO_API_KEY"),
 			TwilioAPISecret: os.Getenv("OPENLINK_IDENTITY_TWILIO_API_SECRET"),
 			TwilioVerifyServiceSID: os.Getenv("OPENLINK_IDENTITY_TWILIO_VERIFY_SERVICE_SID"),
