@@ -19,9 +19,17 @@ func validateAccessQuotaClaim(claim AccessQuotaClaim) error {
 		return errors.New("access data limit is outside the supported range")
 	}
 	if claim.DataLimitMB == 0 {
-		if claim.DataUsedBytes != 0 || claim.IP != "" || claim.MAC != "" ||
+		if claim.DataUsedBytes != 0 || claim.IP != "" ||
 			claim.SessionToken != "" || claim.QuotaName != "" {
-			return errors.New("unlimited access claim must not contain quota state")
+			return errors.New("unlimited access claim must not contain quota or session state")
+		}
+		// MAC is retained as a secondary logical-device alias even when no
+		// nft quota is configured. It is not quota enforcement state.
+		if claim.MAC != "" {
+			mac, err := canonicalOpenLinkClientMAC(claim.MAC)
+			if err != nil || mac != claim.MAC {
+				return errors.New("unlimited access claim has an invalid MAC identity alias")
+			}
 		}
 		return nil
 	}
