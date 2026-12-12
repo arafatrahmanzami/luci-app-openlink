@@ -231,7 +231,6 @@ func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) 
 	}
 }
 
-
 func TestPrivacyWithdrawalControlRemainsAvailableWhenNoFactorsAreEnabled(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
@@ -252,8 +251,8 @@ func TestWeakSignalWithdrawalRemainsVisibleOutsideRiskHybridMode(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
 		IdentityBrowserSignalEnabled: true,
-		IdentityDHCPSignalEnabled: true,
-		IdentityRiskHybridEnabled: false,
+		IdentityDHCPSignalEnabled:    true,
+		IdentityRiskHybridEnabled:    false,
 	})
 	for _, want := range []string{
 		"Optional weak-signal collection is currently disabled",
