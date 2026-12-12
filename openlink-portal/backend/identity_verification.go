@@ -1053,17 +1053,13 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"A valid FAS session is required"}`, http.StatusBadRequest)
 		return
 	}
-	browserEnabled := identityFeatureEnabled("identity_browser_fingerprint_enabled")
-	dhcpEnabled := identityFeatureEnabled("identity_dhcp_fingerprint_enabled")
-	if !identityRiskHybridEnabled() || (!browserEnabled && !dhcpEnabled) {
-		http.Error(w, `{"error":"Consent-based weak identity signals are disabled"}`, http.StatusForbidden)
-		return
-	}
 	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
 	if err != nil {
 		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
 		return
 	}
+	// Withdrawal is always available for the current validated FAS device,
+	// even after an administrator disables the weak factors or changes modes.
 	if request.Revoke {
 		if err := revokeOptionalIdentitySignals(client.MAC); err != nil {
 			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
@@ -1073,6 +1069,12 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"status": "revoked", "browser_signal": "revoked", "dhcp_signal": "revoked",
 		})
+		return
+	}
+	browserEnabled := identityFeatureEnabled("identity_browser_fingerprint_enabled")
+	dhcpEnabled := identityFeatureEnabled("identity_dhcp_fingerprint_enabled")
+	if !identityRiskHybridEnabled() || (!browserEnabled && !dhcpEnabled) {
+		http.Error(w, `{"error":"Optional weak-signal collection is disabled; withdrawal remains available"}`, http.StatusForbidden)
 		return
 	}
 	if !request.Consent {
