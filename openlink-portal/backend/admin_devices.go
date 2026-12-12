@@ -326,8 +326,10 @@ func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
 		return
 	}
 	response.UsageHistoryAvailable = true
+	seen := make(map[string]struct{}, len(response.Devices))
 	for i := range response.Devices {
 		device := &response.Devices[i]
+		seen[device.MAC] = struct{}{}
 		device.LifetimeUsageAvailable = true
 		device.LifetimeUploadBytes = "0"
 		device.LifetimeDownloadBytes = "0"
@@ -336,6 +338,9 @@ func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
 		summary, exists := summaries[device.MAC]
 		if !exists {
 			continue
+		}
+		if summary.LastKnownIP != "" {
+			device.LastKnownIP = summary.LastKnownIP
 		}
 		device.LifetimeUploadBytes = summary.LifetimeUploadBytes
 		device.LifetimeDownloadBytes = summary.LifetimeDownloadBytes
@@ -352,7 +357,58 @@ func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
 			device.LastRecordedSessionAt = &last
 		}
 	}
+	// Preserve offline usage history for clients that never received a saved label.
+	macs := make([]string, 0, len(summaries))
+	for mac := range summaries {
+		if _, exists := seen[mac]; !exists {
+			macs = append(macs, mac)
+		}
+	}
+	sort.Strings(macs)
+	for _, mac := range macs {
+		summary := summaries[mac]
+		state := "unknown"
+		if response.OnlineStatusAvailable {
+			state = "offline"
+		}
+		device := adminDeviceView{
+			MAC: mac, LastKnownIP: summary.LastKnownIP, OnlineState: state,
+			Registered: false, LifetimeUsageAvailable: true,
+			LifetimeUploadBytes: summary.LifetimeUploadBytes,
+			LifetimeDownloadBytes: summary.LifetimeDownloadBytes,
+			LifetimeUploadLabel: summary.LifetimeUploadLabel,
+			LifetimeDownloadLabel: summary.LifetimeDownloadLabel,
+			RecordedSessions: summary.RecordedSessions,
+			RecentUsageSessions: summary.RecentSessions,
+		}
+		if !summary.FirstRecordedSessionAt.IsZero() {
+			first := summary.FirstRecordedSessionAt
+			device.FirstRecordedSessionAt = &first
+		}
+		if !summary.LastRecordedSessionAt.IsZero() {
+			last := summary.LastRecordedSessionAt
+			device.LastRecordedSessionAt = &last
+		}
+		response.Devices = append(response.Devices, device)
+		if state == "offline" {
+			response.OfflineCount++
+		} else {
+			response.UnknownCount++
+		}
+	}
+	sort.Slice(response.Devices, func(i, j int) bool {
+		left, right := response.Devices[i], response.Devices[j]
+		if left.OnlineState != right.OnlineState {
+			order := map[string]int{"online": 0, "offline": 1, "unknown": 2}
+			return order[left.OnlineState] < order[right.OnlineState]
+		}
+		if left.Name != right.Name {
+			return strings.ToLower(left.Name) < strings.ToLower(right.Name)
+		}
+		return left.MAC < right.MAC
+	})
 }
+
 func decodeAdminDeviceJSON(w http.ResponseWriter, r *http.Request, target interface{}) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAdminDeviceBodyBytes)
 	decoder := json.NewDecoder(r.Body)
