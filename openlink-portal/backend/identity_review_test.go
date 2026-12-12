@@ -154,7 +154,7 @@ func TestAdminIdentityReviewHandlerRequiresManualInspectionNote(t *testing.T) {
 	}
 
 	badRequest := httptest.NewRequest(http.MethodPost, "/admin/device-identity/reviews",
-		strings.NewReader(`{"action":"inspect","id":"`+id+`","note":"short"}`))
+		strings.NewReader(`{"action":"inspect","id":"`+id+`","note":"checked again after inspection"}`))
 	badResponse := httptest.NewRecorder()
 	adminIdentityReviewHandler(badResponse, badRequest)
 	if badResponse.Code != http.StatusConflict {
