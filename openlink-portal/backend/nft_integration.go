@@ -639,7 +639,10 @@ func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 			token, mac, incomingText, outgoingText, sessionStart, sessionEnd,
 			reason, custom, time.Now().UTC(),
 		); err != nil {
-			return fmt.Errorf("record OpenNDS device usage: %w", err)
+			// Device history is observational, not an access-control ledger.
+			// Do not leave an already-deauthenticated client mapping attached
+			// to an IP that DHCP may assign to another device.
+			log.Printf("OpenLink device usage history unavailable for deauthenticated session: %v", err)
 		}
 		runtime := newNftRuntime()
 		if err := finalizeVoucherNDSDeauth(token, runtime); err != nil {
