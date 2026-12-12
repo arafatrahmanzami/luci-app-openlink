@@ -45,7 +45,7 @@ verify_stock_wrapper() {
         return 1
     }
     grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_WRAPPER" &&
-        grep -Fq 'DHCP' "$DNSMASQ_WRAPPER" || {
+        grep -Fq '. "$USER_DHCPSCRIPT"' "$DNSMASQ_WRAPPER" || {
         echo "dnsmasq wrapper does not expose the expected USER_DHCPSCRIPT source contract; refusing to enable." >&2
         return 1
     }
@@ -84,7 +84,7 @@ case "${1-}" in
         # This helper is intentionally conservative: the operator must review
         # the actual first dnsmasq section before enabling it. Multiple dnsmasq
         # sections can represent different networks and are not auto-selected.
-        section_count="$(uci show dhcp 2>/dev/null | grep -Ec "=.?dnsmasq.?" || true)"
+        section_count="$(uci show dhcp 2>/dev/null | awk -F= '$1 ~ /^dhcp\\.[^.]+$/ && $2 ~ /^dnsmasq$/ { n++ } END { print n+0 }')"
         [ "$section_count" = "1" ] || {
             echo "Expected exactly one dnsmasq section; found ${section_count:-0}. Inspect UCI and select the correct section manually." >&2
             exit 1
