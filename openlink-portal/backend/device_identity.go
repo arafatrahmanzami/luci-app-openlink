@@ -14,7 +14,8 @@ import (
 const (
 	deviceIdentityBrowser = "browser"
 	deviceIdentityMAC     = "mac"
-	deviceIdentityHybrid  = "hybrid"
+	deviceIdentityHybrid     = "hybrid"
+	deviceIdentityRiskHybrid = "risk_hybrid"
 )
 
 var openLinkDeviceIdentityModeReader = readOpenLinkDeviceIdentityMode
@@ -31,7 +32,7 @@ func readOpenLinkDeviceIdentityMode() (string, error) {
 		mode = deviceIdentityBrowser
 	}
 	switch mode {
-	case deviceIdentityBrowser, deviceIdentityMAC, deviceIdentityHybrid:
+	case deviceIdentityBrowser, deviceIdentityMAC, deviceIdentityHybrid, deviceIdentityRiskHybrid:
 		return mode, nil
 	default:
 		return "", errors.New("OpenLink device identity mode is invalid")
@@ -263,7 +264,7 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 			return macMatches, mac, nil
 		}
 		return hashOpenLinkClientMAC(mac), mac, nil
-	case deviceIdentityHybrid:
+	case deviceIdentityHybrid, deviceIdentityRiskHybrid:
 		if browserHash == "" && mac == "" {
 			return "", "", errors.New("neither browser nor OpenNDS MAC identity is available")
 		}
