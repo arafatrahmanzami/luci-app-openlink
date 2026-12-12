@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -16,7 +17,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -634,7 +634,7 @@ func (s *IdentityService) verifyGoogleIDToken(ctx context.Context, token, expect
 		return "", errors.New("Google ID token signature is malformed")
 	}
 	digest := sha256.Sum256([]byte(signingInput))
-	if err := rsa.VerifyPKCS1v15(key, 0, digest[:], signature); err != nil {
+	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature); err != nil {
 		return "", errors.New("Google ID token signature is invalid")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
