@@ -170,19 +170,17 @@ func TestManualPaymentPendingRequestExpiresAfterConfiguredTTL(t *testing.T) {
 func TestManualPaymentReviewRequiresExplicitOperatorConfirmation(t *testing.T) {
 	isolateManualPaymentTest(t)
 	now := time.Now().UTC()
-	request, _ := createManualPaymentTestRequest(t, "VERIFY-ME", now)
+	request, secret := createManualPaymentTestRequest(t, "VERIFY-ME", now)
 	if _, err := reviewManualPaymentRequest(request.ID, "approve", "I checked the account and payment", false, nil); err == nil {
 		t.Fatal("approval without explicit operator confirmation was accepted")
 	}
-	stored, err := manualPaymentCustomerRequest(request.ID, func() string {
-		store, loadErr := loadManualPaymentRequestsLocked()
-		if loadErr != nil || len(store.Requests) == 0 {
-			t.Fatalf("load request after rejected approval attempt: %v", loadErr)
-		}
-		return "invalid"
-	}(), now)
-	_ = stored
-	_ = err
+	stored, err := manualPaymentCustomerRequest(request.ID, secret, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "pending" {
+		t.Fatalf("request status changed after unconfirmed approval attempt: %q", stored.Status)
+	}
 }
 
 func TestManualPaymentRejectAndUnderReviewTransitions(t *testing.T) {
