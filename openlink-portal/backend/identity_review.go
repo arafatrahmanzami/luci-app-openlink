@@ -219,7 +219,11 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 		return nil
 	}
 	status := deviceIdentityHTTPStatus(identityErr)
-	if status != http.StatusBadRequest && status != http.StatusConflict {
+	// This function is called only after a trusted OpenNDS FAS session has
+	// been resolved and an identity resolver returned an error. 400/401/409
+	// therefore represent missing, invalid or ambiguous identity signals;
+	// internal configuration failures remain out of the manual queue.
+	if status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusConflict {
 		return nil
 	}
 	policy, err := openLinkDeviceIdentityModeReader()
