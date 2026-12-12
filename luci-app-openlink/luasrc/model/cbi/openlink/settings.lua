@@ -1098,7 +1098,16 @@ o.description = translate("The guest must explicitly tick a consent box. Only co
 
 o = s:taboption("general", DummyValue, "_identity_optional_factors_status", translate("Identity verification service status"))
 o.rawhtml = false
-o.default = translate("Provider factors are implemented in the hosted broker and remain unavailable until its protected service credentials and exact callback URLs are configured. Google/Facebook also require a verified OpenNDS FQDN walled garden and dnsmasq nftset support; the helper is explicit and reversible, not automatic. Never put provider secrets on this router or in this repository. When enabled, each selected factor is required for voucher, Free Trial and Provider Pass authorization. DHCP/browser signals remain non-authoritative.")
+o.cfgvalue = function(self, section)
+    local mode = uci:get("openlink", section, "device_identity_mode") or "browser"
+    local required = uci:get("openlink", section, "identity_sms_otp_enabled") == "1" or
+        uci:get("openlink", section, "identity_google_account_enabled") == "1" or
+        uci:get("openlink", section, "identity_facebook_account_enabled") == "1"
+    if required and mode ~= "risk_hybrid" then
+        return translate("WARNING: A mandatory provider factor is enabled but Device Identity Policy is not Risk-based Hybrid. Access remains blocked until Risk-based Hybrid is restored or the factor is explicitly disabled.")
+    end
+    return translate("Provider factors require configured hosted-broker credentials and exact callback URLs. Google/Facebook also require the reversible OpenNDS FQDN walled garden and dnsmasq nftset support. Never put provider secrets on this router or in this repository.")
+end
 o.description = translate("Google/Facebook prove account control; SMS proves temporary phone control. None proves immutable physical-device identity. Obtain informed consent and any legally required parent/guardian consent before enabling personal-data factors.");
 
 -- Administrator credentials are updated through a separate authenticated
