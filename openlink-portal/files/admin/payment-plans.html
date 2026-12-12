@@ -315,7 +315,47 @@
       toggle.addEventListener('click', async () => { const copy=plans.map(p=>({...p})); copy[index].enabled=!copy[index].enabled; await save(copy); });
       const remove = el('button','Remove'); remove.type='button'; remove.className='danger';
       remove.addEventListener('click', async () => { if (!window.confirm('Remove plan ' + plan.id + '? Existing orders are not changed.')) return; await save(plans.filter((_,i)=>i!==index)); });
-      actions.append(toggle,remove); card.appendChild(actions); plansRoot.appendChild(card);
+      actions.append(toggle,remove); card.appendChild(actions);
+
+      const manualEditor = el('section');
+      manualEditor.className = 'plan';
+      manualEditor.appendChild(el('h4','Manual payment request channels'));
+      manualEditor.appendChild(el('p','These settings are independent of hosted checkout. Customer requests remain pending until an operator independently verifies the merchant-side transfer.'));
+      const manualEnabled = el('input');
+      manualEnabled.type = 'checkbox';
+      manualEnabled.checked = plan.manual_enabled === true;
+      const enabledLabel = el('label','Enable manual requests for this plan');
+      enabledLabel.className = 'check';
+      enabledLabel.prepend(manualEnabled);
+      manualEditor.appendChild(enabledLabel);
+      const channelInputs = {};
+      ['bkash','nagad','rocket'].forEach(channel => {
+        const input = el('input');
+        input.type = 'checkbox';
+        input.checked = Array.isArray(plan.manual_channels) && plan.manual_channels.includes(channel);
+        channelInputs[channel] = input;
+        const label = el('label', ({bkash:'bKash',nagad:'Nagad',rocket:'Rocket'})[channel]);
+        label.className = 'check';
+        label.prepend(input);
+        manualEditor.appendChild(label);
+      });
+      const saveManual = el('button','Save manual request settings');
+      saveManual.type = 'button';
+      saveManual.className = 'secondary';
+      saveManual.addEventListener('click', async () => {
+        const channels = ['bkash','nagad','rocket'].filter(channel => channelInputs[channel].checked);
+        if (manualEnabled.checked && channels.length === 0) {
+          setStatus('Choose at least one manual payment channel.', true);
+          return;
+        }
+        const copy = plans.map(p => Object.assign({}, p));
+        copy[index].manual_enabled = manualEnabled.checked;
+        copy[index].manual_channels = channels;
+        await save(copy);
+      });
+      manualEditor.appendChild(saveManual);
+      card.appendChild(manualEditor);
+      plansRoot.appendChild(card);
     });
   }
   async function load() { try { plans=await request('GET'); if (!Array.isArray(plans)) throw new Error('Server returned an invalid plan catalogue.'); renderPlans(); setStatus('Loaded ' + plans.length + ' saved plan(s).'); } catch(error) { setStatus(error.message,true); } }
