@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=71
+PKG_RELEASE:=73
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
@@ -92,6 +92,9 @@ define Package/openlink-portal/install
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/sysupgrade/keep.d/openlink $(1)/lib/upgrade/keep.d/openlink
 	$(INSTALL_BIN) ./files/scripts/custombinauth.sh $(1)/opt/voucher/custombinauth.sh
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) ./files/scripts/openlink-dhcp-script-wrapper $(1)/usr/libexec/openlink-dhcp-script-wrapper
+	$(INSTALL_BIN) ./files/scripts/openlink-dhcp-fingerprint-hook $(1)/usr/libexec/openlink-dhcp-fingerprint-hook
 	$(INSTALL_BIN) ./files/opennds-custombinauth.uci $(1)/etc/uci-defaults/99-openlink-custombinauth
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/voucher_server $(1)/opt/voucher/
 
