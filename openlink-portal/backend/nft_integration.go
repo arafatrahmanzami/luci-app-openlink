@@ -631,6 +631,16 @@ func ndsDeauthHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			return fmt.Errorf("settle recurring voucher quota: %w", err)
 		}
+		mac := strings.TrimSpace(r.PostFormValue("mac"))
+		reason := strings.TrimSpace(r.PostFormValue("method"))
+		sessionStart := strings.TrimSpace(r.PostFormValue("session_start"))
+		sessionEnd := strings.TrimSpace(r.PostFormValue("session_end"))
+		if err := recordOpenNDSDeauthUsage(
+			token, mac, incomingText, outgoingText, sessionStart, sessionEnd,
+			reason, custom, time.Now().UTC(),
+		); err != nil {
+			return fmt.Errorf("record OpenNDS device usage: %w", err)
+		}
 		runtime := newNftRuntime()
 		if err := finalizeVoucherNDSDeauth(token, runtime); err != nil {
 			return err
