@@ -59,6 +59,7 @@ type Config struct {
 	Providers      map[string]PaymentGateway
 	Provider       PaymentGateway // legacy single-SSLCOMMERZ test/config field
 	ProviderConfigs *ProviderConfigStore
+	IdentityConfig  IdentityProviderConfig
 }
 
 type VoucherSpec struct {
@@ -147,6 +148,7 @@ type Server struct {
 	nonces       map[string]time.Time
 	reconcileMu  sync.Mutex
 	reconcileAt  map[string]time.Time
+	identity     *IdentityService
 }
 
 func NewServer(cfg Config, store *Store) (*Server, error) {
@@ -188,12 +190,21 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 			return nil, fmt.Errorf("a return URL is required for site %q", site)
 		}
 	}
-	return &Server{config: cfg, store: store, nonces: make(map[string]time.Time), reconcileAt: make(map[string]time.Time)}, nil
+	identity, err := NewIdentityService(cfg.PublicURL, cfg.SiteKeys, cfg.SiteReturnURLs, cfg.IdentityConfig)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{config: cfg, store: store, nonces: make(map[string]time.Time), reconcileAt: make(map[string]time.Time), identity: identity}, nil
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("POST /v1/sites/{site}/identity/flows", s.identityCreate)
+	mux.HandleFunc("GET /v1/sites/{site}/identity/flows/{id}", s.identityStatus)
+	mux.HandleFunc("POST /v1/sites/{site}/identity/flows/{id}/check", s.identitySMSCheck)
+	mux.HandleFunc("GET /identity/google/callback", s.identityGoogleCallback)
+	mux.HandleFunc("GET /identity/facebook/callback", s.identityFacebookCallback)
 	mux.HandleFunc("GET /v1/sites/{site}/providers", s.siteProviders)
 	mux.HandleFunc("GET /v1/sites/{site}/admin/providers", s.siteAdminProviders)
 	mux.HandleFunc("POST /v1/sites/{site}/admin/providers/{provider}", s.siteConfigureProvider)
@@ -1004,6 +1015,16 @@ func loadConfig() (Config, error) {
 		TLSCertFile: os.Getenv("PAYMENT_BROKER_TLS_CERT"),
 		TLSKeyFile: os.Getenv("PAYMENT_BROKER_TLS_KEY"),
 		SiteKeys: keys, SiteReturnURLs: returnURLs,
+		IdentityConfig: IdentityProviderConfig{
+			GoogleClientID: os.Getenv("OPENLINK_IDENTITY_GOOGLE_CLIENT_ID"),
+			GoogleClientSecret: os.Getenv("OPENLINK_IDENTITY_GOOGLE_CLIENT_SECRET"),
+			FacebookAppID: os.Getenv("OPENLINK_IDENTITY_FACEBOOK_APP_ID"),
+			FacebookAppSecret: os.Getenv("OPENLINK_IDENTITY_FACEBOOK_APP_SECRET"),
+			TwilioAccountSID: os.Getenv("OPENLINK_IDENTITY_TWILIO_ACCOUNT_SID"),
+			TwilioAPIKey: os.Getenv("OPENLINK_IDENTITY_TWILIO_API_KEY"),
+			TwilioAPISecret: os.Getenv("OPENLINK_IDENTITY_TWILIO_API_SECRET"),
+			TwilioVerifyServiceSID: os.Getenv("OPENLINK_IDENTITY_TWILIO_VERIFY_SERVICE_SID"),
+		},
 		Providers: make(map[string]PaymentGateway),
 		ProviderConfigs: providerConfigs,
 	}
