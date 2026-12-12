@@ -130,3 +130,21 @@ The authenticated administrator review queue remains the escalation path for mis
 
 Account and phone verification are personal-data processing. Before enabling these factors, the hotspot operator must provide a clear, voluntary notice, limit the purpose and retention, and obtain any consent legally required for the person using the hotspot. Obtain parent/guardian consent where law requires it for a child. The deployment operator must configure provider credentials and test their sandbox/callback registrations before enabling the factors in production.
 
+
+## Candidate implementation checkpoint — December 13, 2026
+
+The release-candidate source now contains working integration code for the following opt-in factors:
+
+- Twilio Verify SMS one-time-code delivery and verification through the hosted HTTPS broker.
+- Google OpenID Connect account verification through the hosted HTTPS broker.
+- Meta/Facebook Login account verification through the hosted HTTPS broker.
+- A reversible, explicit dnsmasq DHCP fingerprint hook that chains the previously configured script and stores only a keyed, short-lived digest.
+- A guest-consented, coarse browser-environment signal that stores only a keyed, short-lived digest.
+
+The selected SMS/Google/Facebook flags are required checks when enabled under Risk-based Hybrid. The verified proofs are ephemeral, bound to the current OpenNDS FAS handle, guest IP and OpenNDS-observed MAC, and consumed after successful authorization. Google/Facebook account bindings are stored as site-keyed digests and cannot be silently transferred to a second device. Conflicts are sent to the administrator identity-review queue. DHCP and browser signals are not authentication factors and never grant or deny access.
+
+All additional factor flags remain off by default. SMS requires an authorized Twilio Verify service and API key on the hosted broker. Google and Facebook require registered OAuth apps and exact broker callback URLs. These provider credentials must be provisioned by the authorized service operator on the hosted broker only; they are not stored on the MIR3, in UCI, in the repository or in CI. The live provider flows have not been exercised against merchant/production accounts.
+
+The DHCP helper is installed but not activated by package installation. The operator must first review the current dnsmasq DHCP script, then explicitly enable it with `/usr/libexec/openlink-dhcp-fingerprint-hook enable`. Its original script path is retained in the sysupgrade keep list and can be restored with `disable`.
+
+Candidate package revisions are backend `openlink-portal 1.0-r74`, LuCI `luci-app-openlink 1.0-r74`, and meta-package `luci-app-openlink-captive-portal 1.0-r55`. CI validation and experimental package creation are not installation approval. The most recently supplied MIR3 inventory reports kernel 6.18.55, while the previously used experimental X-WRT SDK was built against 6.18.64. Candidate packages must be rebuilt, signed with a key trusted by the router, inspected against the actual router package database/world file and compatibility state, and reviewed for storage/RAM headroom before any installation is considered.
