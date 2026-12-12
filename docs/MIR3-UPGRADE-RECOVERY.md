@@ -1,31 +1,46 @@
 # MIR3 candidate package audit and recovery runbook
 
-> **Authoritative status — 2026-12-07:** Current release-candidate package source revisions are backend r53, LuCI r58 and meta r38. A new X-WRT SDK build/static inspection for those exact revisions is pending. The latest fully inspected artifact is the older unsigned r52/r58/r37 set (run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891), artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362)); it does not contain the current payment-admin wording and is not a current install candidate.
+> **Current authoritative status — 13 December 2026:** Candidate branch `release-candidate/mipsle-20261129`, current docs head `905f4b515457e77b35a46baf5fd521459c1bf1e8`, PR #1 open/draft/unmerged. `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`. Candidate package targets: backend r79, LuCI r78, meta r59.
 
-> **STATUS: no package has been transferred to or installed on the live MIR3.** No UCI, firewall, network, service, feed, reboot or sysupgrade changes have been made. Do not install unsigned packages or use an untrusted-verification override.
+> **Current package status:** SDK run [#2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) downloaded the official X-WRT 26.10 SDK and passed target/ABI checks. Pinned feed and host-tool preparation is still in progress. The three package compile steps, APK 3.0.2-r5 compatibility reader, package metadata/payload inspection and artifact upload have not completed. The prior unsigned r78/r78/r59 artifact #16644237407 is a historical baseline and does not contain the backend r79 privacy-withdrawal fix.
 
-> Keep all backups, previous known-good packages and signing material. A separate explicit approval is required for one exact package transaction, and only after the signed-package, trusted-key, offline solver, storage/RSS/CPU and hardware-acceptance gates pass.
+> **Router status:** No candidate package has been transferred to or installed on the live MIR3. No UCI, firewall, network, DHCP, wireless, OpenNDS, service, feed, reboot or sysupgrade change has been made for this candidate. Do not install unsigned packages or bypass APK trust.
 
-## Current candidate identity
+> Preserve all existing backups, known-good packages, diagnostics and rollback archives. A separate explicit review and authorization is required before any exact future router transaction.
 
-- Repository: `arafatrahmanzami/luci-app-openlink`
-- Branch: `release-candidate/mipsle-20261129`
-- PR #1: open, draft and unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
-- Package source revisions: backend r53, LuCI r58, meta r38; only the r52/r58/r37 predecessor has a complete build artifact so far.
-- Payment broker tests passed after adding provider-verified sandbox-order binding. This is source/CI evidence only, not merchant approval or a production payment test.
+## Current candidate and CI evidence
 
-## Pending gates before any MIR3 transaction
+- Repository: `arafatrahmanzami/luci-app-openlink`.
+- Branch: `release-candidate/mipsle-20261129`.
+- PR #1: open, draft, unmerged; base `main` SHA `73297e567a113397b43ff02d10fb7844c695c23b`.
+- Source/MIPSLE validation passed on the code/package-marker checkpoint in [run #2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) and duplicate PR run [#2231](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608821). Hosted broker validation passed in [#789](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608828). Current `905f...` docs checkpoint and subsequent documentation refreshes do not change package source.
+- Current package targets: `openlink-portal 1.0-r79`, `luci-app-openlink 1.0-r78`, `luci-app-openlink-captive-portal 1.0-r59`. Existing LuCI/meta dependency floors accept backend r79.
+- The backend r79 revision includes the guest privacy-withdrawal duplicate-ID fix and a rendering regression test. The old r78 artifact is not a replacement for it.
+- SDK target verified: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK. Feed/host-tool preparation is still active; no current APK bundle is claimed.
+- The SDK emits kernel package metadata for 6.18.64. The last supplied MIR3 inventory reports kernel 6.18.55. The backend depends on `kmod-nft-bridge`; never install a 6.18.64 kmod on a 6.18.55 router.
+- All public CI packages are unsigned and are not approved for installation. Keep firmware-trusted signing material private and outside GitHub/chat.
 
-1. Run the X-WRT 26.10 `ramips/mt7620` SDK build for backend r53, LuCI r58 and meta r38; inspect payloads, dependencies, archive integrity and package metadata.
-2. Sign exact current APK copies on the authorized PVE/build host with the existing firmware-trusted private key. Keep the private key off GitHub and out of chat. Verify exact signed files with the host store and the router's actual `/etc/apk/keys`.
-3. Capture exact current router `/etc/apk/db/installed` and `/etc/apk/world` from one read-only inventory; simulate forward upgrade and reverse rollback offline with normal trust and no feed refresh.
-4. Resolve `/etc/apk/arch` versus `apk --print-arch`; verify exact firmware/SDK/feed provenance.
-5. Measure net installed-size delta, peak extraction/journal temporary-space requirements, candidate runtime RSS and CPU. Previous MIR3 samples showed low available RAM and limited overlay headroom; package metadata is not a substitute for measurement.
-6. Complete controlled MIR3 runtime acceptance for vouchers, device binding, lifetime and daily/monthly directional quotas, session accounting, Free Trial/Provider Pass behavior, firewall idempotency, DNS/DHCP/WAN/guest isolation, LuCI, restart/recovery, load and rollback.
-7. Validate openNDS v12 compatibility separately if per-client idle-timeout enforcement is required. The reported live router version is 11.2.0-r1.
-8. Review all evidence and explicitly authorize one exact install/rollback transaction. No install is authorized by this runbook.
+## Required gates before any MIR3 transaction
 
----
+1. Complete the exact r79/r78/r59 SDK build and inspect package versions, architecture, dependency floors, file lists, modes/ownership, scripts, APK 3.0.5-r4 and APK 3.0.2-r5 reader results, ELF bounds and archive checksums.
+2. Refresh a same-session router inventory read-only: board/model, firmware source/release, kernel, target/profile, libc, `/etc/apk/arch`, `apk --print-arch`, APK version/variant, exact OpenNDS package/build, installed OpenLink packages, `/etc/apk/db/installed`, `/etc/apk/world`, available overlay/tmpfs, memory and bridge-filter module/features.
+3. Inspect trusted APK key names/fingerprints without sharing key bytes. Keep the firmware-trusted private key on its authorized build host; do not upload, print or paste it.
+4. Only after the exact bundle is built and inspected may an authorized adult operator sign separate copies of the exact r79/r78/r59 packages with the firmware-trusted key. Verify normally with host and router trust stores; never bypass signature checks.
+5. Use `/etc/apk/db/installed` and `/etc/apk/world` from the same exact inventory to run normal-trust offline forward and reverse/rollback solver simulations. Disable networking and do not refresh feeds. Resolve the `/etc/apk/arch` versus `apk --print-arch` discrepancy.
+6. Verify whether a compatible 6.18.55 bridge-filter module is already installed and whether nftables bridge-filter functionality is available. Never substitute the SDK's 6.18.64 kmod.
+7. Measure net installed-size delta, peak extraction/journal temporary space, candidate runtime RSS/CPU and transaction headroom. Historical measurements are not current evidence.
+8. Complete controlled MIR3 tests for vouchers, Browser/MAC/Hybrid identity, Free Trial/Provider Pass, lifetime and recurring quotas, BinAuth settlement/recovery, DNS/DHCP/WAN isolation, firewall idempotency, mobile LuCI/themes, reboot/recovery and rollback.
+9. Review all evidence and require separate explicit authorization for one exact install/rollback transaction. Keep every backup and rollback archive until captive-portal and voucher-auth acceptance tests pass.
+
+## OpenNDS compatibility boundaries
+
+- Upstream [#778](https://github.com/openNDS/openNDS/issues/778) was implemented by commit `b70fdc9` after the v11.2.0 release and appears in the 12.0.0beta development line. The last supplied MIR3 inventory reports 11.2.0-r1; exact X-WRT backport status is unverified. Check the installed binary or vendor package source before relying on per-client idle-timeout. When unsupported, the global idle timeout remains effective.
+- Upstream [#779](https://github.com/openNDS/openNDS/issues/779) recommends keeping recurring calendar accounting in FAS/BinAuth and granting OpenNDS only the remaining per-session directional quotas. OpenLink follows that design; restart/restore, final counters, duplicate/missing callbacks and captive re-prompt still require device acceptance.
+- Upstream [#748](https://github.com/openNDS/openNDS/issues/748) concerns secure FAS levels 3/4 and authmon polling. OpenLink uses FAS level 1/local FAS, so #748 is not a current blocker. See [the upstream compatibility review](OPENNDS-UPSTREAM-COMPATIBILITY-2026-12-13.md).
+
+## Backups and rollback
+
+Keep all existing router-state backups, voucher/settings exports, credential-key backups, known-good packages, diagnostics archives and rollback archives intact. Do not overwrite, delete, clean or repackage them during source/package work. Confirm current router-side locations and checksums privately during a future read-only inventory; historical paths below are traceability only.
 
 ## Historical audit trail
 
