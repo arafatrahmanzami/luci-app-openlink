@@ -1,8 +1,12 @@
 # Known issues and diagnostic status
 
-## Current candidate checkpoint — 2026-12-07
+## Current candidate checkpoint — 2026-12-13
 
-The current experimental package set is backend r52, LuCI r58 and meta r37, built and inspected in run [47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891), artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362). These APKs are unsigned and not firmware-certified; exact key signing, offline solver, resource and MIR3 acceptance gates remain open.
+The current candidate recipes target backend r78, LuCI r78 and meta r59. Source validation passed on PR head `73bc6aafecd813468aee3fdd21406c612b890a6d` in run [#2212](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49037561415); hosted broker tests passed in run [#777](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49037561423). The aligned r78/r78/r59 SDK build is in progress in run [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950). The earlier r77/r77/r58 artifact is from an older source commit and is not the current package set. No final r78/r78/r59 APK artifact is available yet.
+
+The new SMS/Google/Facebook provider proofs, guest-consented weak DHCP/browser signals, fail-closed Risk-based Hybrid behavior, admin identity review queue, privacy withdrawal and OAuth walled-garden gate are implemented and pass source/broker tests. Live provider credentials, callback registration and merchant/provider sandbox acceptance remain outstanding. All additional factors remain off by default.
+
+No candidate APK has been installed. CI artifacts remain unsigned and not firmware-certified; exact trusted-key signing, offline solver/rollback, kernel-module compatibility, resource and MIR3 acceptance gates remain open.
 
 ### Still open — requires evidence or implementation
 
@@ -15,7 +19,7 @@ The current experimental package set is backend r52, LuCI r58 and meta r37, buil
 - Recurring daily/monthly directional quotas are implemented in candidate source and included in the r52/r58/r37 experimental APKs, but they are not MIR3-accepted. Upstream [issue #779](https://github.com/openNDS/openNDS/issues/779) remains open; OpenLink uses a durable ledger plus OpenNDS per-session directional quotas. Source tests and X-WRT package inspection passed in run 47801810891; they cover period/direction reservation and authoritative full-client-list startup recovery. Remaining evidence includes signing/solver, period-boundary and actual restart/captive re-prompt tests on the router.
 - Payment source includes SSLCOMMERZ hosted checkout and direct bKash adapters with mocked tests, but no genuine merchant sandbox acceptance; the broker is not deployed with merchant credentials. Direct Nagad/Rocket adapters are not implemented.
 - Mobile captive-assistant/theme testing, portal hostname DNS checks and dashboard comparison with `ndsctl json` remain device/browser acceptance tasks.
-- Candidate r52/r58/r37 APKs remain unsigned; exact router signing, trusted-key verification, offline solver/rollback simulation, peak storage and runtime RSS remain gates.
+- Current r78/r78/r59 APKs are not yet built; when available they will remain unsigned until signed by the authorized operator with a router-trusted key. Exact trusted-key verification, offline solver/rollback simulation, peak storage and runtime RSS remain gates.
 
 PR #1 stays draft/open/unmerged, `main` remains unchanged, and the live MIR3 remains untouched. Preserve all backups and rollback archives.
 
@@ -32,7 +36,7 @@ Tracking: [GitHub issue #2](https://github.com/arafatrahmanzami/luci-app-openlin
 - Free Trial settings (enable, duration, upload/download rates, and optional free_trial_data_limit) are policy-only changes in the LuCI transaction code.
 - A policy-only Save does not stage network, DHCP, firewall, wireless, or OpenNDS changes. The transaction code returns before applying those secondary changes, and the LuCI hook confirms the UCI transaction without restarting network services.
 - The Free Trial HTTP handler calls ndsctl auth after validating the short-lived FAS session and current OpenNDS client. On an unsuccessful authorization response it tries at most three times, with two one-second retry pauses. Those pauses alone cannot explain a multi-minute Save operation. A slow or blocked ndsctl command, router-side process contention, or an unrelated service loop still needs to be measured.
-- The backend stores a hashed browser-profile identifier in /data/free_trials.json. It is not a hardware identity. The one-time claim record is not a per-session expiry timer; OpenNDS is responsible for ending the authorized session at the configured duration.
+- The default Browser-only policy stores a hashed browser-profile identifier in /data/free_trials.json. It is not a hardware identity. Risk-based Hybrid can additionally require OpenNDS-observed MAC and selected phone/account proofs; optional DHCP and coarse browser-environment signals are consented review evidence only. The one-time claim record is not a per-session expiry timer; OpenNDS is responsible for ending the authorized session at the configured duration.
 - Candidate r20 adds an optional combined upload+download data allowance in decimal MB for each one-time browser identity. One nftables quota counter is mapped to the client's OpenNDS-verified IP; no periodic accounting daemon is used.
 
 ### What remains unproven
