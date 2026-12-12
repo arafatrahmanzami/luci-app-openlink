@@ -209,3 +209,43 @@ func TestHybridRejectsMultipleStoredMACAliases(t *testing.T) {
 		t.Fatal("hybrid mode silently selected one of multiple stored MAC aliases")
 	}
 }
+
+
+func TestHybridBackfillsMACForLegacyBrowserOnlyAccessClaim(t *testing.T) {
+	isolateVoucherDatabase(t)
+	isolateFreeTrialDatabase(t)
+	isolateProviderPassDatabase(t)
+
+	browserID := strings.Repeat("4", 64)
+	browserHash, err := browserDeviceIdentityHash(browserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := claimFreeTrialWithSession(browserHash, func() error { return nil }); err != nil {
+		t.Fatalf("create legacy browser-only claim: %v", err)
+	}
+
+	const mac = "02:00:00:00:00:51"
+	got, canonical, err := resolveAccessDeviceIdentity(browserID, mac, deviceIdentityHybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != browserHash || canonical != mac {
+		t.Fatalf("hybrid migration got hash=%q MAC=%q", got, canonical)
+	}
+
+	dataMutex.RLock()
+	persistedMAC := freeTrialClaimsCache[0].MAC
+	dataMutex.RUnlock()
+	if persistedMAC != mac {
+		t.Fatalf("legacy access claim MAC = %q, want %q", persistedMAC, mac)
+	}
+
+	recovered, recoveredMAC, err := resolveAccessDeviceIdentity("", mac, deviceIdentityHybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered != browserHash || recoveredMAC != mac {
+		t.Fatalf("cleared-browser recovery got hash=%q MAC=%q", recovered, recoveredMAC)
+	}
+}
