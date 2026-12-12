@@ -245,7 +245,7 @@ func providerPassStageHandlerWithDeps(
 	}
 
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
-	identityProofs, proofErr := enforceRequiredIdentityFactors(fasSessionID)
+	identityProofs, proofErr := enforceRequiredIdentityFactors(fasSessionID, client)
 	if proofErr != nil {
 		_ = recordIdentityReviewFailure("provider_pass", proofErr, browserID, client.MAC, client.IP)
 		writeTrialJSONResponse(w, http.StatusPreconditionRequired,
