@@ -809,7 +809,7 @@
         '<span class="table-primary">Recorded lifetime: ↓ ' + esc(device.lifetime_download_label || "0 B") + " · ↑ " + esc(device.lifetime_upload_label || "0 B") + "</span>" +
         '<span class="table-secondary">' + esc(number(device.recorded_sessions)) + " completed sessions" +
           (device.last_recorded_session_at ? " · Last " + esc(dateTime(device.last_recorded_session_at)) : "") + "</span>" :
-        '<span class="subtle">Historical usage unavailable</span>;
+        '<span class="subtle">Historical usage unavailable</span>';
       const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
       return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
         "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
