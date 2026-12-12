@@ -470,11 +470,11 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 			sessions = append(sessions, adminDeviceUsageSessionView{
 				StartedAt: session.StartedAt, EndedAt: session.EndedAt,
 				TimesAvailable: session.TimesAvailable, CountersAvailable: session.CountersAvailable,
-				UploadBytes: strconv.FormatUint(session.UploadBytes, 10),
+				UploadBytes:   strconv.FormatUint(session.UploadBytes, 10),
 				DownloadBytes: strconv.FormatUint(session.DownloadBytes, 10),
-				UploadLabel: formatDeviceUsageBytes(session.UploadBytes),
+				UploadLabel:   formatDeviceUsageBytes(session.UploadBytes),
 				DownloadLabel: formatDeviceUsageBytes(session.DownloadBytes),
-				DeauthReason: session.DeauthReason,
+				DeauthReason:  session.DeauthReason,
 			})
 		}
 		result[record.MAC] = adminDeviceUsageSummary{
@@ -485,7 +485,7 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 			RecordedSessions:       record.SessionCount,
 			FirstRecordedSessionAt: record.FirstSessionAt,
 			LastRecordedSessionAt:  record.LastSessionAt,
-			RecentSessions: sessions,
+			RecentSessions:         sessions,
 		}
 	}
 	return result, nil
