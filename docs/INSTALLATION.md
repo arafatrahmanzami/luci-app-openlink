@@ -1,8 +1,12 @@
 # Installation and upgrade notes
 
-## Current candidate safety notice — 2026-12-07
+## Current candidate safety notice — 2026-12-13
 
-The last fully inspected experimental artifact contains backend r52, LuCI r58 and meta r37, but it predates the current payment-admin page wording. The candidate source has since advanced to backend r53, LuCI r58 and meta r38; a fresh X-WRT SDK build and static inspection for those revisions are still pending (see [the current status record](IMPLEMENTATION-STATUS-2026-12-07.md)). The earlier public CI APKs are unsigned and have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment or hardware acceptance. These generic installation instructions are not permission to install anything. Keep the live MIR3 unchanged until a current, signed package set passes all release gates and one exact transaction is separately authorized.
+The current candidate recipes target backend r78, LuCI r78 and meta-package r59. Source validation passed on the PR head (run #2212) and hosted broker checks passed (run #777). The full-head X-WRT SDK package job (run #2210) passed source validation, but its package job is still downloading the official SDK; no r78/r78/r59 APK bundle has been inspected or uploaded. The previous r77/r77/r58 artifact is from an older source commit and must not be substituted.
+
+All CI APKs are unsigned. They have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment, runtime RSS measurement or hardware acceptance. The last supplied router inventory reports kernel 6.18.55 while the SDK kernel package metadata is 6.18.64; never install a 6.18.64 kernel module on that router. The backend depends on kmod-nft-bridge, whose correct live-router compatibility must be proven separately.
+
+These generic installation instructions are not permission to install anything. No candidate package has been installed and the live MIR3 remains untouched. Preserve all existing backups and rollback archives until the captive-portal and voucher-auth acceptance tests have passed.
 
 The supplied router runs openNDS 11.2.0-r1. OpenLink's per-voucher authenticated idle-timeout override uses the optional ninth `ndsctl auth` argument implemented upstream in openNDS 12.0.0beta; openNDS 11.2 ignores it and continues using the global idle timeout. Do not assume that policy is enforced on the current device.
 
