@@ -253,31 +253,19 @@ func manualPaymentChannelLabel(channel string) string {
 }
 
 func manualPaymentInstructions() string {
-	value := strings.TrimSpace(manualPaymentUCIOptionReader("provider_payment_instructions"))
-	if len(value) > 1024 { value = value[:1024] }
-	return value
+	values, err := manualPaymentSettingsReader()
+	if err != nil {
+		return ""
+	}
+	return manualPaymentInstructionsFromSettings(values)
 }
 
 func manualPaymentPlanChannels(plan paymentPlan) []string {
-	if !plan.ManualEnabled || manualPaymentUCIOptionReader("provider_payment_enabled") != "1" { return nil }
-	channels := make([]string, 0, len(plan.ManualChannels))
-	for _, channel := range plan.ManualChannels {
-		channel = strings.ToLower(strings.TrimSpace(channel))
-		if account, err := manualPaymentAccountReader(channel); err == nil && account != "" {
-			channels = append(channels, channel)
-		}
+	values, err := manualPaymentSettingsReader()
+	if err != nil {
+		return nil
 	}
-	sort.Strings(channels)
-	return channels
-}
-
-func manualPaymentPortalEnabled() bool {
-	plans, err := loadPaymentPlans()
-	if err != nil { return false }
-	for _, plan := range plans {
-		if len(manualPaymentPlanChannels(plan)) > 0 { return true }
-	}
-	return false
+	return manualPaymentPlanChannelsFromSettings(plan, values)
 }
 
 func validManualPaymentToken(value string) bool {
