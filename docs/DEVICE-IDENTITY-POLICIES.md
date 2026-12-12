@@ -147,7 +147,7 @@ All additional factor flags remain off by default. SMS requires an authorized Tw
 
 The DHCP helper is installed but not activated by package installation. The operator must first review the current dnsmasq DHCP script, then explicitly enable it with `/usr/libexec/openlink-dhcp-fingerprint-hook enable`. Its original script path is retained in the sysupgrade keep list and can be restored with `disable`.
 
-Candidate package revisions are backend openlink-portal 1.0-r76, LuCI luci-app-openlink 1.0-r76, and meta-package luci-app-openlink-captive-portal 1.0-r57. CI validation and experimental package creation are not installation approval. The most recently supplied MIR3 inventory reports kernel 6.18.55, while the previously used experimental X-WRT SDK was built against 6.18.64. Candidate packages must be rebuilt, signed with a key trusted by the router, inspected against the actual router package database/world file and compatibility state, and reviewed for storage/RAM headroom before any installation is considered.
+Candidate package revisions are backend openlink-portal 1.0-r77, LuCI luci-app-openlink 1.0-r77, and meta-package luci-app-openlink-captive-portal 1.0-r58. CI validation and experimental package creation are not installation approval. The most recently supplied MIR3 inventory reports kernel 6.18.55, while the previously used experimental X-WRT SDK was built against 6.18.64. Candidate packages must be rebuilt, signed with a key trusted by the router, inspected against the actual router package database/world file and compatibility state, and reviewed for storage/RAM headroom before any installation is considered.
 
 
 ## OAuth captive-network prerequisite
