@@ -219,7 +219,8 @@ func deviceIdentityHTTPStatus(err error) int {
 		strings.Contains(message, "refer to different saved"):
 		return 409
 	case strings.Contains(message, "identity is required"),
-		strings.Contains(message, "neither browser nor opends"):
+		strings.Contains(message, "neither browser nor opends"),
+		strings.Contains(message, "required in mac-only mode"):
 		return 400
 	default:
 		return 401
