@@ -129,5 +129,11 @@ grep -Fq 'download_session_avg' openlink-portal/backend/admin_sessions.go
 grep -Fq 'download_rate_limit_threshold' openlink-portal/backend/admin_sessions.go
 grep -Fq 'function renderSessionsRows' frontend-admin/app.js
 grep -Fq 'function renderDevicesRows' frontend-admin/app.js
+grep -Fq 'async function refreshCurrentView' frontend-admin/app.js
+grep -Fq 'stopSessionTrafficSampling();' frontend-admin/app.js
+grep -Fq 'buildTelegramSpeedReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "list", "users"' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "voucher", "vouchers"' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "speed"' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'setInterval(sampleSessionTraffic, 15000)' frontend-admin/app.js
 grep -Fq 'session_usage_available' frontend-admin/app.js
