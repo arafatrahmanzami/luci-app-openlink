@@ -38,9 +38,11 @@ stage="normal hook then signal forwarding"
     DNSMASQ_REQUESTED_OPTIONS="1,3,6,15"
     export PATH TEST_LOG DNSMASQ_INTERFACE DNSMASQ_VENDOR_CLASS DNSMASQ_USER_CLASS0 DNSMASQ_REQUESTED_OPTIONS
 
-    # dnsmasq sources USER_DHCPSCRIPT. Parent code must continue after the
-    # previous user hook and OpenLink's local signal forwarding have run.
-    . "$TMP/wrapper" add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    # dnsmasq invokes its stock wrapper with action/MAC/IP as positional
+    # parameters, then sources USER_DHCPSCRIPT. Mimic that parent context:
+    # the sourced hook inherits the existing positional parameters.
+    set -- add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    . "$TMP/wrapper"
     printf 'parent\n' >> "$TEST_LOG"
 )
 printf 'previous\ncurl\nparent\n' > "$TMP/expected"
@@ -94,7 +96,8 @@ stage="dnsmasq startup replay with missing data"
 
     # Startup replay events flagged as data-missing still chain the old hook,
     # but do not submit incomplete DHCP fingerprints.
-    . "$TMP/wrapper" old "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    set -- old "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    . "$TMP/wrapper"
     printf 'parent\n' >> "$TEST_LOG"
 )
 printf 'previous\nparent\n' > "$TMP/expected"
