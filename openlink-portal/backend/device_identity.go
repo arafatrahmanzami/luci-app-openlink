@@ -382,6 +382,11 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 			return macMatches, mac, nil
 		}
 		if browserHash != "" {
+			if browserKnown && mac != "" {
+				if err := backfillAccessClaimMAC(browserHash, mac); err != nil {
+					return "", "", errors.New("could not persist the hybrid device identity link")
+				}
+			}
 			return browserHash, mac, nil
 		}
 		return hashOpenLinkClientMAC(mac), mac, nil
