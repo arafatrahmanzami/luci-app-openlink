@@ -28,7 +28,7 @@ const (
 	maxManualPaymentRequests  = 2000
 	maxManualPaymentStoreSize = 4 * 1024 * 1024
 	manualPaymentRequestTTL   = 24 * time.Hour
-	manualPaymentRateWindow   = 10 * time.Minute
+	manualPaymentRateWindowDuration = 10 * time.Minute
 	manualPaymentRateLimit    = 3
 )
 
@@ -103,6 +103,19 @@ type manualPaymentCustomerView struct {
 	UpdatedAt time.Time "json:\"updated_at\""
 	CanCancel bool "json:\"can_cancel\""
 	VoucherCode string "json:\"voucher_code,omitempty\""
+}
+
+type manualPaymentPortalPlan struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Price    string   `json:"price"`
+	Channels []string `json:"channels"`
+}
+
+type manualPaymentPortalChannel struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Account string `json:"account"`
 }
 
 func manualPaymentRequestsPath() string {
@@ -370,10 +383,10 @@ func allowManualPaymentRequest(clientIP string, now time.Time) bool {
 	manualPaymentRateMu.Lock()
 	defer manualPaymentRateMu.Unlock()
 	for existing, window := range manualPaymentRate {
-		if now.Sub(window.StartedAt) >= manualPaymentRateWindow { delete(manualPaymentRate, existing) }
+		if now.Sub(window.StartedAt) >= manualPaymentRateWindowDuration { delete(manualPaymentRate, existing) }
 	}
 	window := manualPaymentRate[key]
-	if window.StartedAt.IsZero() || now.Sub(window.StartedAt) >= manualPaymentRateWindow {
+	if window.StartedAt.IsZero() || now.Sub(window.StartedAt) >= manualPaymentRateWindowDuration {
 		manualPaymentRate[key] = manualPaymentRateWindow{StartedAt: now, Count: 1}
 		return true
 	}
