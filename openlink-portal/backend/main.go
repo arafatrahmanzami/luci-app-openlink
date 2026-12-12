@@ -232,7 +232,13 @@ func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux 
 	mux.HandleFunc("/binauth-stage", binauthStageHandler)
 	mux.HandleFunc("/trial-stage", freeTrialStageHandler)
 	mux.HandleFunc("/provider-pass-stage", providerPassStageHandler)
-	mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	mux.HandleFunc("/identity/start", identityStartHandler)
+	mux.HandleFunc("/identity/status", identityFlowStatusHandler)
+	mux.HandleFunc("/identity/verify", identitySMSVerifyHandler)
+	mux.HandleFunc("/identity/return", identityReturnPageHandler)
+	mux.HandleFunc("/identity/browser-signal", browserIdentitySignalHandler)
+	mux.HandleFunc("/internal/dhcp-identity-event", dhcpIdentityEventHandler)
+		mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
 	mux.HandleFunc("/binauth-check", binauthCheckHandler)
 	mux.HandleFunc("/auth", authHandler)
 	mux.HandleFunc("/portal", fasPortalHandler)
@@ -862,6 +868,19 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	clientMAC := ndsClient.MAC
 	clientIP := ndsClient.IP
 	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	var identityProofs map[string]localIdentityProof
+	if len(requiredIdentityFactors()) > 0 && fasSessionID == "" {
+		http.Error(w, `{"error":"Reconnect through the current OpenNDS FAS portal to complete the required identity checks"}`, http.StatusPreconditionRequired)
+		return
+	}
+	if fasSessionID != "" {
+		identityProofs, err = enforceRequiredIdentityFactors(fasSessionID)
+		if err != nil {
+			_ = recordIdentityReviewFailure("voucher", err, browserID, ndsClient.MAC, clientIP)
+			http.Error(w, `{"error":"Additional identity verification is required before voucher redemption"}`, http.StatusPreconditionRequired)
+			return
+		}
+	}
 	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode)
 	if err != nil {
 		if reviewErr := recordIdentityReviewFailure("voucher", err, browserID, ndsClient.MAC, clientIP); reviewErr != nil {
@@ -869,6 +888,15 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("Could not resolve voucher device identity: %v", err)
 		http.Error(w, `{"error":"The selected device identity could not be verified. Check the identity mode and reconnect."}`, deviceIdentityHTTPStatus(err))
+		return
+	}
+	if err := validateIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		_ = recordIdentityReviewFailure("voucher", err, browserID, ndsClient.MAC, clientIP)
+		http.Error(w, `{"error":"The verified account is already associated with a different saved device; administrator review is required"}`, http.StatusConflict)
+		return
+	}
+	if err := commitIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		http.Error(w, `{"error":"Verified account binding could not be saved"}`, http.StatusServiceUnavailable)
 		return
 	}
 
@@ -1026,6 +1054,7 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if fasSessionID != "" {
+		consumeIdentityProofs(fasSessionID)
 		openlinkFASessions.Delete(fasSessionID)
 	}
 
