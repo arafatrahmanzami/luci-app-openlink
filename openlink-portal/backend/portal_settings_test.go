@@ -268,3 +268,20 @@ func TestBuildPortalDisplaySettingsLoadsBusinessProfile(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPortalDisplaySettingsExposeDHCPSignalOnlyInRiskHybrid(t *testing.T) {
+	values := map[string]string{
+		"device_identity_mode": "risk_hybrid",
+		"identity_dhcp_fingerprint_enabled": "1",
+	}
+	settings := buildPortalDisplaySettings(values)
+	if !settings.IdentityDHCPSignalEnabled {
+		t.Fatal("DHCP signal should be disclosed when enabled in Risk-based Hybrid")
+	}
+	values["device_identity_mode"] = "hybrid"
+	settings = buildPortalDisplaySettings(values)
+	if settings.IdentityDHCPSignalEnabled {
+		t.Fatal("DHCP signal should remain inactive outside Risk-based Hybrid")
+	}
+}
