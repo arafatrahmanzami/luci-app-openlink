@@ -269,7 +269,6 @@ func TestWeakSignalWithdrawalRemainsVisibleOutsideRiskHybridMode(t *testing.T) {
 	}
 }
 
-
 func TestPortalExplainsMandatoryFactorModeMismatch(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
