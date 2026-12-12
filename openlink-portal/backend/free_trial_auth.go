@@ -254,7 +254,7 @@ func freeTrialStageHandlerWithDeps(
 		return
 	}
 	if fasSessionID != "" {
-		identityProofs, err = enforceRequiredIdentityFactors(fasSessionID)
+		identityProofs, err = enforceRequiredIdentityFactors(fasSessionID, client)
 		if err != nil {
 			_ = recordIdentityReviewFailure("free_trial", err, browserID, client.MAC, client.IP)
 			writeTrialJSONResponse(w, http.StatusPreconditionRequired,
