@@ -26,6 +26,7 @@ sed "s#OPENLINK_DHCP_STATE=\"/etc/openlink/dhcp-fingerprint-hook.original\"#OPEN
     "$ROOT/openlink-portal/files/scripts/openlink-dhcp-script-wrapper" > "$TMP/wrapper"
 chmod 0755 "$TMP/wrapper"
 
+stage="normal DHCP event"
 : > "$TMP/log"
 (
     PATH="$TMP/bin:$PATH"
@@ -43,7 +44,7 @@ chmod 0755 "$TMP/wrapper"
 )
 printf 'previous\ncurl\nparent\n' > "$TMP/expected"
 if ! cmp -s "$TMP/expected" "$TMP/log"; then
-    echo "DHCP wrapper test failed at line $LINENO" >&2
+    echo "DHCP wrapper test failed during: $stage" >&2
     echo "Expected:" >&2
     cat -A "$TMP/expected" >&2
     echo "Actual:" >&2
@@ -60,6 +61,7 @@ exit 9
 PREVIOUS_EXIT
 chmod 0755 "$TMP/previous-exit.sh"
 printf '%s\n' "$TMP/previous-exit.sh" > "$TMP/state"
+stage="legacy hook calling exit"
 : > "$TMP/log"
 (
     PATH="$TMP/bin:$PATH"
@@ -73,6 +75,7 @@ cmp "$TMP/expected" "$TMP/log"
 
 # Restore the normal test hook for startup replay.
 printf '%s\n' "$TMP/previous.sh" > "$TMP/state"
+stage="dnsmasq startup replay with missing data"
 : > "$TMP/log"
 (
     PATH="$TMP/bin:$PATH"
