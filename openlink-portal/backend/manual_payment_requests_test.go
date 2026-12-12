@@ -120,7 +120,7 @@ func TestManualPaymentRejectsDuplicateTransactionReferencePerChannel(t *testing.
 		t.Fatal("duplicate transaction reference was accepted")
 	}
 	if _, _, err := createManualPaymentRequest(
-		"day-pass", "nagad", "duplicate-ref", "01700000111",
+		"day-pass", "rocket", "unconfigured-channel", "01700000111",
 		manualPaymentTestClient(), now.Add(2*time.Second),
 	); err == nil {
 		t.Fatal("channel not enabled for this plan was accepted")
