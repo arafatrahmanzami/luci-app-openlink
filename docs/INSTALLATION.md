@@ -2,13 +2,13 @@
 
 ## Current candidate safety notice — 2026-12-13
 
-The current candidate recipes target backend r79, LuCI r78 and meta-package r59. The latest portal source change removes a duplicate guest privacy-withdrawal DOM ID and adds a regression test; the backend package release was bumped to r79. Source validation passed on the renderer-fix checkpoint (#2226); exact-head validation including the new regression test and r79 recipe was running in #2228 at the last check. The prior r78/r78/r59 SDK artifact (#16644237407) is a verified historical baseline, not the final r79 backend. A fresh SDK build and inspection of r79/r78/r59 is required before considering release.
+The current candidate recipes target backend r79, LuCI r78 and meta-package r59. Source/MIPSLE validation passed on the code-fix and marker checkpoints in #2228/#2229/#2230/#2231; broker checks passed in #789. SDK run #2230 downloaded the official X-WRT SDK and passed target/ABI checks. Pinned feed/host-tool preparation is in progress; package compilation and inspection remain pending. The previous r78/r78/r59 artifact #16644237407 is a historical baseline only.
 
 All CI APKs are unsigned. They have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment, runtime RSS measurement or hardware acceptance. The last supplied router inventory reports kernel 6.18.55 while the SDK kernel package metadata is 6.18.64; never install a 6.18.64 kernel module on that router. The backend depends on kmod-nft-bridge, whose correct live-router compatibility must be proven separately.
 
 These generic installation instructions are not permission to install anything. No candidate package has been installed and the live MIR3 remains untouched. Preserve all existing backups and rollback archives until the captive-portal and voucher-auth acceptance tests have passed.
 
-The supplied router runs openNDS 11.2.0-r1. OpenLink's per-voucher authenticated idle-timeout override uses the optional ninth `ndsctl auth` argument implemented upstream in openNDS 12.0.0beta; openNDS 11.2 ignores it and continues using the global idle timeout. Do not assume that policy is enforced on the current device.
+The last supplied router inventory reports openNDS 11.2.0-r1. The optional per-client idle-timeout argument was implemented upstream after v11.2.0 and is present in 12.0.0beta. Exact X-WRT backport status is unverified; check the installed binary or exact vendor source before relying on the override. When unsupported, the global timeout remains effective.
 
 ## Before installing
 
