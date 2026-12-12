@@ -127,7 +127,14 @@ check_prerequisites() {
         return 1
     }
     case "$dnsmasq_version" in
-        *no-nftset*|!*nftset*)
+        *no-nftset*)
+            echo "OAuth FQDN walled garden requires dnsmasq-full with nftset support. No OpenNDS settings were changed." >&2
+            return 1
+            ;;
+    esac
+    case "$dnsmasq_version" in
+        *nftset*) ;;
+        *)
             echo "OAuth FQDN walled garden requires dnsmasq-full with nftset support. No OpenNDS settings were changed." >&2
             return 1
             ;;
