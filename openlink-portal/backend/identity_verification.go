@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -23,10 +24,12 @@ const (
 	maxLocalIdentityFlows = 256
 	localIdentityFlowTTL  = 10 * time.Minute
 	maxIdentityBindings   = 512
-	maxIdentitySignals    = 256
-	maxPendingDHCPSignals = 128
-	pendingDHCPSignalTTL  = 10 * time.Minute
-	identitySignalTTL     = 7 * 24 * time.Hour
+	maxIdentitySignals       = 256
+	maxPendingDHCPSignals     = 128
+	pendingDHCPSignalTTL      = 10 * time.Minute
+	maxIdentitySignalConsents = 256
+	identitySignalConsentTTL  = 30 * 24 * time.Hour
+	identitySignalTTL         = 7 * 24 * time.Hour
 	identityBindingTTL    = 365 * 24 * time.Hour
 )
 
@@ -577,6 +580,123 @@ type identitySignalState struct {
 
 var identitySignalMu sync.Mutex
 
+// Pending DHCP characteristics are held only in bounded process memory until
+// the matching guest explicitly consents. The values are never marshaled or
+// written to disk; a successful consent converts them to a keyed digest.
+type pendingDHCPSignal struct {
+	MAC             string
+	IP              string
+	VendorClass     string
+	UserClass       string
+	RequestedOptions string
+	ExpiresAt       time.Time
+}
+
+var pendingDHCPSignals = make(map[string]pendingDHCPSignal)
+
+func pendingDHCPSignalKey(clientMAC, clientIP string) string {
+	return strings.ToLower(strings.TrimSpace(clientMAC)) + "|" + strings.TrimSpace(clientIP)
+}
+
+func prunePendingDHCPSignalsLocked(now time.Time) {
+	for key, pending := range pendingDHCPSignals {
+		if !now.Before(pending.ExpiresAt) {
+			delete(pendingDHCPSignals, key)
+		}
+	}
+}
+
+func recordPendingDHCPSignal(clientMAC, clientIP, vendorClass, userClass, requestedOptions string) error {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil || ip.To4() == nil {
+		return errors.New("pending DHCP signal requires an IPv4 client address")
+	}
+	pending := pendingDHCPSignal{
+		MAC: mac,
+		IP: ip.To4().String(),
+		VendorClass: boundedSignalField(vendorClass, 160),
+		UserClass: boundedSignalField(userClass, 160),
+		RequestedOptions: boundedSignalField(requestedOptions, 256),
+		ExpiresAt: time.Now().Add(pendingDHCPSignalTTL),
+	}
+	if pending.VendorClass == "" && pending.UserClass == "" && pending.RequestedOptions == "" {
+		return nil
+	}
+	key := pendingDHCPSignalKey(pending.MAC, pending.IP)
+	identitySignalMu.Lock()
+	defer identitySignalMu.Unlock()
+	prunePendingDHCPSignalsLocked(time.Now())
+	if _, exists := pendingDHCPSignals[key]; !exists && len(pendingDHCPSignals) >= maxPendingDHCPSignals {
+		return errors.New("pending DHCP signal memory buffer is full")
+	}
+	pendingDHCPSignals[key] = pending
+	return nil
+}
+
+func commitPendingDHCPSignal(clientMAC, clientIP string) (bool, error) {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return false, err
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil || ip.To4() == nil {
+		return false, errors.New("pending DHCP signal commit requires an IPv4 client address")
+	}
+	ipv4 := ip.To4().String()
+	key := pendingDHCPSignalKey(mac, ipv4)
+	identitySignalMu.Lock()
+	prunePendingDHCPSignalsLocked(time.Now())
+	pending, ok := pendingDHCPSignals[key]
+	if ok {
+		delete(pendingDHCPSignals, key)
+	}
+	identitySignalMu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	canonical := strings.Join([]string{
+		pending.VendorClass, pending.UserClass, pending.RequestedOptions,
+	}, "|")
+	if canonical == "||" {
+		return false, nil
+	}
+	err = recordIdentitySignal("dhcp", pending.MAC, pending.IP, canonical)
+	if err != nil && !strings.Contains(err.Error(), "differs") {
+		// Storage failures retain the still-live observation in RAM for a
+		// later consent retry, without ever persisting raw fields.
+		identitySignalMu.Lock()
+		if time.Now().Before(pending.ExpiresAt) && len(pendingDHCPSignals) < maxPendingDHCPSignals {
+			if _, exists := pendingDHCPSignals[key]; !exists {
+				pendingDHCPSignals[key] = pending
+			}
+		}
+		identitySignalMu.Unlock()
+		return false, err
+	}
+	// A changed signal has already been replaced by its new keyed digest;
+	// surface the conflict for administrator review but mark it committed.
+	return true, err
+}
+
+func clearPendingDHCPSignalsForClient(clientMAC string) error {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return err
+	}
+	identitySignalMu.Lock()
+	defer identitySignalMu.Unlock()
+	for key, pending := range pendingDHCPSignals {
+		if pending.MAC == mac {
+			delete(pendingDHCPSignals, key)
+		}
+	}
+	return nil
+}
+
 type identitySignalConsentRecord struct {
 	MACHash   string    `json:"mac_hash"`
 	GrantedAt time.Time `json:"granted_at"`
@@ -719,6 +839,9 @@ func setIdentitySignalConsent(clientMAC string, granted bool) error {
 	}
 	identitySignalMu.Unlock()
 	if !granted {
+		if err := clearPendingDHCPSignalsForClient(clientMAC); err != nil {
+			return err
+		}
 		return removeIdentitySignalsForClient(clientMAC, "dhcp")
 	}
 	return nil
