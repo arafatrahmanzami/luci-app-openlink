@@ -36,8 +36,7 @@ type IdentityProviderConfig struct {
 	GoogleClientSecret         string
 	FacebookAppID              string
 	FacebookAppSecret          string
-	TwilioAccountSID           string
-	TwilioAPIKey               string
+		TwilioAPIKey               string
 	TwilioAPISecret            string
 	TwilioVerifyServiceSID     string
 }
@@ -128,8 +127,7 @@ func NewIdentityService(publicURL string, siteKeys map[string][]byte, returnURLs
 func (s *IdentityService) configured(factor string) bool {
 	switch factor {
 	case "sms":
-		return s.config.TwilioAccountSID != "" &&
-			s.config.TwilioAPIKey != "" &&
+		return s.config.TwilioAPIKey != "" &&
 			s.config.TwilioAPISecret != "" &&
 			s.config.TwilioVerifyServiceSID != ""
 	case "google":
@@ -227,7 +225,7 @@ func (s *IdentityService) returnURL(site, flowID string) (string, error) {
 	return base.String(), nil
 }
 
-func (s *IdentityService) create(site string, request identityCreateRequest) (identityFlowResponse, error) {
+func (s *IdentityService) create(ctx context.Context, site string, request identityCreateRequest) (identityFlowResponse, error) {
 	var response identityFlowResponse
 	if !s.configured(request.Factor) {
 		return response, errors.New("requested identity provider is not configured on the hosted broker")
@@ -295,7 +293,7 @@ func (s *IdentityService) create(site string, request identityCreateRequest) (id
 	s.mu.Unlock()
 
 	if request.Factor == "sms" {
-		if err := s.startTwilioSMS(context.Background(), flow); err != nil {
+		if err := s.startTwilioSMS(ctx, flow); err != nil {
 			s.failFlow(id)
 			return response, errors.New("SMS verification could not be started; check the broker SMS provider configuration")
 		}
@@ -418,7 +416,8 @@ func (s *IdentityService) redirectToSite(w http.ResponseWriter, flow *identityFl
 	q.Set("factor", flow.Factor)
 	target.RawQuery = q.Encode()
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, &http.Request{}, target.String(), http.StatusSeeOther)
+	w.Header().Set("Location", target.String())
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 func (s *IdentityService) authorizationURL(flow *identityFlow) (string, error) {
@@ -669,7 +668,7 @@ func (s *IdentityService) verifyGoogleIDToken(ctx context.Context, token, expect
 		for _, aud := range audiences {
 			found = found || aud == s.config.GoogleClientID
 		}
-		if !found || claims.Azp != s.config.GoogleClientID {
+		if !found || (len(audiences) > 1 && claims.Azp != s.config.GoogleClientID) {
 			return "", errors.New("Google ID token audience mismatch")
 		}
 	}
@@ -767,18 +766,9 @@ func (s *IdentityService) exchangeFacebookCode(ctx context.Context, code string,
 		tokenResponse.ExpiresIn <= 0 || tokenResponse.ExpiresIn > 90*24*60*60 {
 		return "", errors.New("Facebook token response is invalid")
 	}
-	defer zeroIdentityString(&tokenResponse.AccessToken)
 	return s.verifyFacebookAccessToken(ctx, tokenResponse.AccessToken)
 }
 
-func zeroIdentityString(value *string) {
-	if value != nil {
-		for i := range *value {
-			(*value) = (*value)[:i] + " "
-		}
-		*value = ""
-	}
-}
 
 func (s *IdentityService) verifyFacebookAccessToken(ctx context.Context, token string) (string, error) {
 	appAccessToken := s.config.FacebookAppID + "|" + s.config.FacebookAppSecret
@@ -857,7 +847,7 @@ func (s *Server) identityCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid identity request", http.StatusBadRequest)
 		return
 	}
-	response, err := s.identity.create(site, request)
+	response, err := s.identity.create(r.Context(), site, request)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
