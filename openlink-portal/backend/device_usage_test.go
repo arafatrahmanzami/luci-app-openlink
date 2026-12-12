@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -213,5 +214,57 @@ func TestReadAdminDeviceUsageSummariesPreservesExactByteTotals(t *testing.T) {
 	}
 	if formatted := formatDeviceUsageBytes(^uint64(0)); formatted == "" {
 		t.Fatal("large uint64 byte total was not formatted")
+	}
+}
+
+func TestAttachAdminDeviceUsageSummariesIncludesRecentSessionsWithoutTokenDigests(t *testing.T) {
+	const token = "usage-session-token-admin-view"
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	started := now.Add(-2 * time.Minute)
+	isolateDeviceUsageStorage(t, nil)
+	if err := recordOpenNDSDeauthUsage(
+		token, "02:00:00:00:00:75", "3072", "4096",
+		strconv.FormatInt(started.Unix(), 10), strconv.FormatInt(now.Unix(), 10),
+		"client_deauth", "", now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	response := adminDevicesResponse{Devices: []adminDeviceView{{MAC: "02:00:00:00:00:75"}}}
+	attachAdminDeviceUsageSummaries(&response)
+	if !response.UsageHistoryAvailable || len(response.Devices) != 1 {
+		t.Fatalf("device usage history unavailable: %#v", response)
+	}
+	device := response.Devices[0]
+	if !device.LifetimeUsageAvailable || device.LifetimeDownloadBytes != "3072" ||
+		device.LifetimeUploadBytes != "4096" || device.RecordedSessions != 1 {
+		t.Fatalf("device lifetime usage = %#v", device)
+	}
+	if len(device.RecentUsageSessions) != 1 {
+		t.Fatalf("recent usage sessions = %#v", device.RecentUsageSessions)
+	}
+	session := device.RecentUsageSessions[0]
+	if !session.CountersAvailable || !session.TimesAvailable ||
+		session.DownloadBytes != "3072" || session.UploadBytes != "4096" ||
+		session.DeauthReason != "client_deauth" {
+		t.Fatalf("recent usage session = %#v", session)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), token) {
+		t.Fatal("admin device usage response exposed the raw OpenNDS session token")
+	}
+	deviceUsageMu.Lock()
+	ledger, err := loadDeviceUsageLedgerLocked()
+	deviceUsageMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.Devices) != 1 || len(ledger.Devices[0].SeenSessionHashes) != 1 {
+		t.Fatalf("usage ledger deduplication metadata = %#v", ledger.Devices)
+	}
+	if strings.Contains(string(encoded), ledger.Devices[0].SeenSessionHashes[0]) {
+		t.Fatal("admin device usage response exposed a session token digest")
 	}
 }
