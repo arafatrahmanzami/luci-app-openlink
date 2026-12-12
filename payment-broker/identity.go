@@ -628,7 +628,18 @@ func (s *IdentityService) verifyGoogleIDToken(ctx context.Context, token, expect
 	}
 	key := keys[header.Kid]
 	if key == nil {
-		return "", errors.New("Google ID token signing key is unknown")
+		// A signing-key rotation may occur before the cached key set expires.
+		s.jwksMu.Lock()
+		s.jwksExpiry = time.Time{}
+		s.jwksMu.Unlock()
+		keys, err = s.googleKeys(ctx)
+		if err != nil {
+			return "", err
+		}
+		key = keys[header.Kid]
+		if key == nil {
+			return "", errors.New("Google ID token signing key is unknown")
+		}
 	}
 	signingInput := parts[0] + "." + parts[1]
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
