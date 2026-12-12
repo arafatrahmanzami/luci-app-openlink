@@ -214,6 +214,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/payments/orders/reconcile", adminNetworkOnly(authMiddleware(adminRetryPaymentOrderHandler)))
 	mux.Handle("/admin/payments/orders/refund", adminNetworkOnly(authMiddleware(adminPaymentRefundHandler)))
 	mux.Handle("/admin/payments/orders/status", adminNetworkOnly(authMiddleware(adminPaymentOrderStatusHandler)))
+	mux.Handle("/admin/payments/manual-requests", adminNetworkOnly(authMiddleware(adminManualPaymentRequestsHandler)))
 	mux.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
 	mux.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
 	mux.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
@@ -238,6 +239,10 @@ func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux 
 	mux.HandleFunc("/payment/start", paymentStartHandler)
 	mux.HandleFunc("/payment/return", paymentReturnHandler)
 	mux.HandleFunc("/payment/status", paymentStatusHandler)
+	mux.HandleFunc("/payment/manual", manualPaymentPortalHandler)
+	mux.HandleFunc("/payment/manual/request", manualPaymentRequestHandler)
+	mux.HandleFunc("/payment/manual/status", manualPaymentCustomerStatusHandler)
+	mux.HandleFunc("/payment/manual/cancel", manualPaymentCustomerCancelHandler)
 	if adminHTTPSEnabled {
 		mux.Handle("/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Administrator access requires HTTPS", http.StatusNotFound)
