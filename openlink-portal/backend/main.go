@@ -812,21 +812,6 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
 	token := strings.TrimSpace(r.PostFormValue("tok"))
 	rhid := strings.TrimSpace(r.PostFormValue("rhid"))
-	deviceID := strings.TrimSpace(r.PostFormValue("device_id"))
-
-	// Browser IDs are generated as 32 random bytes encoded as 64 hex chars.
-	// Hash before persistence; never store or log the raw browser identifier.
-	if len(deviceID) != 64 {
-		http.Error(w, `{"error":"Browser device ID is missing or invalid; enable site storage and reload the portal"}`, http.StatusBadRequest)
-		return
-	}
-	if _, err := hex.DecodeString(deviceID); err != nil {
-		http.Error(w, `{"error":"Browser device ID is invalid"}`, http.StatusBadRequest)
-		return
-	}
-	deviceDigest := sha256.Sum256([]byte(deviceID))
-	deviceHash := hex.EncodeToString(deviceDigest[:])
-
 	// Preferred FAS flow: the browser submits only a random opaque handle.
 	// The router resolves that handle, rechecks its IP binding, and asks
 	// OpenNDS to resolve the stored RHID again before authorizing anything.
