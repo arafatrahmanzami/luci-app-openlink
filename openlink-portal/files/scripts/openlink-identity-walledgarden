@@ -68,7 +68,10 @@ parse_broker_origin() {
             ;;
     esac
     case "$rest" in
-        */|*?*|*#*|*@*|*/*)
+        */) rest="${rest%/}" ;;
+    esac
+    case "$rest" in
+        *\?*|*\#*|*@*|*/*)
             echo "Identity broker URL must be an HTTPS origin without credentials, path, query or fragment." >&2
             return 1
             ;;
