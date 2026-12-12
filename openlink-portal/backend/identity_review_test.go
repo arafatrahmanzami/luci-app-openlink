@@ -185,3 +185,39 @@ func TestAdminIdentityReviewHandlerRequiresManualInspectionNote(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+
+func TestRecordIdentityReviewUnavailableCreatesPendingAdminItem(t *testing.T) {
+	isolateIdentityReviewStore(t)
+	setDeviceIdentityModeForTest(t, deviceIdentityRiskHybrid)
+	oldReader := openLinkIdentityReviewEnabledReader
+	openLinkIdentityReviewEnabledReader = func() bool { return true }
+	t.Cleanup(func() { openLinkIdentityReviewEnabledReader = oldReader })
+
+	if err := recordIdentityReviewUnavailable(
+		"voucher", "", "02:11:22:33:44:77", "192.168.254.177",
+	); err != nil {
+		t.Fatal(err)
+	}
+	identityReviewMu.Lock()
+	state, err := loadIdentityReviewStateLocked()
+	identityReviewMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Items) != 1 {
+		t.Fatalf("review item count = %d, want 1", len(state.Items))
+	}
+	item := state.Items[0]
+	if item.Feature != "voucher" || item.Reason != "identity_unavailable" ||
+		item.Policy != deviceIdentityRiskHybrid || item.MAC != "02:11:22:33:44:77" ||
+		item.IP != "192.168.254.177" || item.Status != "pending" {
+		t.Fatalf("unexpected provider-outage review item: %#v", item)
+	}
+}
+
+func TestIdentityReviewReasonClassifiesWeakSignalChange(t *testing.T) {
+	if got := identityReviewReason(errors.New("weak identity signal differs from its recent saved value")); got != "conflicting_signals" {
+		t.Fatalf("weak signal change reason = %q, want conflicting_signals", got)
+	}
+}
