@@ -51,6 +51,16 @@ func renderPortalThemeWithSettings(
 	}
 	page = strings.ReplaceAll(page, "{{PROVIDER_PASS_DISPLAY}}", providerPassDisplay)
 	page = strings.ReplaceAll(page, "{{PROVIDER_INFO}}", settings.ProviderInfoHTML)
+
+	manualPaymentDisplay := "display:none;"
+	if settings.ManualPaymentEnabled {
+		manualPaymentDisplay = ""
+	}
+	page = strings.ReplaceAll(page, "{{MANUAL_PAYMENT_DISPLAY}}", manualPaymentDisplay)
+	if settings.ManualPaymentEnabled && strings.Contains(page, "</body>") {
+		manualPaymentScript := `<script>(function(){var link=document.getElementById("openlinkManualPaymentLink");if(!link)return;link.addEventListener("click",function(event){event.preventDefault();var session=window.OPENLINK_FAS_SESSION;if(!session){var message=document.getElementById("openlinkManualPaymentMessage");if(message)message.textContent="Reconnect to the captive portal and try again.";return;}window.location.href="/payment/manual?fas_session="+encodeURIComponent(session);});})();</script>`
+		page = strings.Replace(page, "</body>", manualPaymentScript+"</body>", 1)
+	}
 	// Provider values are escaped server-side; this helper only handles user-initiated copy clicks.
 	if settings.ProviderInfoHTML != "" && strings.Contains(page, "</body>") {
 		page = strings.Replace(page, "</body>", `<script src="/provider-copy.js" defer></script></body>`, 1)
