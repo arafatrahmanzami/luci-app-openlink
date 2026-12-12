@@ -1048,10 +1048,28 @@ o = s:taboption("general", ListValue, "device_identity_mode", translate("Device 
 o:value("browser", translate("Browser only (legacy-compatible)"))
 o:value("mac", translate("OpenNDS-observed MAC only"))
 o:value("hybrid", translate("Hybrid (browser + OpenNDS MAC)"))
+o:value("risk_hybrid", translate("Risk-based Hybrid (browser + MAC + optional verification signals)"))
 o.default = "browser"
 o.rmempty = false
 o.retain = true
-o.description = translate("Browser only preserves the original profile-based behavior. MAC only uses the client MAC resolved by OpenNDS; private/randomized MACs or spoofing can change or defeat it, so it is not hardware attestation. Hybrid links both identifiers to one logical device: either can recover the record if the other changes or browser storage is cleared. If the two identifiers point to different saved records, OpenLink refuses the automatic merge. Existing installations remain in Browser-only mode unless the operator changes this setting.")
+o.description = translate("Browser only preserves the original profile-based behavior. MAC only uses the client MAC resolved by OpenNDS; private/randomized MACs or spoofing can change or defeat it, so it is not hardware attestation. Hybrid links browser and MAC aliases but rejects conflicts. Risk-based Hybrid uses that same device-linking rule and can additionally evaluate separately verified account/OTP evidence and explicitly consented weak DHCP/browser characteristics; weak characteristics never merge identities or grant access by themselves. Provider-backed factors remain unavailable until their secure verification service is configured. Existing installations remain in Browser-only mode.")
+ 
+o = s:taboption("general", Flag, "identity_review_enabled", translate("Manual Identity Review"))
+o.default = "1"
+o.rmempty = false
+o.retain = true
+o.description = translate("Keep a bounded local review queue for missing, failed or conflicting identity checks. Disabling this stops new review records; it does not clear existing records.")
+
+o = s:taboption("general", Flag, "identity_review_popup_enabled", translate("Admin Identity Review Popup"))
+o.default = "1"
+o.rmempty = false
+o.retain = true
+o.description = translate("Show an administrator popup and pending-count badge when unresolved identity reviews are detected. It is shown only inside the authenticated admin panel.")
+
+o = s:taboption("general", DummyValue, "_identity_optional_factors_status", translate("Optional Identity Factors"))
+o.rawhtml = false
+o.default = translate("SMS OTP, verified Google/Facebook account binding, DHCP fingerprint and consent-based browser fingerprint are planned for Risk-based Hybrid. They remain disabled until their verification/collection adapters pass security and privacy checks; selecting Risk-based Hybrid does not silently enable them.")
+o.description = translate("OTP proves temporary control of a phone number; a Google/Facebook sign-in proves an account, not a physical device. DHCP and browser characteristics are weak signals only.")
 
 -- Administrator credentials are updated through a separate authenticated
 -- package-local POST endpoint. They are never written into UCI or held across
