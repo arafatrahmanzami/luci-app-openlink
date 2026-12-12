@@ -34,7 +34,7 @@ func isolateIdentityBindingStorage(t *testing.T) string {
 
 func TestLocalIdentityFlowIsBoundToFASIPAndMAC(t *testing.T) {
 	isolateLocalIdentityState(t)
-	flow := localIdentityFlow{
+	base := localIdentityFlow{
 		BrokerID:     "broker-flow-000000000000000000000000000000",
 		Factor:       "google",
 		FASSessionID: "fas-opaque-session-one",
@@ -42,24 +42,35 @@ func TestLocalIdentityFlowIsBoundToFASIPAndMAC(t *testing.T) {
 		ClientMAC:    "02:00:00:00:00:10",
 		ExpiresAt:    time.Now().Add(5 * time.Minute),
 	}
-	if err := saveLocalIdentityFlow("local-flow-000000000000000000000000000000", flow); err != nil {
-		t.Fatal(err)
+	save := func(id string) {
+		t.Helper()
+		if err := saveLocalIdentityFlow(id, base); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := getLocalIdentityFlow("local-flow-000000000000000000000000000000",
-		"fas-opaque-session-two", ndsClientInfo{IP: flow.ClientIP, MAC: flow.ClientMAC}); err == nil {
+	const sameSessionFlow = "local-flow-same-session"
+	save(sameSessionFlow)
+	if _, err := getLocalIdentityFlow(sameSessionFlow,
+		base.FASSessionID, ndsClientInfo{IP: base.ClientIP, MAC: base.ClientMAC}); err != nil {
+		t.Fatalf("same FAS/IP/MAC could not read its own flow: %v", err)
+	}
+	if _, err := getLocalIdentityFlow(sameSessionFlow,
+		"fas-opaque-session-two", ndsClientInfo{IP: base.ClientIP, MAC: base.ClientMAC}); err == nil {
 		t.Fatal("identity flow was accepted from a different FAS session")
 	}
-	if _, err := getLocalIdentityFlow("local-flow-000000000000000000000000000000",
-		flow.FASSessionID, ndsClientInfo{IP: "192.0.2.11", MAC: flow.ClientMAC}); err == nil {
+
+	const wrongIPFlow = "local-flow-wrong-ip"
+	save(wrongIPFlow)
+	if _, err := getLocalIdentityFlow(wrongIPFlow,
+		base.FASSessionID, ndsClientInfo{IP: "192.0.2.11", MAC: base.ClientMAC}); err == nil {
 		t.Fatal("identity flow was accepted from a different client IP")
 	}
-	if _, err := getLocalIdentityFlow("local-flow-000000000000000000000000000000",
-		flow.FASSessionID, ndsClientInfo{IP: flow.ClientIP, MAC: "02:00:00:00:00:11"}); err == nil {
+
+	const wrongMACFlow = "local-flow-wrong-mac"
+	save(wrongMACFlow)
+	if _, err := getLocalIdentityFlow(wrongMACFlow,
+		base.FASSessionID, ndsClientInfo{IP: base.ClientIP, MAC: "02:00:00:00:00:11"}); err == nil {
 		t.Fatal("identity flow was accepted from a different OpenNDS MAC")
-	}
-	if _, err := getLocalIdentityFlow("local-flow-000000000000000000000000000000",
-		flow.FASSessionID, ndsClientInfo{IP: flow.ClientIP, MAC: flow.ClientMAC}); err != nil {
-		t.Fatalf("same FAS/IP/MAC could not read its own flow: %v", err)
 	}
 }
 
