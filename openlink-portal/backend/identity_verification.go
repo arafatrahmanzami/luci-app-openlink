@@ -38,6 +38,7 @@ type localIdentityFlow struct {
 
 type localIdentityProof struct {
 	Factor      string
+	FlowID      string
 	SubjectHash string
 	ExpiresAt   time.Time
 }
@@ -145,7 +146,7 @@ func completeLocalIdentityFlow(id, fasSessionID string, result brokerIdentityFlo
 		localIdentityProofs[fasSessionID] = proofs
 	}
 	proofs[flow.Factor] = localIdentityProof{
-		Factor: flow.Factor, SubjectHash: result.SubjectHash,
+		Factor: flow.Factor, FlowID: result.FlowID, SubjectHash: result.SubjectHash,
 		ExpiresAt: now.Add(localIdentityFlowTTL),
 	}
 	delete(localIdentityFlows, id)
@@ -431,6 +432,12 @@ func identityFlowStatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
 	if err != nil {
+		for _, proof := range identityProofsForSession(request.FASSessionID) {
+			if proof.FlowID == request.FlowID {
+				_ = json.NewEncoder(w).Encode(map[string]string{"factor": proof.Factor, "status": "verified"})
+				return
+			}
+		}
 		http.Error(w, `{"error":"Identity flow is expired or belongs to another guest session"}`, http.StatusConflict)
 		return
 	}
@@ -473,7 +480,17 @@ func identitySMSVerifyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
-	if err != nil || local.Factor != "sms" {
+	if err != nil {
+		for _, proof := range identityProofsForSession(request.FASSessionID) {
+			if proof.Factor == "sms" && proof.FlowID == request.FlowID {
+				_ = json.NewEncoder(w).Encode(map[string]string{"factor": "sms", "status": "verified"})
+				return
+			}
+		}
+		http.Error(w, `{"error":"SMS verification flow is expired or invalid"}`, http.StatusConflict)
+		return
+	}
+	if local.Factor != "sms" {
 		http.Error(w, `{"error":"SMS verification flow is expired or invalid"}`, http.StatusConflict)
 		return
 	}
