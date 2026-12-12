@@ -77,7 +77,7 @@ func normalizeIdentityReviewItem(item identityReviewItem) (identityReviewItem, e
 		return identityReviewItem{}, errors.New("identity review reason is invalid")
 	}
 	switch item.Policy {
-	case deviceIdentityBrowser, deviceIdentityMAC, deviceIdentityHybrid, "unknown":
+	case deviceIdentityBrowser, deviceIdentityMAC, deviceIdentityHybrid, deviceIdentityRiskHybrid, "unknown":
 	default:
 		return identityReviewItem{}, errors.New("identity review policy is invalid")
 	}
