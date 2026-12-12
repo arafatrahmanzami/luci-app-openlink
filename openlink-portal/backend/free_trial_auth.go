@@ -255,7 +255,7 @@ func freeTrialStageHandlerWithDeps(
 		return
 	}
 
-		trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
+	trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
 	if trialNDSDefaultsErr != nil {
 		http.Error(w, "Could not read OpenNDS configuration", http.StatusInternalServerError)
 		return
