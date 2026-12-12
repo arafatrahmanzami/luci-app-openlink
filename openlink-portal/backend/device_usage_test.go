@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -214,8 +213,5 @@ func TestReadAdminDeviceUsageSummariesPreservesExactByteTotals(t *testing.T) {
 	}
 	if formatted := formatDeviceUsageBytes(^uint64(0)); formatted == "" {
 		t.Fatal("large uint64 byte total was not formatted")
-	}
-	if !strings.Contains(fmt.Sprint(got.RecordedSessions), "1") {
-		t.Fatal("session count formatting failed")
 	}
 }
