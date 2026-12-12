@@ -13,8 +13,15 @@ func isolateManualPaymentTest(t *testing.T) {
 	t.Helper()
 	oldDir := dataDir
 	oldAccountReader := manualPaymentAccountReader
+	oldOptionReader := manualPaymentUCIOptionReader
 	oldRate := manualPaymentRate
 	dataDir = t.TempDir()
+	manualPaymentUCIOptionReader = func(option string) string {
+		if option == "provider_payment_enabled" {
+			return "1"
+		}
+		return ""
+	}
 	manualPaymentAccountReader = func(channel string) (string, error) {
 		switch channel {
 		case "bkash":
@@ -34,6 +41,7 @@ func isolateManualPaymentTest(t *testing.T) {
 	t.Cleanup(func() {
 		dataDir = oldDir
 		manualPaymentAccountReader = oldAccountReader
+		manualPaymentUCIOptionReader = oldOptionReader
 		manualPaymentRateMu.Lock()
 		manualPaymentRate = oldRate
 		manualPaymentRateMu.Unlock()
