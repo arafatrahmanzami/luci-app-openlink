@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -226,20 +224,6 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
-	deviceID := strings.TrimSpace(r.PostFormValue("device_id"))
-	if len(deviceID) != 64 {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is missing or invalid"})
-		return
-	}
-	if _, err := hex.DecodeString(deviceID); err != nil {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is invalid"})
-		return
-	}
-	digest := sha256.Sum256([]byte(deviceID))
-	deviceHash := hex.EncodeToString(digest[:])
-
 	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
 	if fasSessionID == "" {
 		writeTrialJSONResponse(w, http.StatusUnauthorized,
@@ -257,6 +241,13 @@ func providerPassStageHandlerWithDeps(
 		log.Printf("Could not resolve provider-pass FAS session: %v", resolveErr)
 		writeTrialJSONResponse(w, http.StatusUnauthorized,
 			map[string]interface{}{"error": "FAS session is missing, expired, or no longer valid"})
+		return
+	}
+
+	deviceHash, clientMAC, identityErr := openLinkDeviceHashForMAC(client.MAC)
+	if identityErr != nil {
+		writeTrialJSONResponse(w, http.StatusUnauthorized,
+			map[string]interface{}{"error": "OpenNDS client identity is unavailable"})
 		return
 	}
 
@@ -320,6 +311,7 @@ func providerPassStageHandlerWithDeps(
 			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
 		)
 		if authorized {
+			quota.MAC = clientMAC
 			return quota, nil
 		}
 		if !stateVerified {
