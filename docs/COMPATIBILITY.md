@@ -1,67 +1,63 @@
-# Current authoritative status — 2026-12-07
+# Current authoritative status — 2026-12-13
 
 > This section is the current release/install checkpoint. Historical sections below retain earlier package hashes, signatures and inventories for audit only. Do not reuse old package files or signatures.
 
-## Current candidate package evidence
-
-- Latest successful source and X-WRT build: [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891); artifact [16053371362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891/artifacts/16053371362).
-- Package versions: backend r52, LuCI r58, meta r37. Target ramips/mt7620, mipsel_24kc, MIPSLE soft-float, musl, APK.
-- Outer ZIP SHA-256: `2fbc87bb590f97070c1c7b6fc41548df3b908ad5d15419dd669672b8c57ad49d`; inner tar.gz SHA-256: `2b768c59d63761bae260e867d6a4eae56ffb5026a472dc582d871aef2710f5ab`.
-- Backend APK SHA-256: `b38bf4a5bafb7a0262d87c1897bc7c5898342b49aebad00dc8f306aad97ed632`; LuCI APK SHA-256: `cf2a0b38345c863c90bbbc4b78673ca46c5838ff465f691559005a11991124c2`; meta APK SHA-256: `6016d754e28d96372b73446136aaffab30f95abc99f4de327dde26b14816174a`.
-- Backend installed-size metadata: 12,782,493 bytes; backend executable: 12,231,348 bytes.
-- Artifact ZIP/tar checks and every top-level SHA256SUMS entry passed independently. Package metadata and payload/mode inspections passed in the build workflow with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
-- CI signing is disabled; these are unsigned experimental packages, not approved for installation.
-## Current candidate and CI state
+## Current candidate source and CI evidence
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
-- Current application source checkpoint `be89ea0...` and build-report refresh `ef128580...` are historical. Recurring-quota source was added after those commits; the current candidate package revisions are backend r52, LuCI r58 and meta r37; all three were built and inspected in run 47801810891.
-- PR #1 remains draft/open/unmerged; `main` remains `55e34ff0f2193a8b8fb3c88b6217ae50243ce3ec`.
-- Source and package run [47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) completed successfully.
-- Latest completed package artifact: backend `1.0-r52`, LuCI `1.0-r58`, meta `1.0-r37`, built in [run 47801810891](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47801810891). LuCI requires backend `>=1.0-r52`; meta requires LuCI `>=1.0-r58` and backend `>=1.0-r52`.
-- Artifact `16034447403`, outer ZIP SHA-256 `7c7e73dd3ec359dc4f9ac8fa6a2fd598060e55c6c5e725021490dd6437405a3b`. Independent download and internal checksum-manifest validation passed; package metadata and payloads were parsed with APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers.
-- The previous r49 backend (historical artifact) was a statically linked stripped ELF32 MIPSLE binary with a 12,257,712-byte installed-size entry and 11,706,996-byte executable. Current r52 sizing is listed above; it remains larger and its runtime RSS is unmeasured.
-- Public CI package signing is disabled. This artifact is unsigned experimental output, not installable release material.
-- Source tests and all X-WRT package build/collection steps passed on metadata-refresh head `ef128580...` in run [47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683). Refreshed artifact `16037360516` was independently downloaded and checked; outer ZIP SHA-256 `f8063e872454b3c7058cedb45e35598f417f538ba5689ce6a5d6b26d879bf845`, inner tar SHA-256 `e90cab939a027d5520a5bebcb198ad38c1fa0581d3cf0908578a0d92a315dc08`. The corrected BUILD-INFO is present in the uploaded artifact.
+- Current PR head: `73bc6aafecd813468aee3fdd21406c612b890a6d`. PR #1 remains draft/open/unmerged; `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`.
+- Source validation and MIPSLE smoke build passed on the current head in [run #2212](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49037561415). Go formatting/tests/vet/vulnerability scan, shell helpers, frontend/static checks, BinAuth/theme/sysupgrade checks, Lua 5.1, UCI tests, voucher serial regression, JSON validation and MIPSLE soft-float smoke compilation all passed.
+- Hosted payment/identity broker checks passed on the same head in [run #777](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49037561423).
+- Current package recipes: backend r78, LuCI r78, meta-package r59. LuCI requires backend `>=1.0-r78`; meta requires LuCI and backend `>=1.0-r78`.
+- The full-head SDK package workflow is [run #2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950), on package-source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`. Its source job passed; its package job is still downloading the official X-WRT SDK. No r78/r78/r59 APK bundle has been uploaded or inspected yet.
+- The previous r77/r77/r58 set completed SDK build, APK 3.0.2-r5 compatibility-reader build, three-package metadata/payload inspection, ELF bounds checks and checksum upload in [run #2164](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49033373307), artifact [#16642879051](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49033373307/artifacts/16642879051). It is from older source commit `04f6963e9e32883c63e42cad8e764c28f4a2faf5` and is not a substitute for the current r78/r78/r59 build.
+- Public CI package signing is disabled. CI APKs are unsigned experimental outputs, not approved for installation.
+
+## Current identity and privacy implementation
+
+- Browser only remains the default device-identity policy; OpenNDS-observed MAC and conflict-safe Browser + MAC resolution are selectable alternatives.
+- Risk-based Hybrid supports separately configured, default-off required SMS OTP, Google OIDC and Meta/Facebook Login proofs for voucher, Free Trial and Provider Pass access. Provider proofs are bound to the current FAS session, IP and OpenNDS-observed MAC. Google/Facebook bindings are site-keyed digests, not raw account details.
+- Optional DHCP and coarse browser-environment signals require guest consent and are weak administrator-review evidence only. They never authenticate, grant/deny access or auto-merge device records. DHCP data stays RAM-only for at most ten minutes before consent; saved weak digests expire after seven days.
+- The guest can withdraw weak-signal consent and delete per-device weak-signal records even after the operator disables collection or changes mode. Required provider factors are not silently waived if the operator changes away from Risk-based Hybrid; access stays blocked until corrected.
+- Google/Facebook OAuth fails closed unless the installed dnsmasq has nftset support and the OpenNDS FQDN/port walled garden includes provider assets and the hosted broker origin. The helper that adds/removes only its own entries is explicit and reversible, never run during package installation.
+- Provider credentials and callback URLs are not provisioned. Live Twilio, Google and Meta account flows have not been exercised; these factors remain off by default until the authorized deployment operator configures and tests the hosted broker. Phone/account verification proves control of that phone/account, not immutable physical-device identity.
 
 ## MIR3 inventory and compatibility
 
-The supplied read-only inventory dated 2026-12-07 reports Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`), X-WRT/OpenWrt snapshot `r0-d4ebb18`, target `ramips/mt7620`, kernel `6.18.55`, musl, `/etc/apk/arch=mipsel_24kc`, APK 3.0.5 and installed variant `apk-openssl 3.0.5-r4`; `apk --print-arch` reports `mipsel`, a discrepancy that remains recorded. Installed OpenNDS is 11.2.0-r1; installed OpenLink package versions are backend r23, LuCI r28 and meta r4.
+The last supplied read-only router inventory was dated 2026-12-07. It reported Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`), X-WRT/OpenWrt snapshot `r0-d4ebb18`, target `ramips/mt7620`, kernel `6.18.55`, musl, `/etc/apk/arch=mipsel_24kc`, APK 3.0.5 and installed variant `apk-openssl 3.0.5-r4`; `apk --print-arch` reported `mipsel`, a discrepancy that remains recorded. Installed OpenNDS was 11.2.0-r1. Refresh this inventory read-only before any install decision.
 
-The current r52/r58/r37 candidate is built with X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, package-feed commit `8d42ff917a63640c9310083c504c94b58455b031`, target `ramips/mt7620`, MIPSLE soft-float, musl, GCC 15.3.0 and APK. The pinned feed's openNDS Makefile is version 11.2.0-r1. The live device target/architecture, APK version and named runtime dependency providers align with the candidate; exact full firmware/feed provenance and solver transaction still need proof.
+The current experimental package workflow uses X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, target `ramips/mt7620`, MIPSLE soft-float, musl, GCC 15.3.0 and APK. The SDK package build emits kernel package metadata for `6.18.64`, while the last supplied MIR3 inventory reports `6.18.55`. The backend depends on `kmod-nft-bridge`; never install the SDK's 6.18.64 kernel module on the reported 6.18.55 router.
 
-Prior source audit found the live firmware's APK 3.0.5-r4 recipe and X-WRT SDK APK source/patch recipe share the same pinned APK source identifiers. This is APK-tool format provenance only, not proof that all firmware packages or the entire SDK build are identical.
+Current recipe dependency summary:
+- Backend: `ca-bundle`, `curl`, `jsonfilter`, `libc`, `nftables-json`, `kmod-nft-bridge`, `opennds>=11.2.0-r1`.
+- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, `openlink-portal>=1.0-r78`, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`.
+- Meta-package: `luci-app-openlink>=1.0-r78`, `openlink-portal>=1.0-r78`, `curl`, `libc`, `opennds`.
 
-The inventory reports exact local-file identity-hash pins for the installed OpenLink packages in `/etc/apk/world`. The current r52/r58/r37 candidate's dependencies are:
-- backend: `ca-bundle`, `curl`, `libc`, `nftables-json`, `opennds>=11.2.0-r1`;
-- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, backend r52+, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`;
-- meta: `curl`, `libc`, LuCI r58+, backend r49+, `opennds`.
+The last supplied inventory reported 27,656 KiB free overlay; `MemAvailable` samples of 12,488 KiB and 8,480 KiB in separate observations; no swap; and an existing `voucher_server` of 8,040 KiB on disk and RSS 5,012 KiB. These are dated observations, not current measurements. Candidate runtime RSS and peak transaction scratch space remain unmeasured.
 
-The December 7 inventory reports 27,656 KiB free overlay; `MemAvailable` was 12,488 KiB and 8,480 KiB in separate measurements, no swap. Existing `voucher_server` was 8,040 KiB on disk and RSS 5,012 KiB. The r52 candidate backend installed-size metadata is 12,782,493 bytes and its executable is 12,231,348 bytes. Runtime RSS and peak transaction scratch space are unmeasured. The backend upgrade hook restarts the running voucher service; LuCI reloads RPCD and invalidates the LuCI route cache.
+## Signing, solver and deployment status
 
-## Signing and solver status
-
-Older package revisions were previously signed with a firmware-matched key whose recorded public-key fingerprint is `28b3a1efc5a2c56428dce0d5057c11a2f4ca8bbf623f6d0fa92415278139e7c6`. This historic fingerprint and those signatures do not authenticate r52/r58/r37.
-
-Before an installation decision:
-1. Sign separate copies of the exact r52/r58/r37 APKs on the authorized PVE/build host with the existing trusted private key. Never upload, print, or commit the private key.
-2. Verify those exact files with normal host verification and the actual router `/etc/apk/keys`; record their signed-file hashes.
+Before any installation decision:
+1. Sign separate copies of the exact r78/r78/r59 APKs on the authorized build host with the firmware-trusted private key only after the final bundle is available. Never upload, print or commit the private key.
+2. Verify the exact signed files with the host key store and the actual router `/etc/apk/keys`; record the signed-file hashes.
 3. Use the exact current `/etc/apk/db/installed` and `/etc/apk/world` to run normal-trust offline forward and reverse solver simulations with networking disabled and no feed refresh.
-4. Measure transaction temporary space, net installed-space delta and candidate runtime RSS/CPU.
-5. Prepare the portal interruption and recovery plan. Keep all backups and rollback archives intact.
+4. Verify whether the router already has a compatible `6.18.55` bridge-filter module and whether required nftables bridge-filter functionality works; do not substitute the SDK's `6.18.64` kmod.
+5. Measure transaction temporary space, net installed-space delta and candidate runtime RSS/CPU on the MIR3.
+6. Prepare an explicit service interruption, recovery and rollback plan. Keep all backups and rollback archives intact.
 
 No candidate package has been transferred to or installed on the live router. No router UCI, firewall, network, wireless, feed, service, reboot or sysupgrade change has been made.
 
 ## OpenNDS policy compatibility
 
-- Issue [#778](https://github.com/openNDS/openNDS/issues/778) is completed by [commit b70fdc9](https://github.com/openNDS/openNDS/commit/b70fdc9427c1d37e314a6791e11c17581c38ddc7) on openNDS 12.0.0beta. Per-client authenticated idle timeout is supported there, with 0/unset inheriting global `authidletimeout`.
-- The current MIR3 and pinned X-WRT package feed use openNDS 11.2.0-r1. This release ignores the new trailing auth argument; current behavior remains the global timeout until a compatible v12 package is separately validated.
-- Issue [#779](https://github.com/openNDS/openNDS/issues/779) remains open, but the maintainer does not plan native daily/monthly accounting. OpenLink should own its durable calendar ledger and pass remaining per-session directional quotas to openNDS. The ledger/reservation/settlement feature is not implemented.
+- Issue [#778](https://github.com/openNDS/openNDS/issues/778) is completed on openNDS 12.0.0beta. The last supplied MIR3 package is openNDS 11.2.0-r1 and does not support that newer per-client authenticated idle-timeout override.
+- Issue [#779](https://github.com/openNDS/openNDS/issues/779) remains open; maintainers do not plan native calendar-aware daily/monthly accounting. OpenLink's recurring quota ledger/reservation/settlement implementation is present in candidate source, but actual restart, boundary and captive re-prompt behavior still require controlled MIR3 acceptance.
 
-## Current runtime and business acceptance blockers
+## Remaining runtime/business acceptance blockers
 
-Free Trial save latency/CPU and duration/re-prompt behavior, duplicate firewall entries and guest isolation, full voucher/trial/pass runtime behavior, mobile portal/theme behavior, CPU/RAM/flash headroom, reboot recovery and rollback all require controlled MIR3 testing. SSLCOMMERZ and direct bKash adapters have mocked tests but no genuine merchant sandbox acceptance; direct Nagad/Rocket adapters are not implemented. Merchant credentials and onboarding remain outside the public repository.
+Free Trial Save latency/CPU and duration/re-prompt behavior, duplicate firewall entries and guest isolation, full voucher/trial/pass runtime behavior, mobile portal/theme behavior, CPU/RAM/flash headroom, reboot recovery and rollback all require controlled MIR3 testing. SSLCOMMERZ and direct bKash adapters have mocked/source tests but no genuine merchant sandbox acceptance; the hosted broker is not provisioned with merchant credentials. Direct Nagad/Rocket adapters are not implemented. Merchant credentials and onboarding remain outside the public repository.
 
-See [current implementation status](IMPLEMENTATION-STATUS-2026-12-07.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), and [quota architecture](QUOTA-ARCHITECTURE.md).
+See [current implementation status](IMPLEMENTATION-STATUS-2026-12-07.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), [quota architecture](QUOTA-ARCHITECTURE.md), and [device identity policies](DEVICE-IDENTITY-POLICIES.md).
+
 
 # Historical checkpoint — 2026-12-03 (superseded)
 
