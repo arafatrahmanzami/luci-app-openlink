@@ -201,12 +201,11 @@ func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
 	}
 }
 
-
 func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
-		IdentitySMSOTPEnabled: true,
-		IdentityGoogleEnabled: true,
+		IdentitySMSOTPEnabled:   true,
+		IdentityGoogleEnabled:   true,
 		IdentityFacebookEnabled: true,
 	})
 	for _, want := range []string{
