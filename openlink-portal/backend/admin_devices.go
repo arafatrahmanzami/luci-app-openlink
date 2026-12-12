@@ -57,6 +57,14 @@ type adminDeviceView struct {
 	SessionEndsAt              *time.Time `json:"session_ends_at,omitempty"`
 	LastActiveAt               *time.Time `json:"last_active_at,omitempty"`
 	SessionUsageAvailable      bool       `json:"session_usage_available"`
+	LifetimeUsageAvailable     bool       `json:"lifetime_usage_available"`
+	LifetimeUploadBytes        string     `json:"lifetime_upload_bytes,omitempty"`
+	LifetimeDownloadBytes      string     `json:"lifetime_download_bytes,omitempty"`
+	LifetimeUploadLabel        string     `json:"lifetime_upload_label,omitempty"`
+	LifetimeDownloadLabel      string     `json:"lifetime_download_label,omitempty"`
+	RecordedSessions           uint64     `json:"recorded_sessions,omitempty"`
+	FirstRecordedSessionAt     *time.Time `json:"first_recorded_session_at,omitempty"`
+	LastRecordedSessionAt      *time.Time `json:"last_recorded_session_at,omitempty"`
 	SessionDownloadKB          uint64     `json:"session_download_kb,omitempty"`
 	SessionUploadKB            uint64     `json:"session_upload_kb,omitempty"`
 	SessionDownloadAverageKbps *float64   `json:"session_download_average_kbps,omitempty"`
@@ -79,6 +87,7 @@ type adminDevicesResponse struct {
 	OfflineCount          int               `json:"offline_count"`
 	UnknownCount          int               `json:"unknown_count"`
 	RegisteredCount       int               `json:"registered_count"`
+	UsageHistoryAvailable bool              `json:"usage_history_available"`
 	Devices               []adminDeviceView `json:"devices"`
 }
 
@@ -306,6 +315,42 @@ func buildAdminDevicesResponse(records []adminDeviceRecord, clients []adminOpenN
 	return result
 }
 
+func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
+	if response == nil {
+		return
+	}
+	summaries, err := readAdminDeviceUsageSummaries()
+	if err != nil {
+		log.Printf("OpenLink device usage history read failed: %v", err)
+		return
+	}
+	response.UsageHistoryAvailable = true
+	for i := range response.Devices {
+		device := &response.Devices[i]
+		device.LifetimeUsageAvailable = true
+		device.LifetimeUploadBytes = "0"
+		device.LifetimeDownloadBytes = "0"
+		device.LifetimeUploadLabel = "0 B"
+		device.LifetimeDownloadLabel = "0 B"
+		summary, exists := summaries[device.MAC]
+		if !exists {
+			continue
+		}
+		device.LifetimeUploadBytes = summary.LifetimeUploadBytes
+		device.LifetimeDownloadBytes = summary.LifetimeDownloadBytes
+		device.LifetimeUploadLabel = summary.LifetimeUploadLabel
+		device.LifetimeDownloadLabel = summary.LifetimeDownloadLabel
+		device.RecordedSessions = summary.RecordedSessions
+		if !summary.FirstRecordedSessionAt.IsZero() {
+			first := summary.FirstRecordedSessionAt
+			device.FirstRecordedSessionAt = &first
+		}
+		if !summary.LastRecordedSessionAt.IsZero() {
+			last := summary.LastRecordedSessionAt
+			device.LastRecordedSessionAt = &last
+		}
+	}
+}
 func decodeAdminDeviceJSON(w http.ResponseWriter, r *http.Request, target interface{}) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAdminDeviceBodyBytes)
 	decoder := json.NewDecoder(r.Body)
@@ -364,6 +409,7 @@ func adminDevicesHandlerWithDeps(w http.ResponseWriter, r *http.Request, readCli
 			}
 		}
 		response := buildAdminDevicesResponse(registry.Devices, clients, onlineAvailable)
+		attachAdminDeviceUsageSummaries(&response)
 		_ = json.NewEncoder(w).Encode(response)
 
 	case http.MethodPost:
