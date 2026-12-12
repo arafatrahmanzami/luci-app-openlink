@@ -367,3 +367,69 @@ func TestTelegramFormatBytes(t *testing.T) {
 		}
 	}
 }
+
+
+func TestBuildTelegramSpeedReplyShowsOnlyCurrentAuthenticatedPolicy(t *testing.T) {
+	downloadLimit := uint64(12000)
+	uploadLimit := uint64(4000)
+	downloadQuota := uint64(204800)
+	uploadQuota := uint64(102400)
+	clients := []adminOpenNDSClientRecord{
+		{
+			MAC: "02:00:00:00:00:01", State: ndsStateAuthenticated,
+			DownloadRateLimitKbps: &downloadLimit, UploadRateLimitKbps: &uploadLimit,
+			DownloadQuotaKB: &downloadQuota, UploadQuotaKB: &uploadQuota,
+		},
+		{
+			MAC: "02:00:00:00:00:02", State: ndsStatePreauthenticated,
+			DownloadRateLimitKbps: &downloadLimit,
+		},
+		{
+			MAC: "02:00:00:00:00:03", State: ndsStateAuthenticated,
+		},
+	}
+	reply := buildTelegramSpeedReply(clients)
+	for _, want := range []string{
+		"2 authenticated sessions",
+		"**:**:**:00:01",
+		"12000 kbit/s",
+		"4000 kbit/s",
+		"204800 kB",
+		"102400 kB",
+		"unlimited/not reported",
+		"configured session thresholds/quotas",
+	} {
+		if !strings.Contains(reply, want) {
+			t.Errorf("speed reply missing %q: %s", want, reply)
+		}
+	}
+	if strings.Contains(reply, "02:00:00:00:00:01") || strings.Contains(reply, "02:00:00:00:00:02") {
+		t.Fatal("speed reply exposed a full client MAC address")
+	}
+}
+
+func TestBuildTelegramSpeedReplyBoundsRowsAndHandlesNoAuthenticatedClients(t *testing.T) {
+	clients := make([]adminOpenNDSClientRecord, 12)
+	for i := range clients {
+		clients[i] = adminOpenNDSClientRecord{
+			MAC: fmt.Sprintf("02:00:00:00:00:%02x", i+1),
+			State: ndsStateAuthenticated,
+		}
+	}
+	reply := buildTelegramSpeedReply(clients)
+	if !strings.Contains(reply, "12 authenticated sessions") ||
+		!strings.Contains(reply, "Showing 10 of 12 sessions.") {
+		t.Fatalf("bounded speed reply = %s", reply)
+	}
+	if got := buildTelegramSpeedReply([]adminOpenNDSClientRecord{{State: ndsStatePreauthenticated}}); got != "No authenticated OpenNDS sessions are present." {
+		t.Fatalf("no authenticated session reply = %q", got)
+	}
+}
+
+func TestTelegramCommandNameIncludesReadOnlyAliases(t *testing.T) {
+	for _, command := range []string{"/list", "/voucher", "/speed"} {
+		if got := telegramCommandName(command); got != strings.TrimPrefix(command, "/") {
+			t.Errorf("telegramCommandName(%q) = %q", command, got)
+		}
+	}
+}
