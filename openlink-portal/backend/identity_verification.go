@@ -195,7 +195,7 @@ type identityBindingRecord struct {
 }
 
 type identityBindingState struct {
-	Version  int                    `json:"version"`
+	Version  int                     `json:"version"`
 	Bindings []identityBindingRecord `json:"bindings"`
 }
 
