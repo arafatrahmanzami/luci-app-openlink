@@ -683,7 +683,7 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "recorded", "strength": "weak"})
 }
 
-func isLoopbackRequest(r *http.Request) bool {
+func isLoopbackIdentityHookRequest(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
@@ -693,7 +693,7 @@ func isLoopbackRequest(r *http.Request) bool {
 }
 
 func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRequest(r) {
+	if !isLoopbackIdentityHookRequest(r) {
 		http.Error(w, "loopback only", http.StatusForbidden)
 		return
 	}
