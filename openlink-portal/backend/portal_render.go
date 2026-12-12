@@ -151,6 +151,7 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 		panel.WriteString(`<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25);">
 <label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> ` + consentText + `</label>
 <button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional signals</button>
+<button id="openlinkIdentitySignalRevoke" type="button" style="margin:7px 0 0 6px;">Withdraw optional signal consent and delete saved weak signals</button>
 </div>`)
 	}
 	panel.WriteString(`</section>`)
@@ -267,6 +268,20 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
   if (google) google.addEventListener("click", function () { startOAuth("google"); });
   var facebook = document.getElementById("openlinkIdentityFacebook");
   if (facebook) facebook.addEventListener("click", function () { startOAuth("facebook"); });
+  var revokeSignals = document.getElementById("openlinkIdentitySignalRevoke");
+  if (revokeSignals) revokeSignals.addEventListener("click", async function () {
+    revokeSignals.disabled = true;
+    try {
+      await post("/identity/browser-signal", { revoke: true });
+      var consent = document.getElementById("openlinkIdentityBrowserConsent");
+      if (consent) consent.checked = false;
+      say("Optional signal consent withdrawn. Saved browser/DHCP weak signals for this device were deleted.", true);
+    } catch (error) {
+      say(error.message || "Could not withdraw optional signal consent.");
+    } finally {
+      revokeSignals.disabled = false;
+    }
+  });
   var browser = document.getElementById("openlinkIdentityBrowserSend");
   if (browser) browser.addEventListener("click", async function () {
     if (!document.getElementById("openlinkIdentityBrowserConsent").checked) {
