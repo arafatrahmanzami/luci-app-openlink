@@ -106,7 +106,9 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 	panel.WriteString(`<details id="openlinkIdentityVerification" style="margin:12px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:10px;text-align:left;">
 <summary style="cursor:pointer;font-weight:600;">Privacy choices and additional verification</summary>
 <div style="padding-top:10px;">`)
-	if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
+	if settings.IdentityMandatoryFactorMisconfigured {
+		panel.WriteString(`<p role="alert" style="margin:0 0 10px;font-size:.92rem;">This hotspot has required phone/account verification configured, but its Device Identity Policy is not Risk-based Hybrid. Sign-in is blocked until the administrator restores Risk-based Hybrid or explicitly disables the required factor.</p>`)
+	} else if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
 		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Complete the required phone or account verification before connecting. This proves control of a phone number or account, not ownership of a physical device.</p>`)
 		panel.WriteString(`<div style="margin:10px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:8px;">
 <label style="display:block;"><input id="openlinkIdentityProviderConsent" type="checkbox"> I voluntarily consent to sending my phone number to the configured SMS verification provider, or to being redirected to Google/Meta for account sign-in. OpenLink receives only a keyed verification result, not my email or profile details. This verifies phone/account control, not my physical device. If local law requires parent/guardian consent, I will obtain it before continuing.</label>
