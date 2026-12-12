@@ -73,7 +73,39 @@ stage="legacy hook calling exit"
     . "$TMP/wrapper" add "02:00:00:00:00:01" "192.0.2.10" "test-host"
     printf 'parent\n' >> "$TEST_LOG"
 )
-printf 'previous-exit\nparent\n' > "$TMP/expected"
+printf 'previous-exit\ncurl\nparent\n' > "$TMP/expected"
+if ! cmp -s "$TMP/expected" "$TMP/log"; then
+    echo "DHCP wrapper test failed during: $stage" >&2
+    echo "Expected:" >&2
+    cat -A "$TMP/expected" >&2
+    echo "Actual:" >&2
+    cat -A "$TMP/log" >&2
+    exit 1
+fi
+
+cat > "$TMP/previous-set.sh" <<'PREVIOUS_SET'
+#!/bin/sh
+printf 'previous-set\n' >> "$TEST_LOG"
+set -- changed arguments
+set -eu
+PREVIOUS_SET
+chmod 0755 "$TMP/previous-set.sh"
+printf '%s\n' "$TMP/previous-set.sh" > "$TMP/state"
+stage="legacy hook changing positional arguments and shell options"
+: > "$TMP/log"
+(
+    PATH="$TMP/bin:$PATH"
+    TEST_LOG="$TMP/log"
+    DNSMASQ_INTERFACE="br-voucher"
+    DNSMASQ_VENDOR_CLASS="vendor-test"
+    DNSMASQ_USER_CLASS0="class-test"
+    DNSMASQ_REQUESTED_OPTIONS="1,3,6,15"
+    export PATH TEST_LOG DNSMASQ_INTERFACE DNSMASQ_VENDOR_CLASS DNSMASQ_USER_CLASS0 DNSMASQ_REQUESTED_OPTIONS
+    set -- add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    . "$TMP/wrapper"
+    printf 'parent\n' >> "$TEST_LOG"
+)
+printf 'previous-set\ncurl\nparent\n' > "$TMP/expected"
 if ! cmp -s "$TMP/expected" "$TMP/log"; then
     echo "DHCP wrapper test failed during: $stage" >&2
     echo "Expected:" >&2
