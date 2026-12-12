@@ -1,12 +1,15 @@
 #!/bin/sh
-# Explicit, reversible OpenLink dnsmasq dhcp-script integration.
-# This script never replaces an existing hook without saving and chaining it.
+# Explicit and reversible OpenLink dnsmasq dhcp-script integration.
+# Never changes an existing hook unless its stock wrapper contract is verified.
 set -eu
 
 WRAPPER="/usr/libexec/openlink-dhcp-script-wrapper"
+DNSMASQ_WRAPPER="/usr/lib/dnsmasq/dhcp-script.sh"
 STATE_DIR="/etc/openlink"
 STATE="$STATE_DIR/dhcp-fingerprint-hook.original"
-CURRENT="$(uci -q get 'dhcp.@dnsmasq[0].dhcpscript' 2>/dev/null || true)"
+SECTION='dhcp.@dnsmasq[0]'
+CURRENT="$(uci -q get "$SECTION.dhcpscript" 2>/dev/null || true)"
+HOTSPOT_INTERFACE="$(uci -q get openlink.settings.interface 2>/dev/null || true)"
 
 usage() {
     echo "Usage: $0 enable|disable|status" >&2
@@ -26,9 +29,9 @@ write_state() {
 restore_state_value() {
     original="$1"
     if [ -n "$original" ]; then
-        uci set "dhcp.@dnsmasq[0].dhcpscript=$original"
+        uci set "$SECTION.dhcpscript=$original"
     else
-        uci -q delete 'dhcp.@dnsmasq[0].dhcpscript' 2>/dev/null || true
+        uci -q delete "$SECTION.dhcpscript" 2>/dev/null || true
     fi
 }
 
@@ -36,9 +39,23 @@ restart_dnsmasq() {
     /etc/init.d/dnsmasq restart
 }
 
+verify_stock_wrapper() {
+    [ -r "$DNSMASQ_WRAPPER" ] || {
+        echo "Cannot verify stock dnsmasq DHCP wrapper at $DNSMASQ_WRAPPER; refusing to change DHCP configuration." >&2
+        return 1
+    }
+    grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_WRAPPER" &&
+        grep -Fq 'DHCP' "$DNSMASQ_WRAPPER" || {
+        echo "dnsmasq wrapper does not expose the expected USER_DHCPSCRIPT source contract; refusing to enable." >&2
+        return 1
+    }
+}
+
 case "${1-}" in
     status)
+        echo "dnsmasq wrapper: $DNSMASQ_WRAPPER"
         echo "Current dnsmasq dhcpscript: ${CURRENT:-<unset>}"
+        echo "OpenLink hotspot interface: ${HOTSPOT_INTERFACE:-<unset>}"
         if [ -f "$STATE" ]; then
             IFS= read -r original < "$STATE" || original=""
             echo "Saved previous dhcpscript: ${original:-<unset>}"
@@ -57,7 +74,21 @@ case "${1-}" in
             echo "Select Risk-based Hybrid in OpenLink settings first." >&2
             exit 1
         }
-        [ -x "$WRAPPER" ] || { echo "OpenLink DHCP wrapper is missing." >&2; exit 1; }
+        [ -n "$HOTSPOT_INTERFACE" ] || {
+            echo "OpenLink hotspot interface is not configured; refusing to enable." >&2
+            exit 1
+        }
+        [ -x "$WRAPPER" ] || { echo "OpenLink DHCP wrapper is missing or not executable." >&2; exit 1; }
+        verify_stock_wrapper
+
+        # This helper is intentionally conservative: the operator must review
+        # the actual first dnsmasq section before enabling it. Multiple dnsmasq
+        # sections can represent different networks and are not auto-selected.
+        section_count="$(uci show dhcp 2>/dev/null | grep -Ec "=.?dnsmasq.?" || true)"
+        [ "$section_count" = "1" ] || {
+            echo "Expected exactly one dnsmasq section; found ${section_count:-0}. Inspect UCI and select the correct section manually." >&2
+            exit 1
+        }
         if [ "$CURRENT" = "$WRAPPER" ]; then
             [ -f "$STATE" ] || { echo "Hook is set but the original hook backup is missing; refusing to guess." >&2; exit 1; }
             echo "OpenLink DHCP fingerprint hook is already active."
@@ -75,16 +106,16 @@ case "${1-}" in
                 case "$CURRENT" in
                     *[!A-Za-z0-9_./-]*) echo "Existing dhcpscript path contains unsupported characters; refusing to alter it." >&2; exit 1 ;;
                 esac
-                [ -x "$CURRENT" ] || { echo "Existing dhcpscript is not executable: $CURRENT" >&2; exit 1; }
+                [ -r "$CURRENT" ] || { echo "Existing dhcpscript is not readable: $CURRENT" >&2; exit 1; }
                 ORIGINAL="$CURRENT"
                 ;;
             *)
-                echo "Existing dhcpscript is not a simple absolute executable path; refusing to alter it." >&2
+                echo "Existing dhcpscript is not a simple absolute path; refusing to alter it." >&2
                 exit 1
                 ;;
         esac
         write_state "$ORIGINAL"
-        uci set "dhcp.@dnsmasq[0].dhcpscript=$WRAPPER"
+        uci set "$SECTION.dhcpscript=$WRAPPER"
         if ! uci commit dhcp || ! restart_dnsmasq; then
             restore_state_value "$ORIGINAL"
             uci commit dhcp || true
@@ -104,7 +135,7 @@ case "${1-}" in
         IFS= read -r ORIGINAL < "$STATE" || ORIGINAL=""
         restore_state_value "$ORIGINAL"
         if ! uci commit dhcp || ! restart_dnsmasq; then
-            uci set "dhcp.@dnsmasq[0].dhcpscript=$WRAPPER" || true
+            uci set "$SECTION.dhcpscript=$WRAPPER" || true
             uci commit dhcp || true
             restart_dnsmasq || true
             echo "Could not restore the previous DHCP hook; OpenLink wrapper was re-applied where possible." >&2
