@@ -219,7 +219,7 @@ func manualPaymentInstructions() string {
 }
 
 func manualPaymentPlanChannels(plan paymentPlan) []string {
-	if !plan.ManualEnabled || readOpenLinkUCIOption("provider_payment_enabled") != "1" { return nil }
+	if !plan.ManualEnabled || manualPaymentUCIOptionReader("provider_payment_enabled") != "1" { return nil }
 	channels := make([]string, 0, len(plan.ManualChannels))
 	for _, channel := range plan.ManualChannels {
 		channel = strings.ToLower(strings.TrimSpace(channel))
