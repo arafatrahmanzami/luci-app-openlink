@@ -30,11 +30,11 @@ func deviceUsageTestVoucher(token string, updated time.Time) Voucher {
 	return Voucher{
 		ID: 71,
 		DeviceBindings: []DeviceBinding{{
-			DeviceHash: strings.Repeat("a", 64),
-			IP: "192.0.2.71",
-			MAC: "02:00:00:00:00:71",
+			DeviceHash:   strings.Repeat("a", 64),
+			IP:           "192.0.2.71",
+			MAC:          "02:00:00:00:00:71",
 			SessionToken: token,
-			UpdatedAt: updated,
+			UpdatedAt:    updated,
 		}},
 	}
 }
@@ -137,18 +137,18 @@ func TestRecordOpenNDSDeauthUsageRejectsVoucherIdentityMismatch(t *testing.T) {
 	isolateDeviceUsageStorage(t, []Voucher{deviceUsageTestVoucher(token, started)})
 
 	tests := []struct {
-		name string
-		mac string
+		name   string
+		mac    string
 		custom string
 	}{
 		{
-			name: "MAC mismatch",
-			mac: "02:00:00:00:00:99",
+			name:   "MAC mismatch",
+			mac:    "02:00:00:00:00:99",
 			custom: "ol1:71:" + strings.Repeat("a", 64),
 		},
 		{
-			name: "voucher device hash mismatch",
-			mac: "02:00:00:00:00:71",
+			name:   "voucher device hash mismatch",
+			mac:    "02:00:00:00:00:71",
 			custom: "ol1:71:" + strings.Repeat("b", 64),
 		},
 	}
