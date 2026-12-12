@@ -3,6 +3,7 @@ package main
 import (
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +182,104 @@ func TestBrokerIdentityFlowIdentifiersAndHashes(t *testing.T) {
 		if validBrokerIdentitySubjectHash(value) {
 			t.Fatalf("invalid subject digest was accepted: %q", value)
 		}
+	}
+}
+
+
+func isolatePendingDHCPSignals(t *testing.T) {
+	t.Helper()
+	identitySignalMu.Lock()
+	old := pendingDHCPSignals
+	pendingDHCPSignals = make(map[string]pendingDHCPSignal)
+	identitySignalMu.Unlock()
+	t.Cleanup(func() {
+		identitySignalMu.Lock()
+		pendingDHCPSignals = old
+		identitySignalMu.Unlock()
+	})
+}
+
+func TestDHCPSignalStaysInMemoryUntilExplicitConsent(t *testing.T) {
+	isolatePendingDHCPSignals(t)
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
+
+	oldKeyPath := identitySignalCredentialKeyPath
+	keyPath := filepath.Join(t.TempDir(), "credential.key")
+	if err := os.WriteFile(keyPath, []byte(strings.Repeat("k", 32)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	identitySignalCredentialKeyPath = keyPath
+	t.Cleanup(func() { identitySignalCredentialKeyPath = oldKeyPath })
+
+	const mac = "02:00:00:00:00:31"
+	const ip = "192.0.2.31"
+	if err := recordPendingDHCPSignal(mac, ip, "vendor-sensitive", "user-class-sensitive", "1,3,6,15"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(identitySignalPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("DHCP signal was persisted before consent: %v", err)
+	}
+	identitySignalMu.Lock()
+	pendingCount := len(pendingDHCPSignals)
+	identitySignalMu.Unlock()
+	if pendingCount != 1 {
+		t.Fatalf("pending DHCP record count = %d, want 1", pendingCount)
+	}
+
+	committed, err := commitPendingDHCPSignal(mac, ip)
+	if err != nil || !committed {
+		t.Fatalf("consented DHCP signal commit = %v, %v", committed, err)
+	}
+	data, err := os.ReadFile(identitySignalPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"vendor-sensitive", "user-class-sensitive", "1,3,6,15"} {
+		if strings.Contains(string(data), raw) {
+			t.Fatalf("raw DHCP field %q was persisted", raw)
+		}
+	}
+	var state identitySignalState
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Version != 1 || len(state.Signals) != 1 ||
+		state.Signals[0].Factor != "dhcp" || len(state.Signals[0].Digest) != 64 {
+		t.Fatalf("unexpected persisted DHCP digest state: %#v", state)
+	}
+	if _, err := commitPendingDHCPSignal(mac, ip); err != nil {
+		t.Fatal(err)
+	} else if committed, _ := commitPendingDHCPSignal(mac, ip); committed {
+		t.Fatal("same pending DHCP observation was committed more than once")
+	}
+}
+
+func TestUnconsentedPendingDHCPSignalExpiresWithoutPersistence(t *testing.T) {
+	isolatePendingDHCPSignals(t)
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
+
+	if err := recordPendingDHCPSignal("02:00:00:00:00:32", "192.0.2.32", "vendor", "user", "1,3,6"); err != nil {
+		t.Fatal(err)
+	}
+	key := pendingDHCPSignalKey("02:00:00:00:00:32", "192.0.2.32")
+	identitySignalMu.Lock()
+	pending := pendingDHCPSignals[key]
+	pending.ExpiresAt = time.Now().Add(-time.Second)
+	pendingDHCPSignals[key] = pending
+	identitySignalMu.Unlock()
+
+	committed, err := commitPendingDHCPSignal(pending.MAC, pending.IP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed {
+		t.Fatal("expired DHCP observation was committed without consent")
+	}
+	if _, err := os.Stat(identitySignalPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired, unconsented DHCP observation created persistent data: %v", err)
 	}
 }
