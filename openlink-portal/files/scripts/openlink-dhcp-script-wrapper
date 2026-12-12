@@ -13,12 +13,18 @@ fi
 STATUS=0
 if [ -n "$PREVIOUS" ]; then
     case "$PREVIOUS" in
-        /*) if [ -x "$PREVIOUS" ]; then
+        /*)
+            case "$PREVIOUS" in
+                *[!A-Za-z0-9_./-]*) logger -t openlink-dhcp "saved dhcpscript path contains unsupported characters; refusing to execute it"; STATUS=1 ;;
+                *)
+            if [ -x "$PREVIOUS" ]; then
                 "$PREVIOUS" "$@" || STATUS=$?
             else
                 logger -t openlink-dhcp "previous dhcpscript is no longer executable; skipping chain"
                 STATUS=1
             fi
+            ;;
+            esac
             ;;
         *) logger -t openlink-dhcp "invalid saved dhcpscript path; refusing to execute it"; STATUS=1 ;;
     esac
@@ -33,9 +39,15 @@ USER_CLASS="${DNSMASQ_USER_CLASS0-}"
 REQUESTED="${DNSMASQ_REQUESTED_OPTIONS-}"
 
 # Only lease add/renew signals are useful. Values are bounded again by Go.
+# dnsmasq can emit "old" lease notifications without complete DHCP fields.
+# Skip those events instead of persisting incomplete or misleading fingerprints.
+if [ "${DNSMASQ_DATA_MISSING-0}" = "1" ]; then
+    exit "$STATUS"
+fi
+
 case "$ACTION" in
     add|old)
-        if command -v curl >/dev/null 2>&1; then
+        if [ -n "$INTERFACE" ] && command -v curl >/dev/null 2>&1; then
             curl --silent --show-error --fail --max-time 2 \
                 -H 'Content-Type: application/x-www-form-urlencoded' \
                 --data-urlencode "action=$ACTION" \
