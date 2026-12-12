@@ -184,6 +184,12 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 			mac = canonical
 		}
 	}
+	if mode == deviceIdentityBrowser {
+		if browserHash == "" {
+			return "", "", errors.New("browser identity is required in Browser-only mode")
+		}
+		return browserHash, mac, nil
+	}
 	macMatches, err := uniqueDeviceHash(voucherHashesForMAC(voucher, mac))
 	if err != nil {
 		return "", "", err
@@ -191,11 +197,6 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 	browserKnown := browserHash != "" && voucherContainsDeviceHash(voucher, browserHash)
 
 	switch mode {
-	case deviceIdentityBrowser:
-		if browserHash == "" {
-			return "", "", errors.New("browser identity is required in Browser-only mode")
-		}
-		return browserHash, mac, nil
 	case deviceIdentityMAC:
 		if mac == "" {
 			return "", "", errors.New("OpenNDS client MAC is required in MAC-only mode")
@@ -237,6 +238,12 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 			mac = canonical
 		}
 	}
+	if mode == deviceIdentityBrowser {
+		if browserHash == "" {
+			return "", "", errors.New("browser identity is required in Browser-only mode")
+		}
+		return browserHash, mac, nil
+	}
 	macMatches, err := uniqueDeviceHash(accessClaimHashesForMAC(mac))
 	if err != nil {
 		return "", "", err
@@ -244,11 +251,6 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 	browserKnown := accessClaimContainsBrowserHash(browserHash)
 
 	switch mode {
-	case deviceIdentityBrowser:
-		if browserHash == "" {
-			return "", "", errors.New("browser identity is required in Browser-only mode")
-		}
-		return browserHash, mac, nil
 	case deviceIdentityMAC:
 		if mac == "" {
 			return "", "", errors.New("OpenNDS client MAC is required in MAC-only mode")
