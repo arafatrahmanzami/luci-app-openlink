@@ -2,11 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"reflect"
 	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -292,7 +292,6 @@ func TestUnconsentedPendingDHCPSignalExpiresWithoutPersistence(t *testing.T) {
 		t.Fatalf("expired, unconsented DHCP observation created persistent data: %v", err)
 	}
 }
-
 
 func TestRequiredIdentityFactorsRemainMandatoryAfterModeChanges(t *testing.T) {
 	oldModeReader := openLinkDeviceIdentityModeReader
