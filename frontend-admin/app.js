@@ -12,6 +12,8 @@
     system: null,
     notifications: null,
     notificationUnreadCount: 0,
+    identityReviews: null,
+    identityReviewPopupDismissed: false,
     telegram: null,
     reports: null,
     trafficSamples: [],
@@ -54,6 +56,7 @@
     { id: "blocked", label: "Blocked devices", icon: "⊘" },
     { id: "system", label: "Router profile", icon: "▣" },
     { id: "notifications", label: "Notifications", icon: "♢" },
+    { id: "identity-review", label: "Identity review", icon: "◎" },
     { id: "telegram", label: "Telegram", icon: "◌" },
     { group: "Operations" },
     { id: "hotspot-tools", label: "Hotspot Tools", icon: "▣" },
@@ -74,6 +77,7 @@
     blocked: ["Blocked devices", "Persistent guest-bridge-port deny policy"],
     system: ["Router profile & traffic", "Router-local identity and OpenNDS gateway interface counters"],
     notifications: ["Notifications", "A bounded local event feed, separate from permanent audit history"],
+    "identity-review": ["Device identity review", "Manual inspection of unresolved or conflicting identity signals"],
     telegram: ["Telegram remote status", "Optional outbound, read-only administrator commands"],
     data: ["Data & reports", "Voucher lifetime counters and settled recurring quota usage"],
     "hotspot-tools": ["Hotspot Tools", "Seven connected views backed by the existing OpenLink services"],
@@ -216,7 +220,10 @@
       if (item.group) return '<div class="nav-group">' + esc(item.group) + "</div>";
       return '<button class="nav-item ' + (state.page === item.id ? "active" : "") +
         '" type="button" data-nav="' + esc(item.id) + '"><span class="nav-icon">' + esc(item.icon) +
-        "</span><span>" + esc(item.label) + "</span></button>";
+        "</span><span>" + esc(item.label) + "</span>" +
+        (item.id === "identity-review" && number(state.identityReviews && state.identityReviews.pending_count) ?
+          '<span class="nav-count">' + esc(number(state.identityReviews.pending_count)) + "</span>" : "") +
+        "</button>";
     }).join("");
     root.innerHTML =
       '<div class="app-shell">' +
@@ -236,7 +243,7 @@
           "</div></header>" +
           '<main class="content">' + (state.mustChangePassword ? notice("A password change is required before other administrator functions can be used.", "warn") : "") + content + "</main>" +
         "</section>" +
-      "</div>";
+      "</div>" + renderIdentityReviewPopup();
   }
 
   function renderLoading(title) {
@@ -286,12 +293,15 @@
     stopTrafficSampling();
     stopSessionTrafficSampling();
     state.page = page;
+    if (page === "identity-review") state.identityReviewPopupDismissed = true;
     state.editingVoucher = null;
     state.editingDevice = null;
     state.editingAllowlist = null;
     state.editingBlocked = null;
     renderLoading((titles[page] || titles.dashboard)[0]);
     try {
+      // Read the review queue during page navigation; no polling daemon is used.
+      state.identityReviews = await api("/admin/device-identity/reviews");
       if (page === "dashboard") {
         const items = await Promise.all([api("/admin/stats"), api("/admin/system")]);
         state.stats = items[0];
@@ -301,6 +311,8 @@
       } else if (page === "notifications") {
         state.notifications = await api("/admin/notifications");
         state.notificationUnreadCount = number(state.notifications.unread_count);
+      } else if (page === "identity-review") {
+        state.identityReviews = await api("/admin/device-identity/reviews");
       } else if (page === "telegram") {
         state.telegram = await api("/admin/telegram/status");
       } else if (page === "data") {
@@ -1290,6 +1302,56 @@
       button("Back to dashboard", "hotspot-tools-back", "soft")) + tabbar + view;
   }
 
+  function renderIdentityReviews() {
+    const data = state.identityReviews || { items: [], pending_count: 0, max_records: 200 };
+    const items = Array.isArray(data.items) ? data.items : [];
+    const rows = items.map(item => {
+      const signalSummary = [
+        item.browser_signal_present ? "Browser token supplied" : "No browser token",
+        item.mac ? "OpenNDS MAC observed" : "MAC unavailable"
+      ].join(" · ");
+      const location = [item.mac || "MAC unavailable", item.ip || "IP unavailable"].join(" · ");
+      const actions = item.status === "pending" ?
+        '<div class="action-cell">' +
+          button("Mark inspected", "identity-review-inspect", "primary small", 'data-id="' + esc(item.id) + '"') +
+          button("Dismiss", "identity-review-dismiss", "soft small", 'data-id="' + esc(item.id) + '"') +
+        "</div>" : '<span class="subtle">' + esc(item.review_note || "No note recorded") + "</span>";
+      return "<tr><td><strong>" + esc(item.feature.replaceAll("_", " ")) + "</strong><span class=\"table-secondary\">" +
+        esc(item.reason.replaceAll("_", " ")) + "</span></td><td><span class=\"table-primary mono\">" + esc(location) +
+        "</span><span class=\"table-secondary\">" + esc(signalSummary) + "</span></td><td>" +
+        esc(item.policy || "unknown") + "</td><td>" + statusPill(item.status) + '<span class="table-secondary">' +
+        esc(dateTime(item.created_at)) + "</span></td><td>" + actions + "</td></tr>";
+    }).join("");
+    return pageIntro("Device identity review",
+      "Inspect failed or conflicting identity checks. Reviewing an item does not merge identities, grant a trial, redeem a voucher or change firewall access.",
+      button("Refresh", "refresh-page", "soft")) +
+      '<div class="grid metrics-grid">' +
+        metric("Pending", number(data.pending_count), "Require operator inspection", "◎", "var(--amber-soft)") +
+        metric("Stored", items.length, "Bounded local review history", "▤") +
+      "</div>" +
+      '<section class="card"><div class="card-head"><div><h3>Identity review queue</h3><p class="card-desc">Raw browser IDs, OTPs, phone numbers, OAuth tokens and fingerprint data are not stored in this queue.</p></div>' +
+      statusPill(number(data.pending_count) ? "pending" : "clear") + "</div>" +
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Request / reason</th><th>Observed guest signals</th><th>Policy</th><th>Status / time</th><th>Operator action</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
+        '<div class="empty"><strong>No identity reviews</strong><span>Unresolved or conflicting identity signals will appear here for manual inspection.</span></div>') +
+      '<p class="subtle" style="margin-top:12px">A manual review record is informational. The operator must inspect the customer/session context separately. The queue never silently links two identities or bypasses voucher/Free Trial limits.</p>' +
+      "</section>";
+  }
+
+  function renderIdentityReviewPopup() {
+    const pending = number(state.identityReviews && state.identityReviews.pending_count);
+    if (!pending || state.identityReviewPopupDismissed || state.page === "identity-review") return "";
+    return '<div class="review-modal-backdrop" role="presentation">' +
+      '<section class="review-modal" role="alertdialog" aria-modal="true" aria-labelledby="identity-review-title">' +
+        '<div class="topbar-kicker">OpenLink security review</div>' +
+        '<h2 id="identity-review-title">Manual identity inspection required</h2>' +
+        '<p>' + esc(pending) + ' unresolved device identity check(s) need an administrator to inspect the guest session. OpenLink did not merge conflicting signals or grant access based on an uncertain match.</p>' +
+        '<div class="review-modal-actions">' +
+          button("Inspect queue", "identity-review-open", "primary") +
+          button("Review later", "identity-review-later", "soft") +
+        "</div>" +
+      "</section></div>";
+  }
+
   function renderSettings() {
     const s = state.settings || {};
     return pageIntro("Settings", "Brand presentation and administrator account controls.") +
@@ -1329,6 +1391,7 @@
     else if (state.page === "blocked") content = renderBlockedDevices();
     else if (state.page === "system") content = renderSystem();
     else if (state.page === "notifications") content = renderNotifications();
+    else if (state.page === "identity-review") content = renderIdentityReviews();
     else if (state.page === "telegram") content = renderTelegram();
     else if (state.page === "data") content = renderDataReports();
     else if (state.page === "hotspot-tools") content = renderHotspotTools();
@@ -1536,6 +1599,34 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "identity-review-open") {
+        state.identityReviewPopupDismissed = true;
+        await loadPage("identity-review");
+        return;
+      }
+      if (action === "identity-review-later") {
+        state.identityReviewPopupDismissed = true;
+        render();
+        return;
+      }
+      if (action === "identity-review-inspect" || action === "identity-review-dismiss") {
+        const id = target.dataset.id || "";
+        if (!id) throw new Error("Missing identity review ID.");
+        const dismiss = action === "identity-review-dismiss";
+        const note = window.prompt(
+          dismiss ? "Why is this identity review being dismissed?" : "Record what you inspected (do not enter passwords, OTPs or private account details).",
+          dismiss ? "Not actionable; customer advised to retry" : "Checked the OpenNDS session and available voucher/device history"
+        );
+        if (note === null) return;
+        if (note.trim().length < (dismiss ? 4 : 8)) throw new Error("Please enter a more descriptive inspection note.");
+        await api("/admin/device-identity/reviews", { method: "POST", body: {
+          action: dismiss ? "dismiss" : "inspect", id, note: note.trim()
+        }});
+        showToast(dismiss ? "Identity review dismissed." : "Identity review marked inspected.", "success");
+        state.identityReviewPopupDismissed = false;
+        await loadPage("identity-review");
+        return;
+      }
       if (action === "manual-payment-review" || action === "manual-payment-approve" || action === "manual-payment-reject") {
         const requestID = target.dataset.id || "";
         if (!requestID) throw new Error("Missing manual payment request ID.");
