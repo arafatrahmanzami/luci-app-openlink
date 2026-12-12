@@ -1,7 +1,7 @@
 name: Experimental X-WRT 26.10 MIPSLE APK package build
 
-# This is intentionally manual-dispatch only. A full SDK + Go/APK host-tool
-# build is expensive; group package changes, pass source CI, then dispatch once.
+# The full SDK + Go/APK host-tool build is expensive. Invoke it manually or
+# through the candidate-only [package-build] marker after source validation.
 on:
   workflow_dispatch:
   workflow_call:
@@ -191,8 +191,6 @@ jobs:
 
           test "$(git -C feeds/packages rev-parse HEAD)" = "$feed_commit"
 
-          # Build the matching X-WRT-patched APK 3.0.5 host packager.
-          # This SDK omits the host target because it was exported from OPKG mode.
           # Build the matching X-WRT-patched APK 3.0.5 host packager.
           # This SDK omits the host target because it was exported from OPKG mode.
           make package/system/apk/host/compile V=s -j2
