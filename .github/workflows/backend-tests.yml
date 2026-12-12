@@ -59,7 +59,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
@@ -90,11 +90,13 @@ jobs:
         run: |
           set -eu
           files="database.go main.go nft_integration.go nft_integration_test.go nds_client.go nds_client_test.go voucher_quota_admin.go voucher_period_quota.go voucher_period_quota_test.go admin_sessions.go admin_sessions_test.go admin_allowlist.go admin_allowlist_test.go admin_devices.go admin_devices_test.go admin_system.go admin_system_test.go admin_blocked.go admin_blocked_test.go admin_notifications.go admin_notifications_test.go telegram_readonly.go telegram_readonly_test.go admin_dashboard_devices.go admin_dashboard_devices_test.go admin_reports.go admin_reports_test.go"
-          gofmt -w $files
+          # Format copies only: CI must never modify the checked-out branch.
           output="$RUNNER_TEMP/openlink-go-formatted"
           mkdir -p "$output"
           for file in $files; do
-            cp "$file" "$output/"
+            formatted="$output/$(basename "$file")"
+            cp "$file" "$formatted"
+            gofmt -w "$formatted"
           done
           (cd "$output" && sha256sum *.go > SHA256SUMS)
           (cd "$output" && zip -q -j "$RUNNER_TEMP/openlink-go-formatted.zip" *.go SHA256SUMS)
@@ -272,47 +274,6 @@ jobs:
             ${{ runner.temp }}/openlink-mipsle/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 14
-
-      - name: Commit gofmt changes on release-candidate only
-        if: github.event_name == 'push' && github.ref == 'refs/heads/release-candidate/mipsle-20261129'
-        run: |
-          set -eu
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add \
-            openlink-portal/backend/database.go \
-            openlink-portal/backend/main.go \
-            openlink-portal/backend/nft_integration.go \
-            openlink-portal/backend/nft_integration_test.go \
-            openlink-portal/backend/nds_client.go \
-            openlink-portal/backend/nds_client_test.go \
-            openlink-portal/backend/voucher_quota_admin.go \
-            openlink-portal/backend/voucher_period_quota.go \
-            openlink-portal/backend/voucher_period_quota_test.go \
-            openlink-portal/backend/admin_sessions.go \
-            openlink-portal/backend/admin_sessions_test.go \
-            openlink-portal/backend/admin_allowlist.go \
-            openlink-portal/backend/admin_allowlist_test.go \
-            openlink-portal/backend/admin_devices.go \
-            openlink-portal/backend/admin_devices_test.go \
-            openlink-portal/backend/admin_system.go \
-            openlink-portal/backend/admin_system_test.go \
-            openlink-portal/backend/admin_blocked.go \
-            openlink-portal/backend/admin_blocked_test.go \
-            openlink-portal/backend/admin_notifications.go \
-            openlink-portal/backend/admin_notifications_test.go \
-            openlink-portal/backend/telegram_readonly.go \
-            openlink-portal/backend/telegram_readonly_test.go \
-            openlink-portal/backend/admin_dashboard_devices.go \
-            openlink-portal/backend/admin_dashboard_devices_test.go \
-            openlink-portal/backend/admin_reports.go \
-            openlink-portal/backend/admin_reports_test.go
-          if git diff --cached --quiet; then
-            echo "No gofmt changes remain."
-            exit 0
-          fi
-          git commit -m "Apply gofmt to OpenLink backend sources"
-          git push origin "HEAD:refs/heads/release-candidate/mipsle-20261129"
 
   # Package builds are intentionally not run for every source commit.
   # They run on an explicit manual dispatch, or on a deliberately marked
