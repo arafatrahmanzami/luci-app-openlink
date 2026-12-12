@@ -57,16 +57,20 @@ var localIdentityMu sync.Mutex
 var localIdentityFlows = make(map[string]localIdentityFlow)
 var localIdentityProofs = make(map[string]map[string]localIdentityProof)
 
+var identityFeatureEnabledReader = func(option string) bool {
+	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
+	return err == nil && strings.TrimSpace(string(output)) == "1"
+}
+
 func identityFeatureEnabled(option string) bool {
 	switch option {
 	case "identity_sms_otp_enabled", "identity_google_account_enabled",
 		"identity_facebook_account_enabled", "identity_dhcp_fingerprint_enabled",
 		"identity_browser_fingerprint_enabled":
+		return identityFeatureEnabledReader(option)
 	default:
 		return false
 	}
-	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
-	return err == nil && strings.TrimSpace(string(output)) == "1"
 }
 
 func identityRiskHybridEnabled() bool {
@@ -75,9 +79,10 @@ func identityRiskHybridEnabled() bool {
 }
 
 func requiredIdentityFactors() []string {
-	if !identityRiskHybridEnabled() {
-		return nil
-	}
+	// Do not silently waive a previously configured mandatory provider factor
+	// when an administrator changes the base identity mode away from risk_hybrid.
+	// Access handlers remain fail-closed until the mode is corrected or the
+	// mandatory factor is explicitly disabled.
 	var factors []string
 	if identityFeatureEnabled("identity_sms_otp_enabled") {
 		factors = append(factors, "sms")
