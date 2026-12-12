@@ -174,34 +174,74 @@ func validateManualPaymentPhone(value string) (string, error) {
 	return normalized.String(), nil
 }
 
-func readOpenLinkUCIOption(option string) string {
-	if option == "" || strings.ContainsAny(option, ". \t\r\n") { return "" }
-	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
-	if err != nil { return "" }
-	return strings.TrimSpace(string(output))
+var manualPaymentSettingsReader = func() (map[string]string, error) {
+	output, err := exec.Command("uci", "-q", "show", "openlink").Output()
+	if err != nil {
+		return nil, fmt.Errorf("read OpenLink manual payment settings: %w", err)
+	}
+	return parseOpenLinkUCIShow(output)
 }
 
-var manualPaymentUCIOptionReader = readOpenLinkUCIOption
-
-func manualPaymentAccount(channel string) (string, error) {
+func manualPaymentAccountFromSettings(channel string, values map[string]string) (string, error) {
 	if !validManualPaymentChannel(channel) {
 		return "", errors.New("unsupported manual payment channel")
 	}
-	if manualPaymentUCIOptionReader("provider_payment_enabled") != "1" {
+	if values["provider_payment_enabled"] != "1" {
 		return "", errors.New("manual payment details are disabled by the administrator")
 	}
-	option := map[string]string{"bkash":"provider_bkash","nagad":"provider_nagad","rocket":"provider_rocket"}[channel]
-	account := strings.TrimSpace(manualPaymentUCIOptionReader(option))
+	option := map[string]string{"bkash": "provider_bkash", "nagad": "provider_nagad", "rocket": "provider_rocket"}[channel]
+	account := strings.TrimSpace(values[option])
 	if len(account) < 5 || len(account) > 64 {
 		return "", errors.New("this manual payment channel is not configured")
 	}
 	for _, r := range account {
-		if r < 0x20 || r == 0x7f { return "", errors.New("configured manual payment account contains invalid characters") }
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("configured manual payment account contains invalid characters")
+		}
 	}
 	return account, nil
 }
 
-var manualPaymentAccountReader = manualPaymentAccount
+func manualPaymentInstructionsFromSettings(values map[string]string) string {
+	value := strings.TrimSpace(values["provider_payment_instructions"])
+	if len(value) > 1024 {
+		value = value[:1024]
+	}
+	return value
+}
+
+func manualPaymentPlanChannelsFromSettings(plan paymentPlan, values map[string]string) []string {
+	if !plan.ManualEnabled || values["provider_payment_enabled"] != "1" {
+		return nil
+	}
+	channels := make([]string, 0, len(plan.ManualChannels))
+	for _, channel := range plan.ManualChannels {
+		channel = strings.ToLower(strings.TrimSpace(channel))
+		if account, err := manualPaymentAccountFromSettings(channel, values); err == nil && account != "" {
+			channels = append(channels, channel)
+		}
+	}
+	sort.Strings(channels)
+	return channels
+}
+
+func manualPaymentPortalEnabledFromSettings(values map[string]string) bool {
+	plans, err := loadPaymentPlans()
+	if err != nil {
+		return false
+	}
+	for _, plan := range plans {
+		if len(manualPaymentPlanChannelsFromSettings(plan, values)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func manualPaymentPortalEnabled() bool {
+	values, err := manualPaymentSettingsReader()
+	return err == nil && manualPaymentPortalEnabledFromSettings(values)
+}
 
 func manualPaymentChannelLabel(channel string) string {
 	switch channel {
@@ -386,13 +426,19 @@ func createManualPaymentRequest(planID, channel, reference, phone string, client
 	if err != nil { return manualPaymentRequest{}, "", err }
 	ip := net.ParseIP(strings.TrimSpace(client.IP)).To4()
 	if ip == nil || now.IsZero() { return manualPaymentRequest{}, "", errors.New("trusted OpenNDS client address or request time is invalid") }
-	if _, err := manualPaymentAccountReader(channel); err != nil { return manualPaymentRequest{}, "", err }
+	values, err := manualPaymentSettingsReader()
+	if err != nil {
+		return manualPaymentRequest{}, "", err
+	}
+	if _, err := manualPaymentAccountFromSettings(channel, values); err != nil {
+		return manualPaymentRequest{}, "", err
+	}
 	plans, err := loadPaymentPlans()
 	if err != nil { return manualPaymentRequest{}, "", err }
 	var selected *paymentPlan
 	for i := range plans {
 		if !plans[i].ManualEnabled || plans[i].ID != planID { continue }
-		for _, available := range manualPaymentPlanChannels(plans[i]) {
+		for _, available := range manualPaymentPlanChannelsFromSettings(plans[i], values) {
 			if available == channel { selected = &plans[i]; break }
 		}
 	}
@@ -594,13 +640,14 @@ func manualPaymentPortalHandler(w http.ResponseWriter,r *http.Request){
 	if fasID==""{http.Error(w,"Reconnect to the captive portal and try again",http.StatusUnauthorized);return}
 	_,client,err:=resolveOpenLinkFASSession(fasID,r.RemoteAddr)
 	if err!=nil{http.Error(w,"Your captive portal session expired. Reconnect and try again.",http.StatusUnauthorized);return}
+	values,settingsErr:=manualPaymentSettingsReader()
+	if settingsErr!=nil{http.Error(w,"Manual payment is temporarily unavailable",http.StatusServiceUnavailable);return}
 	plans,err:=loadPaymentPlans()
 	if err!=nil{http.Error(w,"Manual payment is temporarily unavailable",http.StatusServiceUnavailable);return}
 	portalPlans:=make([]manualPaymentPortalPlan,0,len(plans))
 	channelSet:=make(map[string]struct{})
 	for _,plan:=range plans{
-		
-		channels:=manualPaymentPlanChannels(plan)
+		channels:=manualPaymentPlanChannelsFromSettings(plan,values)
 		if len(channels)==0{continue}
 		portalPlans=append(portalPlans,manualPaymentPortalPlan{ID:plan.ID,Name:plan.Name,Price:paymentAmountLabel(plan.AmountMinor),Channels:channels})
 		for _,channel:=range channels{channelSet[channel]=struct{}{}}
@@ -608,14 +655,14 @@ func manualPaymentPortalHandler(w http.ResponseWriter,r *http.Request){
 	if len(portalPlans)==0{http.NotFound(w,r);return}
 	channels:=make([]manualPaymentPortalChannel,0,len(channelSet))
 	for channel:=range channelSet{
-		account,accountErr:=manualPaymentAccountReader(channel);if accountErr!=nil{continue}
+		account,accountErr:=manualPaymentAccountFromSettings(channel,values);if accountErr!=nil{continue}
 		channels=append(channels,manualPaymentPortalChannel{ID:channel,Label:manualPaymentChannelLabel(channel),Account:account})
 	}
 	sort.Slice(channels,func(i,j int)bool{return channels[i].ID<channels[j].ID})
 	brand,err:=getSetting("brand_name");if err!=nil||strings.TrimSpace(brand)==""{brand="OpenLink"}
 	fmt.Fprint(w,"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>",html.EscapeString(brand)," manual payment</title><style>body{font-family:system-ui,sans-serif;background:#f3f5f8;color:#18212b;margin:0;padding:16px}.card{max-width:560px;margin:4vh auto;background:white;padding:22px;border:1px solid #d9e0e8;border-radius:14px}label{display:block;font-weight:650;margin:14px 0 6px}input,select,button{box-sizing:border-box;width:100%;padding:12px;border:1px solid #c8d1dc;border-radius:8px;font:inherit}button{margin-top:16px;background:#1458a6;color:white;border:0;font-weight:700}.account{border:1px solid #dce2ea;border-radius:9px;padding:12px;margin:10px 0}.notice{padding:12px;background:#fff8e7;border-left:4px solid #b7791f;margin:14px 0}</style></head><body><main class=\"card\"><h1>Manual payment request</h1><p>Select the access plan, transfer the exact amount to the displayed merchant account, then submit the transaction reference and payer phone number.</p><div class=\"notice\"><strong>Important:</strong> This creates a request for operator review. A transaction reference or screenshot is not proof of settlement. Never enter a wallet PIN or one-time code.</div>")
 	for _,channel:=range channels{fmt.Fprint(w,"<div class=\"account\"><strong>",html.EscapeString(channel.Label),"</strong><div>",html.EscapeString(channel.Account),"</div></div>")}
-	instructions:=manualPaymentInstructions();if instructions!=""{fmt.Fprint(w,"<div class=\"account\"><strong>Merchant instructions</strong><p>",html.EscapeString(instructions),"</p></div>")}
+	instructions:=manualPaymentInstructionsFromSettings(values);if instructions!=""{fmt.Fprint(w,"<div class=\"account\"><strong>Merchant instructions</strong><p>",html.EscapeString(instructions),"</p></div>")}
 	fmt.Fprint(w,"<form method=\"post\" action=\"/payment/manual/request\"><input type=\"hidden\" name=\"fas_session\" value=\"",html.EscapeString(fasID),"\"><label for=\"plan\">Access plan</label><select id=\"plan\" name=\"plan_id\" required>")
 	for _,plan:=range portalPlans{fmt.Fprint(w,"<option value=\"",html.EscapeString(plan.ID),"\" data-channels=\"",html.EscapeString(strings.Join(plan.Channels,",")),"\">",html.EscapeString(plan.Name)," — ",html.EscapeString(plan.Price),"</option>")}
 	fmt.Fprint(w,"</select><label for=\"channel\">Payment channel</label><select id=\"channel\" name=\"channel\" required></select><label for=\"reference\">Transaction reference / TrxID</label><input id=\"reference\" name=\"transaction_reference\" maxlength=\"64\" required autocomplete=\"off\"><label for=\"phone\">Payer phone number</label><input id=\"phone\" name=\"payer_phone\" maxlength=\"24\" required inputmode=\"tel\"><button type=\"submit\">Submit payment request</button></form><p>Pending requests expire after 24 hours. You can cancel a request only while its status is pending.</p></main><script>(()=>{const p=document.getElementById('plan'),c=document.getElementById('channel');function u(){const a=(p.options[p.selectedIndex].dataset.channels||'').split(',').filter(Boolean);c.replaceChildren();a.forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent={bkash:'bKash',nagad:'Nagad',rocket:'Rocket'}[x]||x;c.appendChild(o)});}p.addEventListener('change',u);u();})();</script></body></html>")
