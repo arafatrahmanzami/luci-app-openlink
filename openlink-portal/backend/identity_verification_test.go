@@ -40,7 +40,7 @@ func TestLocalIdentityFlowIsBoundToFASIPAndMAC(t *testing.T) {
 		FASSessionID: "fas-opaque-session-one",
 		ClientIP:     "192.0.2.10",
 		ClientMAC:    "02:00:00:00:00:10",
-		ExpiresAt: time.Now().Add(5 * time.Minute),
+		ExpiresAt:    time.Now().Add(5 * time.Minute),
 	}
 	if err := saveLocalIdentityFlow("local-flow-000000000000000000000000000000", flow); err != nil {
 		t.Fatal(err)
