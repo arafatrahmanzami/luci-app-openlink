@@ -32,8 +32,11 @@ case "$1" in
 					if /usr/bin/curl -fsS --connect-timeout 1 --max-time 3 \
 						--data-urlencode "token=$token" \
 						--data-urlencode "method=$1" \
+						--data-urlencode "mac=${2:-}" \
 						--data-urlencode "incoming=${3:-}" \
 						--data-urlencode "outgoing=${4:-}" \
+						--data-urlencode "session_start=${5:-}" \
+						--data-urlencode "session_end=${6:-}" \
 						--data-urlencode "custom=${8:-}" \
 						http://127.0.0.1:7891/nds-deauth >/dev/null 2>&1; then
 						exit 0
@@ -54,8 +57,11 @@ case "$1" in
 				/usr/bin/curl -fsS --connect-timeout 1 --max-time 3 \
 					--data-urlencode "token=$token" \
 					--data-urlencode "method=$1" \
+					--data-urlencode "mac=${2:-}" \
 					--data-urlencode "incoming=${3:-}" \
 					--data-urlencode "outgoing=${4:-}" \
+					--data-urlencode "session_start=${5:-}" \
+					--data-urlencode "session_end=${6:-}" \
 					--data-urlencode "custom=${8:-}" \
 					http://127.0.0.1:7891/nds-deauth >/dev/null 2>&1 ||
 					/usr/bin/logger -t openlink "voucher deauthentication accounting callback failed"
