@@ -1,0 +1,47 @@
+# OpenLink device identity policies
+
+This document defines the selectable identity policies used by voucher redemption, Free Trial and Provider Pass.
+
+## Available policies
+
+| Policy | Primary identity | Browser storage cleared | MAC changes |
+|---|---|---|---|
+| Browser only | SHA-256 of the random browser-profile identifier | A new identity is presented | Same browser profile keeps its identity |
+| MAC only | SHA-256 of the unicast MAC resolved by OpenNDS | Same MAC retains its identity | A changed MAC is a new identity unless an existing saved alias can be reused |
+| Hybrid | One logical identity linked to browser and OpenNDS MAC aliases | The saved MAC can recover the logical identity | The browser identifier can recover the logical identity |
+
+The CBI setting is **General Settings → Device Identity Policy**. The shipped default is **Browser only**, preserving the pre-existing behavior for upgrades and existing installations. Selecting another mode is an explicit operator decision.
+
+## Hybrid resolution
+
+Hybrid mode does not concatenate the two identifiers. It keeps the existing logical device hash and links the independently observed identifiers to it.
+
+1. OpenNDS resolves the active client and supplies the client MAC to the backend. The FAS session remains IP-bound and the backend resolves the RHID locally.
+2. The browser identifier, when available, is validated and hashed. The MAC is canonicalized and checked as a six-byte unicast address.
+3. OpenLink looks for either identifier in the existing voucher, Free Trial and Provider Pass records. If either alias identifies one existing logical record, that record's existing device hash is reused.
+4. A successful voucher redemption or access claim stores the current OpenNDS-observed MAC alongside the logical device hash. For an older access claim created without a MAC, the first Hybrid request with the matching browser identifier backfills the MAC.
+5. If the browser alias and MAC alias point to different stored records, or one MAC maps to multiple existing hashes, OpenLink rejects the automatic association. It does not silently merge those records.
+6. When both aliases are unavailable, Hybrid mode rejects the request. When only one is available, it can use that one.
+
+The same resolver is used for voucher redemption, Free Trial and Provider Pass so their quotas and one-time claim policies use a shared logical identity.
+
+## Limits and privacy/security caveats
+
+- A MAC address is not a permanent hardware identity or proof of a physical device. Private/randomized MAC behavior can change it, and a MAC can be spoofed.
+- A browser identifier identifies a browser profile, not a physical device. It can be cleared, reset or copied to another browser profile.
+- Hybrid mode improves continuity when one identifier changes; it does not make either identifier unforgeable. Voucher credentials and OpenNDS authorization remain the access-control boundary.
+- A copied browser token or spoofed MAC can still cause identity conflicts. Conflicting aliases are rejected rather than automatically combined.
+- Device hashes are stored instead of the raw browser token. The OpenNDS-observed MAC remains available in the existing device/voucher metadata so the operator can identify the network client.
+
+## Upgrade and migration behavior
+
+- Existing installations that do not yet have `device_identity_mode` are interpreted as Browser only. The default UCI configuration also sets Browser only.
+- Existing voucher bindings already retain the OpenNDS-reported MAC; Hybrid mode can use that alias to recover the previous browser-derived voucher hash after browser storage is cleared.
+- Older Free Trial and Provider Pass records made without a data quota may contain only the browser-derived hash and no MAC. When the old browser identifier is still present, the first Hybrid request attaches the current OpenNDS MAC to that existing claim before returning the duplicate-claim result.
+- If a legacy browser-only Free Trial or Provider Pass claim has no MAC and its browser storage was already cleared before any Hybrid backfill, there is no reliable evidence to associate that old record with a current MAC. OpenLink will not guess or silently merge it. The old identity cannot be reconstructed from data that was never stored.
+- Switching modes can change which identity aliases are considered. For a controlled migration, keep Browser only until the updated package is installed, then select Hybrid while the existing browser profiles are still available. Test with non-production vouchers before relying on the new policy.
+- The setting is an OpenLink UCI policy setting. It does not require restarting OpenNDS, changing the firewall, restarting the guest network or starting another daemon.
+
+## Validation
+
+Source tests cover the three policies, recovery after browser-storage loss, recovery after MAC changes, single-signal fallback, conflicting aliases, multiple stored MAC aliases and backfilling MACs into legacy browser-only access claims. CI and MIR3 acceptance must pass before treating this source change as release-ready.
