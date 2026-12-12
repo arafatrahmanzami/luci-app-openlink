@@ -99,8 +99,12 @@ func TestRiskHybridUsesHybridIdentityAliases(t *testing.T) {
 		t.Fatalf("risk-hybrid identity = hash %q MAC %q", got, mac)
 	}
 
+	conflictingVoucher := Voucher{DeviceBindings: []DeviceBinding{
+		{DeviceHash: browserHash, MAC: "02:00:00:00:00:61"},
+		{DeviceHash: strings.Repeat("8", 64), MAC: "02:00:00:00:00:62"},
+	}}
 	if _, _, err := resolveVoucherDeviceIdentity(browserID, "02:00:00:00:00:62",
-		Voucher{DeviceHashes: []string{browserHash}}, deviceIdentityRiskHybrid); err == nil {
+		conflictingVoucher, deviceIdentityRiskHybrid); err == nil {
 		t.Fatal("risk-hybrid accepted conflicting browser and MAC aliases")
 	}
 }
