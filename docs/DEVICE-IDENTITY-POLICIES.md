@@ -147,7 +147,7 @@ All additional factor flags remain off by default. SMS requires an authorized Tw
 
 The DHCP helper is installed but not activated by package installation. The operator must first review the current dnsmasq DHCP script, then explicitly enable it with `/usr/libexec/openlink-dhcp-fingerprint-hook enable`. Its original script path is retained in the sysupgrade keep list and can be restored with `disable`.
 
-Candidate package revisions are backend openlink-portal 1.0-r77, LuCI luci-app-openlink 1.0-r77, and meta-package luci-app-openlink-captive-portal 1.0-r58. CI validation and experimental package creation are not installation approval. The most recently supplied MIR3 inventory reports kernel 6.18.55, while the previously used experimental X-WRT SDK was built against 6.18.64. Candidate packages must be rebuilt, signed with a key trusted by the router, inspected against the actual router package database/world file and compatibility state, and reviewed for storage/RAM headroom before any installation is considered.
+Candidate package revisions are backend openlink-portal 1.0-r78, LuCI luci-app-openlink 1.0-r78, and meta-package luci-app-openlink-captive-portal 1.0-r59. CI validation and experimental package creation are not installation approval. The most recently supplied MIR3 inventory reports kernel 6.18.55, while the previously used experimental X-WRT SDK was built against 6.18.64. Candidate packages must be rebuilt, signed with a key trusted by the router, inspected against the actual router package database/world file and compatibility state, and reviewed for storage/RAM headroom before any installation is considered.
 
 
 ## OAuth captive-network prerequisite
@@ -161,8 +161,17 @@ The operator helper is separate from package installation and does not run autom
 
 The current experimental X-WRT package recipe targets are:
 
-- `openlink-portal 1.0-r77`
-- `luci-app-openlink 1.0-r77`, requiring `openlink-portal >=1.0-r77`
-- `luci-app-openlink-captive-portal 1.0-r58`, requiring both r77 packages
+- `openlink-portal 1.0-r78`
+- `luci-app-openlink 1.0-r78`, requiring `openlink-portal >=1.0-r78`
+- `luci-app-openlink-captive-portal 1.0-r59`, requiring both r77 packages
 
 The package-build workflow must validate this exact aligned set. An unsigned experimental bundle, even with successful source and SDK checks, is not authorization to install on the MIR3; router trust-key, installed package database/world, kernel dependency, rollback and memory/storage checks remain separate acceptance gates.
+
+
+### Guest withdrawal and misconfigured required factors
+
+The portal now keeps a collapsed Privacy choices panel available even when all optional factors are disabled. Its withdrawal action remains available after a mode change or administrator disablement: the backend first validates the current FAS session, then removes the device's optional DHCP consent, pending RAM-only DHCP observation, and saved browser/DHCP weak-signal digests before considering whether new collection is enabled. New weak-signal collection remains available only under Risk-based Hybrid and only after the separate guest consent checkbox is explicitly selected.
+
+If an SMS, Google or Facebook factor remains enabled while the administrator changes the base identity mode away from Risk-based Hybrid, the required-factor set is not silently cleared. Access stays blocked until the administrator restores Risk-based Hybrid or explicitly disables the mandatory provider factor. The portal warns the guest that the configuration is blocked and the LuCI status field warns the operator.
+
+The dnsmasq wrapper executes the previous configured DHCP hook in an isolated nested shell. A legacy hook that calls `exit`, changes positional parameters, or changes shell options cannot terminate the OpenLink observation callback or alter dnsmasq's parent shell. Regression tests cover ordinary events, legacy `exit`, legacy shell-option/argument changes and dnsmasq startup replay.
