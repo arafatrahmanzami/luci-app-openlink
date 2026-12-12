@@ -319,17 +319,13 @@ func freeTrialStageHandlerWithDeps(
 		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Free Trial authorization: %w", authErr)
 	}
 
-	if dataLimitMB > 0 {
-		if deps.claimWithQuota == nil {
-			err = errors.New("Free Trial data quota claim handler is unavailable")
-		} else {
-			err = deps.claimWithQuota(deviceHash, authorize)
-		}
+	// Use the durable access-quota claim path even when the quota is unlimited.
+	// This records the OpenNDS-observed MAC so the next request can resolve the
+	// same network identity without browser storage.
+	if deps.claimWithQuota == nil {
+		err = errors.New("Free Trial identity claim handler is unavailable")
 	} else {
-		err = deps.claim(deviceHash, func() error {
-			_, authorizeErr := authorize()
-			return authorizeErr
-		})
+		err = deps.claimWithQuota(deviceHash, authorize)
 	}
 
 	if err != nil {
