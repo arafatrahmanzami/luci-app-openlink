@@ -5,6 +5,7 @@ set -eu
 
 WRAPPER="/usr/libexec/openlink-dhcp-script-wrapper"
 DNSMASQ_WRAPPER="/usr/lib/dnsmasq/dhcp-script.sh"
+DNSMASQ_INIT="/etc/init.d/dnsmasq"
 STATE_DIR="/etc/openlink"
 STATE="$STATE_DIR/dhcp-fingerprint-hook.original"
 SECTION='dhcp.@dnsmasq[0]'
@@ -44,7 +45,9 @@ verify_stock_wrapper() {
         echo "Cannot verify stock dnsmasq DHCP wrapper at $DNSMASQ_WRAPPER; refusing to change DHCP configuration." >&2
         return 1
     }
-    grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_WRAPPER" &&
+    [ -r "$DNSMASQ_INIT" ] &&
+        grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_INIT" &&
+        grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_WRAPPER" &&
         grep -Fq '. "$USER_DHCPSCRIPT"' "$DNSMASQ_WRAPPER" || {
         echo "dnsmasq wrapper does not expose the expected USER_DHCPSCRIPT source contract; refusing to enable." >&2
         return 1
