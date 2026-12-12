@@ -1196,10 +1196,10 @@
     const requests = (state.manualPaymentRequests || []).slice()
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const rows = orders.slice(0, 30).map(order =>
-      "<tr><td><span class=\\"table-primary mono\\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
-      "<span class=\\"table-secondary\\">" + esc(dateTime(order.created_at)) + "</span></td>" +
+      "<tr><td><span class=\"table-primary mono\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
+      "<span class=\"table-secondary\">" + esc(dateTime(order.created_at)) + "</span></td>" +
       "<td>" + esc(order.provider || "Provider unavailable") +
-      (order.payment_channel ? '<span class=\\"table-secondary\\">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
+      (order.payment_channel ? '<span class=\"table-secondary\">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
       "<td>" + esc(moneyMinor(order.amount_minor)) + "</td>" +
       "<td>" + statusPill(order.status || "unknown") + "</td>" +
       "<td>" + statusPill(order.refund_status || "not requested") + "</td>" +
@@ -1215,14 +1215,14 @@
         actions += button(request.status === "approving" ? "Retry approval / reconcile" : "Approve after verification", "manual-payment-approve", "primary small", 'data-id="' + esc(request.id) + '"');
         actions += button("Reject", "manual-payment-reject", "danger small", 'data-id="' + esc(request.id) + '"');
       }
-      return "<tr><td><span class=\\"table-primary mono\\">" + esc(String(request.id || "").slice(-12)) + "</span><span class=\\"table-secondary\\">" + esc(dateTime(request.created_at)) + "</span></td>" +
-        "<td>" + esc(request.plan_name || request.plan_id) + "<span class=\\"table-secondary\\">" + esc(manualPaymentChannelLabelForUI(request.channel)) + "</span></td>" +
+      return "<tr><td><span class=\"table-primary mono\">" + esc(String(request.id || "").slice(-12)) + "</span><span class=\"table-secondary\">" + esc(dateTime(request.created_at)) + "</span></td>" +
+        "<td>" + esc(request.plan_name || request.plan_id) + "<span class=\"table-secondary\">" + esc(manualPaymentChannelLabelForUI(request.channel)) + "</span></td>" +
         "<td>" + esc(moneyMinor(request.amount_minor)) + "</td>" +
-        "<td><span class=\\"mono\\">" + esc(request.transaction_reference) + "</span><span class=\\"table-secondary\\">Payer: " + esc(request.payer_phone) + "</span></td>" +
-        "<td><span class=\\"mono\\">" + esc(request.client_mac || "—") + "</span><span class=\\"table-secondary\\">" + esc(request.client_ip || "—") + "</span></td>" +
-        "<td>" + statusPill(request.status) + (request.voucher_id ? '<span class=\\"table-secondary\\">Voucher #' + esc(request.voucher_id) + "</span>" : "") + "</td>" +
+        "<td><span class=\"mono\">" + esc(request.transaction_reference) + "</span><span class=\"table-secondary\">Payer: " + esc(request.payer_phone) + "</span></td>" +
+        "<td><span class=\"mono\">" + esc(request.client_mac || "—") + "</span><span class=\"table-secondary\">" + esc(request.client_ip || "—") + "</span></td>" +
+        "<td>" + statusPill(request.status) + (request.voucher_id ? '<span class=\"table-secondary\">Voucher #' + esc(request.voucher_id) + "</span>" : "") + "</td>" +
         "<td>" + (request.review_note ? esc(request.review_note) : "—") + "</td>" +
-        "<td><div class=\\"button-row\\">" + actions + "</div></td></tr>";
+        "<td><div class=\"button-row\">" + actions + "</div></td></tr>";
     }).join("");
     return pageIntro("Requests", "Review customer-submitted manual payment references and provider-backed online orders.",
       button("Refresh requests", "refresh-page", "soft")) +
