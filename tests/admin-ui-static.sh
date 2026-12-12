@@ -167,3 +167,23 @@ grep -Fq 'manual-payment-approve' frontend-admin/app.js
 grep -Fq 'manual-payment-reject' frontend-admin/app.js
 grep -Fq 'Cancel pending request' openlink-portal/backend/manual_payment_requests.go
 grep -Fq 'under_review' openlink-portal/backend/manual_payment_requests.go
+
+
+# Optional identity verification and weak-signal collection.
+for route in /identity/start /identity/status /identity/verify /identity/return /identity/browser-signal /internal/dhcp-identity-event; do
+    grep -Fq "mux.HandleFunc(\"$route\"" openlink-portal/backend/main.go
+done
+grep -Fq 'renderIdentityVerificationUI' openlink-portal/backend/portal_render.go
+grep -Fq 'createIdentityFlow' openlink-portal/backend/payment_broker_client.go
+grep -Fq 'identity_sms_otp_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'identity_google_account_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'identity_facebook_account_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'identity_dhcp_fingerprint_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'identity_browser_fingerprint_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'identity/google/callback' payment-broker/identity.go
+grep -Fq 'identity/facebook/callback' payment-broker/identity.go
+grep -Fq 'Twilio Verify' payment-broker/README.md
+grep -Fq 'openlink-dhcp-script-wrapper' openlink-portal/Makefile
+grep -Fq 'openlink-dhcp-fingerprint-hook' openlink-portal/Makefile
+grep -Fq '/etc/openlink/dhcp-fingerprint-hook.original' openlink-portal/files/sysupgrade/keep.d/openlink
+echo "Optional identity routes, settings, provider callbacks, DHCP hooks and backup coverage passed."
