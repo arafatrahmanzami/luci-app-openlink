@@ -5,11 +5,11 @@
 ## Current candidate source and CI evidence
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
-- Current PR head: `d7184ca00f1bfc25c96e649c8149fb3cda48fb71`. PR #1 remains draft/open/unmerged; `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`.
-- Source validation passed on the renderer-fix checkpoint in [run #2226](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040247481). Exact-head source validation for `d7184ca00f1bfc25c96e649c8149fb3cda48fb71`, including the new duplicate-ID regression test and backend r79 recipe, was running in [run #2228](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040255228) at the last check.
-- Hosted payment/identity broker checks passed in [run #787](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040179754); broker source was unchanged by the portal-only fix.
+- Current PR head: `905f4b515457e77b35a46baf5fd521459c1bf1e8`. PR #1 remains draft/open/unmerged; `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`.
+- Source validation and MIPSLE smoke build passed on the code/package-marker checkpoint in [run #2230](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040604738) and duplicate PR run [#2231](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608821). The current `905f...` head adds only an OpenNDS compatibility review document.
+- Hosted payment/identity broker checks passed on that code/package-marker checkpoint in [run #789](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040608828).
 - Current package recipes: backend r79, LuCI r78, meta-package r59. LuCI requires backend `>=1.0-r78`; meta requires LuCI and backend `>=1.0-r78`.
-- The previous X-WRT SDK package workflow [run #2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built the r78/r78/r59 baseline on package-source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed the APK 3.0.5-r4 and 3.0.2-r5 metadata/extraction checks. Its outer ZIP, inner tar.gz and top-level `SHA256SUMS` were independently verified. This artifact predates the latest portal privacy-withdrawal fix and is not a substitute for the current r79 backend. A fresh r79/r78/r59 package build is pending behind exact-head source validation.
+- The prior X-WRT SDK package workflow [run #2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built the historical r78/r78/r59 bundle; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed both APK-reader metadata/extraction checks and archive checksum verification. This artifact predates backend r79. Current SDK run #2230 has passed SDK download/target checks; pinned feed/host-tool preparation is in progress, with package compilation and inspection pending.
 - Historical r78 baseline hashes: backend `5d2119381adc9f072f7809d7f4434f8f4d4678f141e560ece0362a9f9bf0e2c8`; LuCI `bcde50fe6bad2cd758d891552a6480890d8460e5b8c01f991aff0d59a2db97f0`; meta-package `9146fb18cb738d12f284da497ebdea021d56aaca4221833407ed02ec58595697`. Historical outer ZIP SHA-256: `c1ef6547b32da7c07dee3f5d4c57ce98541d86cafdc5fd2776f03d7b982d7d2d`; inner tar.gz SHA-256: `d4ae1e4334032b5dbce0d6b4b829cbd87698755d9101a7ff94513bb987fe9c87`. These digests identify the r78 baseline only.
 - Public CI package signing is disabled. CI APKs are unsigned experimental outputs, not approved for installation.
 
@@ -38,7 +38,7 @@ The last supplied inventory reported 27,656 KiB free overlay; `MemAvailable` sam
 ## Signing, solver and deployment status
 
 Before any installation decision:
-1. Sign separate copies of the exact r78/r78/r59 APKs on the authorized build host with the firmware-trusted private key only after the final bundle is available. Never upload, print or commit the private key.
+1. After building and inspecting the r79/r78/r59 bundle, an authorized adult operator may sign separate copies of those exact APKs on the approved build host with the firmware-trusted key. Never upload, print or commit private-key material.
 2. Verify the exact signed files with the host key store and the actual router `/etc/apk/keys`; record the signed-file hashes.
 3. Use the exact current `/etc/apk/db/installed` and `/etc/apk/world` to run normal-trust offline forward and reverse solver simulations with networking disabled and no feed refresh.
 4. Verify whether the router already has a compatible `6.18.55` bridge-filter module and whether required nftables bridge-filter functionality works; do not substitute the SDK's `6.18.64` kmod.
@@ -49,7 +49,7 @@ No candidate package has been transferred to or installed on the live router. No
 
 ## OpenNDS policy compatibility
 
-- Issue [#778](https://github.com/openNDS/openNDS/issues/778) is completed on openNDS 12.0.0beta. The last supplied MIR3 package is openNDS 11.2.0-r1 and does not support that newer per-client authenticated idle-timeout override.
+- Issue [#778](https://github.com/openNDS/openNDS/issues/778) was implemented by commit `b70fdc9` after the v11.2.0 release and is present in the 12.0.0beta line. The last supplied MIR3 inventory reports 11.2.0-r1; exact X-WRT backport status is unverified. Check the installed binary or exact vendor package source before relying on per-client idle timeout; when unsupported, the global timeout applies.
 - Issue [#779](https://github.com/openNDS/openNDS/issues/779) remains open; maintainers do not plan native calendar-aware daily/monthly accounting. OpenLink's recurring quota ledger/reservation/settlement implementation is present in candidate source, but actual restart, boundary and captive re-prompt behavior still require controlled MIR3 acceptance.
 
 ## Remaining runtime/business acceptance blockers
