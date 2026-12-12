@@ -287,6 +287,10 @@ func (s *IdentityService) create(ctx context.Context, site string, request ident
 		s.mu.Unlock()
 		return response, errors.New("identity verification rate limit reached; try again later")
 	}
+	if request.Factor == "sms" && !s.allowRateLocked(site+":ip:"+request.ClientIP+":sms", 8, time.Hour, now) {
+		s.mu.Unlock()
+		return response, errors.New("SMS verification rate limit reached for this guest network address; try again later")
+	}
 	s.flows[id] = flow
 	s.stateIndex[state] = id
 	s.mu.Unlock()
@@ -650,12 +654,14 @@ func (s *IdentityService) verifyGoogleIDToken(ctx context.Context, token, expect
 	}
 	if json.Unmarshal(payload, &claims) != nil || claims.Sub == "" || len(claims.Sub) > 255 ||
 		(claims.Iss != "https://accounts.google.com" && claims.Iss != "accounts.google.com") ||
-		claims.Nonce != expectedNonce || claims.Exp <= s.now().Unix() || claims.Iat > s.now().Add(2*time.Minute).Unix() {
+		claims.Nonce != expectedNonce || claims.Exp <= s.now().Unix() ||
+		claims.Iat <= s.now().Add(-time.Hour).Unix() || claims.Iat > s.now().Add(2*time.Minute).Unix() {
 		return "", errors.New("Google ID token claims failed validation")
 	}
 	var audience string
 	if json.Unmarshal(claims.Aud, &audience) == nil {
-		if audience != s.config.GoogleClientID {
+		if audience != s.config.GoogleClientID ||
+			(claims.Azp != "" && claims.Azp != s.config.GoogleClientID) {
 			return "", errors.New("Google ID token audience mismatch")
 		}
 	} else {
@@ -667,7 +673,8 @@ func (s *IdentityService) verifyGoogleIDToken(ctx context.Context, token, expect
 		for _, aud := range audiences {
 			found = found || aud == s.config.GoogleClientID
 		}
-		if !found || (len(audiences) > 1 && claims.Azp != s.config.GoogleClientID) {
+		if !found || (claims.Azp != "" && claims.Azp != s.config.GoogleClientID) ||
+			(len(audiences) > 1 && claims.Azp != s.config.GoogleClientID) {
 			return "", errors.New("Google ID token audience mismatch")
 		}
 	}
