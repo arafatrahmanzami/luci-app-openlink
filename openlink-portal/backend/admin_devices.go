@@ -64,7 +64,8 @@ type adminDeviceView struct {
 	LifetimeDownloadLabel      string     `json:"lifetime_download_label,omitempty"`
 	RecordedSessions           uint64     `json:"recorded_sessions,omitempty"`
 	FirstRecordedSessionAt     *time.Time `json:"first_recorded_session_at,omitempty"`
-	LastRecordedSessionAt      *time.Time `json:"last_recorded_session_at,omitempty"`
+	LastRecordedSessionAt      *time.Time                  `json:"last_recorded_session_at,omitempty"`
+	RecentUsageSessions        []adminDeviceUsageSessionView `json:"recent_usage_sessions,omitempty"`
 	SessionDownloadKB          uint64     `json:"session_download_kb,omitempty"`
 	SessionUploadKB            uint64     `json:"session_upload_kb,omitempty"`
 	SessionDownloadAverageKbps *float64   `json:"session_download_average_kbps,omitempty"`
@@ -341,6 +342,7 @@ func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
 		device.LifetimeUploadLabel = summary.LifetimeUploadLabel
 		device.LifetimeDownloadLabel = summary.LifetimeDownloadLabel
 		device.RecordedSessions = summary.RecordedSessions
+		device.RecentUsageSessions = summary.RecentSessions
 		if !summary.FirstRecordedSessionAt.IsZero() {
 			first := summary.FirstRecordedSessionAt
 			device.FirstRecordedSessionAt = &first
