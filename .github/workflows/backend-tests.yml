@@ -55,7 +55,8 @@ on:
 
 concurrency:
   group: openlink-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve completed validation and artifact publication when another candidate push arrives.
+  cancel-in-progress: false
 
 permissions:
   contents: write
