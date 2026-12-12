@@ -65,7 +65,7 @@ func TestLocalIdentityFlowIsBoundToFASIPAndMAC(t *testing.T) {
 
 func TestVerifiedIdentityFlowProducesOneSessionScopedProof(t *testing.T) {
 	isolateLocalIdentityState(t)
-	const flowID = "AbCdEf0123456789_-AbCdEf0123456789"
+	const flowID = "AbCdEf0123456789_-AbCdEf01234567"
 	const subject = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	flow := localIdentityFlow{
 		BrokerID: flowID, Factor: "google", FASSessionID: "fas-one",
@@ -155,7 +155,7 @@ func TestDHCPIdentityHookIsLoopbackOnly(t *testing.T) {
 }
 
 func TestBrokerIdentityFlowIdentifiersAndHashes(t *testing.T) {
-	if !validBrokerIdentityFlowID("AbCdEf0123456789_-AbCdEf0123456789") {
+	if !validBrokerIdentityFlowID("AbCdEf0123456789_-AbCdEf01234567") {
 		t.Fatal("valid broker flow ID was rejected")
 	}
 	for _, value := range []string{"", "bad", strings.Repeat("!", 32), strings.Repeat("a", 31)} {
