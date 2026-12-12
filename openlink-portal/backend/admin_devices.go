@@ -374,12 +374,12 @@ func attachAdminDeviceUsageSummaries(response *adminDevicesResponse) {
 		device := adminDeviceView{
 			MAC: mac, LastKnownIP: summary.LastKnownIP, OnlineState: state,
 			Registered: false, LifetimeUsageAvailable: true,
-			LifetimeUploadBytes: summary.LifetimeUploadBytes,
+			LifetimeUploadBytes:   summary.LifetimeUploadBytes,
 			LifetimeDownloadBytes: summary.LifetimeDownloadBytes,
-			LifetimeUploadLabel: summary.LifetimeUploadLabel,
+			LifetimeUploadLabel:   summary.LifetimeUploadLabel,
 			LifetimeDownloadLabel: summary.LifetimeDownloadLabel,
-			RecordedSessions: summary.RecordedSessions,
-			RecentUsageSessions: summary.RecentSessions,
+			RecordedSessions:      summary.RecordedSessions,
+			RecentUsageSessions:   summary.RecentSessions,
 		}
 		if !summary.FirstRecordedSessionAt.IsZero() {
 			first := summary.FirstRecordedSessionAt
