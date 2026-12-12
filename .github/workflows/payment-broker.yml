@@ -20,7 +20,8 @@ permissions:
 
 concurrency:
   group: payment-broker-${{ github.ref }}
-  cancel-in-progress: true
+  # Let source validation and its review artifact finish before processing a newer push.
+  cancel-in-progress: false
 
 jobs:
   test:
