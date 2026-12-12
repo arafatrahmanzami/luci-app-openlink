@@ -56,6 +56,18 @@ type deviceUsageSession struct {
 	DeauthReason      string    `json:"deauth_reason"`
 }
 
+type adminDeviceUsageSessionView struct {
+	StartedAt         time.Time `json:"started_at"`
+	EndedAt           time.Time `json:"ended_at"`
+	TimesAvailable    bool      `json:"times_available"`
+	CountersAvailable bool      `json:"counters_available"`
+	UploadBytes       string    `json:"upload_bytes"`
+	DownloadBytes     string    `json:"download_bytes"`
+	UploadLabel       string    `json:"upload_label"`
+	DownloadLabel     string    `json:"download_label"`
+	DeauthReason      string    `json:"deauth_reason"`
+}
+
 type adminDeviceUsageSummary struct {
 	LifetimeUploadBytes    string
 	LifetimeDownloadBytes  string
@@ -64,6 +76,7 @@ type adminDeviceUsageSummary struct {
 	RecordedSessions       uint64
 	FirstRecordedSessionAt time.Time
 	LastRecordedSessionAt  time.Time
+	RecentSessions         []adminDeviceUsageSessionView
 }
 
 func deviceUsageLedgerPath() string {
@@ -452,6 +465,18 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 	}
 	result := make(map[string]adminDeviceUsageSummary, len(ledger.Devices))
 	for _, record := range ledger.Devices {
+		sessions := make([]adminDeviceUsageSessionView, 0, len(record.RecentSessions))
+		for _, session := range record.RecentSessions {
+			sessions = append(sessions, adminDeviceUsageSessionView{
+				StartedAt: session.StartedAt, EndedAt: session.EndedAt,
+				TimesAvailable: session.TimesAvailable, CountersAvailable: session.CountersAvailable,
+				UploadBytes: strconv.FormatUint(session.UploadBytes, 10),
+				DownloadBytes: strconv.FormatUint(session.DownloadBytes, 10),
+				UploadLabel: formatDeviceUsageBytes(session.UploadBytes),
+				DownloadLabel: formatDeviceUsageBytes(session.DownloadBytes),
+				DeauthReason: session.DeauthReason,
+			})
+		}
 		result[record.MAC] = adminDeviceUsageSummary{
 			LifetimeUploadBytes:    strconv.FormatUint(record.TotalUploadBytes, 10),
 			LifetimeDownloadBytes:  strconv.FormatUint(record.TotalDownloadBytes, 10),
@@ -460,6 +485,7 @@ func readAdminDeviceUsageSummaries() (map[string]adminDeviceUsageSummary, error)
 			RecordedSessions:       record.SessionCount,
 			FirstRecordedSessionAt: record.FirstSessionAt,
 			LastRecordedSessionAt:  record.LastSessionAt,
+			RecentSessions: sessions,
 		}
 	}
 	return result, nil
