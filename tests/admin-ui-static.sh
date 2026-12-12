@@ -180,6 +180,10 @@ grep -Fq 'identity_google_account_enabled' luci-app-openlink/luasrc/model/cbi/op
 grep -Fq 'identity_facebook_account_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
 grep -Fq 'identity_dhcp_fingerprint_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
 grep -Fq 'identity_browser_fingerprint_enabled' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'IdentityDHCPSignalEnabled' openlink-portal/backend/portal_settings.go
+grep -Fq 'recordPendingDHCPSignal' openlink-portal/backend/identity_verification.go
+grep -Fq 'commitPendingDHCPSignal' openlink-portal/backend/identity_verification.go
+grep -Fq 'temporary memory until you consent' openlink-portal/backend/portal_render.go
 grep -Fq 'identity/google/callback' payment-broker/identity.go
 grep -Fq 'identity/facebook/callback' payment-broker/identity.go
 grep -Fq 'Twilio Verify' payment-broker/README.md
