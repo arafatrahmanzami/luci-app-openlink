@@ -151,22 +151,7 @@
   <footer>নিরাপদ • সহজ • নির্ভরযোগ্য সেবা</footer>
 
   <script>
-    function getOpenLinkDeviceID() {
-  const key = 'openlink-device-id-v1';
-  try {
-    let id = localStorage.getItem(key);
-    if (id && /^[0-9a-f]{64}$/i.test(id)) return id;
-
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem(key, id);
-    return id;
-  } catch (_) {
-    return '';
-  }
-}
-
+    
 document.getElementById('voucherForm').addEventListener('submit', async function(event) {
       event.preventDefault();
       const voucherCode = document.getElementById('voucherCode').value.trim();
@@ -184,12 +169,7 @@ document.getElementById('voucherForm').addEventListener('submit', async function
         if (!window.OPENLINK_FAS_SESSION) {
           throw new Error('ওয়াই-ফাই পুনরায় সংযোগ করে পোর্টাল রিফ্রেশ করুন।');
         }
-        const deviceID = getOpenLinkDeviceID();
-        if (!deviceID) {
-          throw new Error('ব্রাউজার স্টোরেজ চালু করে পেজটি রিফ্রেশ করুন।');
-        }
         const authParams = new URLSearchParams({
-          device_id: deviceID,
           voucher: voucherCode,
           fas_session: window.OPENLINK_FAS_SESSION
         });
@@ -235,13 +215,7 @@ document.getElementById('voucherForm').addEventListener('submit', async function
         throw new Error('Reconnect to WiFi and reload the portal.');
       }
 
-      const deviceID = getOpenLinkDeviceID();
-      if (!deviceID) {
-        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
-      }
-
       const body = new URLSearchParams({
-        device_id: deviceID,
         fas_session: window.OPENLINK_FAS_SESSION
       });
 
@@ -306,13 +280,7 @@ document.getElementById('voucherForm').addEventListener('submit', async function
         throw new Error('Reconnect to WiFi and reload the portal.');
       }
 
-      const deviceID = getOpenLinkDeviceID();
-      if (!deviceID) {
-        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
-      }
-
       const body = new URLSearchParams({
-        device_id: deviceID,
         fas_session: window.OPENLINK_FAS_SESSION
       });
 
