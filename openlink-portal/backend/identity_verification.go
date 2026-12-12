@@ -1,0 +1,760 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxLocalIdentityFlows = 256
+	localIdentityFlowTTL  = 10 * time.Minute
+	maxIdentityBindings   = 512
+	maxIdentitySignals    = 256
+	identitySignalTTL     = 7 * 24 * time.Hour
+	identityBindingTTL    = 365 * 24 * time.Hour
+)
+
+type localIdentityFlow struct {
+	BrokerID     string
+	Factor       string
+	FASSessionID string
+	ClientIP     string
+	ClientMAC    string
+	ExpiresAt    time.Time
+}
+
+type localIdentityProof struct {
+	Factor      string
+	SubjectHash string
+	ExpiresAt   time.Time
+}
+
+var localIdentityMu sync.Mutex
+var localIdentityFlows = make(map[string]localIdentityFlow)
+var localIdentityProofs = make(map[string]map[string]localIdentityProof)
+
+func identityFeatureEnabled(option string) bool {
+	switch option {
+	case "identity_sms_otp_enabled", "identity_google_account_enabled",
+		"identity_facebook_account_enabled", "identity_dhcp_fingerprint_enabled",
+		"identity_browser_fingerprint_enabled":
+	default:
+		return false
+	}
+	output, err := exec.Command("uci", "-q", "get", "openlink.settings."+option).Output()
+	return err == nil && strings.TrimSpace(string(output)) == "1"
+}
+
+func identityRiskHybridEnabled() bool {
+	mode, err := openLinkDeviceIdentityModeReader()
+	return err == nil && mode == deviceIdentityRiskHybrid
+}
+
+func requiredIdentityFactors() []string {
+	if !identityRiskHybridEnabled() {
+		return nil
+	}
+	var factors []string
+	if identityFeatureEnabled("identity_sms_otp_enabled") {
+		factors = append(factors, "sms")
+	}
+	if identityFeatureEnabled("identity_google_account_enabled") {
+		factors = append(factors, "google")
+	}
+	if identityFeatureEnabled("identity_facebook_account_enabled") {
+		factors = append(factors, "facebook")
+	}
+	return factors
+}
+
+func pruneLocalIdentityStateLocked(now time.Time) {
+	for id, flow := range localIdentityFlows {
+		if !now.Before(flow.ExpiresAt) {
+			delete(localIdentityFlows, id)
+		}
+	}
+	for sessionID, proofs := range localIdentityProofs {
+		for factor, proof := range proofs {
+			if !now.Before(proof.ExpiresAt) {
+				delete(proofs, factor)
+			}
+		}
+		if len(proofs) == 0 {
+			delete(localIdentityProofs, sessionID)
+		}
+	}
+}
+
+func saveLocalIdentityFlow(id string, flow localIdentityFlow) error {
+	localIdentityMu.Lock()
+	defer localIdentityMu.Unlock()
+	now := time.Now()
+	pruneLocalIdentityStateLocked(now)
+	if len(localIdentityFlows) >= maxLocalIdentityFlows {
+		return errors.New("local identity flow capacity is full")
+	}
+	if !flow.ExpiresAt.After(now) || flow.ExpiresAt.After(now.Add(localIdentityFlowTTL+time.Minute)) {
+		return errors.New("identity broker returned an invalid flow expiry")
+	}
+	localIdentityFlows[id] = flow
+	return nil
+}
+
+func getLocalIdentityFlow(id, fasSessionID string, client ndsClientInfo) (localIdentityFlow, error) {
+	localIdentityMu.Lock()
+	defer localIdentityMu.Unlock()
+	pruneLocalIdentityStateLocked(time.Now())
+	flow, ok := localIdentityFlows[id]
+	if !ok || flow.FASSessionID != fasSessionID {
+		return localIdentityFlow{}, errors.New("identity flow is missing, expired or belongs to another guest session")
+	}
+	if flow.ClientIP != client.IP || !strings.EqualFold(flow.ClientMAC, client.MAC) {
+		delete(localIdentityFlows, id)
+		return localIdentityFlow{}, errors.New("guest client changed while identity verification was pending")
+	}
+	return flow, nil
+}
+
+func completeLocalIdentityFlow(id, fasSessionID string, result brokerIdentityFlow) error {
+	localIdentityMu.Lock()
+	defer localIdentityMu.Unlock()
+	now := time.Now()
+	pruneLocalIdentityStateLocked(now)
+	flow, ok := localIdentityFlows[id]
+	if !ok || flow.FASSessionID != fasSessionID || flow.BrokerID != result.FlowID ||
+		flow.Factor != result.Factor || result.Status != "verified" ||
+		!validBrokerIdentitySubjectHash(result.SubjectHash) {
+		return errors.New("verified identity result does not match the pending guest flow")
+	}
+	proofs := localIdentityProofs[fasSessionID]
+	if proofs == nil {
+		proofs = make(map[string]localIdentityProof)
+		localIdentityProofs[fasSessionID] = proofs
+	}
+	proofs[flow.Factor] = localIdentityProof{
+		Factor: flow.Factor, SubjectHash: result.SubjectHash,
+		ExpiresAt: now.Add(localIdentityFlowTTL),
+	}
+	delete(localIdentityFlows, id)
+	return nil
+}
+
+func identityProofsForSession(fasSessionID string) map[string]localIdentityProof {
+	localIdentityMu.Lock()
+	defer localIdentityMu.Unlock()
+	pruneLocalIdentityStateLocked(time.Now())
+	out := make(map[string]localIdentityProof)
+	for factor, proof := range localIdentityProofs[fasSessionID] {
+		out[factor] = proof
+	}
+	return out
+}
+
+func consumeIdentityProofs(fasSessionID string) {
+	localIdentityMu.Lock()
+	delete(localIdentityProofs, fasSessionID)
+	for id, flow := range localIdentityFlows {
+		if flow.FASSessionID == fasSessionID {
+			delete(localIdentityFlows, id)
+		}
+	}
+	localIdentityMu.Unlock()
+}
+
+func enforceRequiredIdentityFactors(fasSessionID string) (map[string]localIdentityProof, error) {
+	proofs := identityProofsForSession(fasSessionID)
+	for _, factor := range requiredIdentityFactors() {
+		proof, ok := proofs[factor]
+		if !ok || !validBrokerIdentitySubjectHash(proof.SubjectHash) {
+			return proofs, fmt.Errorf("identity verification required: complete %s verification and retry", factor)
+		}
+	}
+	return proofs, nil
+}
+
+type identityBindingRecord struct {
+	Factor       string    `json:"factor"`
+	SubjectHash  string    `json:"subject_hash"`
+	DeviceHash   string    `json:"device_hash"`
+	FirstBoundAt time.Time `json:"first_bound_at"`
+	LastVerified time.Time `json:"last_verified_at"`
+	ExpiresAt    time.Time `json:"expires_at"`
+}
+
+type identityBindingState struct {
+	Version  int                    `json:"version"`
+	Bindings []identityBindingRecord `json:"bindings"`
+}
+
+var identityBindingMu sync.Mutex
+
+func identityBindingPath() string {
+	return filepath.Join(dataDir, "device_identity_bindings.json")
+}
+
+func loadIdentityBindingsLocked() (identityBindingState, error) {
+	data, err := os.ReadFile(identityBindingPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return identityBindingState{Version: 1, Bindings: []identityBindingRecord{}}, nil
+	}
+	if err != nil {
+		return identityBindingState{}, err
+	}
+	var state identityBindingState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return identityBindingState{}, err
+	}
+	if state.Version != 1 || len(state.Bindings) > maxIdentityBindings {
+		return identityBindingState{}, errors.New("identity account-binding store has an unsupported schema or size")
+	}
+	if state.Bindings == nil {
+		state.Bindings = []identityBindingRecord{}
+	}
+	for _, binding := range state.Bindings {
+		if (binding.Factor != "google" && binding.Factor != "facebook") ||
+			!validBrokerIdentitySubjectHash(binding.SubjectHash) ||
+			!validStoredDeviceHash(binding.DeviceHash) ||
+			binding.FirstBoundAt.IsZero() || binding.LastVerified.IsZero() ||
+			!binding.ExpiresAt.After(binding.LastVerified) {
+			return identityBindingState{}, errors.New("identity account-binding store contains an invalid record")
+		}
+	}
+	return state, nil
+}
+
+func saveIdentityBindingsLocked(state identityBindingState) error {
+	if len(state.Bindings) > maxIdentityBindings {
+		return errors.New("identity account-binding store is full")
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return err
+	}
+	state.Version = 1
+	if state.Bindings == nil {
+		state.Bindings = []identityBindingRecord{}
+	}
+	return writeJSONAtomic(identityBindingPath(), state, 0600)
+}
+
+func identityAccountFactors(proofs map[string]localIdentityProof) []localIdentityProof {
+	out := make([]localIdentityProof, 0, 2)
+	for _, factor := range []string{"google", "facebook"} {
+		if proof, ok := proofs[factor]; ok {
+			out = append(out, proof)
+		}
+	}
+	return out
+}
+
+// validateIdentityAccountBindings prevents a verified provider account from
+// silently moving between two previously linked device records.
+func validateIdentityAccountBindings(deviceHash string, proofs map[string]localIdentityProof) error {
+	if !validStoredDeviceHash(deviceHash) {
+		return errors.New("device hash is invalid for account binding")
+	}
+	factors := identityAccountFactors(proofs)
+	if len(factors) == 0 {
+		return nil
+	}
+	identityBindingMu.Lock()
+	defer identityBindingMu.Unlock()
+	state, err := loadIdentityBindingsLocked()
+	if err != nil {
+		return fmt.Errorf("load verified account bindings: %w", err)
+	}
+	now := time.Now()
+	for _, proof := range factors {
+		for _, record := range state.Bindings {
+			if record.Factor == proof.Factor && record.SubjectHash == proof.SubjectHash &&
+				now.Before(record.ExpiresAt) && record.DeviceHash != deviceHash {
+				return errors.New("verified account is already bound to a different saved device")
+			}
+		}
+	}
+	return nil
+}
+
+func commitIdentityAccountBindings(deviceHash string, proofs map[string]localIdentityProof) error {
+	factors := identityAccountFactors(proofs)
+	if len(factors) == 0 {
+		return nil
+	}
+	if !validStoredDeviceHash(deviceHash) {
+		return errors.New("device hash is invalid for account binding")
+	}
+	identityBindingMu.Lock()
+	defer identityBindingMu.Unlock()
+	state, err := loadIdentityBindingsLocked()
+	if err != nil {
+		return fmt.Errorf("load verified account bindings: %w", err)
+	}
+	now := time.Now().UTC()
+	retained := make([]identityBindingRecord, 0, len(state.Bindings)+len(factors))
+	for _, record := range state.Bindings {
+		if !now.Before(record.ExpiresAt) {
+			continue
+		}
+		retained = append(retained, record)
+	}
+	state.Bindings = retained
+	for _, proof := range factors {
+		found := false
+		for i := range state.Bindings {
+			record := &state.Bindings[i]
+			if record.Factor != proof.Factor || record.SubjectHash != proof.SubjectHash {
+				continue
+			}
+			if record.DeviceHash != deviceHash {
+				return errors.New("verified account is already bound to a different saved device")
+			}
+			record.LastVerified = now
+			record.ExpiresAt = now.Add(identityBindingTTL)
+			found = true
+			break
+		}
+		if !found {
+			state.Bindings = append(state.Bindings, identityBindingRecord{
+				Factor: proof.Factor, SubjectHash: proof.SubjectHash, DeviceHash: deviceHash,
+				FirstBoundAt: now, LastVerified: now, ExpiresAt: now.Add(identityBindingTTL),
+			})
+		}
+	}
+	return saveIdentityBindingsLocked(state)
+}
+
+type identityPortalRequest struct {
+	FASSessionID string `json:"fas_session"`
+	Factor       string `json:"factor,omitempty"`
+	Phone        string `json:"phone,omitempty"`
+	FlowID       string `json:"flow_id,omitempty"`
+	Code         string `json:"code,omitempty"`
+}
+
+func decodeIdentityPortalRequest(w http.ResponseWriter, r *http.Request, target *identityPortalRequest) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"POST required"}`, http.StatusMethodNotAllowed)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, `{"error":"Invalid identity request"}`, http.StatusBadRequest)
+		return false
+	}
+	target.FASSessionID = strings.TrimSpace(target.FASSessionID)
+	if target.FASSessionID == "" {
+		http.Error(w, `{"error":"Reconnect to the guest Wi-Fi portal before verifying identity"}`, http.StatusUnauthorized)
+		return false
+	}
+	return true
+}
+
+func openLinkIdentityBrokerClient() (*paymentBrokerClient, error) {
+	return loadPaymentBrokerClient()
+}
+
+func identityStartHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	var request identityPortalRequest
+	if !decodeIdentityPortalRequest(w, r, &request) {
+		return
+	}
+	if !identityRiskHybridEnabled() {
+		http.Error(w, `{"error":"Select Risk-based Hybrid in the administrator settings before enabling optional identity verification"}`, http.StatusConflict)
+		return
+	}
+	option := map[string]string{"sms": "identity_sms_otp_enabled", "google": "identity_google_account_enabled", "facebook": "identity_facebook_account_enabled"}[request.Factor]
+	if option == "" || !identityFeatureEnabled(option) {
+		http.Error(w, `{"error":"This identity verification factor is disabled by the hotspot administrator"}`, http.StatusForbidden)
+		return
+	}
+	session, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
+	if err != nil || session.RHID == "" {
+		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+		return
+	}
+	broker, err := openLinkIdentityBrokerClient()
+	if err != nil {
+		http.Error(w, `{"error":"Hosted identity verification is not configured"}`, http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 14*time.Second)
+	defer cancel()
+	flow, err := broker.createIdentityFlow(ctx, request.Factor, request.Phone, client.IP)
+	if err != nil {
+		http.Error(w, `{"error":"Could not start identity verification. Check provider configuration or try again later."}`, http.StatusBadGateway)
+		return
+	}
+	local := localIdentityFlow{
+		BrokerID: flow.FlowID, Factor: flow.Factor, FASSessionID: request.FASSessionID,
+		ClientIP: client.IP, ClientMAC: client.MAC, ExpiresAt: flow.ExpiresAt,
+	}
+	if err := saveLocalIdentityFlow(flow.FlowID, local); err != nil {
+		http.Error(w, `{"error":"Identity verification capacity is full; try again later"}`, http.StatusServiceUnavailable)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(flow)
+}
+
+func identityFlowStatusHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	var request identityPortalRequest
+	if !decodeIdentityPortalRequest(w, r, &request) {
+		return
+	}
+	request.FlowID = strings.TrimSpace(request.FlowID)
+	if !validBrokerIdentityFlowID(request.FlowID) {
+		http.Error(w, `{"error":"Identity flow ID is invalid"}`, http.StatusBadRequest)
+		return
+	}
+	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
+	if err != nil {
+		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+		return
+	}
+	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
+	if err != nil {
+		http.Error(w, `{"error":"Identity flow is expired or belongs to another guest session"}`, http.StatusConflict)
+		return
+	}
+	broker, err := openLinkIdentityBrokerClient()
+	if err != nil {
+		http.Error(w, `{"error":"Hosted identity verification is unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	result, err := broker.identityFlow(ctx, local.BrokerID)
+	if err != nil {
+		http.Error(w, `{"error":"Could not read identity verification status"}`, http.StatusBadGateway)
+		return
+	}
+	if result.Status == "verified" {
+		if err := completeLocalIdentityFlow(request.FlowID, request.FASSessionID, result); err != nil {
+			http.Error(w, `{"error":"Verified identity result could not be attached to this guest session"}`, http.StatusConflict)
+			return
+		}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"factor": result.Factor, "status": result.Status})
+}
+
+func identitySMSVerifyHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	var request identityPortalRequest
+	if !decodeIdentityPortalRequest(w, r, &request) {
+		return
+	}
+	request.FlowID = strings.TrimSpace(request.FlowID)
+	if !validBrokerIdentityFlowID(request.FlowID) {
+		http.Error(w, `{"error":"Identity flow ID is invalid"}`, http.StatusBadRequest)
+		return
+	}
+	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
+	if err != nil {
+		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+		return
+	}
+	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
+	if err != nil || local.Factor != "sms" {
+		http.Error(w, `{"error":"SMS verification flow is expired or invalid"}`, http.StatusConflict)
+		return
+	}
+	broker, err := openLinkIdentityBrokerClient()
+	if err != nil {
+		http.Error(w, `{"error":"Hosted identity verification is unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	result, err := broker.checkIdentitySMS(ctx, local.BrokerID, request.Code)
+	if err != nil {
+		http.Error(w, `{"error":"SMS code was not accepted. Check the code or request a new one."}`, http.StatusBadRequest)
+		return
+	}
+	if err := completeLocalIdentityFlow(request.FlowID, request.FASSessionID, result); err != nil {
+		http.Error(w, `{"error":"Verified SMS result could not be attached to this guest session"}`, http.StatusConflict)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"factor": "sms", "status": "verified"})
+}
+
+func identityReturnPageHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_, _ = io.WriteString(w, "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Identity verification</title><body style=\"font-family:system-ui;max-width:34rem;margin:10vh auto;padding:1rem\"><h1>Verification step finished</h1><p>Return to the OpenLink Wi-Fi sign-in page. It will verify the result with the secure broker.</p><script>try{if(window.opener){window.opener.postMessage({type:'openlink-identity-return'},window.location.origin);window.close();}}catch(e){}</script></body></html>")
+}
+
+// Identity signal storage contains only short-lived keyed digests. It never
+// persists raw DHCP option data or raw browser characteristics.
+type identitySignalRecord struct {
+	MAC       string    `json:"mac"`
+	Factor    string    `json:"factor"`
+	Digest    string    `json:"digest"`
+	UpdatedAt time.Time `json:"updated_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type identitySignalState struct {
+	Version int                    `json:"version"`
+	Signals []identitySignalRecord `json:"signals"`
+}
+
+var identitySignalMu sync.Mutex
+
+func identitySignalPath() string {
+	return filepath.Join(dataDir, "device_identity_signals.json")
+}
+
+func identitySignalKey() ([]byte, error) {
+	path := "/etc/openlink/credential.key"
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Mode().Perm()&0077 != 0 || info.Size() != 32 {
+		return nil, errors.New("OpenLink credential key is unavailable for private identity-signal hashing")
+	}
+	key, err := os.ReadFile(path)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("OpenLink credential key could not be read")
+	}
+	return key, nil
+}
+
+func keyedIdentitySignalDigest(factor, canonical string) (string, error) {
+	key, err := identitySignalKey()
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte("openlink-identity-signal-v1\n" + factor + "\n" + canonical))
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+func recordIdentitySignal(factor, clientMAC, clientIP, canonical string) error {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return err
+	}
+	digest, err := keyedIdentitySignalDigest(factor, canonical)
+	if err != nil {
+		return err
+	}
+	identitySignalMu.Lock()
+	defer identitySignalMu.Unlock()
+	data, readErr := os.ReadFile(identitySignalPath())
+	state := identitySignalState{Version: 1, Signals: []identitySignalRecord{}}
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return readErr
+	}
+	if readErr == nil {
+		if err := json.Unmarshal(data, &state); err != nil || state.Version != 1 || len(state.Signals) > maxIdentitySignals {
+			return errors.New("identity signal store is invalid")
+		}
+		if state.Signals == nil {
+			state.Signals = []identitySignalRecord{}
+		}
+	}
+	now := time.Now().UTC()
+	retained := make([]identitySignalRecord, 0, len(state.Signals)+1)
+	changed := false
+	for _, old := range state.Signals {
+		if !now.Before(old.ExpiresAt) {
+			continue
+		}
+		if old.Factor == factor && old.MAC == mac {
+			if old.Digest != digest {
+				changed = true
+			}
+			continue
+		}
+		retained = append(retained, old)
+	}
+	state.Signals = retained
+	state.Signals = append(state.Signals, identitySignalRecord{
+		MAC: mac, Factor: factor, Digest: digest,
+		UpdatedAt: now, ExpiresAt: now.Add(identitySignalTTL),
+	})
+	if len(state.Signals) > maxIdentitySignals {
+		// Preserve the most recent signals and discard only the oldest weak signals.
+		for len(state.Signals) > maxIdentitySignals {
+			oldest := 0
+			for i := 1; i < len(state.Signals); i++ {
+				if state.Signals[i].UpdatedAt.Before(state.Signals[oldest].UpdatedAt) {
+					oldest = i
+				}
+			}
+			state.Signals = append(state.Signals[:oldest], state.Signals[oldest+1:]...)
+		}
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return err
+	}
+	if err := writeJSONAtomic(identitySignalPath(), state, 0600); err != nil {
+		return err
+	}
+	if changed {
+		return errors.New("weak identity signal differs from its recent saved value")
+	}
+	_ = clientIP // IP is validated by the caller and intentionally not stored.
+	return nil
+}
+
+type browserIdentitySignalRequest struct {
+	FASSessionID string `json:"fas_session"`
+	Consent      bool   `json:"consent"`
+	Browser      string `json:"browser"`
+	Platform     string `json:"platform"`
+	Language     string `json:"language"`
+	ScreenClass  string `json:"screen_class"`
+	CPUClass     string `json:"cpu_class"`
+}
+
+func validSignalChoice(value string, allowed ...string) bool {
+	for _, choice := range allowed {
+		if value == choice {
+			return true
+		}
+	}
+	return false
+}
+
+func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"POST required"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	var request browserIdentitySignalRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+		!request.Consent || strings.TrimSpace(request.FASSessionID) == "" {
+		http.Error(w, `{"error":"Explicit consent and a valid FAS session are required"}`, http.StatusBadRequest)
+		return
+	}
+	if !identityRiskHybridEnabled() || !identityFeatureEnabled("identity_browser_fingerprint_enabled") {
+		http.Error(w, `{"error":"Consent-based browser signal collection is disabled"}`, http.StatusForbidden)
+		return
+	}
+	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
+	if err != nil {
+		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
+		return
+	}
+	if !validSignalChoice(request.Browser, "chromium", "firefox", "safari", "other") ||
+		!validSignalChoice(request.Platform, "android", "ios", "windows", "macos", "linux", "other") ||
+		!validSignalChoice(request.Language, "bn", "en", "other") ||
+		!validSignalChoice(request.ScreenClass, "small", "medium", "large") ||
+		!validSignalChoice(request.CPUClass, "low", "medium", "high", "unknown") {
+		http.Error(w, `{"error":"Browser signal fields are outside the supported coarse categories"}`, http.StatusBadRequest)
+		return
+	}
+	canonical := strings.Join([]string{
+		request.Browser, request.Platform, request.Language, request.ScreenClass, request.CPUClass,
+	}, "|")
+	if err := recordIdentitySignal("browser", client.MAC, client.IP, canonical); err != nil {
+		if strings.Contains(err.Error(), "differs") {
+			_ = recordIdentityReviewFailure("voucher", err, "consented-browser-signal", client.MAC, client.IP)
+		}
+		http.Error(w, `{"error":"Browser signal could not be recorded; continue without this optional weak signal"}`, http.StatusServiceUnavailable)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "recorded", "strength": "weak"})
+}
+
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackRequest(r) {
+		http.Error(w, "loopback only", http.StatusForbidden)
+		return
+	}
+	if !identityRiskHybridEnabled() || !identityFeatureEnabled("identity_dhcp_fingerprint_enabled") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid DHCP identity event", http.StatusBadRequest)
+		return
+	}
+	action := r.PostFormValue("action")
+	if action != "add" && action != "old" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	mac, err := canonicalOpenLinkClientMAC(r.PostFormValue("mac"))
+	ip := net.ParseIP(strings.TrimSpace(r.PostFormValue("ip")))
+	if err != nil || ip == nil || ip.To4() == nil {
+		http.Error(w, "invalid DHCP client identity", http.StatusBadRequest)
+		return
+	}
+	iface := strings.TrimSpace(r.PostFormValue("interface"))
+	expectedInterface, _ := exec.Command("uci", "-q", "get", "openlink.settings.interface").Output()
+	if iface == "" || iface != strings.TrimSpace(string(expectedInterface)) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	vendor := boundedSignalField(r.PostFormValue("vendor_class"), 160)
+	userClass := boundedSignalField(r.PostFormValue("user_class"), 160)
+	requested := boundedSignalField(r.PostFormValue("requested_options"), 256)
+	if vendor == "" && userClass == "" && requested == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	canonical := strings.Join([]string{vendor, userClass, requested}, "|")
+	if err := recordIdentitySignal("dhcp", mac, ip.To4().String(), canonical); err != nil {
+		if strings.Contains(err.Error(), "differs") {
+			_ = recordIdentityReviewFailure("voucher", err, "", mac, ip.To4().String())
+		}
+		http.Error(w, "DHCP signal could not be recorded", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func boundedSignalField(value string, max int) string {
+	value = strings.TrimSpace(value)
+	if len(value) > max {
+		value = value[:max]
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	return value
+}
