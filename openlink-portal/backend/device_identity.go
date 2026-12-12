@@ -12,8 +12,8 @@ import (
 // Device identity modes intentionally preserve the original browser behavior
 // unless the operator explicitly chooses another policy.
 const (
-	deviceIdentityBrowser = "browser"
-	deviceIdentityMAC     = "mac"
+	deviceIdentityBrowser    = "browser"
+	deviceIdentityMAC        = "mac"
 	deviceIdentityHybrid     = "hybrid"
 	deviceIdentityRiskHybrid = "risk_hybrid"
 )
