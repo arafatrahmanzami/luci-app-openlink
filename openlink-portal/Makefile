@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=75
+PKG_RELEASE:=76
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
@@ -42,7 +42,7 @@ define Package/openlink-portal
   SUBMENU:=Captive Portals
   TITLE:=OpenLink Captive Portal
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
-  DEPENDS:=$(GO_ARCH_DEPENDS) +opennds +curl +ca-bundle +nftables-json +kmod-nft-bridge
+  DEPENDS:=$(GO_ARCH_DEPENDS) +opennds +curl +ca-bundle +nftables-json +kmod-nft-bridge +jsonfilter
   EXTRA_DEPENDS:=opennds (>=11.2.0-r1)
 endef
 
@@ -95,6 +95,7 @@ define Package/openlink-portal/install
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) ./files/scripts/openlink-dhcp-script-wrapper $(1)/usr/libexec/openlink-dhcp-script-wrapper
 	$(INSTALL_BIN) ./files/scripts/openlink-dhcp-fingerprint-hook $(1)/usr/libexec/openlink-dhcp-fingerprint-hook
+	$(INSTALL_BIN) ./files/scripts/openlink-identity-walledgarden $(1)/usr/libexec/openlink-identity-walledgarden
 	$(INSTALL_BIN) ./files/opennds-custombinauth.uci $(1)/etc/uci-defaults/99-openlink-custombinauth
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/voucher_server $(1)/opt/voucher/
 
