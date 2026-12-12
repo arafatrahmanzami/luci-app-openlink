@@ -44,6 +44,28 @@ chmod 0755 "$TMP/wrapper"
 printf 'previous\ncurl\nparent\n' > "$TMP/expected"
 cmp "$TMP/expected" "$TMP/log"
 
+# A previous user hook may call "exit". The OpenLink wrapper must contain that
+# exit in its nested shell so the stock dnsmasq parent still continues.
+cat > "$TMP/previous-exit.sh" <<'PREVIOUS_EXIT'
+#!/bin/sh
+printf 'previous-exit\n' >> "$TEST_LOG"
+exit 9
+PREVIOUS_EXIT
+chmod 0755 "$TMP/previous-exit.sh"
+printf '%s\n' "$TMP/previous-exit.sh" > "$TMP/state"
+: > "$TMP/log"
+(
+    PATH="$TMP/bin:$PATH"
+    TEST_LOG="$TMP/log"
+    export PATH TEST_LOG
+    . "$TMP/wrapper" add "02:00:00:00:00:01" "192.0.2.10" "test-host"
+    printf 'parent\n' >> "$TEST_LOG"
+)
+printf 'previous-exit\nparent\n' > "$TMP/expected"
+cmp "$TMP/expected" "$TMP/log"
+
+# Restore the normal test hook for startup replay.
+printf '%s\n' "$TMP/previous.sh" > "$TMP/state"
 : > "$TMP/log"
 (
     PATH="$TMP/bin:$PATH"
