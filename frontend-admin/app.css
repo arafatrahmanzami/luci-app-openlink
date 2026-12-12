@@ -206,3 +206,57 @@ pre.json { max-height: 150px; overflow: auto; padding: 12px; border-radius: 12px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+
+/* Device identity manual-review queue and blocking alert. */
+.nav-count {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 800;
+}
+.review-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(9, 16, 29, .58);
+}
+.review-modal {
+  width: min(100%, 520px);
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .28);
+}
+.review-modal h2 {
+  margin: 8px 0 10px;
+  font-size: 22px;
+  letter-spacing: -.035em;
+}
+.review-modal p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.review-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 22px;
+}
+@media (max-width: 600px) {
+  .review-modal { padding: 20px; border-radius: 17px; }
+  .review-modal-actions { display: grid; grid-template-columns: 1fr; }
+}
