@@ -874,9 +874,9 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fasSessionID != "" {
-		identityProofs, err = enforceRequiredIdentityFactors(fasSessionID)
-		if err != nil {
-			_ = recordIdentityReviewFailure("voucher", err, browserID, ndsClient.MAC, clientIP)
+		identityProofs, proofErr := enforceRequiredIdentityFactors(fasSessionID)
+		if proofErr != nil {
+			_ = recordIdentityReviewFailure("voucher", proofErr, browserID, ndsClient.MAC, clientIP)
 			http.Error(w, `{"error":"Additional identity verification is required before voucher redemption"}`, http.StatusPreconditionRequired)
 			return
 		}
