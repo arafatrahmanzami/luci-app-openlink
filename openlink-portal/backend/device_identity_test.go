@@ -276,3 +276,23 @@ func TestHybridBackfillsMACForLegacyBrowserOnlyAccessClaim(t *testing.T) {
 		t.Fatalf("cleared-browser recovery got hash=%q MAC=%q", recovered, recoveredMAC)
 	}
 }
+
+
+func TestRiskHybridAccessIdentityUsesHybridResolver(t *testing.T) {
+	isolateVoucherDatabase(t)
+	isolateFreeTrialDatabase(t)
+	isolateProviderPassDatabase(t)
+
+	browserID := strings.Repeat("a", 64)
+	browserHash, err := browserDeviceIdentityHash(browserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, mac, err := resolveAccessDeviceIdentity(browserID, "02:00:00:00:00:72", deviceIdentityRiskHybrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != browserHash || mac != "02:00:00:00:00:72" {
+		t.Fatalf("risk-hybrid access identity = hash %q MAC %q, want %q and the observed MAC", got, mac, browserHash)
+	}
+}
