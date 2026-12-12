@@ -46,6 +46,7 @@ verify_stock_wrapper() {
         return 1
     }
     [ -r "$DNSMASQ_INIT" ] &&
+        grep -Fq "$DNSMASQ_WRAPPER" "$DNSMASQ_INIT" &&
         grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_INIT" &&
         grep -Fq 'USER_DHCPSCRIPT' "$DNSMASQ_WRAPPER" &&
         grep -Fq '. "$USER_DHCPSCRIPT"' "$DNSMASQ_WRAPPER" || {
@@ -118,7 +119,11 @@ case "${1-}" in
                 ;;
         esac
         write_state "$ORIGINAL"
-        uci set "$SECTION.dhcpscript=$WRAPPER"
+        if ! uci set "$SECTION.dhcpscript=$WRAPPER"; then
+            rm -f "$STATE"
+            echo "Could not set dnsmasq dhcpscript; previous configuration was left unchanged." >&2
+            exit 1
+        fi
         if ! uci commit dhcp || ! restart_dnsmasq; then
             restore_state_value "$ORIGINAL"
             uci commit dhcp || true
