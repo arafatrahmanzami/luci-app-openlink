@@ -84,3 +84,10 @@ For the current MIR3/OpenNDS deployment, the supported device identity signals a
 3. Both linked using the Hybrid resolver, with conflict rejection.
 
 IMEI, Bluetooth MAC, Google account, Facebook account, phone number, DHCP fingerprint and browser fingerprint are not silently added to these modes. Any future account-binding feature requires a separate product/security review, an explicit opt-in flow, verified HTTPS provider integration, a documented retention/deletion lifecycle and its own tests. Browser fingerprinting and attempts to obtain restricted hardware identifiers remain out of scope.
+
+
+## Administrator review queue
+
+Identity resolution failures after a trusted OpenNDS FAS session has been resolved (missing/invalid required signal, multiple matching saved aliases, or conflicting browser/MAC aliases) are placed in a bounded local queue at `/data/device_identity_reviews.json`. The authenticated admin UI exposes **Device identity review**, a pending-count badge and an alert popup when the admin next loads a page. The panel lets the operator record a manual inspection note or dismiss the item.
+
+The queue stores the selected policy, factor-presence flag, failure category, OpenNDS-observed MAC/IP and timestamps. It does not store raw browser IDs, OTPs, phone numbers, OAuth tokens or browser-fingerprint attributes. Duplicate failures are coalesced for 15 minutes. Pending work is retained; resolved history is bounded. Inspection is not an automatic merge, approval or access grant. Linking identities later must be a separate explicit audited action with independent verification and conflict checks.
