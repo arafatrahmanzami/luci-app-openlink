@@ -6,8 +6,6 @@
 # Therefore this file must not exit the parent shell or change its options.
 # The subshell isolates both the previous hook and OpenLink's temporary vars.
 (
-    set -u
-
     OPENLINK_DHCP_STATE="/etc/openlink/dhcp-fingerprint-hook.original"
     OPENLINK_DHCP_PREVIOUS=""
     OPENLINK_DHCP_STATUS=0
