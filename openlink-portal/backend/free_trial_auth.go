@@ -246,14 +246,16 @@ func freeTrialStageHandlerWithDeps(
 		}
 	}
 
-	deviceHash, clientMAC, identityErr := openLinkDeviceHashForMAC(client.MAC)
+	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
 	if identityErr != nil {
+		log.Printf("Could not resolve Free Trial device identity: %v", identityErr)
 		writeTrialJSONResponse(w, http.StatusUnauthorized,
-			map[string]interface{}{"error": "OpenNDS client identity is unavailable"})
+			map[string]interface{}{"error": "The selected device identity could not be verified"})
 		return
 	}
 
-	trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
+		trialNDSDefaults, trialNDSDefaultsErr := deps.readNDSLimits()
 	if trialNDSDefaultsErr != nil {
 		http.Error(w, "Could not read OpenNDS configuration", http.StatusInternalServerError)
 		return
