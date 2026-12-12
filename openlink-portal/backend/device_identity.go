@@ -251,12 +251,67 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 			return macMatches, mac, nil
 		}
 		if browserHash != "" {
+			if browserKnown && mac != "" {
+				if err := backfillAccessClaimMAC(browserHash, mac); err != nil {
+					return "", "", errors.New("could not persist the hybrid device identity link")
+				}
+			}
 			return browserHash, mac, nil
 		}
 		return hashOpenLinkClientMAC(mac), mac, nil
 	default:
 		return "", "", errors.New("unsupported OpenLink device identity mode")
 	}
+}
+
+// backfillAccessClaimMAC upgrades a legacy browser-only access claim when
+// the same browser identity is seen after Hybrid mode is enabled. Older
+// unlimited Free Trial/Provider Pass claims did not always persist a MAC;
+// attaching the OpenNDS-observed MAC here lets later storage resets recover
+// the existing claim instead of silently granting a second one.
+func backfillAccessClaimMAC(deviceHash, mac string) error {
+	if !validStoredDeviceHash(deviceHash) || mac == "" {
+		return nil
+	}
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+
+	updatedFreeTrials := append([]FreeTrialClaim(nil), freeTrialClaimsCache...)
+	freeChanged := false
+	for i := range updatedFreeTrials {
+		if updatedFreeTrials[i].DeviceHash != deviceHash || updatedFreeTrials[i].MAC == mac {
+			continue
+		}
+		updatedFreeTrials[i].MAC = mac
+		freeChanged = true
+	}
+	if freeChanged {
+		old := freeTrialClaimsCache
+		freeTrialClaimsCache = updatedFreeTrials
+		if err := saveFreeTrialClaimsLocked(); err != nil {
+			freeTrialClaimsCache = old
+			return err
+		}
+	}
+
+	updatedProviderPasses := append([]ProviderPassClaim(nil), providerPassClaimsCache...)
+	providerChanged := false
+	for i := range updatedProviderPasses {
+		if updatedProviderPasses[i].DeviceHash != deviceHash || updatedProviderPasses[i].MAC == mac {
+			continue
+		}
+		updatedProviderPasses[i].MAC = mac
+		providerChanged = true
+	}
+	if providerChanged {
+		old := providerPassClaimsCache
+		providerPassClaimsCache = updatedProviderPasses
+		if err := saveProviderPassClaimsLocked(); err != nil {
+			providerPassClaimsCache = old
+			return err
+		}
+	}
+	return nil
 }
 
 // resolveAccessDeviceIdentity uses the same alias rules for Free Trial and
