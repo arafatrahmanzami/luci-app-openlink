@@ -443,17 +443,15 @@ func loadData() error {
 		if err := validateVoucherPeriodQuotaPolicy(voucher); err != nil {
 			return fmt.Errorf("voucher %d has an invalid recurring quota policy: %w", voucher.ID, err)
 		}
-		if voucher.PaymentOrderID == "" {
-			continue
+		if voucher.PaymentOrderID != "" {
+			if !validPaymentOrderID(voucher.PaymentOrderID) {
+				return fmt.Errorf("voucher %d has an invalid payment order link", i)
+			}
+			if _, exists := seenPaymentOrders[voucher.PaymentOrderID]; exists {
+				return errors.New("multiple vouchers reference the same payment order")
+			}
+			seenPaymentOrders[voucher.PaymentOrderID] = struct{}{}
 		}
-		if !validPaymentOrderID(voucher.PaymentOrderID) {
-			return fmt.Errorf("voucher %d has an invalid payment order link", i)
-		}
-		if _, exists := seenPaymentOrders[voucher.PaymentOrderID]; exists {
-			return errors.New("multiple vouchers reference the same payment order")
-		}
-		seenPaymentOrders[voucher.PaymentOrderID] = struct{}{}
-	}
 		if voucher.ManualPaymentRequestID != "" {
 			if !validPaymentOrderID(voucher.ManualPaymentRequestID) {
 				return fmt.Errorf("voucher %d has an invalid manual payment request link", i)
@@ -463,6 +461,7 @@ func loadData() error {
 			}
 			seenManualPaymentRequests[voucher.ManualPaymentRequestID] = struct{}{}
 		}
+	}
 
 	// Publish caches only after every database file has parsed successfully.
 	vouchersCache = loadedVouchers
