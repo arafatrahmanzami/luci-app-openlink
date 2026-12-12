@@ -4,3 +4,4 @@
 /data
 /etc/openlink/credential.key
 /etc/openlink/payment-broker.json
+/etc/openlink/dhcp-fingerprint-hook.original
