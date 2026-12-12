@@ -51,6 +51,12 @@ func TestValidateAccessQuotaClaim(t *testing.T) {
 	if err := validateAccessQuotaClaim(AccessQuotaClaim{}); err != nil {
 		t.Fatalf("unlimited claim should be valid: %v", err)
 	}
+	if err := validateAccessQuotaClaim(AccessQuotaClaim{MAC: "02:00:00:00:00:10"}); err != nil {
+		t.Fatalf("unlimited claim with a valid device MAC alias should be valid: %v", err)
+	}
+	if err := validateAccessQuotaClaim(AccessQuotaClaim{MAC: "00:11"}); err == nil {
+		t.Fatal("unlimited claim with an invalid device MAC alias was accepted")
+	}
 
 	hash := strings.Repeat("b", 64)
 	valid := AccessQuotaClaim{
