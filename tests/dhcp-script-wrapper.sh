@@ -27,6 +27,7 @@ sed "s#OPENLINK_DHCP_STATE=\"/etc/openlink/dhcp-fingerprint-hook.original\"#OPEN
 chmod 0755 "$TMP/wrapper"
 
 stage="normal DHCP event"
+stage="normal hook then signal forwarding"
 : > "$TMP/log"
 (
     PATH="$TMP/bin:$PATH"
@@ -71,7 +72,14 @@ stage="legacy hook calling exit"
     printf 'parent\n' >> "$TEST_LOG"
 )
 printf 'previous-exit\nparent\n' > "$TMP/expected"
-cmp "$TMP/expected" "$TMP/log"
+if ! cmp -s "$TMP/expected" "$TMP/log"; then
+    echo "DHCP wrapper test failed during: $stage" >&2
+    echo "Expected:" >&2
+    cat -A "$TMP/expected" >&2
+    echo "Actual:" >&2
+    cat -A "$TMP/log" >&2
+    exit 1
+fi
 
 # Restore the normal test hook for startup replay.
 printf '%s\n' "$TMP/previous.sh" > "$TMP/state"
