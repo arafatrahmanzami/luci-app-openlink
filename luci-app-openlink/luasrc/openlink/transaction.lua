@@ -6,6 +6,7 @@
 local M = {}
 
 local POLICY_OPTIONS = {
+    device_identity_mode = true,
     free_trial_enabled = true,
     free_trial_duration = true,
     free_trial_upload_rate = true,
