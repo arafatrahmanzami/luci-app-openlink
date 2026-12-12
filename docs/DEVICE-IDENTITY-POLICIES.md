@@ -91,3 +91,16 @@ IMEI, Bluetooth MAC, Google account, Facebook account, phone number, DHCP finger
 Identity resolution failures after a trusted OpenNDS FAS session has been resolved (missing/invalid required signal, multiple matching saved aliases, or conflicting browser/MAC aliases) are placed in a bounded local queue at `/data/device_identity_reviews.json`. The authenticated admin UI exposes **Device identity review**, a pending-count badge and an alert popup when the admin next loads a page. The panel lets the operator record a manual inspection note or dismiss the item.
 
 The queue stores the selected policy, factor-presence flag, failure category, OpenNDS-observed MAC/IP and timestamps. It does not store raw browser IDs, OTPs, phone numbers, OAuth tokens or browser-fingerprint attributes. Duplicate failures are coalesced for 15 minutes. Pending work is retained; resolved history is bounded. Inspection is not an automatic merge, approval or access grant. Linking identities later must be a separate explicit audited action with independent verification and conflict checks.
+
+
+## Risk-based Hybrid mode
+
+The LuCI policy selector now includes `risk_hybrid`. Its current implementation deliberately uses the existing conflict-safe Browser + OpenNDS MAC alias resolver as the device-identity baseline. It does not yet consume SMS OTP, Google/Facebook account bindings, DHCP fingerprints or browser fingerprints. Their UCI defaults are all disabled. The LuCI description explicitly marks those adapters as unavailable until separately verified and privacy-reviewed.
+
+The intended factor boundaries are:
+
+- SMS OTP: a separate verified phone-control/account factor. It is not a device ID and must be delivered by an explicitly configured SMS provider through a protected broker.
+- Google / Facebook: verified account binding using provider-specific server-side validation; account IDs are not hardware IDs. Google keys accounts by the OIDC `sub` claim, not email.
+- DHCP requested-options/vendor/user-class: weak, spoofable client-environment evidence collected only through an explicitly enabled dnsmasq lease hook. It cannot merge device identities.
+- Browser characteristics: optional, clearly disclosed consent only; minimal, keyed-hash evidence; no Canvas, WebGL, audio, font enumeration or covert fingerprinting. It cannot merge identities or independently grant access.
+- Conflicts or insufficient confidence continue to fail closed and enter the admin review queue when manual review capture is enabled.
