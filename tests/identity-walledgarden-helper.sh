@@ -89,7 +89,7 @@ export OPENLINK_IDENTITY_WG_STATE_DIR="$TMP/openlink"
 
 HELPER="$ROOT/openlink-portal/files/scripts/openlink-identity-walledgarden"
 sh -n "$HELPER"
-"$HELPER" enable
+sh "$HELPER" enable
 [ -f "$TMP/openlink/identity-walledgarden.added" ]
 grep -Fxq 'custom.example.test' "$TMP/mock/domains"
 grep -Fxq 'accounts.google.com' "$TMP/mock/domains"
@@ -102,7 +102,7 @@ grep -Fq 'domain|pay.example.test' "$TMP/openlink/identity-walledgarden.added"
 
 # Disable must remove only helper-added entries, preserving the pre-existing
 # operator domain and port configuration.
-"$HELPER" disable
+sh "$HELPER" disable
 [ ! -e "$TMP/openlink/identity-walledgarden.added" ]
 [ "$(cat "$TMP/mock/domains")" = "custom.example.test" ]
 [ "$(cat "$TMP/mock/ports")" = "80" ]
@@ -114,7 +114,7 @@ cat > "$TMP/bin/dnsmasq" <<'DNSMASQ_NO_NFTSET'
 printf 'Compile time options: IPv6 no-nftset\n'
 DNSMASQ_NO_NFTSET
 chmod 0755 "$TMP/bin/dnsmasq"
-if "$HELPER" enable >/dev/null 2>&1; then
+if sh "$HELPER" enable >/dev/null 2>&1; then
     echo "OAuth walled garden accepted dnsmasq without nftset." >&2
     exit 1
 fi
