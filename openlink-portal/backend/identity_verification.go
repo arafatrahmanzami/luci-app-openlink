@@ -21,16 +21,16 @@ import (
 )
 
 const (
-	maxLocalIdentityFlows = 256
-	localIdentityFlowTTL  = 10 * time.Minute
-	maxIdentityBindings   = 512
-	maxIdentitySignals       = 256
+	maxLocalIdentityFlows     = 256
+	localIdentityFlowTTL      = 10 * time.Minute
+	maxIdentityBindings       = 512
+	maxIdentitySignals        = 256
 	maxPendingDHCPSignals     = 128
 	pendingDHCPSignalTTL      = 10 * time.Minute
 	maxIdentitySignalConsents = 256
 	identitySignalConsentTTL  = 30 * 24 * time.Hour
 	identitySignalTTL         = 7 * 24 * time.Hour
-	identityBindingTTL    = 365 * 24 * time.Hour
+	identityBindingTTL        = 365 * 24 * time.Hour
 )
 
 var identitySignalCredentialKeyPath = "/etc/openlink/credential.key"
@@ -584,12 +584,12 @@ var identitySignalMu sync.Mutex
 // the matching guest explicitly consents. The values are never marshaled or
 // written to disk; a successful consent converts them to a keyed digest.
 type pendingDHCPSignal struct {
-	MAC             string
-	IP              string
-	VendorClass     string
-	UserClass       string
+	MAC              string
+	IP               string
+	VendorClass      string
+	UserClass        string
 	RequestedOptions string
-	ExpiresAt       time.Time
+	ExpiresAt        time.Time
 }
 
 var pendingDHCPSignals = make(map[string]pendingDHCPSignal)
@@ -616,12 +616,12 @@ func recordPendingDHCPSignal(clientMAC, clientIP, vendorClass, userClass, reques
 		return errors.New("pending DHCP signal requires an IPv4 client address")
 	}
 	pending := pendingDHCPSignal{
-		MAC: mac,
-		IP: ip.To4().String(),
-		VendorClass: boundedSignalField(vendorClass, 160),
-		UserClass: boundedSignalField(userClass, 160),
+		MAC:              mac,
+		IP:               ip.To4().String(),
+		VendorClass:      boundedSignalField(vendorClass, 160),
+		UserClass:        boundedSignalField(userClass, 160),
 		RequestedOptions: boundedSignalField(requestedOptions, 256),
-		ExpiresAt: time.Now().Add(pendingDHCPSignalTTL),
+		ExpiresAt:        time.Now().Add(pendingDHCPSignalTTL),
 	}
 	if pending.VendorClass == "" && pending.UserClass == "" && pending.RequestedOptions == "" {
 		return nil
