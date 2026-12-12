@@ -801,10 +801,15 @@
       const address = device.ip || device.last_known_ip || "Address unavailable";
       const status = device.online_state || "unknown";
       const usage = device.session_usage_available ?
-        '<span class="table-primary">' + esc(sessionUsageText(device)) + "</span>" +
+        '<span class="table-primary">Current session: ' + esc(sessionUsageText(device)) + "</span>" +
         '<span class="table-secondary">Session average ' + esc(sessionAverageText(device)) + "</span>" +
         '<span class="table-secondary">' + esc(sessionIntervalText(device)) + "</span>" :
         '<span class="subtle">No active session counters</span>';
+      const history = device.lifetime_usage_available ?
+        '<span class="table-primary">Recorded lifetime: ↓ ' + esc(device.lifetime_download_label || "0 B") + " · ↑ " + esc(device.lifetime_upload_label || "0 B") + "</span>" +
+        '<span class="table-secondary">' + esc(number(device.recorded_sessions)) + " completed sessions" +
+          (device.last_recorded_session_at ? " · Last " + esc(dateTime(device.last_recorded_session_at)) : "") + "</span>" :
+        '<span class="subtle">Historical usage unavailable</span>;
       const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
       return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
         "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
@@ -812,7 +817,7 @@
         (device.client_interface ? '<span class="table-secondary">Interface ' + esc(device.client_interface) + "</span>" : "") + "</td>" +
         "<td>" + esc(address) + "</td>" +
         "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
-        "<td>" + usage + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + usage + history + "</td><td>" + esc(policy) + "</td>" +
         "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
         '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
         (device.registered ? "Edit label" : "Add label") + "</button> " +
@@ -835,11 +840,12 @@
       '<div class="field"><label for="device-mac">MAC address</label><input id="device-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
       '<div class="field full"><label for="device-notes">Notes (optional)</label><input id="device-notes" name="notes" maxlength="160" value="' + esc(x.notes || "") + '" placeholder="Optional identifying note"></div>' +
       '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save label" : "Add device") + "</button></div></form></section>";
-    return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline. Current-session usage and rates appear for authenticated devices with valid counters.",
+    return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline. Current-session counters and recorded usage from completed sessions are shown separately.",
       button("Refresh snapshot", "refresh-page", "primary")) +
       (data.online_status_available === false ? notice("OpenNDS status is currently unavailable. Devices are marked unknown rather than incorrectly shown as offline.", "warn") : "") +
       '<div id="session-traffic-reset" hidden>' + notice("A session counter decreased or a session changed; interval-rate baselines were reset.", "warn") + "</div>" +
       notice("A device label is descriptive metadata only. Adding or removing a label does not authorize, block, disconnect or change the speed policy of any device.", "info") +
+      notice("Recorded totals start when this version is installed and depend on an OpenNDS deauthentication callback. Older sessions are not reconstructed. A session without final counters is counted as a session but does not add guessed bytes. MAC randomization can split one physical device across separate records.", "info") +
       '<div class="grid metrics-grid">' +
         metric("Online", number(data.online_count), "Present in the OpenNDS snapshot", "◉", "var(--teal-soft)") +
         metric("Offline", number(data.offline_count), "Saved devices not in the snapshot", "○", "var(--amber-soft)") +
@@ -847,7 +853,7 @@
       "</div>" + form +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot. Session rates are 15-second averages.</p></div><span class="pill">' +
       devices.length + " visible</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Session usage / rate</th><th>Policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Current / lifetime usage</th><th>Policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
         '<div class="empty"><strong>No devices in this snapshot</strong><span>Saved labels will remain here when added.</span></div>') +
       "</section>";
   }
