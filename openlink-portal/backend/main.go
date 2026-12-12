@@ -854,9 +854,11 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 
 	clientMAC := ndsClient.MAC
 	clientIP := ndsClient.IP
-	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherMAC(voucherCode, clientMAC)
+	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherIdentity(browserID, clientMAC, voucherCode)
 	if err != nil {
-		http.Error(w, ` + "`" + `{"error":"OpenNDS client identity is unavailable"}` + "`" + `, http.StatusUnauthorized)
+		log.Printf("Could not resolve voucher device identity: %v", err)
+		http.Error(w, `{"error":"The selected device identity could not be verified. Check the identity mode and reconnect."}`, http.StatusUnauthorized)
 		return
 	}
 
