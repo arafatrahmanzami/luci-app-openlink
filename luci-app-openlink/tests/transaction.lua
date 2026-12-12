@@ -112,6 +112,26 @@ do
     end
 end
 
+-- Device identity policy is an OpenLink-only setting. Saving it must not
+-- trigger network, firewall, DHCP, OpenNDS or lifecycle changes.
+do
+    for _, mode in ipairs({ "browser", "mac", "hybrid" }) do
+        local action, err = transaction.classify({
+            openlink = {
+                { "set", "settings", "device_identity_mode", mode }
+            }
+        })
+        assert(action, tostring(err))
+        assert(action.policy == true)
+        assert(action.structural == false)
+        assert(action.network == false)
+        assert(action.firewall == false)
+        assert(action.dhcp == false)
+        assert(action.opennds == false)
+        assert(action.lifecycle == false)
+    end
+end
+
 -- Hostname changes must use checked Apply and update DNS/FAS without staging timeout changes.
 do
     local action, err = transaction.classify({
