@@ -188,13 +188,13 @@ func TestHybridRejectsMultipleStoredMACAliases(t *testing.T) {
 	oldProviderPass := providerPassClaimsCache
 	dataMutex.Lock()
 	freeTrialClaimsCache = []FreeTrialClaim{{
-		DeviceHash: strings.Repeat("2", 64),
-		ClaimedAt:  time.Now().UTC(),
+		DeviceHash:       strings.Repeat("2", 64),
+		ClaimedAt:        time.Now().UTC(),
 		AccessQuotaClaim: AccessQuotaClaim{MAC: "02:00:00:00:00:41"},
 	}}
 	providerPassClaimsCache = []ProviderPassClaim{{
-		DeviceHash: strings.Repeat("3", 64),
-		ClaimedAt:  time.Now().UTC(),
+		DeviceHash:       strings.Repeat("3", 64),
+		ClaimedAt:        time.Now().UTC(),
 		AccessQuotaClaim: AccessQuotaClaim{MAC: "02:00:00:00:00:41"},
 	}}
 	dataMutex.Unlock()
@@ -209,7 +209,6 @@ func TestHybridRejectsMultipleStoredMACAliases(t *testing.T) {
 		t.Fatal("hybrid mode silently selected one of multiple stored MAC aliases")
 	}
 }
-
 
 func TestHybridBackfillsMACForLegacyBrowserOnlyAccessClaim(t *testing.T) {
 	isolateVoucherDatabase(t)
