@@ -268,3 +268,25 @@ func TestWeakSignalWithdrawalRemainsVisibleOutsideRiskHybridMode(t *testing.T) {
 		t.Fatal("weak-signal collection button must be hidden outside Risk-based Hybrid mode")
 	}
 }
+
+
+func TestPortalExplainsMandatoryFactorModeMismatch(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentityMandatoryFactorMisconfigured: true,
+	})
+	for _, want := range []string{
+		"role=\"alert\"",
+		"required phone/account verification configured",
+		"Sign-in is blocked",
+		"administrator restores Risk-based Hybrid",
+		"openlinkIdentitySignalRevoke",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("mode-mismatch warning missing %q", want)
+		}
+	}
+	if strings.Contains(got, "Continue with Google") || strings.Contains(got, "Send verification code") {
+		t.Fatal("unusable provider controls must not be shown while identity policy is misconfigured")
+	}
+}
