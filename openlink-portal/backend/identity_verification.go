@@ -40,6 +40,8 @@ type localIdentityProof struct {
 	Factor      string
 	FlowID      string
 	SubjectHash string
+	ClientIP    string
+	ClientMAC   string
 	ExpiresAt   time.Time
 }
 
@@ -147,6 +149,7 @@ func completeLocalIdentityFlow(id, fasSessionID string, result brokerIdentityFlo
 	}
 	proofs[flow.Factor] = localIdentityProof{
 		Factor: flow.Factor, FlowID: result.FlowID, SubjectHash: result.SubjectHash,
+		ClientIP: flow.ClientIP, ClientMAC: flow.ClientMAC,
 		ExpiresAt: now.Add(localIdentityFlowTTL),
 	}
 	delete(localIdentityFlows, id)
@@ -175,12 +178,15 @@ func consumeIdentityProofs(fasSessionID string) {
 	localIdentityMu.Unlock()
 }
 
-func enforceRequiredIdentityFactors(fasSessionID string) (map[string]localIdentityProof, error) {
+func enforceRequiredIdentityFactors(fasSessionID string, client ndsClientInfo) (map[string]localIdentityProof, error) {
 	proofs := identityProofsForSession(fasSessionID)
 	for _, factor := range requiredIdentityFactors() {
 		proof, ok := proofs[factor]
 		if !ok || !validBrokerIdentitySubjectHash(proof.SubjectHash) {
 			return proofs, fmt.Errorf("identity verification required: complete %s verification and retry", factor)
+		}
+		if proof.ClientIP != client.IP || !strings.EqualFold(proof.ClientMAC, client.MAC) {
+			return proofs, errors.New("verified identity proof belongs to a different guest device")
 		}
 	}
 	return proofs, nil
@@ -433,7 +439,7 @@ func identityFlowStatusHandler(w http.ResponseWriter, r *http.Request) {
 	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
 	if err != nil {
 		for _, proof := range identityProofsForSession(request.FASSessionID) {
-			if proof.FlowID == request.FlowID {
+			if proof.FlowID == request.FlowID && proof.ClientIP == client.IP && strings.EqualFold(proof.ClientMAC, client.MAC) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"factor": proof.Factor, "status": "verified"})
 				return
 			}
@@ -482,7 +488,8 @@ func identitySMSVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	local, err := getLocalIdentityFlow(request.FlowID, request.FASSessionID, client)
 	if err != nil {
 		for _, proof := range identityProofsForSession(request.FASSessionID) {
-			if proof.Factor == "sms" && proof.FlowID == request.FlowID {
+			if proof.Factor == "sms" && proof.FlowID == request.FlowID &&
+				proof.ClientIP == client.IP && strings.EqualFold(proof.ClientMAC, client.MAC) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"factor": "sms", "status": "verified"})
 				return
 			}
