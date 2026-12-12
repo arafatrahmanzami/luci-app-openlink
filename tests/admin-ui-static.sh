@@ -43,6 +43,7 @@ required_routes="
 /admin/payments/providers
 /admin/payments/provider-config
 /admin/payments/broker-config
+/admin/payments/manual-requests
 /admin/settings
 /admin/update-settings
 /admin/change-password
@@ -152,3 +153,15 @@ grep -Fq 'startIdentityReviewPolling' frontend-admin/app.js
 grep -Fq 'setInterval(async () =>' frontend-admin/app.js
 
 grep -Fq 'risk_hybrid' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+
+# Customer manual-payment request lifecycle and admin review workflow.
+grep -Fq 'mux.HandleFunc("/payment/manual", manualPaymentPortalHandler)' openlink-portal/backend/main.go
+grep -Fq 'mux.HandleFunc("/payment/manual/request", manualPaymentRequestHandler)' openlink-portal/backend/main.go
+grep -Fq 'mux.HandleFunc("/payment/manual/status", manualPaymentCustomerStatusHandler)' openlink-portal/backend/main.go
+grep -Fq 'mux.HandleFunc("/payment/manual/cancel", manualPaymentCustomerCancelHandler)' openlink-portal/backend/main.go
+grep -Fq 'adminManualPaymentRequestsHandler' openlink-portal/backend/main.go
+grep -Fq 'manual-payment-review' frontend-admin/app.js
+grep -Fq 'manual-payment-approve' frontend-admin/app.js
+grep -Fq 'manual-payment-reject' frontend-admin/app.js
+grep -Fq 'Cancel pending request' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'under_review' openlink-portal/backend/manual_payment_requests.go
