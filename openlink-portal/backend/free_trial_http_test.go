@@ -345,8 +345,8 @@ func TestFreeTrialHTTPDeauthsWhenClaimPersistenceFails(t *testing.T) {
 		t, 1, []byte("Yes\n"), nil,
 	)
 
-	deps.claim = func(_ string, authorize func() error) error {
-		if err := authorize(); err != nil {
+	deps.claimWithQuota = func(_ string, authorize func() (AccessQuotaClaim, error)) error {
+		if _, err := authorize(); err != nil {
 			return err
 		}
 		return errors.New("simulated claim persistence failure")
@@ -494,8 +494,8 @@ func TestFreeTrialHTTPDeauthsWhenDuplicateFoundAfterAuthorization(t *testing.T) 
 		t, 1, []byte("Yes"), nil,
 	)
 
-	deps.claim = func(_ string, authorize func() error) error {
-		if err := authorize(); err != nil {
+	deps.claimWithQuota = func(_ string, authorize func() (AccessQuotaClaim, error)) error {
+		if _, err := authorize(); err != nil {
 			return err
 		}
 		return errFreeTrialAlreadyClaimed
