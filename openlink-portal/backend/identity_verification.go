@@ -348,11 +348,12 @@ func commitIdentityAccountBindings(deviceHash string, proofs map[string]localIde
 }
 
 type identityPortalRequest struct {
-	FASSessionID string `json:"fas_session"`
-	Factor       string `json:"factor,omitempty"`
-	Phone        string `json:"phone,omitempty"`
-	FlowID       string `json:"flow_id,omitempty"`
-	Code         string `json:"code,omitempty"`
+	FASSessionID   string `json:"fas_session"`
+	Factor         string `json:"factor,omitempty"`
+	Phone          string `json:"phone,omitempty"`
+	FlowID         string `json:"flow_id,omitempty"`
+	Code           string `json:"code,omitempty"`
+	ProviderConsent bool  `json:"provider_consent,omitempty"`
 }
 
 func decodeIdentityPortalRequest(w http.ResponseWriter, r *http.Request, target *identityPortalRequest) bool {
@@ -394,6 +395,10 @@ func identityStartHandler(w http.ResponseWriter, r *http.Request) {
 	option := map[string]string{"sms": "identity_sms_otp_enabled", "google": "identity_google_account_enabled", "facebook": "identity_facebook_account_enabled"}[request.Factor]
 	if option == "" || !identityFeatureEnabled(option) {
 		http.Error(w, `{"error":"This identity verification factor is disabled by the hotspot administrator"}`, http.StatusForbidden)
+		return
+	}
+	if !request.ProviderConsent {
+		http.Error(w, `{"error":"Explicit consent is required before sending a phone number or redirecting to an external account provider"}`, http.StatusForbidden)
 		return
 	}
 	session, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
