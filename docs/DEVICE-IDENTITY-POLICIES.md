@@ -155,3 +155,14 @@ Candidate package revisions are backend openlink-portal 1.0-r77, LuCI luci-app-o
 Google and Meta/Facebook redirects run in the unauthenticated guest's browser. The hosted broker's server-side ability to contact a provider does not make the browser's redirect reachable through OpenNDS. Therefore Google/Facebook factors are hard-gated until the current router reports dnsmasq nftset support and the OpenNDS walledgarden_fqdn_list/walledgarden_port_list contain the selected provider domains and broker hostname on TCP 443 (plus a non-standard broker HTTPS port where configured).
 
 The operator helper is separate from package installation and does not run automatically. Review existing OpenNDS entries first, then use /usr/libexec/openlink-identity-walledgarden enable; use status to inspect the helper's own additions and disable to remove only the entries recorded by this helper. Existing walled-garden entries are not replaced. The backend repeats the feature and list checks when an OAuth flow starts and refuses to create the provider flow if readiness is missing. This avoids presenting Google/Facebook as working on a router whose dnsmasq lacks the required nftset capability. SMS OTP does not use this browser redirect path and is not subject to this FQDN gate.
+
+
+## Package recipe rebuild checkpoint — December 13, 2026
+
+The current experimental X-WRT package recipe targets are:
+
+- `openlink-portal 1.0-r77`
+- `luci-app-openlink 1.0-r77`, requiring `openlink-portal >=1.0-r77`
+- `luci-app-openlink-captive-portal 1.0-r58`, requiring both r77 packages
+
+The package-build workflow must validate this exact aligned set. An unsigned experimental bundle, even with successful source and SDK checks, is not authorization to install on the MIR3; router trust-key, installed package database/world, kernel dependency, rollback and memory/storage checks remain separate acceptance gates.
