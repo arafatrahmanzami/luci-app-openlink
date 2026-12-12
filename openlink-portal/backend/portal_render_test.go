@@ -230,3 +230,40 @@ func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) 
 		t.Fatal("weak-signal consent must not render or imply phone/account-provider consent")
 	}
 }
+
+
+func TestPrivacyWithdrawalControlRemainsAvailableWhenNoFactorsAreEnabled(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
+	for _, want := range []string{
+		"Privacy choices and additional verification",
+		"No optional identity collection is currently enabled",
+		"openlinkIdentitySignalRevoke",
+		"Withdraw optional signal consent and delete saved weak signals",
+		"post(\"/identity/browser-signal\", { revoke: true })",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("privacy withdrawal control missing %q", want)
+		}
+	}
+}
+
+func TestWeakSignalWithdrawalRemainsVisibleOutsideRiskHybridMode(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentityBrowserSignalEnabled: true,
+		IdentityDHCPSignalEnabled: true,
+		IdentityRiskHybridEnabled: false,
+	})
+	for _, want := range []string{
+		"Optional weak-signal collection is currently disabled",
+		"openlinkIdentitySignalRevoke",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("withdrawal control unavailable outside Risk-based Hybrid: missing %q", want)
+		}
+	}
+	if strings.Contains(got, "Share optional signals") {
+		t.Fatal("weak-signal collection button must be hidden outside Risk-based Hybrid mode")
+	}
+}
