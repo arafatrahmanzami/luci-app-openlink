@@ -579,6 +579,7 @@ type identitySignalState struct {
 }
 
 var identitySignalMu sync.Mutex
+var identitySignalConsentCommitMu sync.Mutex
 
 // Pending DHCP characteristics are held only in bounded process memory until
 // the matching guest explicitly consents. The values are never marshaled or
@@ -648,16 +649,37 @@ func commitPendingDHCPSignal(clientMAC, clientIP string) (bool, error) {
 	}
 	ipv4 := ip.To4().String()
 	key := pendingDHCPSignalKey(mac, ipv4)
+
+	// Serialize consent changes and commits. A revoke that wins this lock
+	// prevents a queued observation from being persisted afterwards.
+	identitySignalConsentCommitMu.Lock()
+	defer identitySignalConsentCommitMu.Unlock()
+
 	identitySignalMu.Lock()
 	prunePendingDHCPSignalsLocked(time.Now())
 	pending, ok := pendingDHCPSignals[key]
-	if ok {
-		delete(pendingDHCPSignals, key)
-	}
 	identitySignalMu.Unlock()
 	if !ok {
 		return false, nil
 	}
+	consented, err := hasIdentitySignalConsent(mac)
+	if err != nil {
+		return false, err
+	}
+	if !consented {
+		return false, nil
+	}
+
+	identitySignalMu.Lock()
+	prunePendingDHCPSignalsLocked(time.Now())
+	current, stillPending := pendingDHCPSignals[key]
+	if !stillPending || !current.ExpiresAt.Equal(pending.ExpiresAt) {
+		identitySignalMu.Unlock()
+		return false, nil
+	}
+	delete(pendingDHCPSignals, key)
+	identitySignalMu.Unlock()
+
 	canonical := strings.Join([]string{
 		pending.VendorClass, pending.UserClass, pending.RequestedOptions,
 	}, "|")
@@ -809,6 +831,8 @@ func hasIdentitySignalConsent(clientMAC string) (bool, error) {
 }
 
 func setIdentitySignalConsent(clientMAC string, granted bool) error {
+	identitySignalConsentCommitMu.Lock()
+	defer identitySignalConsentCommitMu.Unlock()
 	macHash, err := keyedDHCPSignalConsentMAC(clientMAC)
 	if err != nil {
 		return err
