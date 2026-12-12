@@ -896,11 +896,6 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"The verified account is already associated with a different saved device; administrator review is required"}`, http.StatusConflict)
 		return
 	}
-	if err := commitIdentityAccountBindings(deviceHash, identityProofs); err != nil {
-		http.Error(w, `{"error":"Verified account binding could not be saved"}`, http.StatusServiceUnavailable)
-		return
-	}
-
 	uciUp, _ := exec.Command("uci", "get", "openlink.settings.upload_limit").Output()
 	uciDown, _ := exec.Command("uci", "get", "openlink.settings.download_limit").Output()
 	upLimit := strings.TrimSpace(string(uciUp))
@@ -990,6 +985,27 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			ndsClient, args, runNDSCommand, resolveNDSClientAnyState, time.Sleep,
 		)
 		if authorized {
+			if bindErr := commitIdentityAccountBindings(deviceHash, identityProofs); bindErr != nil {
+				out, deauthErr := runNDSCommand("/usr/bin/ndsctl", "deauth", ndsClient.Token)
+				deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(out)
+				if deauthConfirmed {
+					authorized = false
+					if releasePeriodReservation != nil {
+						if releaseErr := releasePeriodReservation(); releaseErr != nil {
+							log.Printf("Could not release voucher reservation after identity-binding failure: %v", releaseErr)
+						}
+					}
+					if rollbackQuotaMapping != nil {
+						if rollbackErr := rollbackQuotaMapping(); rollbackErr != nil {
+							log.Printf("Could not roll back voucher quota after identity-binding failure: %v", rollbackErr)
+						}
+						rollbackQuotaMapping = nil
+					}
+					return fmt.Errorf("verified account binding rejected: %w", bindErr)
+				}
+				scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
+				return fmt.Errorf("%w: identity binding cleanup outcome is unknown: %v", errNDSAuthOutcomeUnknown, bindErr)
+			}
 			scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
 			return nil
 		}
