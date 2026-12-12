@@ -96,7 +96,7 @@ func TestIdentityReviewReasonClassification(t *testing.T) {
 		want    string
 	}{
 		{"browser and MAC identities refer to different saved voucher devices", "conflicting_signals"},
-		{"device identity aliases match multiple existing records", "conflicting_signals"},
+		{"device identity aliases match multiple existing records", "multiple_saved_matches"},
 		{"browser identity is required in Browser-only mode", "missing_required_signal"},
 		{"neither browser nor OpenNDS MAC identity is available", "missing_required_signal"},
 		{"unexpected identity resolver failure", "identity_unavailable"},
