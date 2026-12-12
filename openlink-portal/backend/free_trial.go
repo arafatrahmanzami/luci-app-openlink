@@ -14,9 +14,19 @@ var errFreeTrialAlreadyClaimed = errors.New("free trial already claimed on this 
 
 // FreeTrialClaim stores only the server-side browser identity hash and claim
 // time. It deliberately contains no raw browser ID, IP, MAC, or voucher data.
+type AccessQuotaClaim struct {
+	DataLimitMB   int64  `json:"data_limit_mb,omitempty"`
+	DataUsedBytes uint64 `json:"data_used_bytes,omitempty"`
+	IP            string `json:"ip,omitempty"`
+	MAC           string `json:"mac,omitempty"`
+	SessionToken  string `json:"session_token,omitempty"`
+	QuotaName     string `json:"quota_name,omitempty"`
+}
+
 type FreeTrialClaim struct {
 	DeviceHash string    `json:"device_hash"`
 	ClaimedAt  time.Time `json:"claimed_at"`
+	AccessQuotaClaim
 }
 
 func validateFreeTrialDeviceHash(hash string) error {
@@ -58,6 +68,9 @@ func loadFreeTrialClaims(path string) ([]FreeTrialClaim, error) {
 		if claim.ClaimedAt.IsZero() {
 			return nil, fmt.Errorf("claim %d has no claim timestamp", i)
 		}
+		if err := validateAccessQuotaClaim(claim.AccessQuotaClaim); err != nil {
+			return nil, fmt.Errorf("claim %d access quota: %w", i, err)
+		}
 		if _, exists := seen[claim.DeviceHash]; exists {
 			return nil, fmt.Errorf("duplicate device hash in claim %d", i)
 		}
@@ -77,6 +90,20 @@ func saveFreeTrialClaimsLocked() error {
 // persistence remain protected by dataMutex. The callback must not recursively
 // claim the same browser identity.
 func claimFreeTrialWithSession(deviceHash string, authorize func() error) error {
+	return claimFreeTrialWithAccessQuota(deviceHash, func() (AccessQuotaClaim, error) {
+		if err := authorize(); err != nil {
+			return AccessQuotaClaim{}, err
+		}
+		return AccessQuotaClaim{}, nil
+	})
+}
+
+// claimFreeTrialWithAccessQuota records the verified session binding and its
+// optional cumulative upload+download quota with the one-time browser claim.
+func claimFreeTrialWithAccessQuota(
+	deviceHash string,
+	authorize func() (AccessQuotaClaim, error),
+) error {
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return err
 	}
@@ -101,8 +128,12 @@ func claimFreeTrialWithSession(deviceHash string, authorize func() error) error 
 		return errFreeTrialAlreadyClaimed
 	}
 
-	if err := authorize(); err != nil {
-		return fmt.Errorf("free-trial authorization failed: %w", err)
+	quota, authorizationErr := authorize()
+	if authorizationErr != nil && !errors.Is(authorizationErr, errNDSAuthOutcomeUnknown) {
+		return fmt.Errorf("free-trial authorization failed: %w", authorizationErr)
+	}
+	if err := validateAccessQuotaClaim(quota); err != nil {
+		return fmt.Errorf("invalid Free Trial quota binding: %w", err)
 	}
 
 	dataMutex.Lock()
@@ -118,8 +149,9 @@ func claimFreeTrialWithSession(deviceHash string, authorize func() error) error 
 	oldClaims := freeTrialClaimsCache
 	updated := append([]FreeTrialClaim(nil), oldClaims...)
 	updated = append(updated, FreeTrialClaim{
-		DeviceHash: deviceHash,
-		ClaimedAt:  time.Now().UTC(),
+		DeviceHash:       deviceHash,
+		ClaimedAt:        time.Now().UTC(),
+		AccessQuotaClaim: quota,
 	})
 
 	freeTrialClaimsCache = updated
@@ -128,5 +160,11 @@ func claimFreeTrialWithSession(deviceHash string, authorize func() error) error 
 		return fmt.Errorf("persist free-trial claim: %w", err)
 	}
 
+	if authorizationErr != nil {
+		// Reserve the browser identity and persist the session/quota binding.
+		// Startup recovery can then restore an authenticated session or
+		// safely finalize a session that remained captive.
+		return fmt.Errorf("Free Trial claim reserved for OpenNDS reconciliation: %w", authorizationErr)
+	}
 	return nil
 }

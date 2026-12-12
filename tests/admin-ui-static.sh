@@ -1,0 +1,139 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+bash scripts/build-admin-frontend.sh
+command -v node >/dev/null 2>&1 || {
+    echo "Node.js is required for admin frontend syntax validation." >&2
+    exit 1
+}
+node --check frontend-admin/app.js
+node --check openlink-portal/files/admin/app.js
+
+required_routes="
+/admin/login
+/admin/logout
+/admin/stats
+/admin/vouchers
+/admin/add
+/admin/update
+/admin/delete
+/admin/sessions
+/admin/sessions/deauthenticate
+/admin/devices
+/admin/system
+/admin/blocked
+/admin/blocked/apply
+/admin/notifications
+/admin/telegram/status
+/admin/reports
+/admin/allowlist
+/admin/allowlist/apply
+/admin/audit
+/admin/audit/verify
+/admin/audit/export
+/admin/provider-pass/history
+/admin/provider-pass/history/verify
+/admin/provider-pass/history/export
+/admin/payments/plans
+/admin/payments/orders
+/admin/payments/providers
+/admin/payments/provider-config
+/admin/payments/broker-config
+/admin/settings
+/admin/update-settings
+/admin/change-password
+"
+for route in $required_routes; do
+    grep -Fq "$route" frontend-admin/app.js || {
+        echo "Admin UI is missing required API route: $route" >&2
+        exit 1
+    }
+done
+
+grep -Fq "openlink-admin-theme" frontend-admin/app.js
+grep -Fq "Voucher face value" frontend-admin/app.js
+grep -Fq "read-only" frontend-admin/app.js
+grep -Fq "preemptivemac" frontend-admin/app.js
+grep -Fq "not trustedmac" frontend-admin/app.js
+grep -Fq "restart OpenNDS" frontend-admin/app.js
+grep -Fq 'adminMACAllowlistHandler' openlink-portal/backend/main.go
+grep -Fq 'adminMACAllowlistApplyHandler' openlink-portal/backend/main.go
+grep -Fq 'adminDevicesHandler' openlink-portal/backend/main.go
+grep -Fq 'device-entry' frontend-admin/app.js
+grep -Fq 'Connected devices' frontend-admin/app.js
+grep -Fq 'online_status_available' frontend-admin/app.js
+grep -Fq 'access_policy_changed' openlink-portal/backend/admin_devices.go
+grep -Fq 'device_summary' openlink-portal/backend/main.go
+grep -Fq 'Online devices' frontend-admin/app.js
+grep -Fq 'Allowed-list entries' frontend-admin/app.js
+grep -Fq 'Blocked-list entries' frontend-admin/app.js
+grep -Fq 'adminDashboardDeviceSummary' openlink-portal/backend/admin_dashboard_devices.go
+grep -Fq 'adminSystemHandler' openlink-portal/backend/main.go
+grep -Fq 'Router profile & traffic' frontend-admin/app.js
+grep -Fq 'linux_sysfs_netdev' openlink-portal/backend/admin_system.go
+if grep -Eiq 'fonts.googleapis.com|fonts.gstatic.com|localStorage.*(password|secret|token)'     frontend-admin/index.html frontend-admin/app.js; then
+    echo "Admin frontend contains a remote font dependency or a sensitive localStorage reference." >&2
+    exit 1
+fi
+
+for file in index.html app.js app.css; do
+    cmp "frontend-admin/$file" "openlink-portal/files/admin/$file"
+done
+
+echo "Admin frontend source, route coverage, static output and JavaScript syntax checks passed."
+
+grep -Fq 'adminBlockedDevicesHandler' openlink-portal/backend/main.go
+grep -Fq 'adminBlockedDevicesApplyHandler' openlink-portal/backend/main.go
+grep -Fq 'openlink_device_deny' openlink-portal/backend/admin_blocked.go
+grep -Fq 'destroy table bridge' openlink-portal/backend/admin_blocked.go
+grep -Fq 'ibrname' openlink-portal/backend/admin_blocked.go
+grep -Fq 'blockedFirewallPortsSet = "guest_ports"' openlink-portal/backend/admin_blocked.go
+grep -Fq 'ibrname @' openlink-portal/backend/admin_blocked.go
+grep -Fq 'blockedFirewallPortsSet' openlink-portal/backend/admin_blocked.go
+grep -Fq 'function renderBlockedDevices' frontend-admin/app.js
+grep -Fq 'apply-blocked' frontend-admin/app.js
+grep -Fq 'blocked-policy' frontend-admin/app.js
+grep -Fq 'member ports' frontend-admin/app.js
+grep -Fq 'adminNotificationsHandler' openlink-portal/backend/main.go
+grep -Fq 'renderDataReports' frontend-admin/app.js
+grep -Fq 'renderHotspotTools' frontend-admin/app.js
+grep -Fq 'renderHotspotRequests' frontend-admin/app.js
+grep -Fq 'data-action="hotspot-tool-tab"' frontend-admin/app.js
+grep -Fq 'hotspot-tool-tabs' frontend-admin/app.css
+grep -Fq 'manual transaction IDs' frontend-admin/app.js
+grep -Fq 'telegramUsersReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramVouchersReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramBlockedReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramTopVoucherUsageReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'voucher-level, not a per-device ranking' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'function renderNotifications' frontend-admin/app.js
+grep -Fq 'notifications-ack-all' frontend-admin/app.js
+grep -Fq 'notifications-clear' frontend-admin/app.js
+grep -Fq 'adminTelegramStatusHandler' openlink-portal/backend/main.go
+grep -Fq 'startTelegramRemoteControl()' openlink-portal/backend/main.go
+grep -Fq 'function renderTelegram' frontend-admin/app.js
+grep -Fq 'admin_user_ids' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'telegramLongPollSeconds' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
+
+grep -Fq 'adminDataReportHandler' openlink-portal/backend/main.go
+grep -Fq 'voucherPeriodQuotaMBBytes' openlink-portal/backend/admin_reports.go
+grep -Fq 'LifetimeTrackedBytes' openlink-portal/backend/admin_reports.go
+grep -Fq 'DailyUploadReservedBytes' openlink-portal/backend/admin_reports.go
+grep -Fq 'download_this_session' openlink-portal/backend/admin_sessions.go
+grep -Fq 'upload_this_session' openlink-portal/backend/admin_sessions.go
+grep -Fq 'download_session_avg' openlink-portal/backend/admin_sessions.go
+grep -Fq 'download_rate_limit_threshold' openlink-portal/backend/admin_sessions.go
+grep -Fq 'function renderSessionsRows' frontend-admin/app.js
+grep -Fq 'function renderDevicesRows' frontend-admin/app.js
+grep -Fq 'async function refreshCurrentView' frontend-admin/app.js
+grep -Fq 'stopSessionTrafficSampling();' frontend-admin/app.js
+grep -Fq 'buildTelegramSpeedReply' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "list", "users"' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "voucher", "vouchers"' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'case "speed"' openlink-portal/backend/telegram_readonly.go
+grep -Fq 'setInterval(sampleSessionTraffic, 15000)' frontend-admin/app.js
+grep -Fq 'session_usage_available' frontend-admin/app.js

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -71,9 +72,24 @@ func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func openPrivateLog(path string) (*os.File, error) {
+	logFile, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	// OpenFile's mode does not tighten permissions on an existing file.
+	// Force private permissions so logs from older builds cannot remain
+	// readable by unprivileged local processes after an upgrade.
+	if err := logFile.Chmod(0600); err != nil {
+		_ = logFile.Close()
+		return nil, err
+	}
+	return logFile, nil
+}
+
 func setupLogging() {
-	// On OpenWRT, /tmp/ is a ramdisk, so this is fine for logging.
-	logFile, err := os.OpenFile("/tmp/voucher.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0666)
+	// On OpenWrt, /tmp is a ramdisk. Keep voucher and client metadata private.
+	logFile, err := openPrivateLog("/tmp/voucher.log")
 	if err == nil {
 		log.SetOutput(logFile)
 	}
@@ -95,8 +111,27 @@ func main() {
 		log.Fatalf("Failed to setup database: %v", err)
 	}
 
+	if existingVouchers, err := getVouchers(); err == nil {
+		if recoveryErr := recoverVoucherPeriodQuotaSessions(existingVouchers); recoveryErr != nil {
+			log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+			setVoucherPeriodQuotaRecoveryError(recoveryErr)
+		} else {
+			setVoucherPeriodQuotaRecoveryError(nil)
+		}
+	} else {
+		recoveryErr := fmt.Errorf("load vouchers for recurring quota recovery: %w", err)
+		log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
+		setVoucherPeriodQuotaRecoveryError(recoveryErr)
+	}
+
 	if err := initializeVoucherQuotaRuntime(); err != nil {
-		log.Printf("OpenLink nft quota initialization failed: %v", err)
+		setVoucherQuotaRecoveryError(err)
+		log.Printf("OpenLink nft quota initialization failed; limited voucher authorization will remain blocked until recovery succeeds: %v", err)
+	} else {
+		setVoucherQuotaRecoveryError(nil)
+	}
+	if err := initializeAccessQuotaRuntime(); err != nil {
+		log.Printf("OpenLink Trial/Provider Pass quota initialization failed: %v", err)
 	}
 
 	// Initialize admin password if not set
@@ -109,36 +144,110 @@ func main() {
 	}
 	defer removeServerPID()
 	watchRuntimeReloadSignals()
+	startTelegramRemoteControl()
 
-	// Setup routes
-	http.HandleFunc("/binauth-stage", binauthStageHandler)
-	http.HandleFunc("/trial-stage", freeTrialStageHandler)
-	http.HandleFunc("/provider-pass-stage", providerPassStageHandler)
-	http.HandleFunc("/nds-deauth", ndsDeauthHandler)
-	http.HandleFunc("/binauth-check", binauthCheckHandler)
-	http.HandleFunc("/auth", authHandler)
-	http.HandleFunc("/portal", fasPortalHandler)
+	// Validate optional HTTPS management before exposing administrator routes.
+	// A bad certificate, invalid bind or listener error must not take down the
+	// captive portal/FAS server. If HTTPS was requested or its configuration
+	// cannot be validated, keep plaintext /admin/ blocked until repaired.
+	adminHTTPS, configErr := readAdminHTTPSConfig()
+	blockHTTPAdmin := shouldBlockHTTPAdmin(adminHTTPS, configErr, nil)
+	adminMux := newAdminMux()
+	if configErr != nil {
+		log.Printf("HTTPS management is unavailable; plaintext admin remains blocked while captive portal continues: %v", configErr)
+	} else if adminHTTPS.Enabled {
+		listenerErr := startAdminHTTPS(adminHTTPS, adminMux)
+		blockHTTPAdmin = shouldBlockHTTPAdmin(adminHTTPS, nil, listenerErr)
+		if listenerErr != nil {
+			log.Printf("HTTPS management listener could not start; plaintext admin remains blocked while captive portal continues: %v", listenerErr)
+		} else {
+			log.Printf("HTTPS management listener started on %s", adminHTTPS.Address)
+		}
+	}
 
-	// Admin routes
-	http.HandleFunc("/admin/login", adminLoginSecureHandler)
-	http.HandleFunc("/admin/add", authMiddleware(adminAddHandler))
-	http.HandleFunc("/admin/update", authMiddleware(adminUpdateHandler))
-	http.HandleFunc("/admin/delete", authMiddleware(adminDeleteHandler))
-	http.HandleFunc("/admin/vouchers", authMiddleware(adminVouchersHandler))
-	http.HandleFunc("/admin/change-password", authMiddleware(adminChangePasswordSecureHandler))
-	http.HandleFunc("/admin/logout", adminLogoutSecureHandler)
-	http.HandleFunc("/admin/stats", authMiddleware(adminStatsHandler))
-	http.HandleFunc("/admin/settings", authMiddleware(adminGetSettingsHandler))
-	http.HandleFunc("/admin/update-settings", authMiddleware(adminUpdateSettingsHandler))
+	portalMux := newPortalMux(adminMux, blockHTTPAdmin)
 
-	// Serve the portal with theme support
-	http.Handle("/admin/", http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))))
-	http.HandleFunc("/", rootHandler)
-
-	log.Printf("Starting server on :7891, serving from %s", frontendDir)
-	if err := http.ListenAndServe(":7891", nil); err != nil {
+	log.Printf("Starting captive portal/FAS HTTP server on :7891, serving from %s", frontendDir)
+	server := &http.Server{
+		Addr:              ":7891",
+		Handler:           portalMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func newAdminMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/admin/login", adminNetworkOnly(http.HandlerFunc(adminLoginSecureHandler)))
+	mux.Handle("/admin/add", adminNetworkOnly(authMiddleware(adminAddHandler)))
+	mux.Handle("/admin/update", adminNetworkOnly(authMiddleware(adminUpdateHandler)))
+	mux.Handle("/admin/delete", adminNetworkOnly(authMiddleware(adminDeleteHandler)))
+	mux.Handle("/admin/vouchers", adminNetworkOnly(authMiddleware(adminVouchersHandler)))
+	mux.Handle("/admin/sessions", adminNetworkOnly(authMiddleware(adminSessionsHandler)))
+	mux.Handle("/admin/sessions/deauthenticate", adminNetworkOnly(authMiddleware(adminSessionsDeauthenticateHandler)))
+	mux.Handle("/admin/devices", adminNetworkOnly(authMiddleware(adminDevicesHandler)))
+	mux.Handle("/admin/system", adminNetworkOnly(authMiddleware(adminSystemHandler)))
+	mux.Handle("/admin/blocked", adminNetworkOnly(authMiddleware(adminBlockedDevicesHandler)))
+	mux.Handle("/admin/notifications", adminNetworkOnly(authMiddleware(adminNotificationsHandler)))
+	mux.Handle("/admin/telegram/status", adminNetworkOnly(authMiddleware(adminTelegramStatusHandler)))
+	mux.Handle("/admin/reports", adminNetworkOnly(authMiddleware(adminDataReportHandler)))
+	mux.Handle("/admin/blocked/apply", adminNetworkOnly(authMiddleware(adminBlockedDevicesApplyHandler)))
+	mux.Handle("/admin/allowlist", adminNetworkOnly(authMiddleware(adminMACAllowlistHandler)))
+	mux.Handle("/admin/allowlist/apply", adminNetworkOnly(authMiddleware(adminMACAllowlistApplyHandler)))
+	mux.Handle("/admin/audit", adminNetworkOnly(authMiddleware(adminVoucherAuditHandler)))
+	mux.Handle("/admin/audit/verify", adminNetworkOnly(authMiddleware(adminVoucherAuditVerifyHandler)))
+	mux.Handle("/admin/audit/export", adminNetworkOnly(authMiddleware(adminVoucherAuditExportHandler)))
+	mux.Handle("/admin/provider-pass/history", adminNetworkOnly(authMiddleware(adminProviderPassHistoryHandler)))
+	mux.Handle("/admin/provider-pass/history/verify", adminNetworkOnly(authMiddleware(adminProviderPassHistoryVerifyHandler)))
+	mux.Handle("/admin/provider-pass/history/export", adminNetworkOnly(authMiddleware(adminProviderPassHistoryExportHandler)))
+	mux.Handle("/admin/payments/plans", adminNetworkOnly(authMiddleware(adminPaymentPlansHandler)))
+	mux.Handle("/admin/payments/providers", adminNetworkOnly(authMiddleware(adminPaymentProvidersHandler)))
+	mux.Handle("/admin/payments/provider-config", adminNetworkOnly(authMiddleware(adminPaymentProviderConfigHandler)))
+	mux.Handle("/admin/payments/broker-config", adminNetworkOnly(authMiddleware(adminPaymentBrokerConfigHandler)))
+	mux.Handle("/admin/payments/orders", adminNetworkOnly(authMiddleware(adminPaymentOrdersHandler)))
+	mux.Handle("/admin/payments/orders/create", adminNetworkOnly(authMiddleware(adminCreatePaymentOrderHandler)))
+	mux.Handle("/admin/payments/orders/reconcile", adminNetworkOnly(authMiddleware(adminRetryPaymentOrderHandler)))
+	mux.Handle("/admin/payments/orders/refund", adminNetworkOnly(authMiddleware(adminPaymentRefundHandler)))
+	mux.Handle("/admin/payments/orders/status", adminNetworkOnly(authMiddleware(adminPaymentOrderStatusHandler)))
+	mux.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
+	mux.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
+	mux.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))
+	mux.Handle("/admin/settings", adminNetworkOnly(authMiddleware(adminGetSettingsHandler)))
+	mux.Handle("/admin/update-settings", adminNetworkOnly(authMiddleware(adminUpdateSettingsHandler)))
+	mux.Handle("/admin/", adminNetworkOnly(
+		http.StripPrefix("/admin", http.FileServer(http.Dir(filepath.Join(frontendDir, "admin")))),
+	))
+	return mux
+}
+
+func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/binauth-stage", binauthStageHandler)
+	mux.HandleFunc("/trial-stage", freeTrialStageHandler)
+	mux.HandleFunc("/provider-pass-stage", providerPassStageHandler)
+	mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	mux.HandleFunc("/binauth-check", binauthCheckHandler)
+	mux.HandleFunc("/auth", authHandler)
+	mux.HandleFunc("/portal", fasPortalHandler)
+	mux.HandleFunc("/payment", paymentPortalHandler)
+	mux.HandleFunc("/payment/start", paymentStartHandler)
+	mux.HandleFunc("/payment/return", paymentReturnHandler)
+	mux.HandleFunc("/payment/status", paymentStatusHandler)
+	if adminHTTPSEnabled {
+		mux.Handle("/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Administrator access requires HTTPS", http.StatusNotFound)
+		}))
+	} else {
+		mux.Handle("/admin/", adminMux)
+	}
+	mux.HandleFunc("/", rootHandler)
+	return mux
 }
 
 func rootHandler(w http.ResponseWriter, r *http.Request) {
@@ -237,8 +346,15 @@ func adminAddHandler(w http.ResponseWriter, r *http.Request) {
 		case "duration must be greater than zero",
 			"data limit cannot be negative",
 			"price must be a finite non-negative number",
+			"price must have no more than two decimal places",
+			"voucher concurrent device limit must be between 1 and 16",
+			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
-			"voucher download limit must be between 0 and 2147483647":
+			"voucher download limit must be between 0 and 2147483647",
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes),
+			"daily/monthly voucher quota must be between 0 and 2147483647 MB",
+			"a valid IANA timezone is required when daily/monthly quotas are enabled",
+			"voucher quota timezone must be a valid IANA timezone":
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherCodeExists) || errors.Is(err, errVoucherHasActiveClients) {
@@ -262,15 +378,22 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload struct {
-		ID            int      `json:"id"`
-		Code          string   `json:"code"`
-		Name          string   `json:"name"`
-		Duration      *int     `json:"duration"`
-		Price         *float64 `json:"price"`
-		DataLimit     *int     `json:"data_limit"`
-		UploadLimit   *int     `json:"upload_limit"`
-		DownloadLimit *int     `json:"download_limit"`
-		IsReusable    *bool    `json:"is_reusable"`
+		ID                     int      `json:"id"`
+		Code                   string   `json:"code"`
+		Name                   string   `json:"name"`
+		Duration               *int     `json:"duration"`
+		Price                  *float64 `json:"price"`
+		DataLimit              *int     `json:"data_limit"`
+		UploadLimit            *int     `json:"upload_limit"`
+		DownloadLimit          *int     `json:"download_limit"`
+		IdleTimeout            *int     `json:"idle_timeout"`
+		DailyUploadLimitMB     *int     `json:"daily_upload_limit_mb"`
+		DailyDownloadLimitMB   *int     `json:"daily_download_limit_mb"`
+		MonthlyUploadLimitMB   *int     `json:"monthly_upload_limit_mb"`
+		MonthlyDownloadLimitMB *int     `json:"monthly_download_limit_mb"`
+		QuotaTimezone          *string  `json:"quota_timezone"`
+		IsReusable             *bool    `json:"is_reusable"`
+		MaxDevices             *int     `json:"max_devices"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
@@ -295,26 +418,63 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Older management clients may omit the new optional rate fields.
-	// Preserve their existing values rather than silently resetting them.
+	if payload.MaxDevices != nil && (*payload.MaxDevices < 1 || *payload.MaxDevices > maxVoucherConcurrentDevices) {
+		http.Error(w, `{"error":"voucher concurrent device limit must be between 1 and 16"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Older management clients may omit optional rate/device fields.
+	// The updater preserves omitted device limits while holding its write lock.
 	uploadLimit, downloadLimit := 0, 0
+	maxDevices := 0
+	idleTimeout := -1
+	dailyUploadLimitMB, dailyDownloadLimitMB := -1, -1
+	monthlyUploadLimitMB, monthlyDownloadLimitMB := -1, -1
+	var quotaTimezone *string
 	dataMutex.RLock()
 	for _, current := range vouchersCache {
 		if current.ID == payload.ID {
 			uploadLimit = current.UploadLimit
 			downloadLimit = current.DownloadLimit
+			idleTimeout = current.IdleTimeout
+			dailyUploadLimitMB = current.DailyUploadLimitMB
+			dailyDownloadLimitMB = current.DailyDownloadLimitMB
+			monthlyUploadLimitMB = current.MonthlyUploadLimitMB
+			monthlyDownloadLimitMB = current.MonthlyDownloadLimitMB
 			break
 		}
 	}
 	dataMutex.RUnlock()
+	if payload.MaxDevices != nil {
+		maxDevices = *payload.MaxDevices
+	}
 	if payload.UploadLimit != nil {
 		uploadLimit = *payload.UploadLimit
 	}
 	if payload.DownloadLimit != nil {
 		downloadLimit = *payload.DownloadLimit
 	}
+	if payload.IdleTimeout != nil {
+		idleTimeout = *payload.IdleTimeout
+	}
+	if payload.DailyUploadLimitMB != nil {
+		dailyUploadLimitMB = *payload.DailyUploadLimitMB
+	}
+	if payload.DailyDownloadLimitMB != nil {
+		dailyDownloadLimitMB = *payload.DailyDownloadLimitMB
+	}
+	if payload.MonthlyUploadLimitMB != nil {
+		monthlyUploadLimitMB = *payload.MonthlyUploadLimitMB
+	}
+	if payload.MonthlyDownloadLimitMB != nil {
+		monthlyDownloadLimitMB = *payload.MonthlyDownloadLimitMB
+	}
+	if payload.QuotaTimezone != nil {
+		value := *payload.QuotaTimezone
+		quotaTimezone = &value
+	}
 
-	updated, err := updateVoucherWithQuotaAndRates(
+	updated, err := updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
 		payload.ID,
 		payload.Code,
 		payload.Name,
@@ -324,6 +484,10 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		uploadLimit,
 		downloadLimit,
 		*payload.IsReusable,
+		maxDevices,
+		idleTimeout,
+		dailyUploadLimitMB, dailyDownloadLimitMB, monthlyUploadLimitMB, monthlyDownloadLimitMB,
+		quotaTimezone,
 		newNftRuntime(),
 		"",
 	)
@@ -336,8 +500,15 @@ func adminUpdateHandler(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusConflict
 		case "duration must be greater than zero", "data limit cannot be negative",
 			"price must be a finite non-negative number",
+			"price must have no more than two decimal places",
+			"voucher concurrent device limit must be between 1 and 16",
+			"single-use vouchers must have a concurrent device limit of 1",
 			"voucher upload limit must be between 0 and 2147483647",
-			"voucher download limit must be between 0 and 2147483647":
+			"voucher download limit must be between 0 and 2147483647",
+			fmt.Sprintf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes),
+			"daily/monthly voucher quota must be between 0 and 2147483647 MB",
+			"a valid IANA timezone is required when daily/monthly quotas are enabled",
+			"voucher quota timezone must be a valid IANA timezone":
 			status = http.StatusBadRequest
 		}
 		if errors.Is(err, errVoucherHasActiveClients) {
@@ -415,9 +586,9 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	dataMutex.RUnlock()
 
-	if _, ok := settings["currency_symbol"]; !ok {
-		settings["currency_symbol"] = "$"
-	}
+	// Voucher prices are stored and labelled in Bangladeshi taka. Keep
+	// dashboard summaries in the same unit regardless of legacy settings.
+	settings["currency_symbol"] = "BDT "
 	if _, ok := settings["brand_name"]; !ok {
 		settings["brand_name"] = "OpenLink"
 	}
@@ -426,20 +597,123 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 
 func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var newSettings map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&newSettings); err != nil {
-		http.Error(w, `{"error": "Invalid request body"}`, http.StatusBadRequest)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
-	for k, v := range newSettings {
-		if k == "currency_symbol" || k == "active_theme" || k == "brand_name" {
-			setSetting(k, v)
+
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	var newSettings map[string]string
+	if err := decoder.Decode(&newSettings); err != nil || newSettings == nil {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+
+	updates := make(map[string]string, len(newSettings))
+	for key, value := range newSettings {
+		switch key {
+		case "currency_symbol":
+			// BDT is the single accounting unit for voucher prices.
+			updates[key] = "BDT "
+		case "active_theme":
+			if !isSupportedPortalTheme(value) {
+				http.Error(w, `{"error":"Unsupported portal theme"}`, http.StatusBadRequest)
+				return
+			}
+			updates[key] = value
+		case "brand_name":
+			if len(value) > 128 {
+				http.Error(w, `{"error":"Brand name must be 128 bytes or fewer"}`, http.StatusBadRequest)
+				return
+			}
+			updates[key] = value
 		}
 	}
-	w.Write([]byte(`{"status": "success"}`))
+	if len(updates) == 0 {
+		http.Error(w, `{"error":"No supported settings were provided"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Batch all accepted fields into one atomic, fsynced settings-file update.
+	if err := setSettings(updates); err != nil {
+		log.Printf("Could not persist admin settings: %v", err)
+		http.Error(w, `{"error":"Could not persist settings"}`, http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write([]byte(`{"status":"success"}`))
 }
 
 func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
+	clients, clientsErr := readAdminOpenNDSClients()
+	if clientsErr == nil {
+		if err := observeAdminOpenNDSClientSnapshot(clients, time.Now()); err != nil {
+			log.Printf("OpenLink notification snapshot update failed: %v", err)
+		}
+	}
+	liveUsers := 0
+	if clientsErr == nil {
+		for _, client := range clients {
+			if client.State == ndsStateAuthenticated {
+				liveUsers++
+			}
+		}
+	}
+	summary := readAdminDashboardDeviceSummary(clients, clientsErr == nil)
+	adminStatsHandlerWithSnapshot(w, r, liveUsers, clientsErr == nil, summary)
+}
+
+func getOpenNDSLiveClientCountWithNotifications() (int, error) {
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		return 0, err
+	}
+	if err := observeAdminOpenNDSClientSnapshot(clients, time.Now()); err != nil {
+		log.Printf("OpenLink notification snapshot update failed: %v", err)
+	}
+	count := 0
+	for _, client := range clients {
+		if client.State == ndsStateAuthenticated {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// adminStatsHandlerWithLiveUsers makes the OpenNDS snapshot dependency
+// testable while keeping the production path request-scoped and non-polling.
+func adminStatsHandlerWithLiveUsers(
+	w http.ResponseWriter,
+	r *http.Request,
+	readLiveUsers func() (int, error),
+) {
+	liveUsersValue := interface{}(nil)
+	liveUsersAvailable := false
+	if readLiveUsers != nil {
+		liveUsers, liveUsersErr := readLiveUsers()
+		if liveUsersErr != nil {
+			log.Printf("Could not read OpenNDS live client count for admin dashboard: %v", liveUsersErr)
+		} else if liveUsers >= 0 {
+			liveUsersValue = liveUsers
+			liveUsersAvailable = true
+		}
+	}
+	adminStatsHandlerWithSnapshot(w, r, liveUsersValue, liveUsersAvailable, adminDashboardDeviceSummary{})
+}
+
+func adminStatsHandlerWithSnapshot(
+	w http.ResponseWriter,
+	r *http.Request,
+	liveUsersValue interface{},
+	liveUsersAvailable bool,
+	deviceSummary adminDashboardDeviceSummary,
+) {
 	w.Header().Set("Content-Type", "application/json")
 	vouchers, _ := getVouchers()
 	now := time.Now()
@@ -509,39 +783,17 @@ func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stats := map[string]interface{}{
-		"total_revenue":   totalRevenue,
-		"active_vouchers": activeVouchers,
-		"live_users":      activeVouchers,
-		"sales_stats":     map[string]interface{}{"labels": salesLabels, "data": salesData},
-		"voucher_status":  map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
-		"top_plans":       planList,
-		"traffic_by_zone": map[string]interface{}{"labels": zoneLabels, "data": zoneData},
+		"total_revenue":        totalRevenue,
+		"active_vouchers":      activeVouchers,
+		"live_users":           liveUsersValue,
+		"live_users_available": liveUsersAvailable,
+		"device_summary":       deviceSummary,
+		"sales_stats":          map[string]interface{}{"labels": salesLabels, "data": salesData},
+		"voucher_status":       map[string]int{"active": activeVouchers, "expired": expiredCount, "unused": unusedCount},
+		"top_plans":            planList,
+		"traffic_by_zone":      map[string]interface{}{"labels": zoneLabels, "data": zoneData},
 	}
-	json.NewEncoder(w).Encode(stats)
-}
-
-// ndsctlAuthSucceeded recognizes the affirmative response from openNDS.
-// A zero process exit status alone does not mean the client was authorized.
-func ndsctlAuthSucceeded(output []byte) bool {
-	response := strings.TrimSpace(string(output))
-
-	// Support the raw affirmative response as well as the formatted
-	// success sentence emitted by the OpenNDS ndsctl command-line client.
-	if response == "Yes" {
-		return true
-	}
-
-	const prefix = "Client "
-	const suffix = " authenticated."
-	if !strings.HasPrefix(response, prefix) ||
-		!strings.HasSuffix(response, suffix) {
-		return false
-	}
-
-	clientInfo := strings.TrimSpace(strings.TrimSuffix(
-		strings.TrimPrefix(response, prefix), suffix,
-	))
-	return clientInfo != "" && !strings.ContainsAny(clientInfo, "\r\n")
+	_ = json.NewEncoder(w).Encode(stats)
 }
 
 func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
@@ -663,45 +915,75 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			return errors.New("voucher data limit cannot be negative")
 		}
 
+		if recoveryErr := voucherPeriodQuotaRecoveryError(); recoveryErr != nil && voucherHasRecurringQuota(voucher) {
+			return fmt.Errorf("recurring voucher quota startup recovery is incomplete: %w", recoveryErr)
+		}
 		voucherLimits := selectVoucherNDSAuthLimits(voucher, effectiveLimits)
-		args, err := buildNDSAuthArgs(authTarget, voucher, voucherLimits, deviceHash)
+		periodLimits, releasePeriodReservation, err := reserveVoucherPeriodQuotaForDevice(
+			voucher, deviceHash, ndsClient.Token, voucherLimits, time.Now(),
+		)
 		if err != nil {
+			return fmt.Errorf("reserve voucher recurring quota: %w", err)
+		}
+		args, err := buildNDSAuthArgs(authTarget, voucher, periodLimits, deviceHash)
+		if err != nil {
+			if releasePeriodReservation != nil {
+				if releaseErr := releasePeriodReservation(); releaseErr != nil {
+					log.Printf("Could not release rejected recurring quota reservation: %v", releaseErr)
+				}
+			}
 			return err
 		}
 
-		// Install quota enforcement before granting Internet access.
+		// Install cumulative lifetime quota enforcement before granting access.
 		if voucher.DataLimit > 0 {
+			if recoveryErr := voucherQuotaRecoveryError(); recoveryErr != nil {
+				if releasePeriodReservation != nil {
+					_ = releasePeriodReservation()
+				}
+				return fmt.Errorf("voucher quota runtime has not completed safe startup recovery: %w", recoveryErr)
+			}
 			rollback, mapErr := prepareVoucherQuotaMapping(
 				voucher, deviceHash, clientIP,
 			)
 			if mapErr != nil {
+				if releasePeriodReservation != nil {
+					_ = releasePeriodReservation()
+				}
 				return fmt.Errorf("prepare voucher quota mapping: %w", mapErr)
 			}
 			rollbackQuotaMapping = rollback
 		}
 
-		var output []byte
-		var commandErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = exec.Command("/usr/bin/ndsctl", args...).CombinedOutput()
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return nil
-			}
-			log.Printf("openNDS auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				time.Sleep(time.Second)
-			}
+		var stateVerified bool
+		authorized, stateVerified, err = authorizeNDSClientWithRetry(
+			ndsClient, args, runNDSCommand, resolveNDSClientAnyState, time.Sleep,
+		)
+		if authorized {
+			scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
+			return nil
 		}
 
+		if !stateVerified {
+			// The client may already be authenticated. Keep both its lifetime
+			// map and recurring reservation until BinAuth/startup recovery settles it.
+			log.Printf("OpenNDS voucher authorization outcome is unknown; retaining quota reservations")
+			scheduleVoucherPeriodQuotaBoundary(voucher, ndsClient.Token, false)
+			return fmt.Errorf("%w: voucher quota binding retained for startup reconciliation", errNDSAuthOutcomeUnknown)
+		}
+
+		if releasePeriodReservation != nil {
+			if releaseErr := releasePeriodReservation(); releaseErr != nil {
+				log.Printf("Could not release rejected recurring quota reservation: %v", releaseErr)
+			}
+		}
 		if rollbackQuotaMapping != nil {
 			if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
-				log.Printf("Could not roll back failed voucher quota mapping: %v", cleanupErr)
+				log.Printf("Could not roll back rejected voucher quota mapping: %v", cleanupErr)
 			}
 			rollbackQuotaMapping = nil
 		}
-		return errors.New("openNDS did not confirm client authorization")
+		return errors.New("openNDS rejected client authorization")
 	}
 
 	// Current policy remains one browser device per voucher. The database
@@ -716,13 +998,21 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		authorize,
 	)
 	if err != nil {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				openlinkFASessions.Delete(fasSessionID)
+			}
+			http.Error(w, `{"error":"OpenNDS could not confirm this voucher session. The redemption is reserved and any configured quota is retained for recovery. Reconnect before trying again."}`, http.StatusServiceUnavailable)
+			return
+		}
 		if authorized {
-			revokeOut, revokeErr := exec.Command("/usr/bin/ndsctl", "deauth", ndsClient.Token).CombinedOutput()
-			if revokeErr != nil {
-				log.Printf("Could not revoke client after redemption persistence failure: output=%q error=%v",
+			revokeOut, revokeErr := runNDSCommand("/usr/bin/ndsctl", "deauth", ndsClient.Token)
+			revokeConfirmed := revokeErr == nil && ndsctlDeauthSucceeded(revokeOut)
+			if !revokeConfirmed {
+				log.Printf("Could not confirm voucher client deauthentication after redemption persistence failure; retaining quota mapping: output=%q error=%v",
 					strings.TrimSpace(string(revokeOut)), revokeErr)
 			}
-			if revokeErr == nil && rollbackQuotaMapping != nil {
+			if revokeConfirmed && rollbackQuotaMapping != nil {
 				if cleanupErr := rollbackQuotaMapping(); cleanupErr != nil {
 					log.Printf("Could not roll back voucher quota mapping: %v", cleanupErr)
 				}

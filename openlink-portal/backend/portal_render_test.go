@@ -67,3 +67,85 @@ func TestRenderPortalThemeFreeTrialVisibility(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderPortalThemePaymentVisibilityDefaultsToHidden(t *testing.T) {
+	template := []byte(`<a href="/payment" style="{{PAYMENT_DISPLAY}}">Buy access</a>`)
+
+	disabled := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
+	if !strings.Contains(disabled, `style="display:none;"`) {
+		t.Fatalf("payment link was not hidden by default: %s", disabled)
+	}
+	if strings.Contains(disabled, "{{PAYMENT_DISPLAY}}") {
+		t.Fatal("payment visibility marker remains in disabled page")
+	}
+
+	enabled := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{PaymentEnabled: true})
+	if !strings.Contains(enabled, `style="">`) {
+		t.Fatalf("enabled payment link was not shown: %s", enabled)
+	}
+}
+
+func TestRenderPortalThemeLoadsCopyHelperOnlyWhenProviderDetailsExist(t *testing.T) {
+	template := []byte("<html><body>{{PROVIDER_INFO}}</body></html>")
+
+	withDetails := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		ProviderInfoHTML: "<section id=\"providerInfo\">Public provider details</section>",
+	})
+	if !strings.Contains(withDetails, `src="/provider-copy.js" defer`) {
+		t.Fatalf("provider copy helper was not loaded: %s", withDetails)
+	}
+	if got := strings.Count(withDetails, "provider-copy.js"); got != 1 {
+		t.Fatalf("copy helper included %d times, want 1", got)
+	}
+
+	withoutDetails := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{})
+	if strings.Contains(withoutDetails, "provider-copy.js") {
+		t.Fatalf("copy helper should not load when provider details are hidden: %s", withoutDetails)
+	}
+}
+
+func TestRenderPortalThemeEscapesBusinessProfile(t *testing.T) {
+	template := []byte("{{BUSINESS_NAME}}|{{BUSINESS_TAGLINE}}|{{BUSINESS_ADDRESS}}|{{BUSINESS_HOURS}}|{{BUSINESS_SERVICES}}")
+	settings := portalDisplaySettings{
+		BusinessName:         "<Shop>",
+		BusinessTagline:      "Best <service>",
+		BusinessAddress:      "Street & Road",
+		BusinessHours:        "9-5",
+		BusinessServicesHTML: renderBusinessServicesHTML("Photocopy <script>"),
+	}
+	got := renderPortalThemeWithSettings(template, "Fallback", settings)
+	for _, want := range []string{
+		"&lt;Shop&gt;",
+		"Best &lt;service&gt;",
+		"Street &amp; Road",
+		"9-5",
+		"Photocopy &lt;script&gt;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered business page missing escaped value %q: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "<script>") {
+		t.Fatalf("untrusted service markup was emitted: %s", got)
+	}
+}
+
+func TestSupportedPortalThemeAllowlist(t *testing.T) {
+	for _, theme := range []string{
+		"default",
+		"modern",
+		"corporate",
+		"music",
+		"bangla-business",
+	} {
+		if !isSupportedPortalTheme(theme) {
+			t.Errorf("theme %q should be supported", theme)
+		}
+	}
+
+	for _, theme := range []string{"", "../default", "unknown"} {
+		if isSupportedPortalTheme(theme) {
+			t.Errorf("theme %q should be rejected", theme)
+		}
+	}
+}

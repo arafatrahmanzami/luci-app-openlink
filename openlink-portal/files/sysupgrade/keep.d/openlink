@@ -1,0 +1,6 @@
+# OpenLink persistent runtime data and the key needed to decrypt the
+# administrator credential stored in /data/settings.json.
+# sysupgrade excludes package-owned files by default, so list runtime state.
+/data
+/etc/openlink/credential.key
+/etc/openlink/payment-broker.json

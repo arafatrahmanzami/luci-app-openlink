@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 )
@@ -17,6 +16,24 @@ var (
 )
 
 const voucherCodeGenerationAttempts = 10
+const maxVoucherConcurrentDevices = 16
+
+func validateVoucherIdleTimeout(minutes int) error {
+	if minutes < 0 || minutes > maxNDSIdleTimeoutMinutes {
+		return fmt.Errorf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes)
+	}
+	return nil
+}
+
+func validateVoucherDevicePolicy(reusable bool, maxDevices int) error {
+	if maxDevices < 1 || maxDevices > maxVoucherConcurrentDevices {
+		return fmt.Errorf("voucher concurrent device limit must be between 1 and %d", maxVoucherConcurrentDevices)
+	}
+	if !reusable && maxDevices != 1 {
+		return errors.New("single-use vouchers must have a concurrent device limit of 1")
+	}
+	return nil
+}
 
 // voucherCodeExistsLocked must only be called while dataMutex is held.
 func voucherCodeExistsLocked(code string) bool {
@@ -283,14 +300,29 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if voucher.Duration <= 0 {
 		return Voucher{}, errors.New("duration must be greater than zero")
 	}
-	if voucher.Price < 0 || math.IsNaN(voucher.Price) || math.IsInf(voucher.Price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
+	if err := validateVoucherBDTPrice(voucher.Price); err != nil {
+		return Voucher{}, err
 	}
 	if voucher.DataLimit < 0 {
 		return Voucher{}, errors.New("data limit cannot be negative")
 	}
+	if voucher.MaxDevices == 0 {
+		voucher.MaxDevices = 1
+	}
+	if err := validateVoucherDevicePolicy(voucher.IsReusable, voucher.MaxDevices); err != nil {
+		return Voucher{}, err
+	}
 	if err := validateVoucherSpeedLimits(voucher); err != nil {
 		return Voucher{}, err
+	}
+	if err := validateVoucherIdleTimeout(voucher.IdleTimeout); err != nil {
+		return Voucher{}, err
+	}
+	if err := validateVoucherPeriodQuotaPolicy(voucher); err != nil {
+		return Voucher{}, err
+	}
+	if voucher.PaymentOrderID != "" && !validPaymentOrderID(voucher.PaymentOrderID) {
+		return Voucher{}, errors.New("invalid payment order link")
 	}
 
 	dataMutex.Lock()
@@ -307,6 +339,13 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if voucherCodeExistsLocked(voucher.Code) {
 		return Voucher{}, errVoucherCodeExists
 	}
+	if voucher.PaymentOrderID != "" {
+		for _, existing := range vouchersCache {
+			if existing.PaymentOrderID == voucher.PaymentOrderID {
+				return Voucher{}, errors.New("payment order already has a voucher")
+			}
+		}
+	}
 	if voucher.Name == "" {
 		voucher.Name = voucher.Code
 	}
@@ -314,16 +353,11 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 		return Voucher{}, errors.New("missing nft runtime")
 	}
 
-	maxID := 0
-	for _, existing := range vouchersCache {
-		if existing.ID > maxID {
-			maxID = existing.ID
-		}
+	nextID, err := nextVoucherIDLocked()
+	if err != nil {
+		return Voucher{}, fmt.Errorf("allocate voucher ID: %w", err)
 	}
-	if maxID == math.MaxInt {
-		return Voucher{}, errors.New("voucher ID space exhausted")
-	}
-	voucher.ID = maxID + 1
+	voucher.ID = nextID
 	if voucher.CreatedAt.IsZero() {
 		voucher.CreatedAt = time.Now().UTC()
 	}
@@ -344,6 +378,23 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if err := saveVouchersLocked(); err != nil {
 		vouchersCache = oldCache
 		return Voucher{}, fmt.Errorf("persist new voucher: %w", err)
+	}
+	if err := appendVoucherAuditLocked("created", voucher, nil); err != nil {
+		vouchersCache = oldCache
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher database: %w", err, rollbackErr)
+		}
+		if voucher.DataLimit > 0 {
+			orphan := voucher
+			orphan.DataLimit = 0
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			_, cleanupErr := runtime.syncVoucherQuota(cleanupCtx, orphan, oldCache, bridge)
+			cancel()
+			if cleanupErr != nil {
+				return Voucher{}, fmt.Errorf("append voucher audit event: %v; roll back voucher quota: %w", err, cleanupErr)
+			}
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return voucher, nil
 }
@@ -388,6 +439,66 @@ func updateVoucherWithQuotaAndRates(
 	runtime *nftRuntime,
 	bridge string,
 ) (Voucher, error) {
+	return updateVoucherWithQuotaRatesAndDevices(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, 0, runtime, bridge,
+	)
+}
+
+func updateVoucherWithQuotaRatesAndDevices(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
+	return updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, maxDevices, -1, runtime, bridge,
+	)
+}
+
+// updateVoucherWithQuotaRatesDevicesAndIdleTimeout changes the timeout policy
+// in the existing database, nft-quota and audit transaction. -1 preserves it.
+func updateVoucherWithQuotaRatesDevicesAndIdleTimeout(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	idleTimeout int,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
+	return updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
+		id, code, name, duration, price, dataLimit, uploadLimit, downloadLimit,
+		reusable, maxDevices, idleTimeout, -1, -1, -1, -1, nil, runtime, bridge,
+	)
+}
+
+func updateVoucherWithQuotaRatesDevicesIdleAndRecurring(
+	id int,
+	code, name string,
+	duration int,
+	price float64,
+	dataLimit int,
+	uploadLimit, downloadLimit int,
+	reusable bool,
+	maxDevices int,
+	idleTimeout int,
+	dailyUploadLimitMB, dailyDownloadLimitMB, monthlyUploadLimitMB, monthlyDownloadLimitMB int,
+	quotaTimezone *string,
+	runtime *nftRuntime,
+	bridge string,
+) (Voucher, error) {
 	code = strings.TrimSpace(code)
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
@@ -404,8 +515,11 @@ func updateVoucherWithQuotaAndRates(
 	}); err != nil {
 		return Voucher{}, err
 	}
-	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-		return Voucher{}, errors.New("price must be a finite non-negative number")
+	if idleTimeout < -1 || idleTimeout > maxNDSIdleTimeoutMinutes {
+		return Voucher{}, fmt.Errorf("voucher idle timeout must be between 0 and %d minutes", maxNDSIdleTimeoutMinutes)
+	}
+	if err := validateVoucherBDTPrice(price); err != nil {
+		return Voucher{}, err
 	}
 	index := -1
 	for i := range vouchersCache {
@@ -426,6 +540,30 @@ func updateVoucherWithQuotaAndRates(
 	}
 
 	old := vouchersCache[index]
+	if maxDevices == 0 {
+		if !reusable {
+			maxDevices = 1
+		} else if old.MaxDevices > 0 {
+			maxDevices = old.MaxDevices
+		} else {
+			maxDevices = 1
+		}
+	}
+	if err := validateVoucherDevicePolicy(reusable, maxDevices); err != nil {
+		return Voucher{}, err
+	}
+	if maxDevices < activeVoucherDeviceCount(old, time.Now()) {
+		return Voucher{}, fmt.Errorf("%w: disconnect excess voucher devices before reducing the concurrent-device limit", errVoucherHasActiveClients)
+	}
+	if maxDevices != old.MaxDevices {
+		hasReservations, reservationErr := voucherPeriodQuotaHasReservations(id)
+		if reservationErr != nil {
+			return Voucher{}, fmt.Errorf("inspect recurring quota reservations before changing device limit: %w", reservationErr)
+		}
+		if hasReservations {
+			return Voucher{}, fmt.Errorf("%w: recurring quota sessions must be settled before changing the concurrent-device limit", errVoucherHasActiveClients)
+		}
+	}
 	updated := old
 	if code != "" {
 		updated.Code = code
@@ -438,7 +576,51 @@ func updateVoucherWithQuotaAndRates(
 	updated.DataLimit = dataLimit
 	updated.UploadLimit = uploadLimit
 	updated.DownloadLimit = downloadLimit
+	if idleTimeout >= 0 {
+		updated.IdleTimeout = idleTimeout
+	}
+	if dailyUploadLimitMB >= 0 {
+		updated.DailyUploadLimitMB = dailyUploadLimitMB
+	}
+	if dailyDownloadLimitMB >= 0 {
+		updated.DailyDownloadLimitMB = dailyDownloadLimitMB
+	}
+	if monthlyUploadLimitMB >= 0 {
+		updated.MonthlyUploadLimitMB = monthlyUploadLimitMB
+	}
+	if monthlyDownloadLimitMB >= 0 {
+		updated.MonthlyDownloadLimitMB = monthlyDownloadLimitMB
+	}
+	if quotaTimezone != nil {
+		updated.QuotaTimezone = *quotaTimezone
+	}
+	if err := validateVoucherPeriodQuotaPolicy(updated); err != nil {
+		return Voucher{}, err
+	}
+	if old.QuotaTimezone != updated.QuotaTimezone {
+		if err := validateVoucherPeriodQuotaTimezoneChange(id, old, updated.QuotaTimezone, time.Now()); err != nil {
+			return Voucher{}, err
+		}
+	}
+	periodQuotaPolicyChanged := old.DailyUploadLimitMB != updated.DailyUploadLimitMB ||
+		old.DailyDownloadLimitMB != updated.DailyDownloadLimitMB ||
+		old.MonthlyUploadLimitMB != updated.MonthlyUploadLimitMB ||
+		old.MonthlyDownloadLimitMB != updated.MonthlyDownloadLimitMB ||
+		old.QuotaTimezone != updated.QuotaTimezone
+	if periodQuotaPolicyChanged {
+		if voucherHasLiveBinding(old) {
+			return Voucher{}, fmt.Errorf("%w: disconnect voucher clients before changing recurring quota policy", errVoucherHasActiveClients)
+		}
+		hasReservations, reservationErr := voucherPeriodQuotaHasReservations(id)
+		if reservationErr != nil {
+			return Voucher{}, fmt.Errorf("inspect recurring quota reservations: %w", reservationErr)
+		}
+		if hasReservations {
+			return Voucher{}, fmt.Errorf("%w: recurring quota sessions must be settled before changing the policy", errVoucherHasActiveClients)
+		}
+	}
 	updated.IsReusable = reusable
+	updated.MaxDevices = maxDevices
 
 	if old.DataLimit != updated.DataLimit {
 		if voucherHasLiveBinding(old) {
@@ -475,6 +657,24 @@ func updateVoucherWithQuotaAndRates(
 			}
 		}
 		return Voucher{}, fmt.Errorf("persist voucher update: %w", err)
+	}
+	if err := appendVoucherAuditLocked("updated", updated, &old); err != nil {
+		vouchersCache[index] = old
+		if rollbackErr := saveVouchersLocked(); rollbackErr != nil {
+			return Voucher{}, fmt.Errorf("append voucher audit event: %v; restore voucher database: %w", err, rollbackErr)
+		}
+		if old.DataLimit != updated.DataLimit && runtime != nil {
+			rollback := old
+			rollback.DataUsedBytes = updated.DataUsedBytes
+			all := append([]Voucher(nil), vouchersCache...)
+			all[index] = rollback
+			rollbackCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if _, rollbackErr := runtime.syncVoucherQuota(rollbackCtx, rollback, all, bridge); rollbackErr != nil {
+				return Voucher{}, fmt.Errorf("append voucher audit event: %v; restore voucher quota: %w", err, rollbackErr)
+			}
+		}
+		return Voucher{}, fmt.Errorf("append voucher audit event: %w", err)
 	}
 	return updated, nil
 }
