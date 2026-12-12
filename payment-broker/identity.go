@@ -374,6 +374,14 @@ func (s *IdentityService) checkSMS(ctx context.Context, site, id, code string) (
 		if err == nil {
 			err = errors.New("SMS verification code was not approved")
 		}
+		if copy.Attempts >= identityMaxCodeAttempts {
+			s.mu.Lock()
+			if current := s.flows[id]; current != nil && current.Status == "pending" {
+				current.Status = "failed"
+				current.Phone = ""
+			}
+			s.mu.Unlock()
+		}
 		return empty, err
 	}
 	hash, err := s.subjectHash(site, "sms", copy.Phone)
