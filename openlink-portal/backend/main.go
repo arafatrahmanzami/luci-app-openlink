@@ -238,7 +238,7 @@ func newPortalMux(adminMux http.Handler, adminHTTPSEnabled bool) *http.ServeMux 
 	mux.HandleFunc("/identity/return", identityReturnPageHandler)
 	mux.HandleFunc("/identity/browser-signal", browserIdentitySignalHandler)
 	mux.HandleFunc("/internal/dhcp-identity-event", dhcpIdentityEventHandler)
-		mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
+	mux.HandleFunc("/nds-deauth", ndsDeauthHandler)
 	mux.HandleFunc("/binauth-check", binauthCheckHandler)
 	mux.HandleFunc("/auth", authHandler)
 	mux.HandleFunc("/portal", fasPortalHandler)
