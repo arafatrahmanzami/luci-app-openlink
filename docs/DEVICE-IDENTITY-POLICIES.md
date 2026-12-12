@@ -163,7 +163,7 @@ The current experimental X-WRT package recipe targets are:
 
 - `openlink-portal 1.0-r78`
 - `luci-app-openlink 1.0-r78`, requiring `openlink-portal >=1.0-r78`
-- `luci-app-openlink-captive-portal 1.0-r59`, requiring both r77 packages
+- `luci-app-openlink-captive-portal 1.0-r59`, requiring both r78 packages
 
 The package-build workflow must validate this exact aligned set. An unsigned experimental bundle, even with successful source and SDK checks, is not authorization to install on the MIR3; router trust-key, installed package database/world, kernel dependency, rollback and memory/storage checks remain separate acceptance gates.
 
