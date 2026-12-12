@@ -292,5 +292,6 @@ func readPortalDisplaySettings() portalDisplaySettings {
 	// Online payments stay hidden unless a private broker and an enabled plan
 	// are both configured. This check is local-only and never contacts a gateway.
 	settings.PaymentEnabled = paymentFeatureReady()
+	settings.ManualPaymentEnabled = manualPaymentPortalEnabled()
 	return settings
 }
