@@ -27,6 +27,7 @@ required_routes="
 /admin/blocked
 /admin/blocked/apply
 /admin/notifications
+/admin/device-identity/reviews
 /admin/telegram/status
 /admin/reports
 /admin/allowlist
@@ -137,3 +138,11 @@ grep -Fq 'case "voucher", "vouchers"' openlink-portal/backend/telegram_readonly.
 grep -Fq 'case "speed"' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'setInterval(sampleSessionTraffic, 15000)' frontend-admin/app.js
 grep -Fq 'session_usage_available' frontend-admin/app.js
+
+# Device identity review UI and authenticated backend route.
+grep -Fq 'adminIdentityReviewHandler' openlink-portal/backend/main.go
+grep -Fq 'device_identity_reviews.json' openlink-portal/backend/identity_review.go
+grep -Fq 'function renderIdentityReviews' frontend-admin/app.js
+grep -Fq 'function renderIdentityReviewPopup' frontend-admin/app.js
+grep -Fq 'identity-review-inspect' frontend-admin/app.js
+grep -Fq 'identity-review-dismiss' frontend-admin/app.js
