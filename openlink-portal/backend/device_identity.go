@@ -169,6 +169,41 @@ func accessClaimContainsBrowserHash(hash string) bool {
 	return false
 }
 
+// The logical identity is shared across voucher, Free Trial and Provider Pass
+// records. A known alias in one feature must therefore be reusable by another.
+func openLinkDeviceHashesForMAC(mac string) []string {
+	if mac == "" {
+		return nil
+	}
+	matches := accessClaimHashesForMAC(mac)
+	vouchers, err := getVouchers()
+	if err == nil {
+		for _, voucher := range vouchers {
+			matches = append(matches, voucherHashesForMAC(voucher, mac)...)
+		}
+	}
+	return matches
+}
+
+func openLinkDeviceHashKnown(hash string) bool {
+	if !validStoredDeviceHash(hash) {
+		return false
+	}
+	if accessClaimContainsBrowserHash(hash) {
+		return true
+	}
+	vouchers, err := getVouchers()
+	if err != nil {
+		return false
+	}
+	for _, voucher := range vouchers {
+		if voucherContainsDeviceHash(voucher, hash) {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveVoucherDeviceIdentity links the submitted browser identifier and the
 // MAC verified by OpenNDS to the logical identity already stored on a voucher.
 // In hybrid mode either stable alias can recover the same record. If they
@@ -190,11 +225,11 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 		}
 		return browserHash, mac, nil
 	}
-	macMatches, err := uniqueDeviceHash(voucherHashesForMAC(voucher, mac))
+	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac))
 	if err != nil {
 		return "", "", err
 	}
-	browserKnown := browserHash != "" && voucherContainsDeviceHash(voucher, browserHash)
+	browserKnown := browserHash != "" && openLinkDeviceHashKnown(browserHash)
 
 	switch mode {
 	case deviceIdentityMAC:
@@ -244,11 +279,11 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 		}
 		return browserHash, mac, nil
 	}
-	macMatches, err := uniqueDeviceHash(accessClaimHashesForMAC(mac))
+	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac))
 	if err != nil {
 		return "", "", err
 	}
-	browserKnown := accessClaimContainsBrowserHash(browserHash)
+	browserKnown := openLinkDeviceHashKnown(browserHash)
 
 	switch mode {
 	case deviceIdentityMAC:
