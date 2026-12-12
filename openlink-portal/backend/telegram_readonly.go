@@ -94,7 +94,7 @@ type telegramMessage struct {
 
 var (
 	telegramStatusMu sync.RWMutex
-	telegramStatus   = telegramRuntimeStatus{Commands: []string{"/help", "/stats", "/online", "/users", "/vouchers", "/banned", "/top", "/log"}}
+	telegramStatus   = telegramRuntimeStatus{Commands: []string{"/help", "/stats", "/online", "/list", "/users", "/voucher", "/vouchers", "/banned", "/speed", "/top", "/log"}}
 )
 
 func validateTelegramBotConfig(config telegramBotConfig) (telegramBotConfig, error) {
@@ -561,10 +561,64 @@ func telegramTopVoucherUsageReply() string {
 	return buildTelegramTopVoucherUsageReply(report)
 }
 
+func telegramRateLimitText(value *uint64) string {
+	if value == nil {
+		return "unlimited/not reported"
+	}
+	return strconv.FormatUint(*value, 10) + " kbit/s"
+}
+
+func telegramQuotaText(value *uint64) string {
+	if value == nil {
+		return "unlimited/not reported"
+	}
+	return strconv.FormatUint(*value, 10) + " kB"
+}
+
+func buildTelegramSpeedReply(clients []adminOpenNDSClientRecord) string {
+	lines := make([]string, 0, 10)
+	authenticated := 0
+	for _, client := range clients {
+		if client.State != ndsStateAuthenticated {
+			continue
+		}
+		authenticated++
+		if len(lines) >= 10 {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(
+			"%s — ↓ %s · ↑ %s — quota ↓ %s · ↑ %s",
+			telegramMaskedMAC(client.MAC),
+			telegramRateLimitText(client.DownloadRateLimitKbps),
+			telegramRateLimitText(client.UploadRateLimitKbps),
+			telegramQuotaText(client.DownloadQuotaKB),
+			telegramQuotaText(client.UploadQuotaKB),
+		))
+	}
+	if authenticated == 0 {
+		return "No authenticated OpenNDS sessions are present."
+	}
+	reply := fmt.Sprintf("Current OpenNDS session policy (read-only): %d authenticated sessions\n%s",
+		authenticated, strings.Join(lines, "\n"))
+	if authenticated > len(lines) {
+		reply += fmt.Sprintf("\nShowing %d of %d sessions.", len(lines), authenticated)
+	}
+	reply += "\nThese are configured session thresholds/quotas, not measured Wi-Fi link speed. This command does not change policy."
+	return reply
+}
+
+func telegramSpeedReply() string {
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		return "OpenNDS session policy is unavailable."
+	}
+	return buildTelegramSpeedReply(clients)
+}
+
 func telegramReadOnlyReply(command string) (string, error) {
 	switch command {
 	case "help":
-		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/users — current clients and verified session summary\n/vouchers — voucher metadata and lifecycle states (no codes)\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
+		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/list — alias for the current user/session list\n/users — current clients and verified session summary\n/voucher — alias for voucher metadata (no codes)\n/vouchers — voucher metadata and lifecycle states (no codes)\n/speed — read current OpenNDS session rate/quota policy; no changes\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
 
 	case "stats":
 		vouchers, err := getVouchers()
@@ -630,14 +684,17 @@ func telegramReadOnlyReply(command string) (string, error) {
 		}
 		return header + "\n\n" + strings.Join(lines, "\n"), nil
 
-	case "users":
+	case "list", "users":
 		return telegramUsersReply(), nil
 
-	case "vouchers":
+	case "voucher", "vouchers":
 		return telegramVouchersReply(time.Now()), nil
 
 	case "banned":
 		return telegramBlockedReply(), nil
+
+	case "speed":
+		return telegramSpeedReply(), nil
 
 	case "top":
 		return telegramTopVoucherUsageReply(), nil
@@ -669,7 +726,7 @@ func telegramReadOnlyReply(command string) (string, error) {
 func recordTelegramReadOnlyAction(command string) {
 	safeCommand := "unrecognized"
 	switch command {
-	case "help", "stats", "online", "users", "vouchers", "banned", "top", "log":
+	case "help", "stats", "online", "list", "users", "voucher", "vouchers", "banned", "speed", "top", "log":
 		safeCommand = command
 	}
 	if err := recordAdminNotification(adminNotification{
@@ -731,7 +788,7 @@ func updateTelegramRuntimeStatus(enabled, connected bool, adminCount int, lastPo
 	telegramStatus = telegramRuntimeStatus{
 		Enabled: enabled, Connected: connected, AdminCount: adminCount,
 		LastPollAt: lastPoll, LastError: lastError,
-		Commands: []string{"/help", "/stats", "/online", "/users", "/vouchers", "/banned", "/top", "/log"},
+		Commands: []string{"/help", "/stats", "/online", "/list", "/users", "/voucher", "/vouchers", "/banned", "/speed", "/top", "/log"},
 	}
 	telegramStatusMu.Unlock()
 }
