@@ -77,8 +77,8 @@ func newFreeTrialHTTPTestHandler(
 			}
 			return []byte("Yes"), nil
 		},
-		sleep: func(time.Duration) {},
-		claim: claimFreeTrialWithSession,
+		sleep:          func(time.Duration) {},
+		claim:          claimFreeTrialWithSession,
 		claimWithQuota: claimFreeTrialWithAccessQuota,
 	}
 
