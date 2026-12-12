@@ -391,7 +391,7 @@ func TestBuildTelegramSpeedReplyShowsOnlyCurrentAuthenticatedPolicy(t *testing.T
 	reply := buildTelegramSpeedReply(clients)
 	for _, want := range []string{
 		"2 authenticated sessions",
-		"**:**:**:00:01",
+		"**:**:**:00:00:01",
 		"12000 kbit/s",
 		"4000 kbit/s",
 		"204800 kB",
