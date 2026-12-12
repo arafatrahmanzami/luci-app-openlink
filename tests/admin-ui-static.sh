@@ -146,3 +146,9 @@ grep -Fq 'function renderIdentityReviews' frontend-admin/app.js
 grep -Fq 'function renderIdentityReviewPopup' frontend-admin/app.js
 grep -Fq 'identity-review-inspect' frontend-admin/app.js
 grep -Fq 'identity-review-dismiss' frontend-admin/app.js
+
+grep -Fq 'startIdentityReviewPolling' frontend-admin/app.js
+
+grep -Fq 'setInterval(async () =>' frontend-admin/app.js
+
+grep -Fq 'risk_hybrid' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
