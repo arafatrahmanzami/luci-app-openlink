@@ -8,6 +8,8 @@ mkdir -p "$TMP/bin" "$TMP/mock" "$TMP/openlink"
 printf '%s\n' 'custom.example.test' > "$TMP/mock/domains"
 printf '%s\n' '80' > "$TMP/mock/ports"
 printf '%s\n' 'https://pay.example.test:9443/' > "$TMP/broker-url"
+printf '%s\n' '{"url":"https://pay.example.test:9443/","site_id":"test-site","site_key_hex":"0000000000000000000000000000000000000000000000000000000000000000"}' > "$TMP/payment-broker.json"
+chmod 0600 "$TMP/payment-broker.json"
 : > "$TMP/restarts"
 
 cat > "$TMP/bin/uci" <<'UCI'
