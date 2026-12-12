@@ -35,11 +35,11 @@ func isolateIdentityBindingStorage(t *testing.T) string {
 func TestLocalIdentityFlowIsBoundToFASIPAndMAC(t *testing.T) {
 	isolateLocalIdentityState(t)
 	flow := localIdentityFlow{
-		BrokerID: "broker-flow-000000000000000000000000000000",
-		Factor: "google",
+		BrokerID:     "broker-flow-000000000000000000000000000000",
+		Factor:       "google",
 		FASSessionID: "fas-opaque-session-one",
-		ClientIP: "192.0.2.10",
-		ClientMAC: "02:00:00:00:00:10",
+		ClientIP:     "192.0.2.10",
+		ClientMAC:    "02:00:00:00:00:10",
 		ExpiresAt: time.Now().Add(5 * time.Minute),
 	}
 	if err := saveLocalIdentityFlow("local-flow-000000000000000000000000000000", flow); err != nil {
