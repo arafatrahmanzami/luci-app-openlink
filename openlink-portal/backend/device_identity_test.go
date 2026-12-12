@@ -153,6 +153,7 @@ func TestHybridFallsBackToEitherAvailableIdentifier(t *testing.T) {
 }
 
 func TestAccessIdentityUsesStoredMACAliasWhenBrowserIDChanges(t *testing.T) {
+	isolateVoucherDatabase(t)
 	oldFreeTrial := freeTrialClaimsCache
 	oldProviderPass := providerPassClaimsCache
 	dataMutex.Lock()
@@ -182,6 +183,7 @@ func TestAccessIdentityUsesStoredMACAliasWhenBrowserIDChanges(t *testing.T) {
 }
 
 func TestHybridRejectsMultipleStoredMACAliases(t *testing.T) {
+	isolateVoucherDatabase(t)
 	oldFreeTrial := freeTrialClaimsCache
 	oldProviderPass := providerPassClaimsCache
 	dataMutex.Lock()
