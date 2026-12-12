@@ -183,7 +183,6 @@ func TestIdentityOAuthPopupOpensBeforeBrokerRequest(t *testing.T) {
 	}
 }
 
-
 func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
