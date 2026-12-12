@@ -1048,11 +1048,11 @@ o = s:taboption("general", ListValue, "device_identity_mode", translate("Device 
 o:value("browser", translate("Browser only (legacy-compatible)"))
 o:value("mac", translate("OpenNDS-observed MAC only"))
 o:value("hybrid", translate("Hybrid (browser + OpenNDS MAC)"))
-o:value("risk_hybrid", translate("Risk-based Hybrid (browser + MAC + optional verification signals)"))
+o:value("risk_hybrid", translate("Risk-based Hybrid (browser + MAC + configured verification factors)"))
 o.default = "browser"
 o.rmempty = false
 o.retain = true
-o.description = translate("Browser only preserves the original profile-based behavior. MAC only uses the client MAC resolved by OpenNDS; private/randomized MACs or spoofing can change or defeat it, so it is not hardware attestation. Hybrid links browser and MAC aliases but rejects conflicts. Risk-based Hybrid uses that same device-linking rule and can additionally evaluate separately verified account/OTP evidence and explicitly consented weak DHCP/browser characteristics; weak characteristics never merge identities or grant access by themselves. Provider-backed factors remain unavailable until their secure verification service is configured. Existing installations remain in Browser-only mode.")
+o.description = translate("Browser only preserves the original profile-based behavior. MAC only uses the client MAC resolved by OpenNDS; private/randomized MACs or spoofing can change or defeat it, so it is not hardware attestation. Hybrid links browser and MAC aliases but rejects conflicts. Risk-based Hybrid uses the same base resolver. Each enabled SMS/Google/Facebook factor becomes a required server-verified check before voucher, trial or provider-pass access; account conflicts require administrator review. DHCP and browser characteristics are weak signals only and never grant access. Existing installations remain in Browser-only mode.")
  
 o = s:taboption("general", Flag, "identity_review_enabled", translate("Manual Identity Review"))
 o.default = "1"
@@ -1066,10 +1066,40 @@ o.rmempty = false
 o.retain = true
 o.description = translate("Show an administrator popup and pending-count badge when unresolved identity reviews are detected. It is shown only inside the authenticated admin panel.")
 
-o = s:taboption("general", DummyValue, "_identity_optional_factors_status", translate("Optional Identity Factors"))
+o = s:taboption("general", Flag, "identity_sms_otp_enabled", translate("Require SMS OTP verification"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Uses Twilio Verify through the hosted HTTPS identity broker. The hotspot guest must enter an international-format phone number and verify a one-time code. Requires broker-side Twilio API Key and Verify Service configuration. Verification proves temporary control of a phone number, not device ownership.")
+
+o = s:taboption("general", Flag, "identity_google_account_enabled", translate("Require Google account verification"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Uses Google OpenID Connect through the hosted HTTPS identity broker. Requires a registered OAuth web client and exact callback URL on the broker. Only the verified account subject digest is bound; email and profile details are not requested.")
+
+o = s:taboption("general", Flag, "identity_facebook_account_enabled", translate("Require Facebook account verification"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Uses Meta/Facebook Login through the hosted HTTPS identity broker. Requires a registered Meta app and exact callback URL on the broker. Only the validated account subject digest is bound; email, friends and unrelated profile details are not requested.")
+
+o = s:taboption("general", Flag, "identity_dhcp_fingerprint_enabled", translate("Collect weak DHCP fingerprint signal"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("Collects bounded dnsmasq vendor/user-class and requested-option categories for risk review only. It cannot identify hardware, authenticate a user or grant/deny access. To enable the event hook, first review the current DHCP script, then run /usr/libexec/openlink-dhcp-fingerprint-hook enable. The helper saves and chains an existing dhcpscript and can restore it with disable.")
+
+o = s:taboption("general", Flag, "identity_browser_fingerprint_enabled", translate("Allow consent-based coarse browser signal"))
+o.default = "0"
+o.rmempty = false
+o.retain = true
+o.description = translate("The guest must explicitly tick a consent box. Only coarse browser family, OS family, language bucket, screen class and CPU class are sent. No Canvas, WebGL, AudioContext, fonts or exact screen dimensions are collected. This remains a weak review signal only.")
+
+o = s:taboption("general", DummyValue, "_identity_optional_factors_status", translate("Identity verification service status"))
 o.rawhtml = false
-o.default = translate("SMS OTP, verified Google/Facebook account binding, DHCP fingerprint and consent-based browser fingerprint are planned for Risk-based Hybrid. They remain disabled until their verification/collection adapters pass security and privacy checks; selecting Risk-based Hybrid does not silently enable them.")
-o.description = translate("OTP proves temporary control of a phone number; a Google/Facebook sign-in proves an account, not a physical device. DHCP and browser characteristics are weak signals only.")
+o.default = translate("Provider factors are implemented in the hosted broker and remain unavailable until its protected service credentials and exact callback URLs are configured. Never put provider secrets on this router or in this repository. When enabled, each selected factor is required for voucher, Free Trial and Provider Pass authorization. DHCP/browser signals remain non-authoritative.")
+o.description = translate("Google/Facebook prove account control; SMS proves temporary phone control. None proves immutable physical-device identity. Obtain informed consent and any legally required parent/guardian consent before enabling personal-data factors.");
 
 -- Administrator credentials are updated through a separate authenticated
 -- package-local POST endpoint. They are never written into UCI or held across
