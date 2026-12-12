@@ -44,19 +44,19 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The latest branch head is `8ddb972fd25ebfc28c11f2320e9bbcd9d228a384`. Source validation passed on the immediately preceding documentation-equivalent head in [run #2221](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49039911047); the source check for the exact current head was queued at the last check in [run #2222](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040009462). Payment/identity broker validation passed on the exact current head in [run #785](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040009477).
+The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, and `main` is unchanged. The latest code-fix head is `d7184ca00f1bfc25c96e649c8149fb3cda48fb71`. Source validation passed on the renderer-fix checkpoint in [run #2226](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040247481); exact-head validation including the new duplicate-ID regression test and backend r79 recipe was running in [run #2228](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040255228) at the last check. Broker validation passed in [run #787](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49040179754).
 
 ### Current experimental package set
 
 | Component | Candidate revision | Architecture |
 |---|---:|---|
-| Go backend and portal assets — `openlink-portal` | 1.0-r78 | `mipsel_24kc` |
+| Go backend and portal assets — `openlink-portal` | 1.0-r79 (rebuild pending) | `mipsel_24kc` |
 | LuCI application — `luci-app-openlink` | 1.0-r78 | `mipsel_24kc` |
 | Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r59 | `noarch` |
 
-The X-WRT 26.10 SDK package workflow [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built and inspected all three packages from source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`, uploaded artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407), and passed both APK 3.0.5-r4 and APK 3.0.2-r5 metadata/extraction checks. A compare against the current candidate confirms that the package source and Makefiles are unchanged; only documentation files differ. The artifact ZIP, inner tar.gz, and top-level `SHA256SUMS` manifest were independently verified. Exact APK hashes are in [the compatibility record](docs/COMPATIBILITY.md).
+The previous X-WRT 26.10 SDK package workflow [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built and inspected the r78/r78/r59 set from source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed both APK-reader metadata/extraction checks and its archive checksums were independently verified. That r78 backend predates the latest portal privacy-withdrawal UI fix. The backend recipe is now r79; a fresh r79/r78/r59 SDK package build is queued after exact-head source validation. Do not substitute the prior r78 bundle for the r79 candidate. Exact hashes for the prior bundle remain in [the compatibility record](docs/COMPATIBILITY.md).
 
-**These APKs are unsigned experimental outputs, not installation-approved packages.** They have not been verified with the router's trusted keyring or tested by the router's normal-trust APK solver.
+**All CI APKs are unsigned experimental outputs, not installation-approved packages.** They have not been verified with the router's trusted keyring or tested by the router's normal-trust APK solver.
 
 ### Identity and privacy
 
