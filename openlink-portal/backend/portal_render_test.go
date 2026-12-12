@@ -182,3 +182,22 @@ func TestIdentityOAuthPopupOpensBeforeBrokerRequest(t *testing.T) {
 		t.Fatalf("OAuth popup must open during the user click before awaiting the broker: %s", function)
 	}
 }
+
+
+func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
+	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
+	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
+		IdentityDHCPSignalEnabled: true,
+	})
+	for _, want := range []string{
+		"openlinkIdentityBrowserConsent",
+		"I voluntarily consent to collecting limited DHCP client categories",
+		"temporary memory until you consent",
+		"Share optional signals",
+		"var browserSignalEnabled = false;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("DHCP-only consent panel missing %q: %s", want, got)
+		}
+	}
+}
