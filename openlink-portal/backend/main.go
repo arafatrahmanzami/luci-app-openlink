@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -870,6 +869,11 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 
 	clientMAC := ndsClient.MAC
 	clientIP := ndsClient.IP
+	deviceHash, clientMAC, err := openLinkDeviceHashForVoucherMAC(voucherCode, clientMAC)
+	if err != nil {
+		http.Error(w, ` + "`" + `{"error":"OpenNDS client identity is unavailable"}` + "`" + `, http.StatusUnauthorized)
+		return
+	}
 
 	uciUp, _ := exec.Command("uci", "get", "openlink.settings.upload_limit").Output()
 	uciDown, _ := exec.Command("uci", "get", "openlink.settings.download_limit").Output()
