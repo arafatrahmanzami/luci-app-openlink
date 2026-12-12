@@ -29,12 +29,14 @@ var paymentBrokerProvidersReader = func(ctx context.Context) ([]string, error) {
 }
 
 type paymentPlan struct {
-	ID          string             `json:"id"`
-	Provider    string             `json:"provider"`
-	Name        string             `json:"name"`
-	AmountMinor int64              `json:"amount_minor"`
-	Enabled     bool               `json:"enabled"`
-	VoucherSpec PaymentVoucherSpec `json:"voucher_spec"`
+	ID             string             `json:"id"`
+	Provider       string             `json:"provider"`
+	Name           string             `json:"name"`
+	AmountMinor    int64              `json:"amount_minor"`
+	Enabled        bool               `json:"enabled"`
+	ManualEnabled  bool               `json:"manual_enabled,omitempty"`
+	ManualChannels []string           `json:"manual_channels,omitempty"`
+	VoucherSpec    PaymentVoucherSpec `json:"voucher_spec"`
 }
 
 func paymentPlansFilePath() string {
@@ -71,6 +73,30 @@ func validatePaymentPlans(plans []paymentPlan) ([]paymentPlan, error) {
 			return nil, fmt.Errorf("duplicate payment plan ID %q", plan.ID)
 		}
 		seen[plan.ID] = struct{}{}
+
+		allowedChannels := map[string]bool{"bkash": true, "nagad": true, "rocket": true}
+		channelSeen := make(map[string]struct{}, len(plan.ManualChannels))
+		if len(plan.ManualChannels) > 3 {
+			return nil, fmt.Errorf("payment plan %q has too many manual channels", plan.ID)
+		}
+		for j, channel := range plan.ManualChannels {
+			channel = strings.TrimSpace(strings.ToLower(channel))
+			if !allowedChannels[channel] {
+				return nil, fmt.Errorf("payment plan %q has an unsupported manual channel", plan.ID)
+			}
+			if _, exists := channelSeen[channel]; exists {
+				return nil, fmt.Errorf("payment plan %q has a duplicate manual channel", plan.ID)
+			}
+			channelSeen[channel] = struct{}{}
+			plan.ManualChannels[j] = channel
+		}
+		if plan.ManualEnabled && len(plan.ManualChannels) == 0 {
+			return nil, fmt.Errorf("payment plan %q enables manual payments without a channel", plan.ID)
+		}
+		if !plan.ManualEnabled {
+			plan.ManualChannels = append([]string(nil), plan.ManualChannels...)
+		}
+
 		normalized, err := normalizePaymentVoucherSpec(plan.VoucherSpec)
 		if err != nil {
 			return nil, fmt.Errorf("payment plan %q has invalid voucher terms: %w", plan.ID, err)
