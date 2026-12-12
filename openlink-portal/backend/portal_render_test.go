@@ -187,6 +187,7 @@ func TestDHCPOnlyIdentityPanelRequiresGuestConsent(t *testing.T) {
 	template := []byte(`<html><body><form id="voucherForm"></form></body></html>`)
 	got := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
 		IdentityDHCPSignalEnabled: true,
+		IdentityRiskHybridEnabled: true,
 	})
 	for _, want := range []string{
 		"openlinkIdentityBrowserConsent",
@@ -225,6 +226,7 @@ func TestIdentityProviderVerificationRequiresSeparateGuestConsent(t *testing.T) 
 	}
 	weakOnly := renderPortalThemeWithSettings(template, "OpenLink", portalDisplaySettings{
 		IdentityDHCPSignalEnabled: true,
+		IdentityRiskHybridEnabled: true,
 	})
 	if strings.Contains(weakOnly, `<input id="openlinkIdentityProviderConsent"`) {
 		t.Fatal("weak-signal consent must not render or imply phone/account-provider consent")
