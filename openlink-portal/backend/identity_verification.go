@@ -24,9 +24,13 @@ const (
 	localIdentityFlowTTL  = 10 * time.Minute
 	maxIdentityBindings   = 512
 	maxIdentitySignals    = 256
+	maxPendingDHCPSignals = 128
+	pendingDHCPSignalTTL  = 10 * time.Minute
 	identitySignalTTL     = 7 * 24 * time.Hour
 	identityBindingTTL    = 365 * 24 * time.Hour
 )
+
+var identitySignalCredentialKeyPath = "/etc/openlink/credential.key"
 
 type localIdentityFlow struct {
 	BrokerID     string
@@ -560,12 +564,107 @@ type identitySignalState struct {
 
 var identitySignalMu sync.Mutex
 
+type pendingDHCPSignal struct {
+	MAC       string
+	IP        string
+	Canonical string
+	SeenAt    time.Time
+	ExpiresAt time.Time
+}
+
+var pendingDHCPSignals = make(map[string]pendingDHCPSignal)
+
+func pendingDHCPSignalKey(mac, ip string) string {
+	return mac + "|" + ip
+}
+
+// prunePendingDHCPSignalsLocked is called only while identitySignalMu is held.
+func prunePendingDHCPSignalsLocked(now time.Time) {
+	for key, signal := range pendingDHCPSignals {
+		if !now.Before(signal.ExpiresAt) {
+			delete(pendingDHCPSignals, key)
+		}
+	}
+}
+
+func recordPendingDHCPSignal(clientMAC, clientIP, vendorClass, userClass, requestedOptions string) error {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil || ip.To4() == nil {
+		return errors.New("pending DHCP signal IP is invalid")
+	}
+	vendorClass = boundedSignalField(vendorClass, 160)
+	userClass = boundedSignalField(userClass, 160)
+	requestedOptions = boundedSignalField(requestedOptions, 256)
+	if vendorClass == "" && userClass == "" && requestedOptions == "" {
+		return errors.New("pending DHCP signal is empty")
+	}
+	canonical := strings.Join([]string{vendorClass, userClass, requestedOptions}, "|")
+	now := time.Now().UTC()
+	key := pendingDHCPSignalKey(mac, ip.To4().String())
+
+	identitySignalMu.Lock()
+	defer identitySignalMu.Unlock()
+	prunePendingDHCPSignalsLocked(now)
+	if _, exists := pendingDHCPSignals[key]; !exists && len(pendingDHCPSignals) >= maxPendingDHCPSignals {
+		oldestKey := ""
+		var oldest time.Time
+		for candidate, signal := range pendingDHCPSignals {
+			if oldestKey == "" || signal.SeenAt.Before(oldest) {
+				oldestKey, oldest = candidate, signal.SeenAt
+			}
+		}
+		if oldestKey != "" {
+			delete(pendingDHCPSignals, oldestKey)
+		}
+	}
+	pendingDHCPSignals[key] = pendingDHCPSignal{
+		MAC: mac, IP: ip.To4().String(), Canonical: canonical,
+		SeenAt: now, ExpiresAt: now.Add(pendingDHCPSignalTTL),
+	}
+	return nil
+}
+
+// commitPendingDHCPSignal is called only after the guest has explicitly
+// consented in the captive portal. Raw DHCP option strings are removed from
+// RAM before the keyed digest is persisted.
+func commitPendingDHCPSignal(clientMAC, clientIP string) (bool, error) {
+	mac, err := canonicalOpenLinkClientMAC(clientMAC)
+	if err != nil {
+		return false, err
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil || ip.To4() == nil {
+		return false, errors.New("pending DHCP signal IP is invalid")
+	}
+	key := pendingDHCPSignalKey(mac, ip.To4().String())
+	now := time.Now().UTC()
+
+	identitySignalMu.Lock()
+	prunePendingDHCPSignalsLocked(now)
+	pending, ok := pendingDHCPSignals[key]
+	if ok {
+		delete(pendingDHCPSignals, key)
+	}
+	identitySignalMu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	if err := recordIdentitySignal("dhcp", pending.MAC, pending.IP, pending.Canonical); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
 func identitySignalPath() string {
 	return filepath.Join(dataDir, "device_identity_signals.json")
 }
 
 func identitySignalKey() ([]byte, error) {
-	path := "/etc/openlink/credential.key"
+	path := identitySignalCredentialKeyPath
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
 		info.Mode().Perm()&0077 != 0 || info.Size() != 32 {
@@ -693,8 +792,10 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Explicit consent and a valid FAS session are required"}`, http.StatusBadRequest)
 		return
 	}
-	if !identityRiskHybridEnabled() || !identityFeatureEnabled("identity_browser_fingerprint_enabled") {
-		http.Error(w, `{"error":"Consent-based browser signal collection is disabled"}`, http.StatusForbidden)
+	browserEnabled := identityFeatureEnabled("identity_browser_fingerprint_enabled")
+	dhcpEnabled := identityFeatureEnabled("identity_dhcp_fingerprint_enabled")
+	if !identityRiskHybridEnabled() || (!browserEnabled && !dhcpEnabled) {
+		http.Error(w, `{"error":"Consent-based weak identity signals are disabled"}`, http.StatusForbidden)
 		return
 	}
 	_, client, err := resolveOpenLinkFASSession(request.FASSessionID, r.RemoteAddr)
@@ -702,27 +803,57 @@ func browserIdentitySignalHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"FAS session is missing, expired, or no longer valid"}`, http.StatusUnauthorized)
 		return
 	}
-	if !validSignalChoice(request.Browser, "chromium", "firefox", "safari", "other") ||
-		!validSignalChoice(request.Platform, "android", "ios", "windows", "macos", "linux", "other") ||
-		!validSignalChoice(request.Language, "bn", "en", "other") ||
-		!validSignalChoice(request.ScreenClass, "small", "medium", "large") ||
-		!validSignalChoice(request.CPUClass, "low", "medium", "high", "unknown") {
-		http.Error(w, `{"error":"Browser signal fields are outside the supported coarse categories"}`, http.StatusBadRequest)
-		return
-	}
-	canonical := strings.Join([]string{
-		request.Browser, request.Platform, request.Language, request.ScreenClass, request.CPUClass,
-	}, "|")
-	if err := recordIdentitySignal("browser", client.MAC, client.IP, canonical); err != nil {
-		if strings.Contains(err.Error(), "differs") {
-			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "consented-browser-signal", client.MAC, client.IP)
-		} else {
-			_ = recordIdentityReviewUnavailable("voucher", "consented-browser-signal", client.MAC, client.IP)
+
+	browserStatus := "disabled"
+	if browserEnabled {
+		if !validSignalChoice(request.Browser, "chromium", "firefox", "safari", "other") ||
+			!validSignalChoice(request.Platform, "android", "ios", "windows", "macos", "linux", "other") ||
+			!validSignalChoice(request.Language, "bn", "en", "other") ||
+			!validSignalChoice(request.ScreenClass, "small", "medium", "large") ||
+			!validSignalChoice(request.CPUClass, "low", "medium", "high", "unknown") {
+			http.Error(w, `{"error":"Browser signal fields are outside the supported coarse categories"}`, http.StatusBadRequest)
+			return
 		}
-		http.Error(w, `{"error":"Browser signal could not be recorded; continue without this optional weak signal"}`, http.StatusServiceUnavailable)
+		canonical := strings.Join([]string{
+			request.Browser, request.Platform, request.Language, request.ScreenClass, request.CPUClass,
+		}, "|")
+		if err := recordIdentitySignal("browser", client.MAC, client.IP, canonical); err != nil {
+			if strings.Contains(err.Error(), "differs") {
+				_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "consented-browser-signal", client.MAC, client.IP)
+				browserStatus = "changed_review"
+			} else {
+				_ = recordIdentityReviewUnavailable("voucher", "consented-browser-signal", client.MAC, client.IP)
+				browserStatus = "unavailable"
+			}
+		} else {
+			browserStatus = "recorded"
+		}
+	} else if request.Browser != "" || request.Platform != "" || request.Language != "" ||
+		request.ScreenClass != "" || request.CPUClass != "" {
+		http.Error(w, `{"error":"Browser attributes were supplied while browser signals are disabled"}`, http.StatusBadRequest)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "recorded", "strength": "weak"})
+
+	dhcpStatus := "disabled"
+	if dhcpEnabled {
+		available, commitErr := commitPendingDHCPSignal(client.MAC, client.IP)
+		switch {
+		case commitErr != nil && strings.Contains(commitErr.Error(), "differs"):
+			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", client.MAC, client.IP)
+			dhcpStatus = "changed_review"
+		case commitErr != nil:
+			_ = recordIdentityReviewUnavailable("voucher", "", client.MAC, client.IP)
+			dhcpStatus = "unavailable"
+		case available:
+			dhcpStatus = "recorded"
+		default:
+			dhcpStatus = "not_available"
+		}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "recorded", "strength": "weak",
+		"browser_signal": browserStatus, "dhcp_signal": dhcpStatus,
+	})
 }
 
 func isLoopbackIdentityHookRequest(r *http.Request) bool {
@@ -770,21 +901,16 @@ func dhcpIdentityEventHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	vendor := boundedSignalField(r.PostFormValue("vendor_class"), 160)
-	userClass := boundedSignalField(r.PostFormValue("user_class"), 160)
-	requested := boundedSignalField(r.PostFormValue("requested_options"), 256)
-	if vendor == "" && userClass == "" && requested == "" {
+	err = recordPendingDHCPSignal(
+		mac, ip.To4().String(),
+		r.PostFormValue("vendor_class"),
+		r.PostFormValue("user_class"),
+		r.PostFormValue("requested_options"),
+	)
+	if err != nil {
+		// This hook must never interfere with DHCP or persist personal signal
+		// data before the guest has seen and accepted the portal notice.
 		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	canonical := strings.Join([]string{vendor, userClass, requested}, "|")
-	if err := recordIdentitySignal("dhcp", mac, ip.To4().String(), canonical); err != nil {
-		if strings.Contains(err.Error(), "differs") {
-			_ = recordIdentityReviewEvent("voucher", "conflicting_signals", "", mac, ip.To4().String())
-		} else {
-			_ = recordIdentityReviewUnavailable("voucher", "", mac, ip.To4().String())
-		}
-		http.Error(w, "DHCP signal could not be recorded", http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
