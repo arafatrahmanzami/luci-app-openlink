@@ -810,6 +810,15 @@
         '<span class="table-secondary">' + esc(number(device.recorded_sessions)) + " completed sessions" +
           (device.last_recorded_session_at ? " · Last " + esc(dateTime(device.last_recorded_session_at)) : "") + "</span>" :
         '<span class="subtle">Historical usage unavailable</span>';
+      const recentHistory = Array.isArray(device.recent_usage_sessions) ?
+        device.recent_usage_sessions.slice().reverse().slice(0, 3).map(session =>
+          '<span class="table-secondary">' +
+          (session.ended_at ? esc(dateTime(session.ended_at)) + " · " : "") +
+          (session.counters_available ?
+            "↓ " + esc(session.download_label || "—") + " · ↑ " + esc(session.upload_label || "—") :
+            "Final counters unavailable") +
+          " · " + esc(session.deauth_reason || "deauthenticated") + "</span>"
+        ).join("") : "";
       const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
       return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
         "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
@@ -817,7 +826,7 @@
         (device.client_interface ? '<span class="table-secondary">Interface ' + esc(device.client_interface) + "</span>" : "") + "</td>" +
         "<td>" + esc(address) + "</td>" +
         "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
-        "<td>" + usage + history + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + usage + history + recentHistory + "</td><td>" + esc(policy) + "</td>" +
         "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
         '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
         (device.registered ? "Edit label" : "Add label") + "</button> " +
