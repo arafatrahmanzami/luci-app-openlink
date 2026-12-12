@@ -109,9 +109,13 @@ func renderIdentityVerificationUI(settings portalDisplaySettings) (string, strin
 	}
 	var panel strings.Builder
 	panel.WriteString(`<section id="openlinkIdentityVerification" style="margin:16px 0;padding:14px;border:1px solid rgba(128,128,128,.35);border-radius:10px;text-align:left;">
-<h3 style="margin:0 0 8px;">Additional verification</h3>
-<p style="margin:0 0 10px;font-size:.92rem;">Complete the enabled checks before connecting. Phone or account verification proves control of that phone or account, not the physical device.</p>
-<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>`)
+<h3 style="margin:0 0 8px;">Additional verification</h3>`)
+	if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
+		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Complete the required phone or account verification before connecting. This proves control of a phone number or account, not ownership of a physical device.</p>`)
+	} else {
+		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">The weak browser or DHCP signals below are voluntary. You may skip them and continue; they do not authenticate you or decide access by themselves.</p>`)
+	}
+	panel.WriteString(`<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>`)
 	if settings.IdentitySMSOTPEnabled {
 		panel.WriteString(`<div id="openlinkIdentitySMS" style="margin:12px 0;">
 <label for="openlinkIdentityPhone">Phone number (international format)</label>
