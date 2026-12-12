@@ -324,9 +324,20 @@ func addVoucherWithQuota(voucher Voucher, runtime *nftRuntime, bridge string) (V
 	if voucher.PaymentOrderID != "" && !validPaymentOrderID(voucher.PaymentOrderID) {
 		return Voucher{}, errors.New("invalid payment order link")
 	}
+	if voucher.ManualPaymentRequestID != "" && !validPaymentOrderID(voucher.ManualPaymentRequestID) {
+		return Voucher{}, errors.New("invalid manual payment request link")
+	}
 
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
+
+	if voucher.ManualPaymentRequestID != "" {
+		for _, existing := range vouchersCache {
+			if existing.ManualPaymentRequestID == voucher.ManualPaymentRequestID {
+				return Voucher{}, errors.New("manual payment request already has a voucher")
+			}
+		}
+	}
 
 	// Code generation and duplicate checking share the database lock.
 	if strings.TrimSpace(voucher.Code) == "" {
