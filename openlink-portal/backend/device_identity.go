@@ -171,11 +171,14 @@ func accessClaimContainsBrowserHash(hash string) bool {
 
 // The logical identity is shared across voucher, Free Trial and Provider Pass
 // records. A known alias in one feature must therefore be reusable by another.
-func openLinkDeviceHashesForMAC(mac string) []string {
+func openLinkDeviceHashesForMAC(mac string, currentVoucher *Voucher) []string {
 	if mac == "" {
 		return nil
 	}
 	matches := accessClaimHashesForMAC(mac)
+	if currentVoucher != nil {
+		matches = append(matches, voucherHashesForMAC(*currentVoucher, mac)...)
+	}
 	vouchers, err := getVouchers()
 	if err == nil {
 		for _, voucher := range vouchers {
@@ -204,6 +207,25 @@ func openLinkDeviceHashKnown(hash string) bool {
 	return false
 }
 
+func deviceIdentityHTTPStatus(err error) int {
+	if err == nil {
+		return 401
+	}
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "device identity mode is invalid"):
+		return 500
+	case strings.Contains(message, "aliases match multiple existing records"),
+		strings.Contains(message, "refer to different saved"):
+		return 409
+	case strings.Contains(message, "identity is required"),
+		strings.Contains(message, "neither browser nor openn"):
+		return 400
+	default:
+		return 401
+	}
+}
+
 // resolveVoucherDeviceIdentity links the submitted browser identifier and the
 // MAC verified by OpenNDS to the logical identity already stored on a voucher.
 // In hybrid mode either stable alias can recover the same record. If they
@@ -225,11 +247,11 @@ func resolveVoucherDeviceIdentity(browserID, clientMAC string, voucher Voucher, 
 		}
 		return browserHash, mac, nil
 	}
-	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac))
+	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac, &voucher))
 	if err != nil {
 		return "", "", err
 	}
-	browserKnown := browserHash != "" && openLinkDeviceHashKnown(browserHash)
+	browserKnown := browserHash != "" && (voucherContainsDeviceHash(voucher, browserHash) || openLinkDeviceHashKnown(browserHash))
 
 	switch mode {
 	case deviceIdentityMAC:
@@ -334,7 +356,7 @@ func resolveAccessDeviceIdentity(browserID, clientMAC, mode string) (string, str
 		}
 		return browserHash, mac, nil
 	}
-	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac))
+	macMatches, err := uniqueDeviceHash(openLinkDeviceHashesForMAC(mac, nil))
 	if err != nil {
 		return "", "", err
 	}
