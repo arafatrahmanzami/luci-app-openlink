@@ -48,12 +48,14 @@ type telegramPersistedState struct {
 }
 
 type telegramRuntimeStatus struct {
-	Enabled    bool      `json:"enabled"`
-	Connected  bool      `json:"connected"`
-	AdminCount int       `json:"admin_count"`
-	LastPollAt time.Time `json:"last_poll_at,omitempty"`
-	LastError  string    `json:"last_error,omitempty"`
-	Commands   []string  `json:"commands"`
+	Enabled             bool      `json:"enabled"`
+	Connected           bool      `json:"connected"`
+	AdminCount          int       `json:"admin_count"`
+	RemoteAdminEnabled  bool      `json:"remote_admin_enabled"`
+	ControlAdminCount   int       `json:"control_admin_count"`
+	LastPollAt          time.Time `json:"last_poll_at,omitempty"`
+	LastError           string    `json:"last_error,omitempty"`
+	Commands            []string  `json:"commands"`
 }
 
 type telegramAPIClient struct {
@@ -903,7 +905,7 @@ func startTelegramRemoteControl() {
 	updateTelegramRuntimeStatus(true, false, len(config.AdminUserIDs), time.Time{}, "")
 	client := newTelegramAPIClient(config.BotToken, nil, "")
 	go runTelegramRemoteControl(context.Background(), config, client)
-	log.Printf("OpenLink optional Telegram read-only remote status enabled for %d administrator IDs", len(config.AdminUserIDs))
+	log.Printf("OpenLink optional Telegram bot enabled for %d monitoring administrators (remote writes enabled: %t)", len(config.AdminUserIDs), config.RemoteAdminEnabled)
 }
 
 func adminTelegramStatusHandler(w http.ResponseWriter, r *http.Request) {
@@ -914,5 +916,10 @@ func adminTelegramStatusHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"GET required"}`, http.StatusMethodNotAllowed)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(getTelegramRuntimeStatus())
+	status := getTelegramRuntimeStatus()
+	if config, err := readTelegramBotConfig(telegramConfigPath); err == nil {
+		status.RemoteAdminEnabled = config.RemoteAdminEnabled
+		status.ControlAdminCount = len(config.ControlAdminUserIDs)
+	}
+	_ = json.NewEncoder(w).Encode(status)
 }

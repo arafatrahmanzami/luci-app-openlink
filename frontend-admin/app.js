@@ -1109,32 +1109,51 @@
   }
 
   function renderTelegram() {
-    const data = state.telegram || { enabled: false, connected: false, admin_count: 0, commands: [] };
+    const data = state.telegram || { enabled: false, connected: false, admin_count: 0, remote_admin_enabled: false, control_admin_count: 0, commands: [] };
     const enabled = !!data.enabled;
     const connected = !!data.connected;
+    const remoteWritesEnabled = !!data.remote_admin_enabled;
     const lastPoll = data.last_poll_at ? dateTime(data.last_poll_at) : "No successful poll yet";
     const commands = Array.isArray(data.commands) ? data.commands : [];
-    return pageIntro("Telegram remote status", "Optional outbound Bot API long polling. Local hotspot and local administration remain independent of Telegram.",
+    const descriptions = {
+      "/help": "Command list and capability boundaries",
+      "/stats": "Voucher, allowed/blocked and OpenNDS count summary",
+      "/online": "Current OpenNDS client snapshot, including IP addresses",
+      "/list": "Alias for the current user/session list",
+      "/users": "Current sessions and verified voucher/allowlist associations",
+      "/voucher": "Alias for voucher metadata without redeemable codes",
+      "/vouchers": "Voucher status metadata only; redeemable codes are never returned",
+      "/banned": "Saved denylist and current guest-bridge enforcement verification",
+      "/speed": "Read current session rate/quota policy; no changes",
+      "/top": "Daily settled voucher quota usage; not a per-device ranking",
+      "/log": "Latest redacted local event messages",
+      "/panel": "Show this Telegram account's panel-control permission and command guide",
+      "/get": "Read an allowlisted OpenLink admin-panel resource",
+      "/post": "Prepare a validated panel mutation; does not execute it",
+      "/confirm": "Execute your own prepared action once using its one-time code",
+      "/cancel": "Discard your own pending action"
+    };
+    return pageIntro("Telegram remote administration", "Outbound HTTPS Bot API polling for OpenLink hotspot administration. No public IP or inbound router-management listener is required.",
       button("Refresh status", "refresh-page", "soft")) +
       '<div class="grid metrics-grid">' +
         metric("Remote client", enabled ? "Enabled" : "Disabled", "Configured locally on the router", "◌") +
         metric("Connection", connected ? "Connected" : "Not connected", connected ? "Last poll succeeded" : "No recent successful poll", "↗", connected ? "var(--teal-soft)" : "var(--amber-soft)") +
-        metric("Administrators", number(data.admin_count), "Numeric user IDs in the root-only configuration", "♙") +
+        metric("Monitoring admins", number(data.admin_count), "Numeric IDs allowed for private-chat monitoring", "♙") +
+        metric("Remote writes", remoteWritesEnabled ? "Enabled" : "Disabled", remoteWritesEnabled ? "Only separately allowlisted control admins" : "Disabled by default", "⌘", remoteWritesEnabled ? "var(--teal-soft)" : "var(--amber-soft)") +
+        metric("Control admins", number(data.control_admin_count), "Configured IDs with mutation permission", "◆") +
       "</div>" +
       (data.last_error ? notice(data.last_error, "warn") : "") +
-      '<section class="card"><div class="card-head"><div><h3>Read-only command set</h3><p class="card-desc">Only private chats from explicitly allowlisted numeric administrator IDs are accepted. Groups, forwarded messages and unknown users are ignored.</p></div><span class="pill">' + commands.length + " commands</span></div>" +
+      '<section class="card"><div class="card-head"><div><h3>Read-only and remote-control command set</h3><p class="card-desc">Only private chats from explicitly allowlisted numeric administrator IDs are accepted. Remote writes require a second, smaller control-admin allowlist. Groups, forwarded messages and unknown users are ignored.</p></div><span class="pill">' + commands.length + " commands</span></div>" +
       (commands.length ? '<div class="kv-list">' + commands.map(command =>
-        '<div class="kv"><strong class="mono">' + esc(command) + "</strong><span>" +
-        ({"/help":"Command list and capability boundaries","/stats":"Voucher, allowed/blocked and OpenNDS count summary","/online":"Current OpenNDS client snapshot","/list":"Alias for current user/session list","/users":"Current sessions and verified voucher/allowlist associations","/voucher":"Alias for voucher metadata without redeemable codes","/vouchers":"Voucher status metadata only; redeemable codes are never returned","/banned":"Saved denylist and current guest-bridge enforcement verification","/speed":"Read current session rate/quota policy; no changes","/top":"Daily settled voucher quota usage; not a per-device ranking","/log":"Latest redacted local event messages"}[command] || "Read-only status") +
-        "</span></div>").join("") + "</div>" : '<div class="empty">No commands are active.</div>') +
+        '<div class="kv"><strong class="mono">' + esc(command) + "</strong><span>" + esc(descriptions[command] || "OpenLink administrator command") + "</span></div>").join("") + "</div>" : '<div class="empty">No commands are active.</div>') +
       '<div class="kv-list" style="margin-top:14px">' +
         '<div class="kv"><span>Last successful poll</span><strong>' + esc(lastPoll) + "</strong></div>" +
         '<div class="kv"><span>Transport</span><strong>Outbound HTTPS long polling</strong></div>' +
         '<div class="kv"><span>Inbound listener / public IP</span><strong>Not required</strong></div>' +
       "</div></section>" +
-      notice("Disabled by default. To enable the read-only pilot, an authorized router operator must create /etc/openlink/telegram-bot.json as a root-owned mode-0600 file with enabled=true, the bot token and explicit numeric admin_user_ids, then restart the OpenLink voucher service. The token is never displayed or returned by this page.", "info") +
-      notice("This pilot cannot create or edit vouchers, change firewall or speed policies, disconnect devices, execute shell/UCI commands, process payments or reboot the router. Remote changes are intentionally not available.", "warn") +
-      '<p class="subtle">The router must have outbound DNS, Internet and TLS connectivity to Telegram. When Telegram is unavailable, the local hotspot and local admin panel continue operating.</p>';
+      notice("To configure monitoring, create /etc/openlink/telegram-bot.json as a root-owned mode-0600 file with enabled=true, the bot token and admin_user_ids. To enable remote writes, also add remote_admin_enabled=true and control_admin_user_ids containing only trusted numeric IDs already present in admin_user_ids. Keep the bot token private and restart the OpenLink voucher service after editing the file; the token is never shown by this page.", "info") +
+      notice("Every mutating /post operation is preview-only until the same private-chat administrator sends /confirm with its one-time code. Prepared changes expire after 90 seconds. This controls allowlisted OpenLink panel functions; it does not provide shell/exec, SSH or password changes, Wi-Fi/WAN/LAN/DHCP/DNS management, firmware, reboot, payment refunds, merchant credentials or unattended manual-payment approval.", "warn") +
+      '<p class="subtle">Read-only commands remain available to monitoring admins. Remote writes are granted only to IDs in both allowlists. Local hotspot service and local admin access remain independent of Telegram availability.</p>';
   }
 
   function renderNotifications() {

@@ -117,6 +117,10 @@ grep -Fq 'notifications-clear' frontend-admin/app.js
 grep -Fq 'adminTelegramStatusHandler' openlink-portal/backend/main.go
 grep -Fq 'startTelegramRemoteControl()' openlink-portal/backend/main.go
 grep -Fq 'function renderTelegram' frontend-admin/app.js
+grep -Fq 'remote_admin_enabled' frontend-admin/app.js
+grep -Fq 'control_admin_user_ids' frontend-admin/app.js
+grep -Fq 'one-time code' frontend-admin/app.js
+grep -Fq '/confirm' frontend-admin/app.js
 grep -Fq 'admin_user_ids' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'telegramLongPollSeconds' openlink-portal/backend/telegram_readonly.go
 grep -Fq 'maxAdminNotifications' openlink-portal/backend/admin_notifications.go
