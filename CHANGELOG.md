@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-14 — shurjoPay regression tests, nftables dependency audit and r89/r81/r62
+
+- Added dedicated shurjoPay broker tests for token acquisition, hosted checkout fields, bearer-authenticated server verification, provider/OpenLink order binding, BDT amount checks, full payable/received equality and manual-refund boundaries.
+- Audited OpenLink nftables commands: all quota operations use the `inet openlink_quota` table and no bridge-family rules are installed. Removed the unused direct `kmod-nft-bridge` dependency; the SDK workflow now asserts that the backend APK does not pull this module.
+- Bumped backend to r89, LuCI to r81 and meta-package to r62; dependency floors require backend r89 and LuCI r81.
+- Broker unit/security and source/MIPSLE validation passed after the shurjoPay test addition. The r89/r81/r62 SDK package build is pending.
+- PayStation and shurjoPay wallet/card availability is merchant-account-dependent. No merchant credentials or live transactions were configured; direct Nagad/Rocket APIs, Bangla QR automation and Google/Apple Pay remain subject to provider/acquirer/PSP contracts and eligibility.
+
 ## 2026-12-14 — PayStation hosted aggregator, broker verification and r88/r80/r61
 
 - Added the PayStation merchant-configuration form in LuCI with separately stored sandbox/live merchant ID and password, provider status display, provider selection for plans and whole-BDT plan validation.
