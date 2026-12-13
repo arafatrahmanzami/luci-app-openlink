@@ -86,4 +86,4 @@ These are broader router-wide or financial operations and need individual narrow
 
 ## Validation and rollout
 
-This source change must pass Go tests, static checks, the MIPSLE smoke build, X-WRT SDK package build and APK payload inspection before it is considered an installable candidate. The backend package recipe is `openlink-portal 1.0-r82` for this Telegram remote-administration change. The live MIR3 is not changed by this source work. Before enabling remote writes on a router, back up its configuration and independently verify the numeric Telegram IDs. Do not copy the example token or IDs literally.
+This source change must pass Go tests, static checks, the MIPSLE smoke build, X-WRT SDK package build and APK payload inspection before it is considered an installable candidate. The backend package recipe is `openlink-portal 1.0-r83` for this Telegram remote-administration change. The live MIR3 is not changed by this source work. Before enabling remote writes on a router, back up its configuration and independently verify the numeric Telegram IDs. Do not copy the example token or IDs literally.

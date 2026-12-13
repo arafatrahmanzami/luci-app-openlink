@@ -359,7 +359,45 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 		if !telegramAuthorizedControlAdmin(config, adminID) {
 			return "This Telegram account is authorized for monitoring only; it is not in the remote-control administrator allowlist.", true, nil
 		}
-		return "OpenLink remote panel controls are enabled for this account.\n\nREAD:\n/get system\n/get sessions\n/get devices\n/get stats\n/get settings\n/get blocked\n/get allowlist\n/get reports\n/get notifications\n/get identity-reviews\n/get audit\n/get audit-verify\n/get provider-pass-history\n/get provider-pass-history-verify\n/get payment-plans\n/get payment-providers\n/get payment-orders\n/get manual-payment-requests\n/get telegram-status\n\nWRITE (each requires /confirm):\n/post session-disconnect {\"mac\":\"aa:bb:cc:dd:ee:ff\"}\n/post voucher-add {\"name\":\"Plan\",\"code\":\"YOUR-CODE\",\"duration\":60,\"price\":20}\n/post voucher-update {\"id\":1,\"name\":\"Updated plan\"}\n/post voucher-delete {\"id\":1}\n/post device-save {\"mac\":\"aa:bb:cc:dd:ee:ff\",\"name\":\"Device\",\"notes\":\"\"}\n/post settings-update {\"active_theme\":\"modern\"}\n/post blocked-save {\"enabled\":true,\"devices\":[]}\n/post blocked-apply {}\n/post allowlist-save {\"enabled\":true,\"devices\":[]}\n/post allowlist-apply {}\n/post notification-action {\"action\":\"ack\",\"id\":\"notification-id\"}\n/post identity-review {\"action\":\"inspect\",\"id\":\"review-id\",\"note\":\"Verified manually with operator\"}\n/post payment-plans-save [{\"id\":\"plan-id\",\"enabled\":false}]\n\nThe pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.", true, nil
+		return `OpenLink remote panel controls are enabled for this account.
+
+READ:
+/get system
+/get sessions
+/get devices
+/get stats
+/get settings
+/get blocked
+/get allowlist
+/get reports
+/get notifications
+/get identity-reviews
+/get audit
+/get audit-verify
+/get provider-pass-history
+/get provider-pass-history-verify
+/get payment-plans
+/get payment-providers
+/get payment-orders
+/get manual-payment-requests
+/get telegram-status
+
+WRITE (each requires /confirm):
+/post session-disconnect {"mac":"aa:bb:cc:dd:ee:ff"}
+/post voucher-add {"name":"Plan","code":"YOUR-CODE","duration":60,"price":20}
+/post voucher-update {"id":1,"name":"Updated plan","duration":60,"price":20,"data_limit":0,"is_reusable":false}
+/post voucher-delete {"id":1}
+/post device-save {"mac":"aa:bb:cc:dd:ee:ff","name":"Device","notes":""}
+/post settings-update {"active_theme":"modern"}
+/post blocked-save {"enabled":true,"devices":[]}
+/post blocked-apply {}
+/post allowlist-save {"enabled":true,"devices":[]}
+/post allowlist-apply {}
+/post notification-action {"action":"ack","id":"notification-id"}
+/post identity-review {"action":"inspect","id":"review-id","note":"Verified manually with operator"}
+/post payment-plans-save [{"id":"plan-demo","provider":"sslcommerz","name":"Demo plan","amount_minor":10000,"enabled":false,"voucher_spec":{"name":"Demo voucher","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"idle_timeout_minutes":0,"reusable":false,"max_devices":1}}]
+
+The pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.`, true, nil
 
 	case "get":
 		resource := strings.ToLower(strings.TrimSpace(arguments))
