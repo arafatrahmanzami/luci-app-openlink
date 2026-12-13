@@ -45,6 +45,16 @@ The candidate contains a separate manual-payment lifecycle for plans where an op
 
 This is deliberately a manual operator workflow. It does not call wallet APIs or verify an SMS, screenshot or customer-supplied transaction reference. A transaction reference is an unverified claim, not settlement proof. The operator must independently inspect the authorized merchant account and match the exact amount, channel and reference before approval. This is not equivalent to a provider-integrated SSLCOMMERZ, bKash, Nagad or Rocket adapter.
 
+### Phase B — PayStation hosted aggregator
+
+A separate PayStation adapter is now integrated into the candidate broker and router client. The public API reference documents sandbox and production hosts, the hosted /initiate-payment request (merchant ID and password in the form body), merchant-ID-header /transaction-status lookup and status fields including invoice number, merchant reference, amount, provider transaction ID and payment method. Its hosted page lists bKash, Nagad, Rocket, Upay and card methods when enabled for the merchant account.
+
+OpenLink represents PayStation as its own aggregator provider. A PayStation order is pinned to the exact encrypted merchant credential version; the server verifies invoice number, the original OpenLink transaction reference, whole-BDT amount, BDT currency, provider transaction ID and returned payment channel before voucher fulfilment. Its IPN notification has no authentication, so the callback body is only an invoice lookup hint. The broker obtains status again using the authenticated server-to-server status API before changing the order. Browser return and IPN contents alone never prove payment.
+
+The public API exposes a generic refund state but does not document a refund-initiation endpoint or a confirmed refund amount. OpenLink therefore does not initiate PayStation refunds and does not revoke voucher access based on that generic status. An authorised merchant operator must initiate and independently reconcile refunds in the PayStation merchant portal; OpenLink needs a provider-documented full-refund confirmation contract before automating revocation.
+
+LuCI now exposes separate sandbox/live PayStation merchant ID and password fields, plan selection and whole-BDT amount validation. The status API connectivity probe does not prove the initiate-payment password: that password is checked when a hosted checkout is created. Live activation remains gated on an actual provider-verified sandbox order tied to the exact configured sandbox credentials. No merchant credentials or real transactions have been provisioned by these source changes.
+
 ## 2. Required architecture: hosted payment broker
 
 Do not turn the MIR3 router into a public payment server. Do not expose the captive portal HTTP listener on port 7891 to the public internet. The public provider callback and merchant credentials belong on a separately hosted, TLS-protected payment broker.
@@ -111,7 +121,7 @@ Official references:
 
 ### Phase C — Direct Nagad adapter
 
-The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. It may expose Nagad when enabled for a specific merchant account; it does not constitute a direct Nagad adapter.
+The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. PayStation hosted checkout also lists Nagad when enabled for the merchant account. These are aggregator routes, not a direct Nagad API adapter.
 
 **Audit checked 7 December 2026:** Nagad's public merchant-service page confirms that Merchant Pay is a service, but the public material reviewed does not expose a developer API contract. Community integration documentation reports that the Nagad Online Payment API Integration Guide v3.3 is supplied to merchants during onboarding and describes initialize, place-order and status-check operations. That is useful discovery context only; it is not an authoritative substitute for the exact provider-issued contract for a particular merchant.
 
@@ -133,7 +143,7 @@ References:
 
 ### Phase D — Direct Rocket / DBBL adapter
 
-The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. It may expose Rocket when enabled for a specific merchant account; it does not constitute a direct DBBL/Rocket adapter.
+The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. PayStation hosted checkout also lists Rocket when enabled for the merchant account. These are aggregator routes, not a direct DBBL/Rocket API adapter.
 
 **Audit checked 7 December 2026:** DBBL's public Rocket Merchant Payment page describes a merchant-initiated transaction from the merchant's mobile, a receipt issued to the customer, and customer SMS/IVR confirmation. It does not specify a server-to-server e-commerce checkout API, callback, transaction-status query endpoint or programmatic refund contract.
 

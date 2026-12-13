@@ -4,7 +4,9 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 
 ## Implemented in this module
 
-- Provider registry with independently optional SSLCOMMERZ and direct bKash adapters.
+- Provider registry with independently optional SSLCOMMERZ, direct bKash and PayStation hosted-aggregator adapters.
+- PayStation hosted checkout exposes the merchant-enabled bKash, Nagad, Rocket, Upay and card channels through one PayStation provider account. OpenLink verifies its invoice, merchant reference, BDT amount, provider transaction ID and returned payment method through the merchant-ID-header server-side status API. The public API status probe verifies reachability only; the merchant password is exercised when /initiate-payment creates a hosted session.
+- PayStation's public API documents a generic refund transaction status but not a merchant refund-initiation endpoint or a confirmed refund-amount field. OpenLink does not initiate or automatically confirm PayStation refunds; these remain manual merchant-portal operations.
 - Site-authenticated, signed order creation and status lookup; provider ID is stored with every order.
 - Immutable BDT integer-paisa amounts and voucher-term snapshots.
 - Idempotent order creation keyed by the local OpenLink order ID.

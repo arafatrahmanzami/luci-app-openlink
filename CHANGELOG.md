@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-14 — PayStation hosted aggregator, broker verification and r88/r80/r61
+
+- Added the PayStation merchant-configuration form in LuCI with separately stored sandbox/live merchant ID and password, provider status display, provider selection for plans and whole-BDT plan validation.
+- Added PayStation broker coverage for hosted session creation, official-host checkout URL allowlisting, amount and order binding, merchant-ID status requests, pending/failed states, unsupported channels and untrusted IPN notifications. An IPN body is only a lookup hint; the broker fetches authoritative transaction status before changing an order.
+- Added a broker-side whole-BDT amount check so clients cannot bypass the PayStation currency-unit constraint.
+- Documented the PayStation merchant password limitation: the status endpoint probe checks reachability; the password is exercised at hosted session initiation. Live mode still requires an actual sandbox payment verified against the exact credential version.
+- PayStation's public status response exposes a generic refund state but no documented refund-initiation endpoint or confirmed refund amount. Refund initiation and confirmation remain merchant-portal/manual; no automatic voucher revocation is triggered from an ambiguous status.
+- PayStation aggregator methods (bKash, Nagad, Rocket, Upay and cards) are distinct from direct wallet adapters. Direct Nagad and direct DBBL/Rocket still require provider-issued merchant contracts.
+- Bumped backend to r88, LuCI to r80 and convenience meta-package to r61; dependency floors now require backend r88 and LuCI r80. No merchant credentials, real transactions, router operations or package installs were performed.
+
 ## 2026-12-13 — SSLCOMMERZ channel-filter reset and package r87/r79/r60
 
 - Fixed clearing the hosted-channel multi-select so the UI sends the broker's explicit `default` reset sentinel; an empty value previously meant “leave the old filter unchanged.”

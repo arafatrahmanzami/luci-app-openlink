@@ -402,3 +402,8 @@ For vulnerability reports, follow [SECURITY.md](SECURITY.md). Do not post real v
 ## License
 
 OpenLink is distributed under [GPL-3.0](LICENSE). The bundled QR-code generator retains its separate MIT license in **luci-app-openlink/files/licenses/**.
+
+
+## Payment integration status
+
+Candidate source includes SSLCOMMERZ hosted checkout, direct bKash Tokenized Checkout v1.2.0-beta without-agreement and PayStation hosted aggregation. PayStation may expose bKash, Nagad, Rocket, Upay and card methods when enabled for the merchant account; these remain PayStation aggregator transactions, not direct MFS API integrations. Direct Nagad and direct DBBL/Rocket adapters still require provider-issued merchant contracts. PayStation refunds remain manual because the public API reviewed does not define refund initiation or a confirmed refund amount. No merchant has been provisioned or live transactions accepted.
