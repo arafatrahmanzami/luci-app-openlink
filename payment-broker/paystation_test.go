@@ -50,7 +50,8 @@ func validPayStationTestCustomer() Customer {
 
 func TestPayStationCreateSessionUsesHostedCheckoutAndBindsAmount(t *testing.T) {
 	var sawRequest bool
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *httptest.Server
+	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/initiate-payment" {
 			t.Errorf("unexpected PayStation request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
