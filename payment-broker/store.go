@@ -440,6 +440,8 @@ func validProviderGatewayURL(raw, provider string) bool {
 		return host == "bka.sh" || strings.HasSuffix(host, ".bka.sh")
 	case "paystation":
 		return host == "sandbox.paystation.com.bd" || host == "api.paystation.com.bd"
+	case "shurjopay":
+		return host == "sandbox.securepay.shurjopayment.com" || host == "securepay.shurjopayment.com"
 	default:
 		return false
 	}

@@ -47,6 +47,9 @@ type ProviderConfigureRequest struct {
 	BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
 	PayStationMerchantID string `json:"paystation_merchant_id,omitempty"`
 	PayStationPassword   string `json:"paystation_password,omitempty"`
+	ShurjoPayUsername    string `json:"shurjopay_username,omitempty"`
+	ShurjoPayPassword    string `json:"shurjopay_password,omitempty"`
+	ShurjoPayPrefix      string `json:"shurjopay_prefix,omitempty"`
 }
 
 // ProviderCredentialSet holds one environment's credentials. Sandbox and
@@ -62,6 +65,9 @@ type ProviderCredentialSet struct {
 	BKashAppSecret     string `json:"bkash_app_secret,omitempty"`
 	PayStationMerchantID string `json:"paystation_merchant_id,omitempty"`
 	PayStationPassword   string `json:"paystation_password,omitempty"`
+	ShurjoPayUsername    string `json:"shurjopay_username,omitempty"`
+	ShurjoPayPassword    string `json:"shurjopay_password,omitempty"`
+	ShurjoPayPrefix      string `json:"shurjopay_prefix,omitempty"`
 }
 
 // ProviderCredentialRecord is persisted only inside the AES-GCM envelope.
@@ -293,6 +299,18 @@ func validSSLCommerzMultiCardName(value string) bool {
 	return true
 }
 
+func validShurjoPayPrefix(value string) bool {
+	if len(value) < 1 || len(value) > 5 {
+		return false
+	}
+	for _, r := range value {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
 func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) bool {
 	switch provider {
 	case "sslcommerz":
@@ -301,6 +319,8 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 		return set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
 	case "paystation":
 		return set.PayStationMerchantID != "" || set.PayStationPassword != ""
+	case "shurjopay":
+		return set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != ""
 	default:
 		return false
 	}
@@ -332,11 +352,23 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 		}
 	case "paystation":
 		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" ||
-			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" {
+			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" ||
+			set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != "" {
 			return errors.New("credentials for other providers cannot be stored in a PayStation credential set")
 		}
 		if !validateProviderSecret(set.PayStationMerchantID, 96) || !validateProviderSecret(set.PayStationPassword, 256) {
 			return errors.New("incomplete PayStation credentials")
+		}
+	case "shurjopay":
+		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" ||
+			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" ||
+			set.PayStationMerchantID != "" || set.PayStationPassword != "" {
+			return errors.New("credentials for other providers cannot be stored in a shurjoPay credential set")
+		}
+		if !validateProviderSecret(set.ShurjoPayUsername, 128) ||
+			!validateProviderSecret(set.ShurjoPayPassword, 256) ||
+			!validShurjoPayPrefix(set.ShurjoPayPrefix) {
+			return errors.New("incomplete shurjoPay merchant credentials or prefix")
 		}
 	default:
 		return errors.New("unsupported payment provider")
@@ -382,6 +414,14 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 			MerchantID string `json:"merchant_id"`
 			Password string `json:"password"`
 		}{provider, mode, set.PayStationMerchantID, set.PayStationPassword}
+	case "shurjopay":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Prefix string `json:"prefix"`
+		}{provider, mode, set.ShurjoPayUsername, set.ShurjoPayPassword, set.ShurjoPayPrefix}
 	default:
 		return "", errors.New("unsupported payment provider")
 	}
@@ -548,11 +588,21 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 		}
 	case "paystation":
 		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
-			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
+			request.ShurjoPayUsername != "" || request.ShurjoPayPassword != "" || request.ShurjoPayPrefix != "" {
 			return "", errors.New("request contains credentials for a different provider")
 		}
 		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
 		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
+	case "shurjopay":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
+			request.PayStationMerchantID != "" || request.PayStationPassword != "" {
+			return "", errors.New("request contains credentials for a different provider")
+		}
+		if request.ShurjoPayUsername != "" { set.ShurjoPayUsername = strings.TrimSpace(request.ShurjoPayUsername) }
+		if request.ShurjoPayPassword != "" { set.ShurjoPayPassword = request.ShurjoPayPassword }
+		if request.ShurjoPayPrefix != "" { set.ShurjoPayPrefix = strings.TrimSpace(request.ShurjoPayPrefix) }
 	}
 	if err := validateProviderCredentialSet(provider, set); err != nil {
 		return "", errors.New("complete the sandbox merchant credentials before recording acceptance")
@@ -680,8 +730,8 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 func (s *ProviderConfigStore) Statuses() []ProviderConfigStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	statuses := make([]ProviderConfigStatus, 0, 3)
-	for _, provider := range []string{"sslcommerz", "bkash", "paystation"} {
+	statuses := make([]ProviderConfigStatus, 0, 4)
+	for _, provider := range []string{"sslcommerz", "bkash", "paystation", "shurjopay"} {
 		if record, ok := s.records[provider]; ok {
 			statuses = append(statuses, providerStatus(s.fingerprintKey[:], provider, record))
 		} else {
@@ -717,6 +767,8 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 		return NewBKash(mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret)
 	case "paystation":
 		return NewPayStation(mode, set.PayStationMerchantID, set.PayStationPassword)
+	case "shurjopay":
+		return NewShurjoPay(mode, set.ShurjoPayUsername, set.ShurjoPayPassword, set.ShurjoPayPrefix)
 	default:
 		return nil, errors.New("unsupported payment provider")
 	}
@@ -810,11 +862,21 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		}
 	case "paystation":
 		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
-			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
+			request.ShurjoPayUsername != "" || request.ShurjoPayPassword != "" || request.ShurjoPayPrefix != "" {
 			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
 		}
 		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
 		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
+	case "shurjopay":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
+			request.PayStationMerchantID != "" || request.PayStationPassword != "" {
+			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
+		}
+		if request.ShurjoPayUsername != "" { set.ShurjoPayUsername = strings.TrimSpace(request.ShurjoPayUsername) }
+		if request.ShurjoPayPassword != "" { set.ShurjoPayPassword = request.ShurjoPayPassword }
+		if request.ShurjoPayPrefix != "" { set.ShurjoPayPrefix = strings.TrimSpace(request.ShurjoPayPrefix) }
 	}
 	if err := validateProviderCredentialSet(provider, *set); err != nil {
 		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields for the selected environment")

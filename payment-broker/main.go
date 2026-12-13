@@ -248,7 +248,7 @@ func (s *Server) siteProviders(w http.ResponseWriter, r *http.Request) {
 
 func validGatewayProvider(name string) bool {
 	switch name {
-	case "sslcommerz", "bkash", "paystation":
+	case "sslcommerz", "bkash", "paystation", "shurjopay":
 		return true
 	default:
 		return false
@@ -298,7 +298,7 @@ func (s *Server) providerForOrder(order Order) PaymentGateway {
 
 func (s *Server) configuredProviderNames() []string {
 	if s.config.ProviderConfigs != nil {
-		names := make([]string, 0, 3)
+		names := make([]string, 0, 4)
 		for _, status := range s.config.ProviderConfigs.Statuses() {
 			if status.Configured && status.Enabled {
 				names = append(names, status.Provider)
@@ -336,6 +336,7 @@ func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""
 	request.PayStationMerchantID, request.PayStationPassword = "", ""
+	request.ShurjoPayUsername, request.ShurjoPayPassword, request.ShurjoPayPrefix = "", "", ""
 }
 
 func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
