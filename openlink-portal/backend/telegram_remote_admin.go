@@ -326,6 +326,7 @@ func describeTelegramRemoteAdminAction(resource, body string) string {
 	return resource + " " + string(formatted)
 }
 
+// telegramRemoteAdminCommand accepts only panel actions from a verified private-chat administrator.
 func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text string, now time.Time) (string, bool, error) {
 	if !telegramAuthorizedAdmin(config, adminID) {
 		return "This Telegram account is not authorized for OpenLink administration.", true, nil
