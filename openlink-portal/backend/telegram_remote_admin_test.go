@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -159,11 +160,13 @@ func TestTelegramRemoteAdminConfirmationExpiresAndLimitsBadCodes(t *testing.T) {
 
 func TestTelegramRemoteAdminReadRoutesAvoidSideEffectingDashboardHandlers(t *testing.T) {
 	if telegramRemoteAdminReadRoutes["devices"].Handler == nil ||
-		telegramRemoteAdminReadRoutes["devices"].Handler == adminDevicesHandler {
+		reflect.ValueOf(telegramRemoteAdminReadRoutes["devices"].Handler).Pointer() ==
+			reflect.ValueOf(adminDevicesHandler).Pointer() {
 		t.Fatal("Telegram device GET must use the non-persisting read handler")
 	}
 	if telegramRemoteAdminReadRoutes["stats"].Handler == nil ||
-		telegramRemoteAdminReadRoutes["stats"].Handler == adminStatsHandler {
+		reflect.ValueOf(telegramRemoteAdminReadRoutes["stats"].Handler).Pointer() ==
+			reflect.ValueOf(adminStatsHandler).Pointer() {
 		t.Fatal("Telegram stats GET must bypass the snapshot-writing dashboard handler")
 	}
 }
