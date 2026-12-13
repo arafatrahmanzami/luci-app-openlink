@@ -31,7 +31,7 @@
 <main>
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
-  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. OpenLink supports SSLCOMMERZ hosted checkout, direct bKash v1.2.0-beta Tokenized Checkout without-agreement, and the separate PayStation hosted aggregator. PayStation's hosted page lists bKash, Nagad, Rocket, Upay and card methods according to the merchant account; these remain PayStation orders, not direct Nagad/Rocket API adapters. The merchant must confirm its enabled methods and complete sandbox tests. Direct Nagad and direct DBBL/Rocket adapters are still not implemented. Enter merchant credentials only in the dedicated provider setup forms below, never in the broker connection fields.</div>
+  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. OpenLink supports SSLCOMMERZ hosted checkout, direct bKash v1.2.0-beta Tokenized Checkout without-agreement, and the separate PayStation hosted aggregator. PayStation's hosted page lists bKash, Nagad, Rocket, Upay and card methods according to the merchant account; these remain PayStation orders, not direct Nagad/Rocket API adapters. The merchant must confirm its enabled methods and complete sandbox tests. shurjoPay is another hosted gateway: its public docs describe cards and mobile-wallet channels generally, but named wallet availability must be confirmed for each merchant account. Direct Nagad and direct DBBL/Rocket adapters are still not implemented. Enter merchant credentials only in the dedicated provider setup forms below, never in the broker connection fields.</div>
   <section class="plan" aria-labelledby="broker-title">
     <h2 id="broker-title">Hosted payment broker connection</h2>
     <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>
@@ -137,6 +137,7 @@
       </fieldset>
       <div class="actions"><button type="submit">Save, verify and apply selected bKash environment</button></div>
       <p><small>Sandbox and production require separate bKash merchant API credentials. This adapter is for Tokenized Checkout v1.2.0-beta without-agreement mode; it is not the separate Tokenized Checkout v2 product. Changing sandbox credentials clears sandbox acceptance until another complete sandbox test is recorded.</small></p>
+    </form>
     <form id="paystation-provider-config" class="provider-config">
       <h3>PayStation hosted aggregator</h3>
       <p id="paystation-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
@@ -165,6 +166,36 @@
       </fieldset>
       <div class="actions"><button type="submit">Save, check and apply selected PayStation environment</button></div>
       <p><small>The status endpoint probe checks API reachability only; the initiate-payment password is validated when a hosted checkout is created. PayStation's public API does not document a merchant refund-initiation endpoint or a confirmed refund amount, so refunds remain a manual merchant-portal process and are not automatically initiated or revoked by OpenLink.</small></p>
+    <form id="shurjopay-provider-config" class="provider-config">
+      <h3>shurjoPay hosted gateway</h3>
+      <p id="shurjopay-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
+      <p>The published API supports hosted checkout and server-side verification for bank cards and mobile-wallet methods; the actual methods and merchant prefix are account-specific. Confirm the merchant-enabled channels with shurjoPay before publishing a plan. Refunds remain a manual merchant-portal process because the public API does not document refund initiation.</p>
+      <div class="grid">
+        <div><label for="shurjopay-mode">Environment to configure</label><select id="shurjopay-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
+      </div>
+      <fieldset id="shurjopay-sandbox-fields" class="provider-env">
+        <legend>Sandbox merchant credentials</legend>
+        <div class="grid">
+          <div><label for="shurjopay-sandbox-username">Sandbox API username</label><input id="shurjopay-sandbox-username" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="shurjopay-sandbox-password">Sandbox API password</label><input id="shurjopay-sandbox-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="shurjopay-sandbox-prefix">Sandbox merchant prefix (1–5 letters/numbers)</label><input id="shurjopay-sandbox-prefix" maxlength="5" pattern="[A-Za-z0-9]{1,5}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input id="shurjopay-sandbox-accepted" type="checkbox"> I confirm a real sandbox checkout and server-verified transaction status were completed with these saved credentials. The broker requires that matching verified order before accepting sandbox testing.</label>
+          <label class="check"><input id="shurjopay-sandbox-enabled" type="checkbox"> Enable shurjoPay sandbox for test purchases</label>
+        </div>
+      </fieldset>
+      <fieldset id="shurjopay-live-fields" class="provider-env" hidden>
+        <legend>Live / production merchant credentials</legend>
+        <div class="grid">
+          <div><label for="shurjopay-live-username">Live API username</label><input id="shurjopay-live-username" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="shurjopay-live-password">Live API password</label><input id="shurjopay-live-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="shurjopay-live-prefix">Live merchant prefix</label><input id="shurjopay-live-prefix" maxlength="5" pattern="[A-Za-z0-9]{1,5}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        </div>
+        <label class="check"><input id="shurjopay-live-enabled" type="checkbox"> Enable shurjoPay live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save, verify and apply selected shurjoPay environment</button></div>
+      <p><small>Saving credentials obtains an API bearer token but does not initiate a charge. Live activation still requires an actual provider-verified sandbox order associated with this exact username, password and prefix. No refunds are initiated or automatically confirmed by OpenLink for this provider.</small></p>
     </form>
     <p><small>Disabling a provider stops new orders. Every new payment order records the exact environment and credential-version ID used; historical credential versions remain encrypted on the broker so delayed callbacks, status checks and refunds can use the original credentials after rotation. The broker retains up to 32 credential versions per provider and refuses further rotations rather than deleting versions still needed by existing orders.</small></p>
   </section>
@@ -183,7 +214,7 @@
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
       <!-- Keep this provider selector and its JavaScript allow-list aligned with payment-broker/main.go validGatewayProvider; add only implemented and tested adapters. -->
-      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option></select></div>
+      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option><option value="shurjopay">shurjoPay hosted gateway (cards/mobile wallets; merchant methods vary)</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
@@ -269,10 +300,10 @@
         return;
       }
       const statuses={};
-      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation'].includes(item.provider)) statuses[item.provider]=item; });
-      ['sslcommerz','bkash','paystation'].forEach(provider=>{
+      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation','shurjopay'].includes(item.provider)) statuses[item.provider]=item; });
+      ['sslcommerz','bkash','paystation','shurjopay'].forEach(provider=>{
         const item=statuses[provider]||{};
-        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation'})[provider];
+        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay'})[provider];
         const mode=document.getElementById(prefix+'-mode');
         if (item.mode==='sandbox'||item.mode==='live') mode.value=item.mode;
         document.getElementById(prefix+'-sandbox-enabled').checked=item.mode==='sandbox' && item.enabled===true;
@@ -304,7 +335,7 @@
     }
   }
   async function saveProviderSettings(provider) {
-    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation'})[provider];
+    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay'})[provider];
     if (!prefix) { setStatus('Unsupported payment provider.',true); return; }
     const mode=document.getElementById(prefix+'-mode').value;
     const payload={
@@ -333,10 +364,15 @@
       payload.bkash_app_key=document.getElementById(prefix+'-'+mode+'-app-key').value;
       payload.bkash_app_secret=document.getElementById(prefix+'-'+mode+'-app-secret').value;
       secretIds.push(prefix+'-'+mode+'-username',prefix+'-'+mode+'-password',prefix+'-'+mode+'-app-key',prefix+'-'+mode+'-app-secret');
-    } else {
+    } else if (provider==='paystation') {
       payload.paystation_merchant_id=document.getElementById(prefix+'-'+mode+'-merchant-id').value;
       payload.paystation_password=document.getElementById(prefix+'-'+mode+'-password').value;
       secretIds.push(prefix+'-'+mode+'-merchant-id',prefix+'-'+mode+'-password');
+    } else {
+      payload.shurjopay_username=document.getElementById(prefix+'-'+mode+'-username').value;
+      payload.shurjopay_password=document.getElementById(prefix+'-'+mode+'-password').value;
+      payload.shurjopay_prefix=document.getElementById(prefix+'-'+mode+'-prefix').value;
+      secretIds.push(prefix+'-'+mode+'-username',prefix+'-'+mode+'-password',prefix+'-'+mode+'-prefix');
     }
     try {
       const result=await request('POST',payload,providerConfigApi);
@@ -356,8 +392,10 @@
         payload.sslcommerz_store_id=''; payload.sslcommerz_store_password='';
       } else if (provider==='bkash') {
         payload.bkash_username=''; payload.bkash_password=''; payload.bkash_app_key=''; payload.bkash_app_secret='';
-      } else {
+      } else if (provider==='paystation') {
         payload.paystation_merchant_id=''; payload.paystation_password='';
+      } else {
+        payload.shurjopay_username=''; payload.shurjopay_password=''; payload.shurjopay_prefix='';
       }
     }
   }
@@ -456,7 +494,7 @@
       if (!reusable && maxDevices!==1) throw new Error('Single-use voucher plans must have a device limit of 1.');
       const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
       const provider=document.getElementById('plan-provider').value;
-      if (!['sslcommerz','bkash','paystation'].includes(provider)) throw new Error('Unsupported payment provider.');
+      if (!['sslcommerz','bkash','paystation','shurjopay'].includes(provider)) throw new Error('Unsupported payment provider.');
       const amountMinor=moneyToPaisa(document.getElementById('plan-price').value);
       if (provider==='paystation' && amountMinor%100!==0) throw new Error('PayStation accepts whole-BDT amounts only. Enter a price without paisa.');
       const enabled=document.getElementById('plan-enabled').checked;
@@ -477,7 +515,7 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+(order.payment_channel?' · channel '+order.payment_channel:'')+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
-      if (['sslcommerz','bkash'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
+      if (['sslcommerz','bkash','paystation','shurjopay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
         const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
         check.addEventListener('click',async()=>{
           check.disabled=true;
@@ -553,12 +591,15 @@
   document.getElementById('ssl-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('sslcommerz');});
   document.getElementById('bkash-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('bkash');});
   document.getElementById('paystation-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('paystation');});
+  document.getElementById('shurjopay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('shurjopay');});
   document.getElementById('ssl-mode').addEventListener('change',()=>setProviderEnvironment('ssl'));
   document.getElementById('bkash-mode').addEventListener('change',()=>setProviderEnvironment('bkash'));
   document.getElementById('paystation-mode').addEventListener('change',()=>setProviderEnvironment('paystation'));
+  document.getElementById('shurjopay-mode').addEventListener('change',()=>setProviderEnvironment('shurjopay'));
   setProviderEnvironment('ssl');
   setProviderEnvironment('bkash');
   setProviderEnvironment('paystation');
+  setProviderEnvironment('shurjopay');
   document.getElementById('reload').addEventListener('click',load);
   document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();
