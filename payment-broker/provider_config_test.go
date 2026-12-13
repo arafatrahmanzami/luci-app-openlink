@@ -699,7 +699,14 @@ func TestSandboxAcceptanceRequiresAndRecordsAProviderVerifiedOrder(t *testing.T)
 		t.Fatalf("verified sandbox acceptance status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	statuses := providerConfigs.Statuses()
-	if len(statuses) != 3 || !statuses[0].SandboxTestAccepted || statuses[0].Enabled {
+	var sslStatus *ProviderConfigStatus
+	for i := range statuses {
+		if statuses[i].Provider == "sslcommerz" {
+			sslStatus = &statuses[i]
+			break
+		}
+	}
+	if sslStatus == nil || !sslStatus.SandboxTestAccepted || sslStatus.Enabled {
 		t.Fatalf("provider did not record proof-bound sandbox acceptance safely: %#v", statuses)
 	}
 	stored := providerConfigs.Records()["sslcommerz"]
@@ -741,7 +748,14 @@ func TestSandboxAcceptanceCannotBeSelfAttestedWithoutVerifiedProviderOrder(t *te
 	if strings.Contains(recorder.Body.String(), "store-sandbox") || strings.Contains(recorder.Body.String(), "password-sandbox") {
 		t.Fatal("sandbox acceptance failure disclosed merchant credentials")
 	}
-	if statuses := providerConfigs.Statuses(); len(statuses) != 4 || statuses[0].SandboxTestAccepted {
+	if statuses := providerConfigs.Statuses(); func() bool {
+		for _, status := range statuses {
+			if status.Provider == "sslcommerz" {
+				return status.SandboxTestAccepted
+			}
+		}
+		return true
+	}() {
 		t.Fatalf("sandbox acceptance was stored without verified order evidence: %#v", statuses)
 	}
 }
