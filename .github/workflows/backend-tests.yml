@@ -60,8 +60,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: openlink-ci-${{ github.ref }}
-  # Preserve completed validation and artifact publication when another candidate push arrives.
+  # Keep marked package-build pushes in their own queue. A later documentation/source
+  # push must not replace a pending expensive SDK build while it waits for an older run.
+  group: openlink-ci-${{ github.ref }}-${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[package-build]') && 'package' || 'source' }}
   cancel-in-progress: false
 
 permissions:
