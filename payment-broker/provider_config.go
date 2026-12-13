@@ -45,6 +45,8 @@ type ProviderConfigureRequest struct {
 	BKashPassword       string `json:"bkash_password,omitempty"`
 	BKashAppKey         string `json:"bkash_app_key,omitempty"`
 	BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+	PayStationMerchantID string `json:"paystation_merchant_id,omitempty"`
+	PayStationPassword   string `json:"paystation_password,omitempty"`
 }
 
 // ProviderCredentialSet holds one environment's credentials. Sandbox and
@@ -58,6 +60,8 @@ type ProviderCredentialSet struct {
 	BKashPassword      string `json:"bkash_password,omitempty"`
 	BKashAppKey        string `json:"bkash_app_key,omitempty"`
 	BKashAppSecret     string `json:"bkash_app_secret,omitempty"`
+	PayStationMerchantID string `json:"paystation_merchant_id,omitempty"`
+	PayStationPassword   string `json:"paystation_password,omitempty"`
 }
 
 // ProviderCredentialRecord is persisted only inside the AES-GCM envelope.
@@ -295,6 +299,8 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 		return set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != ""
 	case "bkash":
 		return set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
+	case "paystation":
+		return set.PayStationMerchantID != "" || set.PayStationPassword != ""
 	default:
 		return false
 	}
@@ -303,7 +309,8 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 func validateProviderCredentialSet(provider string, set ProviderCredentialSet) error {
 	switch provider {
 	case "sslcommerz":
-		if set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" {
+		if set.PayStationMerchantID != "" || set.PayStationPassword != "" ||
+			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" {
 			return errors.New("bKash credentials cannot be stored in an SSLCOMMERZ credential set")
 		}
 		if !validateProviderSecret(set.SSLCommerzStoreID, 30) || !validateProviderSecret(set.SSLCommerzPassword, 30) {
@@ -313,7 +320,8 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 			return errors.New("unsupported SSLCOMMERZ hosted payment channel filter")
 		}
 	case "bkash":
-		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" {
+		if set.PayStationMerchantID != "" || set.PayStationPassword != "" ||
+			set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" {
 			return errors.New("SSLCOMMERZ credentials and filters cannot be stored in a bKash credential set")
 		}
 		if !validateProviderSecret(set.BKashUsername, 128) ||
@@ -321,6 +329,14 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 			!validateProviderSecret(set.BKashAppKey, 256) ||
 			!validateProviderSecret(set.BKashAppSecret, 256) {
 			return errors.New("incomplete bKash credentials")
+		}
+	case "paystation":
+		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" ||
+			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" {
+			return errors.New("credentials for other providers cannot be stored in a PayStation credential set")
+		}
+		if !validateProviderSecret(set.PayStationMerchantID, 96) || !validateProviderSecret(set.PayStationPassword, 256) {
+			return errors.New("incomplete PayStation credentials")
 		}
 	default:
 		return errors.New("unsupported payment provider")
@@ -359,6 +375,13 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 			AppKey    string `json:"app_key"`
 			AppSecret string `json:"app_secret"`
 		}{provider, mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret}
+	case "paystation":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			MerchantID string `json:"merchant_id"`
+			Password string `json:"password"`
+		}{provider, mode, set.PayStationMerchantID, set.PayStationPassword}
 	default:
 		return "", errors.New("unsupported payment provider")
 	}
@@ -489,7 +512,8 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 	set := record.SandboxCredentials
 	switch provider {
 	case "sslcommerz":
-		if request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
 			return "", errors.New("request contains credentials for a different provider")
 		}
 		if request.SSLCommerzStoreID != "" {
@@ -506,7 +530,8 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 			}
 		}
 	case "bkash":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
+		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
+			request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
 			return "", errors.New("request contains credentials for a different provider")
 		}
 		if request.BKashUsername != "" {
@@ -521,6 +546,13 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 		if request.BKashAppSecret != "" {
 			set.BKashAppSecret = request.BKashAppSecret
 		}
+	case "paystation":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			return "", errors.New("request contains credentials for a different provider")
+		}
+		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
+		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
 	}
 	if err := validateProviderCredentialSet(provider, set); err != nil {
 		return "", errors.New("complete the sandbox merchant credentials before recording acceptance")
@@ -648,8 +680,8 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 func (s *ProviderConfigStore) Statuses() []ProviderConfigStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	statuses := make([]ProviderConfigStatus, 0, 2)
-	for _, provider := range []string{"sslcommerz", "bkash"} {
+	statuses := make([]ProviderConfigStatus, 0, 3)
+	for _, provider := range []string{"sslcommerz", "bkash", "paystation"} {
 		if record, ok := s.records[provider]; ok {
 			statuses = append(statuses, providerStatus(s.fingerprintKey[:], provider, record))
 		} else {
@@ -683,6 +715,8 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 		return gateway, nil
 	case "bkash":
 		return NewBKash(mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret)
+	case "paystation":
+		return NewPayStation(mode, set.PayStationMerchantID, set.PayStationPassword)
 	default:
 		return nil, errors.New("unsupported payment provider")
 	}
@@ -740,7 +774,8 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 	oldSet := *providerCredentialSetForMode(&old, mode)
 	switch provider {
 	case "sslcommerz":
-		if request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
 			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
 		}
 		if request.SSLCommerzStoreID != "" {
@@ -757,7 +792,8 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 			}
 		}
 	case "bkash":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
+		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
+			request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
 			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
 		}
 		if request.BKashUsername != "" {
@@ -772,6 +808,13 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		if request.BKashAppSecret != "" {
 			set.BKashAppSecret = request.BKashAppSecret
 		}
+	case "paystation":
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
+			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" {
+			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
+		}
+		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
+		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
 	}
 	if err := validateProviderCredentialSet(provider, *set); err != nil {
 		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields for the selected environment")

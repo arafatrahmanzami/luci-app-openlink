@@ -306,6 +306,20 @@ func (s *Store) GetOrderByProviderTransaction(provider, transactionID string) (O
 	return Order{}, os.ErrNotExist
 }
 
+func (s *Store) GetOrderByProviderSessionKey(provider, sessionKey string) (Order, error) {
+	if !validGatewayProvider(provider) || sessionKey == "" || len(sessionKey) > 80 || !isToken(sessionKey) {
+		return Order{}, os.ErrNotExist
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, order := range s.state.Orders {
+		if order.Provider == provider && order.SessionKey == sessionKey {
+			return order, nil
+		}
+	}
+	return Order{}, os.ErrNotExist
+}
+
 func (s *Store) GetOrder(site, id string) (Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

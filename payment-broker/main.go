@@ -215,6 +215,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /checkout/{token}/start", s.startCheckout)
 	mux.HandleFunc("GET /checkout/{token}/status", s.checkoutStatus)
 	mux.HandleFunc("POST /ipn/sslcommerz", s.ipn)
+	mux.HandleFunc("POST /ipn/paystation", s.paystationIPN)
 	mux.HandleFunc("GET /return/{token}", s.returnPage)
 	mux.HandleFunc("POST /return/{token}", s.returnPage)
 	return securityHeaders(mux)
@@ -247,7 +248,7 @@ func (s *Server) siteProviders(w http.ResponseWriter, r *http.Request) {
 
 func validGatewayProvider(name string) bool {
 	switch name {
-	case "sslcommerz", "bkash":
+	case "sslcommerz", "bkash", "paystation":
 		return true
 	default:
 		return false
@@ -297,7 +298,7 @@ func (s *Server) providerForOrder(order Order) PaymentGateway {
 
 func (s *Server) configuredProviderNames() []string {
 	if s.config.ProviderConfigs != nil {
-		names := make([]string, 0, 2)
+		names := make([]string, 0, 3)
 		for _, status := range s.config.ProviderConfigs.Statuses() {
 			if status.Configured && status.Enabled {
 				names = append(names, status.Provider)
@@ -334,6 +335,7 @@ func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
 	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""
+	request.PayStationMerchantID, request.PayStationPassword = "", ""
 }
 
 func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
@@ -696,6 +698,11 @@ small{color:#596574;line-height:1.5}.amount{font-size:1.8rem;font-weight:700}
 <label for="address">Billing address</label><input id="address" name="address" maxlength="50" autocomplete="street-address" required>
 <label for="city">City</label><input id="city" name="city" maxlength="50" autocomplete="address-level2" required>
 <label for="postcode">Postcode</label><input id="postcode" name="postcode" maxlength="30" autocomplete="postal-code" required>
+{{else if eq .Provider "paystation"}}
+<label for="name">Full name</label><input id="name" name="name" maxlength="50" autocomplete="name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" maxlength="100" autocomplete="email" required>
+<label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
+<label for="address">Address (optional)</label><input id="address" name="address" maxlength="50" autocomplete="street-address">
 {{else}}<p>Continue to bKash. Enter your wallet details only on the official bKash hosted page.</p>{{end}}
 <button type="submit">Continue to secure payment</button></form>
 {{else}}<p>Payment status: <strong>{{.Status}}</strong></p><p>Return to the Wi-Fi sign-in page to check the payment and receive your voucher after confirmation.</p>{{end}}
@@ -784,6 +791,12 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if order.Provider == "paystation" {
+		if err := validatePayStationCustomer(customer); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if order.Status == "awaiting_payment" && order.GatewayURL != "" {
 		http.Redirect(w, r, order.GatewayURL, http.StatusSeeOther)
 		return
@@ -867,6 +880,81 @@ func (s *Server) returnPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	status := template.HTMLEscapeString(order.Status)
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment status</title><body style="font-family:system-ui;max-width:34rem;margin:10vh auto;padding:1rem"><h1>Payment status: %s</h1><p>This page does not itself confirm payment. Return to your Wi-Fi sign-in page; OpenLink checks the broker's verified order status before issuing a voucher.</p></body></html>`, status)
+}
+
+func validatePayStationCustomer(c Customer) error {
+	c.Name, c.Email, c.Phone = strings.TrimSpace(c.Name), strings.TrimSpace(c.Email), strings.TrimSpace(c.Phone)
+	if c.Name == "" || len(c.Name) > 50 || c.Phone == "" || len(c.Phone) > 20 {
+		return errors.New("full name and phone number are required")
+	}
+	addr, err := mail.ParseAddress(c.Email)
+	if err != nil || addr.Address != c.Email || len(c.Email) > 100 {
+		return errors.New("a valid email address is required")
+	}
+	digits := 0
+	for _, ch := range c.Phone {
+		if ch >= '0' && ch <= '9' { digits++; continue }
+		if ch != '+' && ch != ' ' && ch != '-' && ch != '(' && ch != ')' {
+			return errors.New("invalid phone number")
+		}
+	}
+	if digits < 7 { return errors.New("invalid phone number") }
+	return nil
+}
+
+func (s *Server) paystationIPN(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	var notice struct { InvoiceNumber string `json:"invoice_number"` }
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&notice); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "invalid PayStation IPN payload", http.StatusBadRequest)
+		return
+	}
+	invoice := strings.TrimSpace(notice.InvoiceNumber)
+	if invoice == "" || len(invoice) > 80 || !isToken(invoice) {
+		http.Error(w, "invalid PayStation invoice reference", http.StatusBadRequest)
+		return
+	}
+	// PayStation documents IPN authentication as none. The body is only a
+	// lookup hint; transaction state is fetched server-to-server before use.
+	order, err := s.store.GetOrderByProviderSessionKey("paystation", invoice)
+	if err != nil {
+		http.Error(w, "PayStation invoice is not associated with an order", http.StatusConflict)
+		return
+	}
+	switch order.Status {
+	case "verified", "risk_review", "failed", "cancelled", "refunded":
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "OK")
+		return
+	}
+	gateway := s.providerForOrder(order)
+	querier, ok := gateway.(OrderTransactionQuerier)
+	if !ok {
+		http.Error(w, "original PayStation credential version is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	validation, found, queryErr := querier.QueryOrder(ctx, order)
+	cancel()
+	if queryErr != nil {
+		log.Printf("PayStation status query unavailable: order=%s: %v", order.ID, queryErr)
+		http.Error(w, "PayStation status is temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if found && validation.Status != "PENDING" {
+		if err := s.store.ApplyValidation(validation); err != nil {
+			log.Printf("PayStation status result rejected: order=%s: %v", order.ID, err)
+			http.Error(w, "PayStation order verification failed", http.StatusConflict)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "OK")
 }
 
 func (s *Server) ipn(w http.ResponseWriter, r *http.Request) {
