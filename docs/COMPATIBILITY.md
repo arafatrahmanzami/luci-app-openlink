@@ -1,14 +1,14 @@
-# Current authoritative status — 2026-12-13
+# Current authoritative status — 2026-12-14
 
 > This section is the current release/install checkpoint. Historical sections below retain earlier package hashes, signatures and inventories for audit only. Do not reuse old package files or signatures.
 
 ## Current candidate source and CI evidence
 
 - Repository/branch: `arafatrahmanzami/luci-app-openlink`, `release-candidate/mipsle-20261129`.
-- Application source checkpoint: `e0599ee2f95759c611a86eaa2f0d0ec8c1c3517c`. PR #1 remains draft/open/unmerged; `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`.
-- Exact-head source validation and MIPSLE smoke build passed in [runs #2299 and #2300](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49089239323). Payment-broker unit/security checks passed in [runs #829 and #830](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49089239336).
-- Current package recipes: backend r87, LuCI r78, meta-package r59. LuCI requires backend `>=1.0-r87`; meta requires LuCI `>=1.0-r78` and backend `>=1.0-r87`.
-- No r87 SDK APK artifact has yet been built. The prior r78/r78/r59 artifact in [run #2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) is a historical baseline only and predates the current backend. The next exact-head package-marker run must build and inspect all three APKs with both APK readers and verify archive/checksum/dependency metadata. Public CI APKs remain unsigned experimental outputs.
+- Application source/test checkpoint: `221191c556634bf06f4e6cf298db7bb3d0620780`. PR #1 remains draft/open/unmerged; `main` remains `73297e567a113397b43ff02d10fb7844c695c23b`.
+- Source/MIPSLE validation passed in [run #2342](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49154981313). Payment-broker unit/security checks, including the shurjoPay tests, passed in [run #877](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49154981366).
+- Current package recipes: backend r89, LuCI r81, meta-package r62. LuCI requires backend `>=1.0-r89`; meta requires LuCI `>=1.0-r81` and backend `>=1.0-r89`.
+- The r87/r78/r59 artifact [#16667181472](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49090481194/artifacts/16667181472) passed APK 3.0.5-r4 and APK 3.0.2-r5 readers, MIPSLE ELF bounds and internal checksums, but predates PayStation, shurjoPay and the bridge-module dependency audit. The matching r89/r81/r62 SDK bundle must now be built. Public CI APKs remain unsigned experimental outputs.
 - Historical r78 baseline hashes: backend `5d2119381adc9f072f7809d7f4434f8f4d4678f141e560ece0362a9f9bf0e2c8`; LuCI `bcde50fe6bad2cd758d891552a6480890d8460e5b8c01f991aff0d59a2db97f0`; meta-package `9146fb18cb738d12f284da497ebdea021d56aaca4221833407ed02ec58595697`. Historical outer ZIP SHA-256: `c1ef6547b32da7c07dee3f5d4c57ce98541d86cafdc5fd2776f03d7b982d7d2d`; inner tar.gz SHA-256: `d4ae1e4334032b5dbce0d6b4b829cbd87698755d9101a7ff94513bb987fe9c87`. These digests identify the r78 baseline only.
 - Public CI package signing is disabled. CI APKs are unsigned experimental outputs, not approved for installation.
 
@@ -25,24 +25,24 @@
 
 The last supplied read-only router inventory was dated 2026-12-07. It reported Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`), X-WRT/OpenWrt snapshot `r0-d4ebb18`, target `ramips/mt7620`, kernel `6.18.55`, musl, `/etc/apk/arch=mipsel_24kc`, APK 3.0.5 and installed variant `apk-openssl 3.0.5-r4`; `apk --print-arch` reported `mipsel`, a discrepancy that remains recorded. Installed OpenNDS was 11.2.0-r1. Refresh this inventory read-only before any install decision.
 
-The pinned SDK is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, corresponding to X-WRT release `v26.10_b202611201234` published 2026-11-20. The related X-WRT source checkout used to restore SDK host-build definitions contains a 6.18.64 kernel detail file, but that is not proof of the contents or module ABI of the exact SDK archive. The last supplied MIR3 inventory reports kernel 6.18.55 and an installed 6.18.55 `kmod-nft-bridge` package. The package workflow now records `kernel.version`, any kernel detail file and any `kmod-nft-bridge`/vermagic files actually found in the extracted SDK. Until that artifact evidence exists and is compared with a fresh router kernel/module inventory, the exact SDK `kmod-nft-bridge` dependency and module vermagic are **unverified**. Do not install or substitute the SDK kmod; do not infer compatibility from release chronology.
+The pinned SDK is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`. The successful r87 build [#2309](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49090481194) recorded `kernel.version=6.18.64~3184648b45779bbd00eb79855ba7b3a3-r1` and an SDK `kmod-nft-bridge 6.18.64-r1` package with the exact matching kernel dependency. Its `.vermagic` string was not exposed in captured module strings. OpenLink's source audit confirms quota operations use only `inet openlink_quota`; no nftables bridge-family table/rule is created. Backend r89 therefore removes the unnecessary direct `kmod-nft-bridge` dependency, and the package workflow asserts the backend APK does not depend on it. The backend still requires `nftables-json`; its normal dependency on `kmod-nft-core` must already be satisfied by the MIR3's installed kernel-matched stack. A fresh router inventory and offline solver must prove no kernel-module upgrade/replacement is proposed. Do not install 6.18.64 SDK kernel modules on the supplied 6.18.55 router.
 
 Release references: [X-WRT 2026-11-05](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611050153), [pinned X-WRT 2026-11-20 release](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611201234), and [X-WRT 2026-11-29](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611291019).
 
 Current recipe dependency summary:
-- Backend: `ca-bundle`, `curl`, `jsonfilter`, `libc`, `nftables-json`, `kmod-nft-bridge`, `opennds>=11.2.0-r1`.
-- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, `openlink-portal>=1.0-r78`, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`.
-- Meta-package: `luci-app-openlink>=1.0-r78`, `openlink-portal>=1.0-r78`, `curl`, `libc`, `opennds`.
+- Backend: `ca-bundle`, `curl`, `jsonfilter`, `libc`, `nftables-json`, `opennds>=11.2.0-r1`.
+- LuCI: `jshn`, `jsonfilter`, `libc`, `luci-base`, `luci-compat`, `openlink-portal>=1.0-r89`, `rpcd-mod-file`, `rpcd-mod-ucode`, `uci`, `ucode-mod-fs`, `ucode-mod-ubus`, `ucode-mod-uci`.
+- Meta-package: `luci-app-openlink>=1.0-r81`, `openlink-portal>=1.0-r89`, `curl`, `libc`, `opennds`.
 
 The last supplied inventory reported 27,656 KiB free overlay; `MemAvailable` samples of 12,488 KiB and 8,480 KiB in separate observations; no swap; and an existing `voucher_server` of 8,040 KiB on disk and RSS 5,012 KiB. These are dated observations, not current measurements. Candidate runtime RSS and peak transaction scratch space remain unmeasured.
 
 ## Signing, solver and deployment status
 
 Before any installation decision:
-1. After building and inspecting the r79/r78/r59 bundle, an authorized adult operator may sign separate copies of those exact APKs on the approved build host with the firmware-trusted key. Never upload, print or commit private-key material.
-2. Verify the exact signed files with the host key store and the actual router `/etc/apk/keys`; record the signed-file hashes.
+1. After building and inspecting the r89/r81/r62 bundle, an authorized adult business representative must sign those exact APKs on the approved build host with the firmware-trusted key. Never upload, print or commit private-key material.
+2. Verify the signed files with the host key store and actual router `/etc/apk/keys`; record signed-file hashes.
 3. Use the exact current `/etc/apk/db/installed` and `/etc/apk/world` to run normal-trust offline forward and reverse solver simulations with networking disabled and no feed refresh.
-4. Inspect the pinned SDK's actual kernel dependency metadata and `kmod-nft-bridge` vermagic against the current router kernel and installed module. Do not install or substitute the SDK module until an exact compatibility match is demonstrated; do not infer its ABI from release-date chronology.
+4. Confirm the installed `nftables-json`/`kmod-nft-core` stack satisfies the backend dependency and that the solver proposes no kernel-module upgrades or replacements. Do not install any SDK 6.18.64 kernel module on the supplied 6.18.55 router.
 5. Measure transaction temporary space, net installed-space delta and candidate runtime RSS/CPU on the MIR3.
 6. Prepare an explicit service interruption, recovery and rollback plan. Keep all backups and rollback archives intact.
 
