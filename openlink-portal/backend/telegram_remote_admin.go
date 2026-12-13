@@ -261,7 +261,9 @@ func redactTelegramRemoteAdminValue(value interface{}) interface{} {
 			switch normalized {
 			case "code", "vouchercode", "password", "adminpassword", "adminpasswordencrypted",
 				"passwordhash", "token", "bottoken", "sessiontoken", "secret", "clientsecret",
-				"apikey", "credential", "authorization", "signature", "privatekey", "faskey":
+				"apikey", "credential", "authorization", "signature", "privatekey", "faskey",
+				"idempotencykey", "checkouturl", "paymenturl", "paymentlink", "redirecturl",
+				"callbackurl", "webhookurl", "canceltokenhash", "nonce":
 				redacted[key] = "[hidden]"
 			default:
 				redacted[key] = redactTelegramRemoteAdminValue(item)

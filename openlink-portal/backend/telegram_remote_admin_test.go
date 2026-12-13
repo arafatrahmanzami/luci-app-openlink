@@ -208,6 +208,27 @@ func TestTelegramRemoteAdminInvocationUsesMappedHandler(t *testing.T) {
 	}
 }
 
+func TestTelegramRemoteAdminReadRedactionHidesPaymentLinksAndIdempotencyKeys(t *testing.T) {
+	input := map[string]interface{}{
+		"idempotency_key": "idempotency-secret",
+		"checkout_url": "https://payments.example/checkout/bearer-token",
+		"payment_url": "https://payments.example/pay/bearer-token",
+		"provider_transaction_id": "txn-visible-to-admin",
+	}
+	got, ok := redactTelegramRemoteAdminValue(input).(map[string]interface{})
+	if !ok {
+		t.Fatal("redaction did not return a JSON object")
+	}
+	for _, key := range []string{"idempotency_key", "checkout_url", "payment_url"} {
+		if got[key] != "[hidden]" {
+			t.Errorf("%s was not hidden: %#v", key, got[key])
+		}
+	}
+	if got["provider_transaction_id"] != "txn-visible-to-admin" {
+		t.Fatal("non-secret payment audit reference was unexpectedly hidden")
+	}
+}
+
 func TestTelegramRemoteAdminPreviewRedactsSecrets(t *testing.T) {
 	preview := describeTelegramRemoteAdminAction("voucher-add", "{\"code\":\"SECRET-CODE\",\"name\":\"Plan\",\"duration\":60}")
 	if strings.Contains(preview, "SECRET-CODE") || !strings.Contains(preview, "[hidden]") {
