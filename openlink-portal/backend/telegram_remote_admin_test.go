@@ -64,15 +64,29 @@ func TestTelegramRemoteAdminJSONValidation(t *testing.T) {
 	}
 }
 
-func TestTelegramRemoteAdminCannotClearItsAuditFeed(t *testing.T) {
-	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"ack_all\"}"); err != nil {
-		t.Fatalf("ack_all should be allowed: %v", err)
+func TestTelegramRemoteAdminNotificationActionsAreNarrowlyAllowlisted(t *testing.T) {
+	valid := []string{
+		"{\"action\":\"ack\",\"id\":\"event-1\"}",
+		"{\"action\":\"ack_all\"}",
 	}
-	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"ack\",\"id\":\"event-1\"}"); err != nil {
-		t.Fatalf("ack should be allowed: %v", err)
+	for _, body := range valid {
+		if err := validateTelegramRemoteAdminPayload("notification-action", body); err != nil {
+			t.Errorf("valid notification acknowledgement rejected (%s): %v", body, err)
+		}
 	}
-	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"clear\"}"); err == nil {
-		t.Fatal("remote notification clear was accepted and could erase the audit feed")
+	invalid := []string{
+		"{\"action\":\"clear\"}",
+		"{\"action\":\"clear_all\"}",
+		"{\"action\":\"delete\"}",
+		"{\"action\":\"ack\"}",
+		"{\"action\":\"ack\",\"id\":\"\"}",
+		"{\"action\":\"ack_all\",\"id\":\"event-1\"}",
+		"{\"action\":\"ack\",\"id\":\"event-1\",\"unexpected\":true}",
+	}
+	for _, body := range invalid {
+		if err := validateTelegramRemoteAdminPayload("notification-action", body); err == nil {
+			t.Errorf("unsupported notification operation was accepted: %s", body)
+		}
 	}
 }
 

@@ -151,13 +151,28 @@ func validateTelegramRemoteAdminPayload(resource, body string) error {
 		return err
 	}
 	if resource == "notification-action" {
-		var fields map[string]json.RawMessage
-		var action string
-		if json.Unmarshal([]byte(body), &fields) != nil || json.Unmarshal(fields["action"], &action) != nil {
+		var request struct {
+			Action string `json:"action"`
+			ID     string `json:"id"`
+		}
+		decoder := json.NewDecoder(strings.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			return errors.New("notification action is invalid")
 		}
-		if action == "clear" {
+		switch request.Action {
+		case "ack":
+			if request.ID == "" || len(request.ID) > 64 {
+				return errors.New("notification acknowledgement requires a valid ID")
+			}
+		case "ack_all":
+			if request.ID != "" {
+				return errors.New("ack_all does not accept a notification ID")
+			}
+		case "clear":
 			return errors.New("remote notification clear is disabled so the Telegram security audit trail cannot be erased from the bot")
+		default:
+			return errors.New("notification action is not in the remote acknowledgement allowlist")
 		}
 	}
 	return nil

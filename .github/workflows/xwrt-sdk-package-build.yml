@@ -402,9 +402,38 @@ jobs:
             echo "Backend ELF inspection reported malformed metadata."
             exit 1
           fi
-          grep -Fq 'Tag_GNU_MIPS_ABI_FP: Soft float' "$readelf_log" || {
-            cat "$readelf_log"
-            echo "Backend ELF is not confirmed as MIPS soft-float."
+          # X-WRT's strip-all pass can remove the GNU/MIPS attribute section.
+          # When present, it must explicitly say soft-float. The authoritative
+          # Go target settings are also embedded in the executable build info.
+          if grep -q 'Tag_GNU_MIPS_ABI_FP:' "$readelf_log"; then
+            grep -Fq 'Tag_GNU_MIPS_ABI_FP: Soft float' "$readelf_log" || {
+              cat "$readelf_log"
+              echo "Backend ELF reports a non-soft-float MIPS ABI."
+              exit 1
+            }
+          else
+            echo "GNU MIPS FP attribute is not retained in the stripped Go ELF; verifying embedded Go build settings."
+          fi
+
+          go_tool="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_tool" || {
+            echo "SDK host Go tool is unavailable for embedded build-info verification."
+            exit 1
+          }
+          "$go_tool" version -m "$backend_binary" > "$output/backend-go-build-info.txt"
+          grep -Fq 'GOOS=linux' "$output/backend-go-build-info.txt" || {
+            cat "$output/backend-go-build-info.txt"
+            echo "Packaged backend does not record GOOS=linux."
+            exit 1
+          }
+          grep -Fq 'GOARCH=mipsle' "$output/backend-go-build-info.txt" || {
+            cat "$output/backend-go-build-info.txt"
+            echo "Packaged backend does not record GOARCH=mipsle."
+            exit 1
+          }
+          grep -Fq 'GOMIPS=softfloat' "$output/backend-go-build-info.txt" || {
+            cat "$output/backend-go-build-info.txt"
+            echo "Packaged backend does not record GOMIPS=softfloat."
             exit 1
           }
 
@@ -522,7 +551,7 @@ jobs:
             echo "Primary package reader: X-WRT APK 3.0.5-r4 (OpenSSL), matching the reported MIR3 package-manager version"
             echo "Additional backward-compatibility reader: APK 3.0.2-r5 rebuilt from older X-WRT source 89f57d48f945579fd45566240113be04f9431467"
             echo "Package signing: disabled in public CI"
-            echo "Backend ELF: readelf + MIPS soft-float + program/section bounds checks passed"
+            echo "Backend ELF: embedded GOOS=linux/GOARCH=mipsle/GOMIPS=softfloat build settings + ELF32 little-endian MIPS and program/section bounds checks passed"
             echo "Package inspection: APK 3.0.5-r4 adbdump/extract and APK 3.0.2-r5 backward-compatibility adbdump/extract; allow-untrusted used only for local inspection"
             echo "Last supplied MIR3 inventory (2026-12-07; user-supplied read-only): Xiaomi Mi Router 3 (xiaomi,miwifi-r3), X-WRT SNAPSHOT r0-d4ebb18, ramips/mt7620, kernel 6.18.55, musl, /etc/apk/arch mipsel_24kc, apk --print-arch mipsel (reported discrepancy), apk-openssl 3.0.5-r4, openNDS 11.2.0-r1"
             echo "MIR3 resource samples: overlay available 27,656 KiB; MemAvailable 12,488 KiB and 8,480 KiB at separate observations; existing voucher_server file 8,040 KiB and RSS 5,012 KiB. Point-in-time measurements only; candidate runtime RSS is unknown."
