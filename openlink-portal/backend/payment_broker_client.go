@@ -69,20 +69,20 @@ type brokerProviderListResponse struct {
 }
 
 type brokerProviderConfigStatus struct {
-	Provider            string    `json:"provider"`
-	Mode                string    `json:"mode,omitempty"`
-	Configured          bool      `json:"configured"`
-	Enabled             bool      `json:"enabled"`
-	LastTestOK          bool      `json:"last_test_ok"`
-	LastTestAt          time.Time `json:"last_test_at,omitempty"`
-	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
-	SandboxConfigured   bool      `json:"sandbox_configured"`
-	SandboxLastTestOK   bool      `json:"sandbox_last_test_ok"`
-	SandboxLastTestAt   time.Time `json:"sandbox_last_test_at,omitempty"`
-	SandboxTestAccepted bool      `json:"sandbox_test_accepted"`
-	LiveConfigured      bool      `json:"live_configured"`
-	LiveLastTestOK      bool      `json:"live_last_test_ok"`
-	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
+	Provider                string    `json:"provider"`
+	Mode                    string    `json:"mode,omitempty"`
+	Configured              bool      `json:"configured"`
+	Enabled                 bool      `json:"enabled"`
+	LastTestOK              bool      `json:"last_test_ok"`
+	LastTestAt              time.Time `json:"last_test_at,omitempty"`
+	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
+	SandboxConfigured       bool      `json:"sandbox_configured"`
+	SandboxLastTestOK       bool      `json:"sandbox_last_test_ok"`
+	SandboxLastTestAt       time.Time `json:"sandbox_last_test_at,omitempty"`
+	SandboxTestAccepted     bool      `json:"sandbox_test_accepted"`
+	LiveConfigured          bool      `json:"live_configured"`
+	LiveLastTestOK          bool      `json:"live_last_test_ok"`
+	LiveLastTestAt          time.Time `json:"live_last_test_at,omitempty"`
 }
 
 type brokerProviderSettingsResponse struct {
@@ -91,16 +91,16 @@ type brokerProviderSettingsResponse struct {
 }
 
 type brokerProviderConfigureRequest struct {
-	Mode                string `json:"mode"`
-	Enabled             bool   `json:"enabled"`
-	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	Mode                    string `json:"mode"`
+	Enabled                 bool   `json:"enabled"`
+	SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
 	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
-	SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
-	SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
-	BKashUsername       string `json:"bkash_username,omitempty"`
-	BKashPassword       string `json:"bkash_password,omitempty"`
-	BKashAppKey         string `json:"bkash_app_key,omitempty"`
-	BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+	SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
+	SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
+	BKashUsername           string `json:"bkash_username,omitempty"`
+	BKashPassword           string `json:"bkash_password,omitempty"`
+	BKashAppKey             string `json:"bkash_app_key,omitempty"`
+	BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
@@ -334,17 +334,17 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		defer zeroPaymentBrokerBytes(body)
 		var payload struct {
-			Provider            string `json:"provider"`
-			Mode                string `json:"mode"`
-			Enabled             bool   `json:"enabled"`
-			SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+			Provider                string `json:"provider"`
+			Mode                    string `json:"mode"`
+			Enabled                 bool   `json:"enabled"`
+			SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
 			SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
-			SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
-			SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
-			BKashUsername       string `json:"bkash_username,omitempty"`
-			BKashPassword       string `json:"bkash_password,omitempty"`
-			BKashAppKey         string `json:"bkash_app_key,omitempty"`
-			BKashAppSecret      string `json:"bkash_app_secret,omitempty"`
+			SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
+			SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
+			BKashUsername           string `json:"bkash_username,omitempty"`
+			BKashPassword           string `json:"bkash_password,omitempty"`
+			BKashAppKey             string `json:"bkash_app_key,omitempty"`
+			BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
@@ -364,7 +364,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
 			SSLCommerzMultiCardName: payload.SSLCommerzMultiCardName,
-			SSLCommerzStoreID: payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
+			SSLCommerzStoreID:       payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
 			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
 			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,
 		}
