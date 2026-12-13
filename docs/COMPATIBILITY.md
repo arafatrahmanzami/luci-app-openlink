@@ -26,7 +26,9 @@
 
 The last supplied read-only router inventory was dated 2026-12-07. It reported Xiaomi Mi Router 3 (`xiaomi,miwifi-r3`), X-WRT/OpenWrt snapshot `r0-d4ebb18`, target `ramips/mt7620`, kernel `6.18.55`, musl, `/etc/apk/arch=mipsel_24kc`, APK 3.0.5 and installed variant `apk-openssl 3.0.5-r4`; `apk --print-arch` reported `mipsel`, a discrepancy that remains recorded. Installed OpenNDS was 11.2.0-r1. Refresh this inventory read-only before any install decision.
 
-The current experimental package workflow uses X-WRT 26.10 SDK `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, target `ramips/mt7620`, MIPSLE soft-float, musl, GCC 15.3.0 and APK. The SDK package build emits kernel package metadata for `6.18.64`, while the last supplied MIR3 inventory reports `6.18.55`. The backend depends on `kmod-nft-bridge`; never install the SDK's 6.18.64 kernel module on the reported 6.18.55 router.
+The pinned SDK is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, corresponding to X-WRT release `v26.10_b202611201234` published 2026-11-20. X-WRT release notes document a kernel update from 6.18.55 to 6.18.60 in `v26.10_b202611050153` (2026-11-05), followed by a kernel update to 6.18.64 in `v26.10_b202611291019` (2026-11-29). Those release notes do not prove the kernel package ABI inside the earlier 2026-11-20 SDK archive. The prior claim that this pinned SDK emits kernel package metadata for 6.18.64 was not adequately evidenced and is withdrawn. The last supplied MIR3 inventory reports kernel 6.18.55. Because the backend depends on `kmod-nft-bridge`, its exact SDK kernel dependency and module vermagic remain unverified against the router. Do not install that module until the actual SDK/package metadata and router module/kernel state are compared.
+
+Release references: [X-WRT 2026-11-05](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611050153), [pinned X-WRT 2026-11-20 release](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611201234), and [X-WRT 2026-11-29](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611291019).
 
 Current recipe dependency summary:
 - Backend: `ca-bundle`, `curl`, `jsonfilter`, `libc`, `nftables-json`, `kmod-nft-bridge`, `opennds>=11.2.0-r1`.
@@ -41,7 +43,7 @@ Before any installation decision:
 1. After building and inspecting the r79/r78/r59 bundle, an authorized adult operator may sign separate copies of those exact APKs on the approved build host with the firmware-trusted key. Never upload, print or commit private-key material.
 2. Verify the exact signed files with the host key store and the actual router `/etc/apk/keys`; record the signed-file hashes.
 3. Use the exact current `/etc/apk/db/installed` and `/etc/apk/world` to run normal-trust offline forward and reverse solver simulations with networking disabled and no feed refresh.
-4. Verify whether the router already has a compatible `6.18.55` bridge-filter module and whether required nftables bridge-filter functionality works; do not substitute the SDK's `6.18.64` kmod.
+4. Inspect the pinned SDK's actual kernel dependency metadata and `kmod-nft-bridge` vermagic against the current router kernel and installed module. Do not install or substitute the SDK module until an exact compatibility match is demonstrated; do not infer its ABI from release-date chronology.
 5. Measure transaction temporary space, net installed-space delta and candidate runtime RSS/CPU on the MIR3.
 6. Prepare an explicit service interruption, recovery and rollback plan. Keep all backups and rollback archives intact.
 
