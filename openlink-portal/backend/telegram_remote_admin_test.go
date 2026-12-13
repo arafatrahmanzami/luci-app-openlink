@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -247,6 +248,32 @@ func TestTelegramRemoteAdminPreviewRedactsSecrets(t *testing.T) {
 	preview := describeTelegramRemoteAdminAction("voucher-add", "{\"code\":\"SECRET-CODE\",\"name\":\"Plan\",\"duration\":60}")
 	if strings.Contains(preview, "SECRET-CODE") || !strings.Contains(preview, "[hidden]") {
 		t.Fatalf("preview did not redact voucher code: %s", preview)
+	}
+}
+
+func TestTelegramRemoteAdminVoucherAddReplyNeverEchoesVoucherCode(t *testing.T) {
+	const secretCode = "DO-NOT-ECHO-THIS-CODE"
+	body := `{"id":42,"code":"DO-NOT-ECHO-THIS-CODE","name":"Test plan"}`
+	reply := telegramRemoteAdminVoucherAddReply(body, nil)
+	if strings.Contains(reply, secretCode) {
+		t.Fatalf("voucher code was disclosed in Telegram response: %s", reply)
+	}
+	if !strings.Contains(reply, "Voucher ID: 42") {
+		t.Fatalf("voucher ID missing from Telegram response: %s", reply)
+	}
+	if !strings.Contains(reply, "not echoed in Telegram") {
+		t.Fatalf("response does not explain voucher-code handling: %s", reply)
+	}
+}
+
+func TestTelegramRemoteAdminAuditFailureIsSurfaced(t *testing.T) {
+	warning := telegramRemoteAdminAuditWarning(errors.New("storage unavailable"))
+	if warning == "" || !strings.Contains(warning, "final outcome could not be saved") {
+		t.Fatalf("audit failure warning is missing or unclear: %q", warning)
+	}
+	reply := telegramRemoteAdminVoucherAddReply(`{"id":7,"code":"HIDDEN"}`, errors.New("storage unavailable"))
+	if strings.Contains(reply, "HIDDEN") || !strings.Contains(reply, "final outcome could not be saved") {
+		t.Fatalf("voucher response did not hide code or surface audit failure: %s", reply)
 	}
 }
 
