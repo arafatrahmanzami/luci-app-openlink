@@ -4,14 +4,17 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 
 ## Implemented in this module
 
-- Provider registry with independently optional SSLCOMMERZ, direct bKash and PayStation hosted-aggregator adapters.
+- Provider registry with independently optional SSLCOMMERZ, direct bKash, PayStation hosted-aggregator and shurjoPay hosted-gateway adapters.
 - PayStation hosted checkout exposes the merchant-enabled bKash, Nagad, Rocket, Upay and card channels through one PayStation provider account. OpenLink verifies its invoice, merchant reference, BDT amount, provider transaction ID and returned payment method through the merchant-ID-header server-side status API. The public API status probe verifies reachability only; the merchant password is exercised when /initiate-payment creates a hosted session.
 - PayStation's public API documents a generic refund transaction status but not a merchant refund-initiation endpoint or a confirmed refund-amount field. OpenLink does not initiate or automatically confirm PayStation refunds; these remain manual merchant-portal operations.
+- shurjoPay hosted checkout obtains a short-lived API token, starts the provider-hosted payment and verifies the provider order server-to-server. It binds provider order ID, OpenLink transaction ID, BDT amount, payable amount and received amount; both payable and received must equal the full order amount. The public API reviewed does not document a complete refund initiation/status flow, so refunds remain merchant-portal/manual.
 - Site-authenticated, signed order creation and status lookup; provider ID is stored with every order.
 - Immutable BDT integer-paisa amounts and voucher-term snapshots.
 - Idempotent order creation keyed by the local OpenLink order ID.
 - Hosted customer checkout page; payment details are entered only on the provider's hosted page.
 - SSLCOMMERZ hosted-session creation, public IPN handling and mandatory server-side transaction validation.
+- PayStation hosted checkout and `POST /ipn/paystation`. The provider IPN is unauthenticated; OpenLink treats its invoice number only as a lookup hint and re-queries the order through the authenticated merchant-ID-header status API before updating payment state.
+- shurjoPay `get_token`, `secret-pay` and `verification` lifecycle. Browser return is navigation only; the broker verifies the stored provider order ID server-to-server.
 - Direct bKash v1.2.0-beta Tokenized Checkout without-agreement flow (mode 0011): private token grant/refresh, one-time hosted checkout, server-side execute/payment-status verification and full-refund initiation/status lookup. bKash's official merchant plugin documents Tokenized - Without Agreement under v1.2.0-beta; the demo portal separately lists Tokenized Checkout v2, which requires an Agreement ID. This adapter does not implement that v2 product. Merchant accounts provisioned for another product/version need a separate tested adapter.
 - Exact provider, order/invoice, transaction, amount and currency checks before voucher fulfilment.
 - Full refunds are reconciled against the original provider references. An ambiguous bKash refund outcome is held for manual merchant review; it is not automatically retried.
