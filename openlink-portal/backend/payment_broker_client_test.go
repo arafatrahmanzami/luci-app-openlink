@@ -79,7 +79,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/sites/mir3-lab/providers" {
-			_ = json.NewEncoder(w).Encode(brokerProviderListResponse{Status: "ok", Providers: []string{"bkash", "sslcommerz"}})
+			_ = json.NewEncoder(w).Encode(brokerProviderListResponse{Status: "ok", Providers: []string{"bkash", "paystation", "sslcommerz"}})
 			return
 		}
 		if r.Method == http.MethodGet {
@@ -100,7 +100,7 @@ func TestPaymentBrokerClientSignsRequestsAndChecksOrderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(providers) != 2 || providers[0] != "bkash" || providers[1] != "sslcommerz" {
+	if len(providers) != 3 || providers[0] != "bkash" || providers[1] != "paystation" || providers[2] != "sslcommerz" {
 		t.Fatalf("unexpected provider capability list: %#v", providers)
 	}
 	created, err := client.createOrder(ctx, order)

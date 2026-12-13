@@ -61,13 +61,16 @@ func validatePaymentPlans(plans []paymentPlan) ([]paymentPlan, error) {
 		if plan.Provider == "" {
 			plan.Provider = "sslcommerz" // migrate plans created before per-plan provider selection.
 		}
-		if plan.Provider != "sslcommerz" && plan.Provider != "bkash" {
+		if plan.Provider != "sslcommerz" && plan.Provider != "bkash" && plan.Provider != "paystation" {
 			return nil, fmt.Errorf("payment plan %q uses an unsupported provider", plan.ID)
 		}
 		plan.Name = strings.TrimSpace(plan.Name)
 		if !validPaymentToken(plan.ID, 1, 64) || plan.Name == "" || len([]rune(plan.Name)) > 64 ||
 			plan.AmountMinor < 1000 || plan.AmountMinor > maxPaymentAmountMinor {
 			return nil, fmt.Errorf("payment plan %d has an invalid ID, name or BDT amount", i+1)
+		}
+		if plan.Provider == "paystation" && plan.AmountMinor%100 != 0 {
+			return nil, fmt.Errorf("PayStation payment plan %q must use a whole-BDT amount because its initiate-payment API accepts integer BDT", plan.ID)
 		}
 		if _, exists := seen[plan.ID]; exists {
 			return nil, fmt.Errorf("duplicate payment plan ID %q", plan.ID)

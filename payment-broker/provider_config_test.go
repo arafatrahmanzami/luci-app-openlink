@@ -184,7 +184,7 @@ func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *tes
 		t.Fatalf("legacy provider config must load fail-closed: %v", err)
 	}
 	statuses := reopened.Statuses()
-	if len(statuses) != 2 || statuses[0].Provider != "sslcommerz" {
+	if len(statuses) != 3 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" {
 		t.Fatalf("unexpected provider statuses: %#v", statuses)
 	}
 	got := statuses[0]
@@ -651,7 +651,7 @@ func TestSandboxAcceptanceRequiresAndRecordsAProviderVerifiedOrder(t *testing.T)
 		t.Fatalf("verified sandbox acceptance status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	statuses := providerConfigs.Statuses()
-	if len(statuses) != 2 || !statuses[0].SandboxTestAccepted || statuses[0].Enabled {
+	if len(statuses) != 3 || !statuses[0].SandboxTestAccepted || statuses[0].Enabled {
 		t.Fatalf("provider did not record proof-bound sandbox acceptance safely: %#v", statuses)
 	}
 	stored := providerConfigs.Records()["sslcommerz"]
@@ -693,7 +693,7 @@ func TestSandboxAcceptanceCannotBeSelfAttestedWithoutVerifiedProviderOrder(t *te
 	if strings.Contains(recorder.Body.String(), "store-sandbox") || strings.Contains(recorder.Body.String(), "password-sandbox") {
 		t.Fatal("sandbox acceptance failure disclosed merchant credentials")
 	}
-	if statuses := providerConfigs.Statuses(); len(statuses) != 2 || statuses[0].SandboxTestAccepted {
+	if statuses := providerConfigs.Statuses(); len(statuses) != 3 || statuses[0].SandboxTestAccepted {
 		t.Fatalf("sandbox acceptance was stored without verified order evidence: %#v", statuses)
 	}
 }

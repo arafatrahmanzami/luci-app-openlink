@@ -56,6 +56,14 @@ func TestPaymentPlanCatalogueRejectsInvalidAndDuplicatePlans(t *testing.T) {
 	}
 }
 
+func TestPaymentPlansSupportPayStationAggregatorAndWholeBDTOnly(t *testing.T) {
+	valid := paymentPlan{ID:"paystation-1h",Provider:"paystation",Name:"PayStation 1 hour",AmountMinor:5000,Enabled:true,VoucherSpec:PaymentVoucherSpec{DurationMinutes:60,MaxDevices:1}}
+	plans,err:=validatePaymentPlans([]paymentPlan{valid})
+	if err!=nil||len(plans)!=1||plans[0].Provider!="paystation"{t.Fatalf("PayStation plan rejected: %#v err=%v",plans,err)}
+	valid.AmountMinor=5050
+	if _,err:=validatePaymentPlans([]paymentPlan{valid});err==nil{t.Fatal("PayStation accepted fractional-BDT amount")}
+}
+
 func TestPaymentPlansSupportDirectBKashAndRejectUnimplementedProviders(t *testing.T) {
 	valid := paymentPlan{
 		ID: "bkash-1h", Provider: "bkash", Name: "bKash 1 hour", AmountMinor: 5000, Enabled: true,

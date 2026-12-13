@@ -101,6 +101,8 @@ type brokerProviderConfigureRequest struct {
 	BKashPassword           string `json:"bkash_password,omitempty"`
 	BKashAppKey             string `json:"bkash_app_key,omitempty"`
 	BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
+	PayStationMerchantID    string `json:"paystation_merchant_id,omitempty"`
+	PayStationPassword      string `json:"paystation_password,omitempty"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
@@ -213,7 +215,7 @@ func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string
 	}
 	seen := make(map[string]struct{}, len(response.Providers))
 	for _, provider := range response.Providers {
-		if provider != "sslcommerz" && provider != "bkash" {
+		if provider != "sslcommerz" && provider != "bkash" && provider != "paystation" {
 			return nil, errors.New("payment broker returned an unsupported provider capability")
 		}
 		if _, exists := seen[provider]; exists {
@@ -233,12 +235,12 @@ func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerPro
 	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
 		return nil, err
 	}
-	if response.Status != "ok" || len(response.Providers) != 2 {
+	if response.Status != "ok" || len(response.Providers) != 3 {
 		return nil, errors.New("payment broker returned invalid provider configuration status")
 	}
-	seen := make(map[string]bool, 2)
+	seen := make(map[string]bool, 3)
 	for _, item := range response.Providers {
-		if item.Provider != "sslcommerz" && item.Provider != "bkash" {
+		if item.Provider != "sslcommerz" && item.Provider != "bkash" && item.Provider != "paystation" {
 			return nil, errors.New("payment broker returned an unsupported provider status")
 		}
 		if seen[item.Provider] {
@@ -249,14 +251,14 @@ func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerPro
 			return nil, errors.New("payment broker returned an unsafe provider activation state")
 		}
 	}
-	if !seen["sslcommerz"] || !seen["bkash"] {
+	if !seen["sslcommerz"] || !seen["bkash"] || !seen["paystation"] {
 		return nil, errors.New("payment broker omitted a supported provider status")
 	}
 	return response.Providers, nil
 }
 
 func (c *paymentBrokerClient) configureProvider(ctx context.Context, provider string, request brokerProviderConfigureRequest) (brokerProviderConfigStatus, error) {
-	if c == nil || (provider != "sslcommerz" && provider != "bkash") {
+	if c == nil || (provider != "sslcommerz" && provider != "bkash" && provider != "paystation") {
 		return brokerProviderConfigStatus{}, errors.New("unsupported payment provider")
 	}
 	body, err := json.Marshal(request)
@@ -301,6 +303,7 @@ func zeroBrokerProviderConfigureRequest(request *brokerProviderConfigureRequest)
 	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""
+	request.PayStationMerchantID, request.PayStationPassword = "", ""
 }
 
 func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -345,14 +348,17 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			BKashPassword           string `json:"bkash_password,omitempty"`
 			BKashAppKey             string `json:"bkash_app_key,omitempty"`
 			BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
+			PayStationMerchantID    string `json:"paystation_merchant_id,omitempty"`
+			PayStationPassword      string `json:"paystation_password,omitempty"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-			(payload.Provider != "sslcommerz" && payload.Provider != "bkash") {
+			(payload.Provider != "sslcommerz" && payload.Provider != "bkash" && payload.Provider != "paystation") {
 			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
 			payload.BKashUsername, payload.BKashPassword = "", ""
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
+			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
 			http.Error(w, `{"error":"Invalid provider configuration request"}`, http.StatusBadRequest)
 			return
 		}
@@ -360,6 +366,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
 			payload.BKashUsername, payload.BKashPassword = "", ""
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
+			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
 		}()
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
@@ -367,6 +374,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			SSLCommerzStoreID:       payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
 			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
 			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,
+			PayStationMerchantID: payload.PayStationMerchantID, PayStationPassword: payload.PayStationPassword,
 		}
 		client, err := loadPaymentBrokerClient()
 		if err != nil {
@@ -381,6 +389,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
 		payload.BKashUsername, payload.BKashPassword = "", ""
 		payload.BKashAppKey, payload.BKashAppSecret = "", ""
+		payload.PayStationMerchantID, payload.PayStationPassword = "", ""
 		if err != nil {
 			http.Error(w, `{"error":"Provider credentials could not be validated or saved; existing settings were preserved"}`, http.StatusBadGateway)
 			return
@@ -393,7 +402,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") || order.VoucherSpec == nil {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation") || order.VoucherSpec == nil {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for hosted checkout")
 	}
 	body, err := json.Marshal(brokerOrderRequest{
@@ -417,7 +426,7 @@ func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrde
 }
 
 func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash") {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation") {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for broker status lookup")
 	}
 	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID)
