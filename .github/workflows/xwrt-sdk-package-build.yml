@@ -565,55 +565,68 @@ jobs:
           # Derive dependency floors from the current package Makefiles rather
           # than hard-coding release numbers here. This keeps the collector
           # synchronized with intentional package revision bumps.
+          backend_dump="$output/openlink-portal-${backend_revision}.apk.adbdump.txt"
           grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-${luci_revision}.apk.adbdump.txt"
           grep -Fq "luci-app-openlink>=${luci_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
           grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
+          grep -Fq 'nftables-json' "$backend_dump"
+          if grep -Fq 'kmod-nft-bridge' "$backend_dump"; then
+            echo "OpenLink backend unexpectedly depends on the bridge-family nftables module."
+            exit 1
+          fi
 
-          # The early SDK report is captured before package compilation. Append
-          # the actual kernel-module package and .ko metadata only after the SDK
-          # has built its dependencies, so the archive evidence is not empty or
-          # inferred from a neighbouring release.
+          # OpenLink uses only the nftables inet family for its quota table.
+          # The bridge-family module is not a direct package dependency.
+          {
+            echo
+            echo "== OpenLink nftables dependency audit =="
+            echo "Quota table family: inet (openlink_quota)"
+            echo "Direct kmod-nft-bridge dependency: absent by design"
+            echo "nftables-json dependency: present"
+          } >> "$SDK_KERNEL_REPORT"
+
+          # If the SDK emitted kmod-nft-bridge for another configured package,
+          # retain its metadata as context only; its absence is expected.
           kmod_package_dir="$SDK_ROOT/bin/targets/ramips/mt7620/packages"
           shopt -s nullglob
           kmod_packages=( "$kmod_package_dir"/kmod-nft-bridge-*.apk )
           shopt -u nullglob
-          if [ "${#kmod_packages[@]}" -ne 1 ]; then
-            echo "Expected exactly one built kmod-nft-bridge APK in $kmod_package_dir; found ${#kmod_packages[@]}."
-            printf '%s\n' "${kmod_packages[@]}"
+          if [ "${#kmod_packages[@]}" -gt 1 ]; then
+            echo "SDK emitted multiple kmod-nft-bridge APKs unexpectedly."
             exit 1
+          elif [ "${#kmod_packages[@]}" -eq 1 ]; then
+            kmod_package="${kmod_packages[0]}"
+            kmod_dump="$RUNNER_TEMP/kmod-nft-bridge.adbdump.txt"
+            "$current_apk" adbdump "$kmod_package" > "$kmod_dump"
+            {
+              echo "== SDK kmod-nft-bridge package metadata (not an OpenLink dependency) =="
+              echo "Package archive: $kmod_package"
+              sha256sum "$kmod_package"
+              sed -n '/^info:/,/^paths:/p' "$kmod_dump"
+            } >> "$SDK_KERNEL_REPORT"
+          else
+            echo "SDK did not emit a kmod-nft-bridge APK for this package build; not required by OpenLink." >> "$SDK_KERNEL_REPORT"
           fi
-          kmod_package="${kmod_packages[0]}"
-          kmod_dump="$RUNNER_TEMP/kmod-nft-bridge.adbdump.txt"
-          "$current_apk" adbdump "$kmod_package" > "$kmod_dump"
-          grep -Fq '  name: kmod-nft-bridge' "$kmod_dump"
-          grep -Fq '  version: 6.18.64-r1' "$kmod_dump"
-          {
-            echo
-            echo "== Built kmod-nft-bridge package metadata =="
-            echo "Package archive: $kmod_package"
-            sha256sum "$kmod_package"
-            sed -n '/^info:/,/^paths:/p' "$kmod_dump"
-          } >> "$SDK_KERNEL_REPORT"
 
           kmod_module_root="$SDK_ROOT/build_dir/target-mipsel_24kc_musl/linux-ramips_mt7620/packages/ipkg-mipsel_24kc/kmod-nft-bridge/lib/modules"
-          mapfile -t kmod_modules < <(find "$kmod_module_root" -type f -name '*.ko' -print | LC_ALL=C sort)
-          test "${#kmod_modules[@]}" -gt 0 || {
-            echo "No kmod-nft-bridge .ko files found under $kmod_module_root"
-            exit 1
-          }
-          {
-            echo "== kmod-nft-bridge module files and vermagic =="
-            for module in "${kmod_modules[@]}"; do
-              echo "Module: ${module#"$kmod_module_root"/}"
-              vermagic="$(strings "$module" | grep -m1 '^vermagic=' || true)"
-              if [ -n "$vermagic" ]; then
-                echo "$vermagic"
-              else
-                echo "vermagic: NOT EXPOSED IN MODULE STRINGS"
-              fi
-              sha256sum "$module"
-            done
-          } >> "$SDK_KERNEL_REPORT"
+          if [ -d "$kmod_module_root" ]; then
+            mapfile -t kmod_modules < <(find "$kmod_module_root" -type f -name '*.ko' -print | LC_ALL=C sort)
+            if [ "${#kmod_modules[@]}" -gt 0 ]; then
+              {
+                echo "== SDK kmod-nft-bridge module files (not an OpenLink dependency) =="
+                for module in "${kmod_modules[@]}"; do
+                  echo "Module: ${module#"$kmod_module_root"/}"
+                  vermagic="$(strings "$module" | grep -m1 '^vermagic=' || true)"
+                  if [ -n "$vermagic" ]; then echo "$vermagic"; else echo "vermagic: NOT EXPOSED IN MODULE STRINGS"; fi
+                  sha256sum "$module"
+                done
+              } >> "$SDK_KERNEL_REPORT"
+            else
+              echo "SDK kmod-nft-bridge module payload was not built in this package run." >> "$SDK_KERNEL_REPORT"
+            fi
+          else
+            echo "SDK kmod-nft-bridge module build directory not present; not required by OpenLink." >> "$SDK_KERNEL_REPORT"
+          fi
 
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
           cp "$SDK_KERNEL_REPORT" "$output/SDK-KERNEL-METADATA.txt"
