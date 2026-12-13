@@ -286,7 +286,10 @@
       payload.sslcommerz_store_id=document.getElementById(prefix+'-'+mode+'-store-id').value;
       payload.sslcommerz_store_password=document.getElementById(prefix+'-'+mode+'-store-password').value;
       const channelSelect=document.getElementById(prefix+'-'+mode+'-multi-card-name');
-      payload.sslcommerz_multi_card_name=Array.from(channelSelect.selectedOptions).map(option=>option.value).join(',');
+      const selectedChannels=Array.from(channelSelect.selectedOptions).map(option=>option.value);
+      // The broker uses "default" as an explicit reset sentinel; an empty JSON
+      // string means "leave unchanged" and would otherwise retain the old filter.
+      payload.sslcommerz_multi_card_name=selectedChannels.length ? selectedChannels.join(',') : 'default';
       if (payload.sslcommerz_multi_card_name.length>30) {
         setStatus('Choose a hosted channel combination that fits SSLCOMMERZ’s 30-character filter limit.',true);
         return;

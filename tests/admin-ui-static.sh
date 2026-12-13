@@ -170,6 +170,12 @@ grep -Fq 'manual-payment-review' frontend-admin/app.js
 grep -Fq 'manual-payment-approve' frontend-admin/app.js
 grep -Fq 'manual-payment-reject' frontend-admin/app.js
 grep -Fq 'Cancel pending request' openlink-portal/backend/manual_payment_requests.go
+
+# SSLCOMMERZ channel filter: empty selection must explicitly reset an earlier
+# filter, not serialize as an empty/omitted value that the broker treats as unchanged.
+grep -Fq 'multiple size="6"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'const selectedChannels=Array.from(channelSelect.selectedOptions).map(option=>option.value);' openlink-portal/files/admin/payment-plans.html
+grep -Fq "payload.sslcommerz_multi_card_name=selectedChannels.length ? selectedChannels.join(',') : 'default';" openlink-portal/files/admin/payment-plans.html
 grep -Fq 'under_review' openlink-portal/backend/manual_payment_requests.go
 
 

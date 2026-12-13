@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13 — SSLCOMMERZ channel-filter reset and package r87/r79/r60
+
+- Fixed clearing the hosted-channel multi-select so the UI sends the broker's explicit `default` reset sentinel; an empty value previously meant “leave the old filter unchanged.”
+- Extended the admin frontend regression gate to assert multi-select handling and the explicit reset sentinel.
+- Bumped LuCI to r79 and the convenience meta-package to r60; the backend remains r87. Meta dependency floors now require LuCI r79 and backend r87.
+- These package revisions do not change payment acceptance status: real merchant sandbox checkout, settlement/reversal testing and authorized broker provisioning remain outstanding.
+
 ## 2026-12-13 — SSLCOMMERZ hosted channel filtering and r87
 
 - Added allowlisted SSLCOMMERZ `multi_card_name` selection for mobile-banking/MFS, internet-banking, card groups and selected named channels. Sandbox and live filters are stored independently in the encrypted merchant credential record.
