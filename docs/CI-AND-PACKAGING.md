@@ -19,6 +19,16 @@ The MIPSLE smoke artifact is **not** an installable router package.
 
 Run the package workflow after a group of package-affecting candidate changes has passed source validation. Use the `[package-build]` prefix only for an intentional build checkpoint; avoid triggering a full SDK build for every small source or documentation commit. The SDK and host-tool preparation is repeated on a fresh runner and can take several minutes, primarily due to downloading/extracting the large SDK and building host tools.
 
+Marked `[package-build]` pushes use a separate outer Actions concurrency group from ordinary source pushes. This prevents a later README/documentation push from replacing a queued SDK package build while it waits behind an older package run. SDK builds remain serialized per candidate branch by the called SDK workflow's own concurrency group.
+
+The current candidate recipes are backend `openlink-portal 1.0-r86`, LuCI `luci-app-openlink 1.0-r78` (requires backend r86), and meta-package `luci-app-openlink-captive-portal 1.0-r59` (requires LuCI r78 and backend r86).
+
+### Kernel-module compatibility evidence
+
+The pinned SDK archive is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, associated with X-WRT release `v26.10_b202611201234` published on 2026-11-20. X-WRT release notes later record a kernel update from 6.18.55 to 6.18.60 in the 2026-11-05 release and a further update to 6.18.64 in the 2026-11-29 release. The later 6.18.64 note does not prove the exact kernel package ABI inside the earlier pinned SDK. The pinned SDK's actual `kmod-nft-bridge` dependency and module vermagic must be inspected and compared with a fresh router inventory before installation. The previous documentation assertion that this SDK emitted 6.18.64 kernel metadata is withdrawn.
+
+Official release references: [2026-11-05](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611050153), [2026-11-20 pinned SDK release](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611201234), and [2026-11-29](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611291019).
+
 The three package outputs are experimental and unsigned. A successful package
 build does not certify compatibility with the maintainer's older router
 firmware and is not permission to install.
