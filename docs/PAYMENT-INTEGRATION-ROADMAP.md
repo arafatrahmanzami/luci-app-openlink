@@ -58,6 +58,12 @@ The public API exposes a generic refund state but does not document a refund-ini
 
 LuCI now exposes separate sandbox/live PayStation merchant ID and password fields, plan selection and whole-BDT amount validation. The status API connectivity probe does not prove the initiate-payment password: that password is checked when a hosted checkout is created. Live activation remains gated on an actual provider-verified sandbox order tied to the exact configured sandbox credentials. No merchant credentials or real transactions have been provisioned by these source changes.
 
+### Phase C — shurjoPay hosted gateway
+
+The candidate includes a separate shurjoPay provider ID with independently encrypted sandbox/live username, password and merchant prefix. The broker obtains a short-lived token, initiates the hosted checkout through `secret-pay`, and verifies the provider order server-to-server before voucher fulfilment. Verification binds the provider order ID to the original OpenLink transaction reference and checks BDT currency, amount, payable amount and received amount; both payable and received must equal the complete saved order amount. The customer browser return is navigation only, not payment proof. Card and wallet methods remain merchant-account-specific and each intended method requires a separate sandbox test.
+
+The public API reviewed documents token, hosted checkout and transaction verification, but not a complete refund initiation/status flow. OpenLink therefore leaves shurjoPay refunds to the merchant portal and does not automatically revoke vouchers based on an unsupported or ambiguous refund status. Dedicated broker tests exercise token acquisition, checkout fields, bearer authorization, order binding, BDT amount checks and full payable/received amounts. No merchant credentials or real transactions are provisioned by these source changes.
+
 ## 2. Required architecture: hosted payment broker
 
 Do not turn the MIR3 router into a public payment server. Do not expose the captive portal HTTP listener on port 7891 to the public internet. The public provider callback and merchant credentials belong on a separately hosted, TLS-protected payment broker.
