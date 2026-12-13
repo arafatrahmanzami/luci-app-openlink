@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13 — SSLCOMMERZ hosted channel filtering and r87
+
+- Added allowlisted SSLCOMMERZ `multi_card_name` selection for mobile-banking/MFS, internet-banking, card groups and selected named channels. Sandbox and live filters are stored independently in the encrypted merchant credential record.
+- The filter is part of credential-version fingerprints and immutable order routing. A changed sandbox selector invalidates prior sandbox acceptance, and live activation requires the selected filter to match the provider-verified sandbox filter.
+- Added regression coverage for allowlist validation, cross-provider rejection, credential-version restoration, live/sandbox filter matching and outbound hosted-session parameters.
+- Backend package release advances to r87; LuCI and meta-package backend minimum dependencies advance to r87. Real merchant availability and sandbox settlement tests remain open; no router package was installed.
+
 ## 2026-12-13 — Telegram remote-administration hardening and r86 package checkpoint
 
 - Corrected LuCI and convenience-package minimum backend dependencies to require `openlink-portal >=1.0-r86`; the LuCI floor remains r78.
