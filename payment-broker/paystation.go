@@ -60,9 +60,10 @@ func NewPayStation(mode, merchantID, password string) (*PayStation, error) {
 	return &PayStation{merchantID:merchantID,password:password,baseURL:baseURL,host:host,client:client},nil
 }
 
-// The public v1 endpoint conflates "invoice not found" and "invalid token".
-// This probe therefore checks API reachability only; the merchant pair is
-// proved by a successful, server-verified sandbox order before live activation.
+// The public v1 endpoint can return 2001 for an unknown invoice as well as an
+// invalid merchant token. This is only a connectivity/response-shape probe, not
+// proof that the merchant password is correct. The password is checked by
+// /initiate-payment; sandbox acceptance still requires a server-verified order.
 func (c *PayStation) TestCredentials(ctx context.Context) error {
 	probe, err := newTransactionID()
 	if err != nil { return errors.New("could not generate PayStation connectivity probe") }
