@@ -380,6 +380,9 @@ func TestPayStationIPNUsesStatusQueryAndNeverTrustsNotificationBody(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The broker generates the authoritative merchant transaction ID;
+			// the provider status response must echo that exact stored reference.
+			provider.queryValidation.TranID = order.TransactionID
 			if _, err := store.BeginCheckout(order.ID); err != nil {
 				t.Fatal(err)
 			}
