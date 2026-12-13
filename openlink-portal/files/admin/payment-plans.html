@@ -76,7 +76,7 @@
             <option value="brac_visa">BRAC Visa</option><option value="dbbl_visa">DBBL Visa</option><option value="city_visa">City Visa</option><option value="ebl_visa">EBL Visa</option><option value="sbl_visa">Southeast Visa</option>
             <option value="brac_master">BRAC Mastercard</option><option value="dbbl_master">DBBL Mastercard</option><option value="city_master">City Mastercard</option><option value="ebl_master">EBL Mastercard</option><option value="sbl_master">Southeast Mastercard</option><option value="city_amex">City AMEX</option><option value="city">City Touch</option>
           </select>
-          <small>Leave unselected to allow all merchant-enabled methods. Select up to three identifiers (combined field limit: 30 characters). Nagad/Rocket availability within mobile banking must be confirmed and sandbox-tested with SSLCOMMERZ.</small>
+          <small>Leave unselected to allow all merchant-enabled methods. Select any combination of distinct identifiers that fits the 30-character field limit. Nagad/Rocket availability within mobile banking must be confirmed and sandbox-tested with SSLCOMMERZ.</small>
         </div>
         <div class="grid">
           <label class="check"><input id="ssl-sandbox-accepted" type="checkbox"> I confirm a real sandbox checkout and provider-verified order status were completed using these saved credentials. The broker requires that matching verified order before recording acceptance</label>
@@ -99,7 +99,7 @@
             <option value="brac_visa">BRAC Visa</option><option value="dbbl_visa">DBBL Visa</option><option value="city_visa">City Visa</option><option value="ebl_visa">EBL Visa</option><option value="sbl_visa">Southeast Visa</option>
             <option value="brac_master">BRAC Mastercard</option><option value="dbbl_master">DBBL Mastercard</option><option value="city_master">City Mastercard</option><option value="ebl_master">EBL Mastercard</option><option value="sbl_master">Southeast Mastercard</option><option value="city_amex">City AMEX</option><option value="city">City Touch</option>
           </select>
-          <small>Leave unselected to allow all merchant-enabled methods. Select up to three identifiers (combined field limit: 30 characters); the live filter must match the sandbox-tested filter.</small>
+          <small>Leave unselected to allow all merchant-enabled methods. Select any combination of distinct identifiers that fits the 30-character field limit; the live filter must match the sandbox-tested filter.</small>
         </div>
         <label class="check"><input id="ssl-live-enabled" type="checkbox"> Enable SSLCOMMERZ live payments for customers</label>
       </fieldset>
@@ -287,8 +287,8 @@
       payload.sslcommerz_store_password=document.getElementById(prefix+'-'+mode+'-store-password').value;
       const channelSelect=document.getElementById(prefix+'-'+mode+'-multi-card-name');
       payload.sslcommerz_multi_card_name=Array.from(channelSelect.selectedOptions).map(option=>option.value).join(',');
-      if (payload.sslcommerz_multi_card_name.length>30 || payload.sslcommerz_multi_card_name.split(',').filter(Boolean).length>3) {
-        setStatus('Choose a hosted channel combination that fits SSLCOMMERZ’s 30-character filter limit (maximum three identifiers).',true);
+      if (payload.sslcommerz_multi_card_name.length>30) {
+        setStatus('Choose a hosted channel combination that fits SSLCOMMERZ’s 30-character filter limit.',true);
         return;
       }
       secretIds.push(prefix+'-'+mode+'-store-id',prefix+'-'+mode+'-store-password');

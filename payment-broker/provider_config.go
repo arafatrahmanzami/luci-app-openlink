@@ -276,9 +276,6 @@ func validSSLCommerzMultiCardName(value string) bool {
 		"upay": {}, "tapnpay": {},
 	}
 	parts := strings.Split(value, ",")
-	if len(parts) > 3 {
-		return false
-	}
 	seen := make(map[string]struct{}, len(parts))
 	for _, part := range parts {
 		if _, ok := allowed[part]; !ok {

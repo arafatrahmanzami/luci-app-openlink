@@ -215,6 +215,11 @@ func TestSSLCommerzChannelFilterIsAllowlistedAndCredentialBound(t *testing.T) {
 	if err := validateProviderCredentialSet("sslcommerz", combined); err != nil {
 		t.Fatalf("documented comma-separated filter rejected: %v", err)
 	}
+	many := base
+	many.SSLCommerzMultiCardName = "city,upay,tapnpay,ibbl"
+	if err := validateProviderCredentialSet("sslcommerz", many); err != nil {
+		t.Fatalf("valid combination within the 30-character limit rejected: %v", err)
+	}
 	for _, invalid := range []string{"nagad-direct", "https://evil.example", "mobilebank,mobilebank",
 		"MobileBank", "mobilebank, visacard", "mobilebank,visacard,amexcard,othercard",
 		"dbblmobilebanking,amexcard,visacard"} {
