@@ -91,10 +91,10 @@ jobs:
             done
             if [ "${#search_roots[@]}" -gt 0 ]; then
               echo "Kernel/module metadata files present in the SDK:"
-              find "${search_roots[@]}" -type f \(
-                -name 'kernel.version' -o -name '.vermagic' -o
-                -iname '*kmod-nft-bridge*.apk' -o -iname '*kmod-nft-bridge*.ipk' -o
-                -iname '*kmod-nft-bridge*.control'
+              find "${search_roots[@]}" -type f \( \
+                -name 'kernel.version' -o -name '.vermagic' -o \
+                -iname '*kmod-nft-bridge*.apk' -o -iname '*kmod-nft-bridge*.ipk' -o \
+                -iname '*kmod-nft-bridge*.control' \
               \) -print | LC_ALL=C sort
             fi
           } | tee "$kernel_report"
