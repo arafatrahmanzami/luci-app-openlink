@@ -210,7 +210,14 @@ func TestSSLCommerzChannelFilterIsAllowlistedAndCredentialBound(t *testing.T) {
 	if err := validateProviderCredentialSet("sslcommerz", mobile); err != nil {
 		t.Fatalf("documented mobilebank filter rejected: %v", err)
 	}
-	for _, invalid := range []string{"nagad-direct", "https://evil.example", "mobilebank,visacard", "MobileBank"} {
+	combined := base
+	combined.SSLCommerzMultiCardName = "mobilebank,visacard"
+	if err := validateProviderCredentialSet("sslcommerz", combined); err != nil {
+		t.Fatalf("documented comma-separated filter rejected: %v", err)
+	}
+	for _, invalid := range []string{"nagad-direct", "https://evil.example", "mobilebank,mobilebank",
+		"MobileBank", "mobilebank, visacard", "mobilebank,visacard,amexcard,othercard",
+		"dbblmobilebanking,amexcard,visacard"} {
 		candidate := base
 		candidate.SSLCommerzMultiCardName = invalid
 		if err := validateProviderCredentialSet("sslcommerz", candidate); err == nil {

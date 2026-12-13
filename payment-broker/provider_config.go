@@ -258,16 +258,38 @@ func validateProviderSecret(v string, max int) bool {
 }
 
 func validSSLCommerzMultiCardName(value string) bool {
-	switch value {
-	case "", "mobilebank", "internetbank", "othercard", "visacard", "mastercard", "amexcard",
-		"brac_visa", "dbbl_visa", "city_visa", "ebl_visa", "sbl_visa",
-		"brac_master", "dbbl_master", "city_master", "ebl_master", "sbl_master",
-		"city_amex", "qcash", "dbbl_nexus", "bankasia", "abbank", "ibbl", "mtbl",
-		"bkash", "dbblmobilebanking", "city", "upay", "tapnpay":
+	// SSLCOMMERZ documents a comma-separated list and limits this field to
+	// 30 characters. Keep combinations short and strictly allowlisted.
+	if value == "" {
 		return true
-	default:
+	}
+	if len(value) > 30 {
 		return false
 	}
+	allowed := map[string]struct{}{
+		"mobilebank": {}, "internetbank": {}, "othercard": {}, "visacard": {},
+		"mastercard": {}, "amexcard": {}, "brac_visa": {}, "dbbl_visa": {},
+		"city_visa": {}, "ebl_visa": {}, "sbl_visa": {}, "brac_master": {},
+		"dbbl_master": {}, "city_master": {}, "ebl_master": {}, "sbl_master": {},
+		"city_amex": {}, "qcash": {}, "dbbl_nexus": {}, "bankasia": {}, "abbank": {},
+		"ibbl": {}, "mtbl": {}, "bkash": {}, "dbblmobilebanking": {}, "city": {},
+		"upay": {}, "tapnpay": {},
+	}
+	parts := strings.Split(value, ",")
+	if len(parts) > 3 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		if _, ok := allowed[part]; !ok {
+			return false
+		}
+		if _, duplicate := seen[part]; duplicate {
+			return false
+		}
+		seen[part] = struct{}{}
+	}
+	return true
 }
 
 func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) bool {
