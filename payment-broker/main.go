@@ -709,6 +709,13 @@ small{color:#596574;line-height:1.5}.amount{font-size:1.8rem;font-weight:700}
 <label for="email">Email</label><input id="email" name="email" type="email" maxlength="100" autocomplete="email" required>
 <label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
 <label for="address">Address (optional)</label><input id="address" name="address" maxlength="50" autocomplete="street-address">
+{{else if eq .Provider "shurjopay"}}
+<label for="name">Full name</label><input id="name" name="name" maxlength="70" autocomplete="name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" maxlength="100" autocomplete="email" required>
+<label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
+<label for="address">Address</label><input id="address" name="address" maxlength="250" autocomplete="street-address" required>
+<label for="city">City</label><input id="city" name="city" maxlength="50" autocomplete="address-level2" required>
+<label for="postcode">Postcode (optional)</label><input id="postcode" name="postcode" maxlength="20" autocomplete="postal-code">
 {{else}}<p>Continue to bKash. Enter your wallet details only on the official bKash hosted page.</p>{{end}}
 <button type="submit">Continue to secure payment</button></form>
 {{else}}<p>Payment status: <strong>{{.Status}}</strong></p><p>Return to the Wi-Fi sign-in page to check the payment and receive your voucher after confirmation.</p>{{end}}
@@ -799,6 +806,12 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	if order.Provider == "paystation" {
 		if err := validatePayStationCustomer(customer); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if order.Provider == "shurjopay" {
+		if err := validateShurjoPayCustomer(customer); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
