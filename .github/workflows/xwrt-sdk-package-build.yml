@@ -569,6 +569,52 @@ jobs:
           grep -Fq "luci-app-openlink>=${luci_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
           grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
 
+          # The early SDK report is captured before package compilation. Append
+          # the actual kernel-module package and .ko metadata only after the SDK
+          # has built its dependencies, so the archive evidence is not empty or
+          # inferred from a neighbouring release.
+          kmod_package_dir="$SDK_ROOT/bin/targets/ramips/mt7620/packages"
+          shopt -s nullglob
+          kmod_packages=( "$kmod_package_dir"/kmod-nft-bridge-*.apk )
+          shopt -u nullglob
+          if [ "${#kmod_packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one built kmod-nft-bridge APK in $kmod_package_dir; found ${#kmod_packages[@]}."
+            printf '%s\n' "${kmod_packages[@]}"
+            exit 1
+          fi
+          kmod_package="${kmod_packages[0]}"
+          kmod_dump="$RUNNER_TEMP/kmod-nft-bridge.adbdump.txt"
+          "$current_apk" adbdump "$kmod_package" > "$kmod_dump"
+          grep -Fq '  name: kmod-nft-bridge' "$kmod_dump"
+          grep -Fq '  version: 6.18.64-r1' "$kmod_dump"
+          {
+            echo
+            echo "== Built kmod-nft-bridge package metadata =="
+            echo "Package archive: $kmod_package"
+            sha256sum "$kmod_package"
+            sed -n '/^info:/,/^paths:/p' "$kmod_dump"
+          } >> "$SDK_KERNEL_REPORT"
+
+          kmod_module_root="$SDK_ROOT/build_dir/target-mipsel_24kc_musl/linux-ramips_mt7620/packages/ipkg-mipsel_24kc/kmod-nft-bridge/lib/modules"
+          mapfile -t kmod_modules < <(find "$kmod_module_root" -type f -name '*.ko' -print | LC_ALL=C sort)
+          test "${#kmod_modules[@]}" -gt 0 || {
+            echo "No kmod-nft-bridge .ko files found under $kmod_module_root"
+            exit 1
+          }
+          {
+            echo "== kmod-nft-bridge module files and vermagic =="
+            for module in "${kmod_modules[@]}"; do
+              echo "Module: ${module#"$kmod_module_root"/}"
+              vermagic="$(strings "$module" | grep -m1 '^vermagic=' || true)"
+              if [ -n "$vermagic" ]; then
+                echo "$vermagic"
+              else
+                echo "vermagic: NOT EXPOSED IN MODULE STRINGS"
+              fi
+              sha256sum "$module"
+            done
+          } >> "$SDK_KERNEL_REPORT"
+
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
           cp "$SDK_KERNEL_REPORT" "$output/SDK-KERNEL-METADATA.txt"
           cp "$RUNNER_TEMP/apk-host-version.txt" "$output/"
