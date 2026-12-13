@@ -438,6 +438,8 @@ func validProviderGatewayURL(raw, provider string) bool {
 		return validGatewayURL(raw, "")
 	case "bkash":
 		return host == "bka.sh" || strings.HasSuffix(host, ".bka.sh")
+	case "paystation":
+		return host == "sandbox.paystation.com.bd" || host == "api.paystation.com.bd"
 	default:
 		return false
 	}

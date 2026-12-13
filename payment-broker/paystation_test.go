@@ -48,8 +48,27 @@ func validPayStationTestCustomer() Customer {
 	}
 }
 
+func TestPayStationCheckoutURLAllowlistRequiresHTTPSAndOfficialHost(t *testing.T) {
+	validSandbox := "https://sandbox.paystation.com.bd/checkout/session"
+	validLive := "https://api.paystation.com.bd/checkout/session"
+	if !validProviderGatewayURL(validSandbox, "paystation") || !validProviderGatewayURL(validLive, "paystation") {
+		t.Fatal("official PayStation checkout hosts were rejected")
+	}
+	for _, candidate := range []string{
+		"http://api.paystation.com.bd/checkout/session",
+		"https://evil.example/checkout/session",
+		"https://api.paystation.com.bd:8443/checkout/session",
+		"https://user@api.paystation.com.bd/checkout/session",
+	} {
+		if validProviderGatewayURL(candidate, "paystation") {
+			t.Fatalf("unsafe PayStation checkout URL accepted: %s", candidate)
+		}
+	}
+}
+
 func TestPayStationCreateSessionUsesHostedCheckoutAndBindsAmount(t *testing.T) {
 	var sawRequest bool
+	var checkoutURL string
 	var server *httptest.Server
 	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/initiate-payment" {
@@ -93,12 +112,17 @@ func TestPayStationCreateSessionUsesHostedCheckoutAndBindsAmount(t *testing.T) {
 			Status: "success",
 			PaymentAmount: "50",
 			InvoiceNumber: "PSINV123456",
-			PaymentURL: server.URL + "/checkout/opaque",
+			PaymentURL: checkoutURL,
 		})
 	}))
 	defer server.Close()
 
 	adapter := newPayStationTestAdapter(t, server)
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkoutURL = "https://" + parsed.Hostname() + "/checkout/opaque"
 	order := validPayStationTestOrder()
 	token := strings.Repeat("b", 43)
 	ctx := withProviderURLs(context.Background(), "https://broker.example.test")
@@ -109,7 +133,7 @@ func TestPayStationCreateSessionUsesHostedCheckoutAndBindsAmount(t *testing.T) {
 	if !sawRequest {
 		t.Fatal("PayStation initiation request was not sent")
 	}
-	if session.SessionKey != "PSINV123456" || session.GatewayURL != server.URL+"/checkout/opaque" {
+	if session.SessionKey != "PSINV123456" || session.GatewayURL != checkoutURL {
 		t.Fatalf("unexpected hosted session: %#v", session)
 	}
 }
