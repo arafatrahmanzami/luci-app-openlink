@@ -21,11 +21,11 @@ Run the package workflow after a group of package-affecting candidate changes ha
 
 Marked `[package-build]` pushes use a separate outer Actions concurrency group from ordinary source pushes. This prevents a later README/documentation push from replacing a queued SDK package build while it waits behind an older package run. SDK builds remain serialized per candidate branch by the called SDK workflow's own concurrency group.
 
-The current candidate recipes are backend `openlink-portal 1.0-r86`, LuCI `luci-app-openlink 1.0-r78` (requires backend r86), and meta-package `luci-app-openlink-captive-portal 1.0-r59` (requires LuCI r78 and backend r86).
+The current candidate recipes are backend `openlink-portal 1.0-r89`, LuCI `luci-app-openlink 1.0-r81` (requires backend r89), and meta-package `luci-app-openlink-captive-portal 1.0-r62` (requires LuCI r81 and backend r89).
 
 ### Kernel-module compatibility evidence
 
-The pinned SDK archive is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620`, associated with X-WRT release `v26.10_b202611201234` published on 2026-11-20. X-WRT release notes later record a kernel update from 6.18.55 to 6.18.60 in the 2026-11-05 release and a further update to 6.18.64 in the 2026-11-29 release. The later 6.18.64 note does not prove the exact kernel package ABI inside the earlier pinned SDK. The pinned SDK's actual `kmod-nft-bridge` dependency and module vermagic must be inspected and compared with a fresh router inventory before installation. The previous documentation assertion that this SDK emitted 6.18.64 kernel metadata is withdrawn.
+The pinned SDK package build [#2309](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49090481194) recorded `kernel.version=6.18.64~3184648b45779bbd00eb79855ba7b3a3-r1` and an SDK `kmod-nft-bridge 6.18.64-r1` package with that exact kernel dependency. The `.vermagic` string was not exposed in captured module strings. OpenLink's quota code uses only nftables family `inet`; the r89 backend therefore removes the unused direct `kmod-nft-bridge` dependency, and CI asserts it stays absent. The backend still needs `nftables-json`; a fresh MIR3 inventory and offline APK solver must verify that its existing `kmod-nft-core` dependency is already satisfied, without any kernel-module upgrade or replacement. Do not install any 6.18.64 SDK kernel module on the supplied 6.18.55 router.
 
 Official release references: [2026-11-05](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611050153), [2026-11-20 pinned SDK release](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611201234), and [2026-11-29](https://github.com/x-wrt/build-release/releases/tag/v26.10_b202611291019).
 
