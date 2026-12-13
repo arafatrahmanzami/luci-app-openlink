@@ -39,7 +39,7 @@ These routes do not become active merely because the code is present. The releva
 - https://sslcommerz.com/pricing/
 - https://campaign.sslcommerz.com/year_end_2026/index.html
 
-The existing OpenLink SSLCOMMERZ adapter does not send `multi_card_name`, so OpenLink does not filter the hosted gateway selector. SSLCOMMERZ documents that parameter as the way to restrict the gateway list; when omitted, the merchant's configured hosted-checkout channels are left to SSLCOMMERZ. This makes Nagad and Rocket possible through the existing `sslcommerz` order provider when SSLCOMMERZ has actually enabled those channels for that merchant account. It does **not** establish that either channel is enabled for a particular account or its sandbox.
+OpenLink now supports SSLCOMMERZ's documented `multi_card_name` hosted-checkout filter. The selector accepts comma-separated allowlisted identifiers within the provider's 30-character limit; LuCI permits up to three selections and keeps sandbox/live values separate. The filter is included in the keyed credential-version fingerprint and original order routing. Changing the sandbox selection invalidates the previous sandbox acceptance; live activation requires the same filter as the provider-verified sandbox order. Leaving the filter empty leaves the provider's merchant-enabled gateway list unfiltered. This makes mobile-banking methods, potentially including Nagad/Rocket, selectable only when the merchant account has those methods enabled; it does **not** prove account availability or settlement.
 
 The broker now captures SSLCOMMERZ's documented `card_type` validation field as non-authoritative `payment_channel` metadata, persists it with the order, and returns it in the signed site-order status response. The field is for audit/display only. Voucher fulfilment still requires the authenticated SSLCOMMERZ validation API to confirm the exact stored order, transaction, BDT amount and currency. It never marks a payment successful by itself.
 
@@ -52,7 +52,11 @@ Before describing either channel as accepted by a deployment, the merchant's aut
 
 That public workflow is not a server-to-server checkout contract and must not be automated using customer screenshots, SMS messages, IVR confirmation or manually supplied transaction IDs. It does not prove that DBBL offers no separate e-commerce API; a direct adapter requires the exact DBBL-issued merchant API specification, authenticated status lookup, callback semantics, sandbox access and refund/reversal rules.
 
-Until the corresponding account-specific sandbox acceptance has passed, Nagad and Rocket must remain clearly marked **unverified** in deployment status. Do not claim direct Nagad/Rocket integration is implemented.
+Until separate account-specific sandbox acceptance has passed, Nagad and Rocket must remain clearly marked **unverified** in deployment status. Their provider-returned `card_type` is audit metadata only; voucher issuance still requires the broker's authenticated server-side transaction validation and order/amount/currency binding. Do not claim direct Nagad/Rocket integration is implemented.
+
+**Google Pay and Apple Pay.** These are PSP/acquirer-dependent wallet methods, not standalone OpenLink settlement rails. Google requires an existing PSP to process Google Pay transactions and merchant/domain production approval. Apple's current published country list does not include Bangladesh. Keep both hidden unless a named acquirer/PSP confirms the merchant's country/entity, BDT processing, domain eligibility, API contract and production acceptance in writing.
+
+**Bangla QR.** Bangladesh Bank's EMV Merchant-Presented QR standard requires participation by the merchant's acquirer/issuer/processor ecosystem. Automatic voucher issuance requires the acquirer's/PSP's merchant QR generation and authenticated transaction-status/reconciliation contract. A static QR image, screenshot, SMS, customer receipt or entered reference remains manual-review evidence, never settlement proof.
 
 ## Requirements
 

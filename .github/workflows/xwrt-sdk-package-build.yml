@@ -67,6 +67,39 @@ jobs:
           echo "SDK build: x-wrt-sdk-26.10_b202611201234"
           echo "Host APK source revision: 8b34d6283fc51dc3d5235d4ea3c97c72cd8ed506"
 
+          # Record only ABI/module evidence actually shipped in this exact SDK.
+          # A neighbouring source checkout or release date does not prove a package ABI.
+          kernel_report="$RUNNER_TEMP/SDK-KERNEL-METADATA.txt"
+          {
+            echo "SDK: x-wrt-sdk-26.10_b202611201234-ramips-mt7620"
+            if [ -s "$target_stage/kernel.version" ]; then
+              echo "staging kernel.version:"
+              cat "$target_stage/kernel.version"
+            else
+              echo "staging kernel.version: NOT SHIPPED"
+            fi
+            kernel_details="$SDK_ROOT/target/linux/generic/kernel-6.18"
+            if [ -s "$kernel_details" ]; then
+              echo "SDK generic kernel details:"
+              grep -E '^LINUX_VERSION-6\.18[[:space:]]*=' "$kernel_details" || true
+            else
+              echo "SDK generic kernel detail file: NOT SHIPPED"
+            fi
+            search_roots=()
+            for root in "$SDK_ROOT/staging_dir" "$SDK_ROOT/bin" "$SDK_ROOT/build_dir"; do
+              [ -d "$root" ] && search_roots+=("$root")
+            done
+            if [ "${#search_roots[@]}" -gt 0 ]; then
+              echo "Kernel/module metadata files present in the SDK:"
+              find "${search_roots[@]}" -type f \(
+                -name 'kernel.version' -o -name '.vermagic' -o
+                -iname '*kmod-nft-bridge*.apk' -o -iname '*kmod-nft-bridge*.ipk' -o
+                -iname '*kmod-nft-bridge*.control'
+              \) -print | LC_ALL=C sort
+            fi
+          } | tee "$kernel_report"
+          echo "SDK_KERNEL_REPORT=$kernel_report" >> "$GITHUB_ENV"
+
       - name: Prepare pinned X-WRT packages feed and host tools
         shell: bash
         run: |
@@ -537,6 +570,7 @@ jobs:
           grep -Fq "openlink-portal>=${backend_revision}" "$output/luci-app-openlink-captive-portal-${meta_revision}.apk.adbdump.txt"
 
           cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          cp "$SDK_KERNEL_REPORT" "$output/SDK-KERNEL-METADATA.txt"
           cp "$RUNNER_TEMP/apk-host-version.txt" "$output/"
           cp "$RUNNER_TEMP/apk-firmware-reader-version.txt" "$output/"
           {
@@ -551,6 +585,7 @@ jobs:
             echo "Primary package reader: X-WRT APK 3.0.5-r4 (OpenSSL), matching the reported MIR3 package-manager version"
             echo "Additional backward-compatibility reader: APK 3.0.2-r5 rebuilt from older X-WRT source 89f57d48f945579fd45566240113be04f9431467"
             echo "Package signing: disabled in public CI"
+            echo "SDK kernel/module evidence: see SDK-KERNEL-METADATA.txt; compatibility is not inferred if the archive lacks the required files."
             echo "Backend ELF: embedded GOOS=linux/GOARCH=mipsle/GOMIPS=softfloat build settings + ELF32 little-endian MIPS and program/section bounds checks passed"
             echo "Package inspection: APK 3.0.5-r4 adbdump/extract and APK 3.0.2-r5 backward-compatibility adbdump/extract; allow-untrusted used only for local inspection"
             echo "Last supplied MIR3 inventory (2026-12-07; user-supplied read-only): Xiaomi Mi Router 3 (xiaomi,miwifi-r3), X-WRT SNAPSHOT r0-d4ebb18, ramips/mt7620, kernel 6.18.55, musl, /etc/apk/arch mipsel_24kc, apk --print-arch mipsel (reported discrepancy), apk-openssl 3.0.5-r4, openNDS 11.2.0-r1"
