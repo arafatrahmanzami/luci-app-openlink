@@ -108,6 +108,19 @@ func fmtInt64(v int64) string {
 	return strconv.FormatInt(v, 10)
 }
 
+func TestCreateRequestRequiresWholeBDTForPayStation(t *testing.T) {
+	request := validCreateRequest()
+	request.Provider = "paystation"
+	request.AmountMinor = 1550
+	if err := validateCreateRequest(request); err == nil {
+		t.Fatal("PayStation accepted an amount containing paisa")
+	}
+	request.AmountMinor = 1500
+	if err := validateCreateRequest(request); err != nil {
+		t.Fatalf("PayStation rejected a whole-BDT amount: %v", err)
+	}
+}
+
 func TestCreateOrderRequiresSiteSignatureAndIsIdempotent(t *testing.T) {
 	srv, store, key, _ := testServer(t)
 	body, _ := json.Marshal(validCreateRequest())

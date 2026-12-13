@@ -516,6 +516,11 @@ func validateCreateRequest(req CreateOrderRequest) error {
 	if !isToken(req.Plan) || len(req.Plan) > 64 || req.AmountMinor < minAmountMinor || req.AmountMinor > maxAmountMinor || req.Currency != "BDT" {
 		return errors.New("invalid plan, amount or currency")
 	}
+	// PayStation's public initiate-payment API accepts integer BDT, not paisa.
+	// Enforce this at the broker even if a router client bypasses the LuCI UI.
+	if req.Provider == "paystation" && req.AmountMinor%100 != 0 {
+		return errors.New("PayStation orders must use a whole-BDT amount")
+	}
 	v := req.VoucherSpec
 	if len(v.Name) > 128 || v.DurationMinutes < 1 || v.DataLimitMB < 0 || v.UploadLimitKbit < 0 || v.DownloadLimitKbit < 0 {
 		return errors.New("invalid voucher terms")
