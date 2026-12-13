@@ -50,11 +50,11 @@ The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #
 
 | Component | Candidate revision | Architecture |
 |---|---:|---|
-| Go backend and portal assets — `openlink-portal` | 1.0-r79 (rebuild pending) | `mipsel_24kc` |
-| LuCI application — `luci-app-openlink` | 1.0-r78 | `mipsel_24kc` |
-| Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r59 | `noarch` |
+| Go backend and portal assets — `openlink-portal` | 1.0-r89 | `mipsel_24kc` |
+| LuCI application — `luci-app-openlink` | 1.0-r81 | `mipsel_24kc` |
+| Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r62 | `noarch` |
 
-The prior X-WRT 26.10 SDK package workflow [#2210](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950) built and inspected the historical r78/r78/r59 set from source commit `7fac0c5a1d8faad6b715da2fdac849948c47946c`; artifact [#16644237407](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49036873950/artifacts/16644237407) passed both APK-reader metadata/extraction checks and archive checksum verification. That backend predates the privacy-withdrawal UI fix. Current SDK run #2230 has passed SDK download and target/ABI checks; pinned feed/host-tool preparation is in progress. Package compilation, dual-reader inspection and artifact upload have not yet completed. The previous r78 bundle is historical only and must not be substituted for backend r79.
+The previous X-WRT 26.10 SDK package run [#2309](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49090481194) built backend r87, LuCI r78 and meta r59 from an earlier checkpoint; artifact [#16667181472](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49090481194/artifacts/16667181472) passed APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 metadata/extraction, MIPSLE ELF-bounds and internal SHA256SUMS checks. That package source predates PayStation, shurjoPay and the r89 dependency audit. The matching r89/r81/r62 bundle has not yet been built and must supersede this historical artifact.
 
 **All CI APKs are unsigned experimental outputs, not installation-approved packages.** They have not been verified with the router's trusted keyring or tested by the router's normal-trust APK solver.
 
