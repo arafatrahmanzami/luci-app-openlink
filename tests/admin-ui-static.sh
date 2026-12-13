@@ -178,6 +178,12 @@ grep -Fq 'const selectedChannels=Array.from(channelSelect.selectedOptions).map(o
 grep -Fq "payload.sslcommerz_multi_card_name=selectedChannels.length ? selectedChannels.join(',') : 'default';" openlink-portal/files/admin/payment-plans.html
 # PayStation provider setup, configuration transport and whole-BDT plan checks.
 grep -Fq 'id="paystation-provider-config"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'id="shurjopay-provider-config"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'id="shurjopay-sandbox-prefix"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'id="shurjopay-live-prefix"' openlink-portal/files/admin/payment-plans.html
+grep -Fq "saveProviderSettings('shurjopay')" openlink-portal/files/admin/payment-plans.html
+grep -Fq 'value="shurjopay"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'shurjopay_username' openlink-portal/backend/payment_broker_client.go
 grep -Fq 'id="paystation-sandbox-merchant-id"' openlink-portal/files/admin/payment-plans.html
 grep -Fq 'id="paystation-live-merchant-id"' openlink-portal/files/admin/payment-plans.html
 grep -Fq "saveProviderSettings('paystation')" openlink-portal/files/admin/payment-plans.html

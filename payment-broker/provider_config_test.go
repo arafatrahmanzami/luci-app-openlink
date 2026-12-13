@@ -50,6 +50,12 @@ func testCredentialSet(provider, mode string) ProviderCredentialSet {
 			BKashAppKey: "app-key-" + mode,
 			BKashAppSecret: "app-secret-" + mode,
 		}
+	case "shurjopay":
+		return ProviderCredentialSet{
+			ShurjoPayUsername: "username-" + mode,
+			ShurjoPayPassword: "password-" + mode,
+			ShurjoPayPrefix: "sp",
+		}
 	default:
 		return ProviderCredentialSet{}
 	}
@@ -184,7 +190,7 @@ func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *tes
 		t.Fatalf("legacy provider config must load fail-closed: %v", err)
 	}
 	statuses := reopened.Statuses()
-	if len(statuses) != 3 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" {
+	if len(statuses) != 4 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" || statuses[3].Provider != "shurjopay" {
 		t.Fatalf("unexpected provider statuses: %#v", statuses)
 	}
 	got := statuses[0]
@@ -244,6 +250,48 @@ func TestSSLCommerzChannelFilterIsAllowlistedAndCredentialBound(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if gateway.(*SSLCommerz).multiCardName != "mobilebank" {
 		t.Fatal("credential version did not restore the saved filter")
+	}
+}
+
+func TestShurjoPayCredentialPrefixIsAllowlistedAndCredentialBound(t *testing.T) {
+	base := testCredentialSet("shurjopay", "sandbox")
+	if err := validateProviderCredentialSet("shurjopay", base); err != nil {
+		t.Fatalf("valid shurjoPay credential set rejected: %v", err)
+	}
+	for _, prefix := range []string{"", "toolong", "sp_", "sp-", "sp x", "é"} {
+		candidate := base
+		candidate.ShurjoPayPrefix = prefix
+		if err := validateProviderCredentialSet("shurjopay", candidate); err == nil {
+			t.Fatalf("invalid shurjoPay prefix %q accepted", prefix)
+		}
+	}
+	for _, prefix := range []string{"s", "sp", "A1234"} {
+		candidate := base
+		candidate.ShurjoPayPrefix = prefix
+		if err := validateProviderCredentialSet("shurjopay", candidate); err != nil {
+			t.Fatalf("valid shurjoPay prefix %q rejected: %v", prefix, err)
+		}
+	}
+	key := testProviderFingerprintKey()
+	first, err := providerCredentialFingerprint(key, "shurjopay", "sandbox", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated := base
+	rotated.ShurjoPayPrefix = "sp2"
+	second, err := providerCredentialFingerprint(key, "shurjopay", "sandbox", rotated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("merchant prefix did not create a distinct credential version")
+	}
+	gateway, err := newProviderFromCredentialSet("shurjopay", "sandbox", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gateway.(*ShurjoPay).prefix != "sp" {
+		t.Fatalf("restored prefix=%q want=sp", gateway.(*ShurjoPay).prefix)
 	}
 }
 
@@ -693,7 +741,7 @@ func TestSandboxAcceptanceCannotBeSelfAttestedWithoutVerifiedProviderOrder(t *te
 	if strings.Contains(recorder.Body.String(), "store-sandbox") || strings.Contains(recorder.Body.String(), "password-sandbox") {
 		t.Fatal("sandbox acceptance failure disclosed merchant credentials")
 	}
-	if statuses := providerConfigs.Statuses(); len(statuses) != 3 || statuses[0].SandboxTestAccepted {
+	if statuses := providerConfigs.Statuses(); len(statuses) != 4 || statuses[0].SandboxTestAccepted {
 		t.Fatalf("sandbox acceptance was stored without verified order evidence: %#v", statuses)
 	}
 }
