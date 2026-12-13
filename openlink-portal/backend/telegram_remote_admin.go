@@ -39,8 +39,8 @@ var (
 	telegramRemoteAdminReadRoutes = map[string]telegramRemoteAdminRoute{
 		"system":                       {Path: "/admin/system", Handler: adminSystemHandler},
 		"sessions":                     {Path: "/admin/sessions", Handler: adminSessionsHandler},
-		"devices":                      {Path: "/admin/devices", Handler: adminDevicesHandler},
-		"stats":                        {Path: "/admin/stats", Handler: adminStatsHandler},
+		"devices":                      {Path: "/admin/devices", Handler: telegramAdminDevicesReadHandler},
+		"stats":                        {Path: "/admin/stats", Handler: telegramAdminStatsReadHandler},
 		"settings":                     {Path: "/admin/settings", Handler: adminGetSettingsHandler},
 		"blocked":                      {Path: "/admin/blocked", Handler: adminBlockedDevicesHandler},
 		"allowlist":                    {Path: "/admin/allowlist", Handler: adminMACAllowlistHandler},
@@ -77,6 +77,37 @@ var (
 		ByAdmin map[int64]telegramRemoteAdminPendingAction
 	}{ByAdmin: make(map[int64]telegramRemoteAdminPendingAction)}
 )
+
+// telegramAdminDevicesReadHandler reads the saved device directory without
+// invoking OpenNDS snapshot refresh/persistence. Live sessions remain available
+// through the separate /online and /users commands.
+func telegramAdminDevicesReadHandler(w http.ResponseWriter, r *http.Request) {
+	adminDevicesHandlerWithDeps(w, r, nil)
+}
+
+// telegramAdminStatsReadHandler reads live OpenNDS state on demand but deliberately
+// bypasses the normal dashboard snapshot observer, which persists notification
+// snapshots. This keeps a Telegram GET from writing flash or altering the feed.
+func telegramAdminStatsReadHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, `{"error":"GET required"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	clients, err := readAdminOpenNDSClients()
+	if err != nil {
+		adminStatsHandlerWithSnapshot(w, r, nil, false, readAdminDashboardDeviceSummary(nil, false))
+		return
+	}
+	liveUsers := 0
+	for _, client := range clients {
+		if client.State == ndsStateAuthenticated {
+			liveUsers++
+		}
+	}
+	summary := readAdminDashboardDeviceSummary(clients, true)
+	adminStatsHandlerWithSnapshot(w, r, liveUsers, true, summary)
+}
 
 func telegramAuthorizedControlAdmin(config telegramBotConfig, userID int64) bool {
 	if !config.Enabled || !config.RemoteAdminEnabled || !telegramAuthorizedAdmin(config, userID) {

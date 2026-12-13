@@ -157,6 +157,17 @@ func TestTelegramRemoteAdminConfirmationExpiresAndLimitsBadCodes(t *testing.T) {
 	}
 }
 
+func TestTelegramRemoteAdminReadRoutesAvoidSideEffectingDashboardHandlers(t *testing.T) {
+	if telegramRemoteAdminReadRoutes["devices"].Handler == nil ||
+		telegramRemoteAdminReadRoutes["devices"].Handler == adminDevicesHandler {
+		t.Fatal("Telegram device GET must use the non-persisting read handler")
+	}
+	if telegramRemoteAdminReadRoutes["stats"].Handler == nil ||
+		telegramRemoteAdminReadRoutes["stats"].Handler == adminStatsHandler {
+		t.Fatal("Telegram stats GET must bypass the snapshot-writing dashboard handler")
+	}
+}
+
 func TestTelegramRemoteAdminRoutesAreExplicitAndNarrow(t *testing.T) {
 	for name, route := range telegramRemoteAdminReadRoutes {
 		if !strings.HasPrefix(route.Path, "/admin/") || route.Handler == nil {
