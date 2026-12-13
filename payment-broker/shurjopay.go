@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -205,6 +206,38 @@ func (c *ShurjoPay) TestCredentials(ctx context.Context) error {
 	return nil
 }
 
+func validateShurjoPayCustomer(c Customer) error {
+	c.Name = strings.TrimSpace(c.Name)
+	c.Email = strings.TrimSpace(c.Email)
+	c.Phone = strings.TrimSpace(c.Phone)
+	c.Address = strings.TrimSpace(c.Address)
+	c.City = strings.TrimSpace(c.City)
+	c.Postcode = strings.TrimSpace(c.Postcode)
+	if c.Name == "" || len(c.Name) > 70 || c.Phone == "" || len(c.Phone) > 20 ||
+		c.Address == "" || len(c.Address) > 250 || c.City == "" || len(c.City) > 50 ||
+		len(c.Postcode) > 20 {
+		return errors.New("shurjoPay requires customer name, phone, address and city")
+	}
+	addr, err := mail.ParseAddress(c.Email)
+	if err != nil || addr.Address != c.Email || len(c.Email) > 100 {
+		return errors.New("shurjoPay requires a valid customer email address")
+	}
+	digits := 0
+	for _, ch := range c.Phone {
+		if ch >= '0' && ch <= '9' {
+			digits++
+			continue
+		}
+		if ch != '+' && ch != ' ' && ch != '-' && ch != '(' && ch != ')' {
+			return errors.New("invalid shurjoPay customer phone number")
+		}
+	}
+	if digits < 7 {
+		return errors.New("invalid shurjoPay customer phone number")
+	}
+	return nil
+}
+
 func (c *ShurjoPay) CreateSession(ctx context.Context, order Order, customer Customer, token string) (ProviderSession, error) {
 	if order.Provider != "shurjopay" || order.AmountMinor < minAmountMinor ||
 		order.AmountMinor > maxAmountMinor || order.Currency != "BDT" ||
@@ -214,7 +247,7 @@ func (c *ShurjoPay) CreateSession(ctx context.Context, order Order, customer Cus
 	if err := validateShurjoPayCustomer(customer); err != nil {
 		return ProviderSession{}, err
 	}
-	if !validPaymentToken(token, 16, 128) {
+	if len(token) < 16 || len(token) > 128 || !isToken(token) {
 		return ProviderSession{}, errors.New("invalid OpenLink checkout token")
 	}
 	publicBase := strings.TrimRight(cPublicURL(ctx), "/")
