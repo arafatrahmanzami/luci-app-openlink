@@ -12,7 +12,7 @@ This checkpoint supersedes older package/install statements lower in this docume
 - [ ] Complete the r79/r78/r59 X-WRT SDK package build and inspection. SDK download and ABI checks passed in run #2230; pinned feed/host-tool preparation is in progress. Backend/LuCI/meta compilation, APK 3.0.2-r5 reader build, dual-reader inspection and artifact checksums remain pending.
 - [ ] Configure the authorized hosted-broker operator's Twilio/Google/Meta credentials and callback URLs; complete genuine provider sandbox flows. No provider secrets are stored in source, router UCI or CI.
 - [ ] Sign the exact final APKs with a key trusted by the current router, verify signatures, and perform normal-trust offline forward/rollback solver simulations with the current router package database/world.
-- [ ] Verify the router's actual kernel-6.18.55 kmod-nft-bridge and nftables bridge-filter compatibility. The SDK emits kernel package metadata for 6.18.64; do not install a 6.18.64 kmod on the reported 6.18.55 router.
+- [ ] Inspect the pinned 2026-11-20 SDK's actual `kmod-nft-bridge` kernel dependency and module vermagic, and compare them with a fresh router kernel/module inventory. The earlier assertion that this SDK uses 6.18.64 was unsupported; do not install the kmod until exact compatibility is proven.
 - [ ] Measure transaction storage, runtime RSS/CPU, rollback and controlled MIR3 acceptance. No candidate package has been installed; preserve all router backups and rollback archives.
 
 ## Older package checkpoint and history
