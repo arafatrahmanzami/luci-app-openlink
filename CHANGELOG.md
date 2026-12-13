@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13 — Telegram remote-administration hardening and r86 package checkpoint
+
+- Corrected LuCI and convenience-package minimum backend dependencies to require `openlink-portal >=1.0-r86`; the LuCI floor remains r78.
+- Telegram voucher creation replies now return the voucher ID without echoing the voucher code. Final success, rejection and cancellation audit-write failures are surfaced instead of being silently ignored.
+- Added regression tests for voucher-code non-disclosure and audit failure reporting. Documented that same-account Telegram confirmation is an execution confirmation, not an independent authentication factor.
+- Backend package release advances to r86 for these source changes. The exact-head source, MIPSLE smoke and X-WRT dual-reader APK inspection must pass before the r86/r78/r59 bundle is considered validated. No package installation or MIR3 change is authorized by this source update.
+
 ## 2026-12-13 — identity verification, payment review, and r79 backend package checkpoint
 
 - Added default-off Risk-based Hybrid identity factors: hosted Twilio Verify SMS OTP, Google OIDC, Meta/Facebook Login, guest-consented bounded DHCP signal collection and coarse consent-based browser environment signals. Provider proofs are bound to the active OpenNDS FAS session, client IP and OpenNDS-observed MAC. Weak DHCP/browser signals remain review evidence only and cannot authenticate, grant/deny access or merge identities.
