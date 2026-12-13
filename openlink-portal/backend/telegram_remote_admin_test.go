@@ -201,6 +201,17 @@ func TestTelegramRemoteAdminPreviewRedactsSecrets(t *testing.T) {
 	}
 }
 
+func TestTelegramRemoteAdminDispatcherRequiresMonitoringAuthorization(t *testing.T) {
+	config := validTelegramConfig()
+	reply, handled, err := telegramRemoteAdminCommand(config, 987654321, "/get system", time.Now())
+	if err != nil || !handled || !strings.Contains(reply, "not authorized") {
+		t.Fatalf("unlisted user response = %q handled=%t err=%v", reply, handled, err)
+	}
+	if _, ok := telegramRemoteAdminReadRoutes["telegram-status"]; !ok {
+		t.Fatal("Telegram health/status resource is missing")
+	}
+}
+
 func TestTelegramRemoteAdminPanelSeparatesMonitorAndControlAdmins(t *testing.T) {
 	config := validTelegramConfig()
 	reply, handled, err := telegramRemoteAdminCommand(config, 123456789, "/panel", time.Now())
@@ -208,6 +219,7 @@ func TestTelegramRemoteAdminPanelSeparatesMonitorAndControlAdmins(t *testing.T) 
 		t.Fatalf("disabled panel response = %q handled=%t err=%v", reply, handled, err)
 	}
 	config.RemoteAdminEnabled = true
+	config.AdminUserIDs = append(config.AdminUserIDs, 123456780)
 	config.ControlAdminUserIDs = []int64{123456789}
 	reply, handled, err = telegramRemoteAdminCommand(config, 123456780, "/panel", time.Now())
 	if err != nil || !handled || !strings.Contains(reply, "monitoring only") {
