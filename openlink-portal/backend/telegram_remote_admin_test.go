@@ -210,9 +210,9 @@ func TestTelegramRemoteAdminInvocationUsesMappedHandler(t *testing.T) {
 
 func TestTelegramRemoteAdminReadRedactionHidesPaymentLinksAndIdempotencyKeys(t *testing.T) {
 	input := map[string]interface{}{
-		"idempotency_key": "idempotency-secret",
-		"checkout_url": "https://payments.example/checkout/bearer-token",
-		"payment_url": "https://payments.example/pay/bearer-token",
+		"idempotency_key":         "idempotency-secret",
+		"checkout_url":            "https://payments.example/checkout/bearer-token",
+		"payment_url":             "https://payments.example/pay/bearer-token",
 		"provider_transaction_id": "txn-visible-to-admin",
 	}
 	got, ok := redactTelegramRemoteAdminValue(input).(map[string]interface{})
