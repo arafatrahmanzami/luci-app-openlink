@@ -146,7 +146,20 @@ func validateTelegramRemoteAdminPayload(resource, body string) error {
 	if resource == "payment-plans-save" {
 		return validateTelegramRemoteAdminJSONArray(body)
 	}
-	return validateTelegramRemoteAdminJSON(body)
+	if err := validateTelegramRemoteAdminJSON(body); err != nil {
+		return err
+	}
+	if resource == "notification-action" {
+		var fields map[string]json.RawMessage
+		var action string
+		if json.Unmarshal([]byte(body), &fields) != nil || json.Unmarshal(fields["action"], &action) != nil {
+			return errors.New("notification action is invalid")
+		}
+		if action == "clear" {
+			return errors.New("remote notification clear is disabled so the Telegram security audit trail cannot be erased from the bot")
+		}
+	}
+	return nil
 }
 
 func stageTelegramRemoteAdminAction(adminID int64, resource, body string, now time.Time) (string, error) {

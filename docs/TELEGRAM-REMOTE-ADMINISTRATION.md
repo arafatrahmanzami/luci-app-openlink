@@ -70,7 +70,7 @@ Identity review only supports the existing manual inspect/dismiss actions; it ca
 
 A /post request only validates and stages a JSON object. It does not change router state. The bot returns a preview with sensitive fields redacted and a cryptographically random one-time confirmation code. The code is bound to the sender's numeric Telegram user ID, expires after 90 seconds and is consumed before the operation is called. Three incorrect codes discard the pending operation. /cancel discards it. A new staged action replaces the same administrator's previous pending action.
 
-Pending operations are kept only in RAM and are lost on backend restart. The local OpenLink notification/audit feed records the action name and outcome, but not the bot token, Telegram administrator ID or submitted JSON body. The command channel remains private-chat only, and normal per-admin command rate limiting still applies.
+The Telegram interface allows notification acknowledgements but deliberately blocks the clear-all action, because the shared notification feed also carries remote-administration audit events. Pending operations are kept only in RAM and are lost on backend restart. The local OpenLink notification/audit feed records the action name and outcome, but not the bot token, Telegram administrator ID or submitted JSON body. The command channel remains private-chat only, and normal per-admin command rate limiting still applies.
 
 ## Deliberately excluded from this first remote-control surface
 

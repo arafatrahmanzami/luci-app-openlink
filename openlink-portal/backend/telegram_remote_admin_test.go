@@ -64,6 +64,18 @@ func TestTelegramRemoteAdminJSONValidation(t *testing.T) {
 	}
 }
 
+func TestTelegramRemoteAdminCannotClearItsAuditFeed(t *testing.T) {
+	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"ack_all\"}"); err != nil {
+		t.Fatalf("ack_all should be allowed: %v", err)
+	}
+	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"ack\",\"id\":\"event-1\"}"); err != nil {
+		t.Fatalf("ack should be allowed: %v", err)
+	}
+	if err := validateTelegramRemoteAdminPayload("notification-action", "{\"action\":\"clear\"}"); err == nil {
+		t.Fatal("remote notification clear was accepted and could erase the audit feed")
+	}
+}
+
 func TestTelegramRemoteAdminPaymentPlanArrayValidation(t *testing.T) {
 	if err := validateTelegramRemoteAdminJSONArray("[{\"id\":\"plan-a\",\"enabled\":false}]"); err != nil {
 		t.Fatalf("valid payment-plan array rejected: %v", err)
