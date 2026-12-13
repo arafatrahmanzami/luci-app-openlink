@@ -361,6 +361,27 @@ func recordTelegramRemoteAdminAction(verb, resource, outcome string) error {
 	})
 }
 
+func telegramRemoteAdminAuditWarning(err error) string {
+	if err == nil {
+		return ""
+	}
+	return "\n\nWARNING: The final outcome could not be saved to the local audit feed. Earlier preparation/execution audit entries remain; inspect the local admin feed before retrying."
+}
+
+// telegramRemoteAdminVoucherAddReply deliberately never returns the voucher
+// code from the underlying admin handler response to Telegram.
+func telegramRemoteAdminVoucherAddReply(body string, auditErr error) string {
+	var result struct {
+		ID int `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err == nil && result.ID > 0 {
+		return fmt.Sprintf("Voucher created successfully.\nVoucher ID: %d\nThe voucher code is not echoed in Telegram; use the authenticated local admin panel to view the record.%s",
+			result.ID, telegramRemoteAdminAuditWarning(auditErr))
+	}
+	return "Voucher creation succeeded, but the new record ID could not be parsed. Verify the record in the authenticated local admin panel; the voucher code is not echoed in Telegram." +
+		telegramRemoteAdminAuditWarning(auditErr)
+}
+
 func describeTelegramRemoteAdminAction(resource, body string) string {
 	var decoded interface{}
 	if json.Unmarshal([]byte(body), &decoded) != nil {
@@ -493,21 +514,17 @@ The pending change is private to this Telegram account, expires in 90 seconds an
 		route := telegramRemoteAdminWriteRoutes[pending.Resource]
 		status, response := invokeTelegramRemoteAdminHandler(route, http.MethodPost, pending.Body)
 		if status < http.StatusOK || status >= http.StatusMultipleChoices {
-			_ = recordTelegramRemoteAdminAction("attempted", pending.Resource, fmt.Sprintf("rejected with HTTP %d", status))
+			auditErr := recordTelegramRemoteAdminAction("attempted", pending.Resource, fmt.Sprintf("rejected with HTTP %d", status))
 			return "The confirmation was accepted, but the admin handler rejected the change.\n" +
-				formatTelegramRemoteAdminResponse(status, response), true, nil
+				formatTelegramRemoteAdminResponse(status, response) +
+				telegramRemoteAdminAuditWarning(auditErr), true, nil
 		}
-		_ = recordTelegramRemoteAdminAction("completed", pending.Resource, fmt.Sprintf("HTTP %d", status))
+		auditErr := recordTelegramRemoteAdminAction("completed", pending.Resource, fmt.Sprintf("HTTP %d", status))
 		if pending.Resource == "voucher-add" {
-			var fields map[string]json.RawMessage
-			var id int
-			var code string
-			if json.Unmarshal([]byte(response), &fields) == nil &&
-				json.Unmarshal(fields["id"], &id) == nil && json.Unmarshal(fields["code"], &code) == nil && code != "" {
-				return fmt.Sprintf("Voucher created successfully.\nVoucher ID: %d\nNew voucher code: %s", id, code), true, nil
-			}
+			return telegramRemoteAdminVoucherAddReply(response, auditErr), true, nil
 		}
-		return fmt.Sprintf("Confirmed. %s completed successfully (HTTP %d).", pending.Resource, status), true, nil
+		return fmt.Sprintf("Confirmed. %s completed successfully (HTTP %d).", pending.Resource, status) +
+			telegramRemoteAdminAuditWarning(auditErr), true, nil
 
 	case "cancel":
 		if !telegramAuthorizedControlAdmin(config, adminID) {
@@ -517,8 +534,9 @@ The pending change is private to this Telegram account, expires in 90 seconds an
 		if !exists {
 			return "There is no pending remote change to cancel.", true, nil
 		}
-		_ = recordTelegramRemoteAdminAction("cancelled", resource, "pending change discarded")
-		return "Your pending remote change was discarded. No action was executed.", true, nil
+		auditErr := recordTelegramRemoteAdminAction("cancelled", resource, "pending change discarded")
+		return "Your pending remote change was discarded. No action was executed." +
+			telegramRemoteAdminAuditWarning(auditErr), true, nil
 	default:
 		return "", false, nil
 	}
