@@ -17,7 +17,7 @@
 - Current package targets: `openlink-portal 1.0-r79`, `luci-app-openlink 1.0-r78`, `luci-app-openlink-captive-portal 1.0-r59`. Existing LuCI/meta dependency floors accept backend r79.
 - The backend r79 revision includes the guest privacy-withdrawal duplicate-ID fix and a rendering regression test. The old r78 artifact is not a replacement for it.
 - SDK target verified: X-WRT 26.10 `ramips/mt7620`, `mipsel_24kc`, MIPSLE soft-float, musl, GCC 15.3.0, APK. Feed/host-tool preparation is still active; no current APK bundle is claimed.
-- The SDK emits kernel package metadata for 6.18.64. The last supplied MIR3 inventory reports kernel 6.18.55. The backend depends on `kmod-nft-bridge`; never install a 6.18.64 kmod on a 6.18.55 router.
+- The pinned SDK archive is `x-wrt-sdk-26.10_b202611201234-ramips-mt7620` (2026-11-20). Public X-WRT release notes show the kernel moving to 6.18.60 on 2026-11-05 and 6.18.64 on 2026-11-29; they do not establish this earlier SDK archive's exact kernel package ABI. The last supplied MIR3 inventory reports kernel 6.18.55. Since the backend depends on `kmod-nft-bridge`, inspect the actual SDK package kernel dependency and module vermagic before any installation. The earlier assertion that this SDK is 6.18.64 is withdrawn.
 - All public CI packages are unsigned and are not approved for installation. Keep firmware-trusted signing material private and outside GitHub/chat.
 
 ## Required gates before any MIR3 transaction
@@ -27,7 +27,7 @@
 3. Inspect trusted APK key names/fingerprints without sharing key bytes. Keep the firmware-trusted private key on its authorized build host; do not upload, print or paste it.
 4. Only after the exact bundle is built and inspected may an authorized adult operator sign separate copies of the exact r79/r78/r59 packages with the firmware-trusted key. Verify normally with host and router trust stores; never bypass signature checks.
 5. Use `/etc/apk/db/installed` and `/etc/apk/world` from the same exact inventory to run normal-trust offline forward and reverse/rollback solver simulations. Disable networking and do not refresh feeds. Resolve the `/etc/apk/arch` versus `apk --print-arch` discrepancy.
-6. Verify whether a compatible 6.18.55 bridge-filter module is already installed and whether nftables bridge-filter functionality is available. Never substitute the SDK's 6.18.64 kmod.
+6. Compare the SDK's actual `kmod-nft-bridge` package dependency and module vermagic with the router's fresh kernel/module inventory. Do not infer the module ABI from a later X-WRT release or install it without an exact match.
 7. Measure net installed-size delta, peak extraction/journal temporary space, candidate runtime RSS/CPU and transaction headroom. Historical measurements are not current evidence.
 8. Complete controlled MIR3 tests for vouchers, Browser/MAC/Hybrid identity, Free Trial/Provider Pass, lifetime and recurring quotas, BinAuth settlement/recovery, DNS/DHCP/WAN isolation, firewall idempotency, mobile LuCI/themes, reboot/recovery and rollback.
 9. Review all evidence and require separate explicit authorization for one exact install/rollback transaction. Keep every backup and rollback archive until captive-portal and voucher-auth acceptance tests pass.
