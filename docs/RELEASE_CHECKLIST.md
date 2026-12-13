@@ -1,19 +1,22 @@
 # OpenLink package and release checklist
 
-## Current identity and package checkpoint — 2026-12-13
+## Current identity, payments and package checkpoint — 2026-12-14
 
 This checkpoint supersedes older package/install statements lower in this document. Dated quota/payment/router entries below remain historical unless explicitly stated otherwise.
 
 - [x] Candidate identity factors implemented at source level: hosted Twilio Verify SMS, Google OIDC and Meta/Facebook Login required proofs; guest-consented DHCP and coarse browser-environment review signals; fail-closed Risk-based Hybrid policy; administrator identity review queue and popup.
 - [x] Privacy safeguards: default-off factors, separate provider/weak-signal consent, revocable weak-signal consent after admin disable/mode change, bounded RAM-only DHCP pre-consent buffer, keyed-digest storage/expiry, fail-closed OAuth walled-garden check and mode-mismatch warning.
-- [x] SSLCOMMERZ hosted channel filtering added to the encrypted, immutable credential-version path. LuCI supports documented comma-separated channel combinations of distinct allowlisted identifiers within the 30-character provider limit. Sandbox filter changes invalidate prior acceptance; live activation requires the same filter as the provider-verified sandbox order.
-- [x] Backend package release advanced to r87; LuCI remains r78 and meta r59, with dependent backend floors raised to r87.
-- [x] Exact-head source/MIPSLE validation passed in [runs #2299 and #2300](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49089239323); broker unit/security checks passed in [runs #829 and #830](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49089239336).
-- [ ] Build and inspect the r87/r78/r59 X-WRT SDK APK set. The r78/r78/r59 artifact in #2210 is historical only. The r87 bundle must pass package metadata/dependency checks, APK 3.0.5-r4 and APK 3.0.2-r5 reader checks, MIPSLE ELF/bounds checks, internal manifests and independent checksums.
-- [ ] Complete genuine merchant sandbox acceptance for SSLCOMMERZ and direct bKash. SSLCOMMERZ-hosted Nagad/Rocket options require merchant-account activation and separate channel sandbox transactions. Direct Nagad/Rocket, Bangla QR and Google/Apple Pay remain subject to provider/acquirer/PSP-issued contracts and eligibility.
+- [x] Four online provider routes are implemented in source: SSLCOMMERZ hosted-channel filtering, direct bKash v1.2.0-beta, PayStation hosted aggregation and shurjoPay hosted checkout.
+- [x] Added shurjoPay regression tests for API token acquisition, hosted checkout fields, bearer-authenticated server verification, provider/OpenLink order binding, BDT amount and full payable/received equality.
+- [x] Removed the unused direct `kmod-nft-bridge` dependency after auditing the quota code: OpenLink uses only nftables family `inet` table `openlink_quota`.
+- [x] Backend package r89, LuCI r81 and meta r62; dependent backend floors and meta LuCI floor updated.
+- [x] Source/MIPSLE validation passed in [run #2342](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49154981313); broker unit/security checks passed in [run #877](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49154981366).
+- [ ] Build and inspect the r89/r81/r62 X-WRT SDK APK set with APK 3.0.5-r4 and APK 3.0.2-r5 readers; check dependency floors, absence of the direct bridge-kmod dependency, MIPSLE ELF bounds, payload manifests and checksums.
+- [ ] Complete genuine merchant sandbox/production acceptance for each configured provider. PayStation/shurjoPay wallet methods are account-dependent; direct Nagad/Rocket APIs, Bangla QR and Google/Apple Pay remain subject to provider/acquirer/PSP contracts and eligibility.
 - [ ] Configure the authorized hosted-broker operator's Twilio/Google/Meta credentials and callback URLs; complete genuine provider sandbox flows. No provider secrets are stored in source, router UCI or CI.
 - [ ] Sign the exact final APKs with a key trusted by the current router, verify signatures, and perform normal-trust offline forward/rollback solver simulations with the current router package database/world.
-- [ ] Inspect the pinned SDK archive's actual `kernel.version`, `kmod-nft-bridge` package dependency and module `.vermagic` where shipped, then compare them with a fresh router kernel/module inventory. A related X-WRT source checkout contains 6.18.64 but does not prove the archive ABI; do not install the kmod until exact compatibility is proven.
+- [x] Confirmed from the r87 SDK build: `kernel.version=6.18.64~3184648b45779bbd00eb79855ba7b3a3-r1`; `kmod-nft-bridge 6.18.64-r1` depends on that exact kernel. Its `.vermagic` string was not exposed in captured module strings. OpenLink does not use bridge-family nftables, so r89 removes this unused direct dependency.
+- [ ] Refresh the MIR3 inventory and run a normal-trust offline solver/rollback simulation proving the installed `nftables-json`/`kmod-nft-core` stack is satisfied without kernel-module upgrades or replacements.
 - [ ] Measure transaction storage, runtime RSS/CPU, rollback and controlled MIR3 acceptance. No candidate package has been installed; preserve all router backups and rollback archives.
 
 ## Older package checkpoint and history
