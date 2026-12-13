@@ -72,6 +72,18 @@ func TestPaymentPlansSupportPayStationAggregatorAndWholeBDTOnly(t *testing.T) {
 	}
 }
 
+func TestPaymentPlansSupportShurjoPayHostedProvider(t *testing.T) {
+	plan := paymentPlan{
+		ID: "shurjo-1h", Provider: "shurjopay", Name: "shurjoPay 1 hour",
+		AmountMinor: 5050, Enabled: true,
+		VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+	}
+	plans, err := validatePaymentPlans([]paymentPlan{plan})
+	if err != nil || len(plans) != 1 || plans[0].Provider != "shurjopay" {
+		t.Fatalf("shurjoPay plan rejected: %#v err=%v", plans, err)
+	}
+}
+
 func TestPaymentPlansSupportDirectBKashAndRejectUnimplementedProviders(t *testing.T) {
 	valid := paymentPlan{
 		ID: "bkash-1h", Provider: "bkash", Name: "bKash 1 hour", AmountMinor: 5000, Enabled: true,

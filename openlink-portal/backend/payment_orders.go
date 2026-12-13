@@ -330,7 +330,7 @@ func updatePaymentOrderPaymentChannel(orderID, channel string) (PaymentOrder, er
 		return PaymentOrder{}, errors.New("payment order not found")
 	}
 	order := orders[index]
-	if order.Provider != "sslcommerz" && order.Provider != "paystation" {
+	if order.Provider != "sslcommerz" && order.Provider != "paystation" && order.Provider != "shurjopay" {
 		return PaymentOrder{}, errors.New("payment channel attribution is only supported for SSLCOMMERZ orders")
 	}
 	if order.PaymentChannel != "" && order.PaymentChannel != channel {

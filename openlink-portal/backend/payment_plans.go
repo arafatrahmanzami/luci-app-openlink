@@ -61,7 +61,7 @@ func validatePaymentPlans(plans []paymentPlan) ([]paymentPlan, error) {
 		if plan.Provider == "" {
 			plan.Provider = "sslcommerz" // migrate plans created before per-plan provider selection.
 		}
-		if plan.Provider != "sslcommerz" && plan.Provider != "bkash" && plan.Provider != "paystation" {
+		if plan.Provider != "sslcommerz" && plan.Provider != "bkash" && plan.Provider != "paystation" && plan.Provider != "shurjopay" {
 			return nil, fmt.Errorf("payment plan %q uses an unsupported provider", plan.ID)
 		}
 		plan.Name = strings.TrimSpace(plan.Name)
