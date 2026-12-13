@@ -48,9 +48,10 @@ type shurjoVerificationResponse struct {
 	OrderID           string          `json:"order_id"`
 	Currency          string          `json:"currency"`
 	Amount            json.RawMessage `json:"amount"`
-	PayableAmount     json.RawMessage `json:"payable_amount"`
-	ReceivedAmount    json.RawMessage `json:"received_amount"`
-	BankTransactionID string          `json:"bank_trx_id"`
+	PayableAmount       json.RawMessage `json:"payable_amount"`
+	ReceivedAmount      json.RawMessage `json:"received_amount"`
+	ReceivedAmountLegacy json.RawMessage `json:"recived_amount"`
+	BankTransactionID   string          `json:"bank_trx_id"`
 	InvoiceNumber     string          `json:"invoice_no"`
 	CustomerOrderID   string          `json:"customer_order_id"`
 	SPCode            json.RawMessage `json:"sp_code"`
@@ -365,6 +366,17 @@ func (c *ShurjoPay) verification(ctx context.Context, providerOrderID string) (P
 	case "1000":
 		if !strings.EqualFold(strings.TrimSpace(result.TransactionStatus), "success") {
 			return ProviderValidation{}, errors.New("shurjoPay success code does not have a successful transaction state")
+		}
+		// OpenLink requests zero discount. Require the provider's payable and
+		// actually received amounts to equal the order amount before fulfilment.
+		payable, payableErr := shurjoJSONAmount(result.PayableAmount)
+		receivedRaw := result.ReceivedAmount
+		if len(receivedRaw) == 0 {
+			receivedRaw = result.ReceivedAmountLegacy // tolerate the documented sample's misspelled JSON key.
+		}
+		received, receivedErr := shurjoJSONAmount(receivedRaw)
+		if payableErr != nil || receivedErr != nil || payable != amount || received != amount {
+			return ProviderValidation{}, errors.New("shurjoPay payable or received amount does not match the full order amount")
 		}
 		if result.BankTransactionID == "" || result.BankTransactionID == "0" ||
 			len(result.BankTransactionID) > 80 || !isToken(result.BankTransactionID) {
