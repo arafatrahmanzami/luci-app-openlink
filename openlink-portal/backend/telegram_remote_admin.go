@@ -55,7 +55,7 @@ var (
 		"payment-providers":            {Path: "/admin/payments/providers", Handler: adminPaymentProvidersHandler},
 		"payment-orders":               {Path: "/admin/payments/orders", Handler: adminPaymentOrdersHandler},
 		"manual-payment-requests":      {Path: "/admin/payments/manual-requests", Handler: adminManualPaymentRequestsHandler},
-		"telegram-status":               {Path: "/admin/telegram/status", Handler: adminTelegramStatusHandler},
+		"telegram-status":              {Path: "/admin/telegram/status", Handler: adminTelegramStatusHandler},
 	}
 	telegramRemoteAdminWriteRoutes = map[string]telegramRemoteAdminRoute{
 		"session-disconnect":  {Path: "/admin/sessions/deauthenticate", Handler: adminSessionsDeauthenticateHandler},

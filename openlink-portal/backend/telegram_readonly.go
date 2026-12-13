@@ -48,14 +48,14 @@ type telegramPersistedState struct {
 }
 
 type telegramRuntimeStatus struct {
-	Enabled             bool      `json:"enabled"`
-	Connected           bool      `json:"connected"`
-	AdminCount          int       `json:"admin_count"`
-	RemoteAdminEnabled  bool      `json:"remote_admin_enabled"`
-	ControlAdminCount   int       `json:"control_admin_count"`
-	LastPollAt          time.Time `json:"last_poll_at,omitempty"`
-	LastError           string    `json:"last_error,omitempty"`
-	Commands            []string  `json:"commands"`
+	Enabled            bool      `json:"enabled"`
+	Connected          bool      `json:"connected"`
+	AdminCount         int       `json:"admin_count"`
+	RemoteAdminEnabled bool      `json:"remote_admin_enabled"`
+	ControlAdminCount  int       `json:"control_admin_count"`
+	LastPollAt         time.Time `json:"last_poll_at,omitempty"`
+	LastError          string    `json:"last_error,omitempty"`
+	Commands           []string  `json:"commands"`
 }
 
 type telegramAPIClient struct {
