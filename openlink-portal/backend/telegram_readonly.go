@@ -34,9 +34,11 @@ const (
 )
 
 type telegramBotConfig struct {
-	Enabled      bool    `json:"enabled"`
-	BotToken     string  `json:"bot_token"`
-	AdminUserIDs []int64 `json:"admin_user_ids"`
+	Enabled             bool    `json:"enabled"`
+	BotToken            string  `json:"bot_token"`
+	AdminUserIDs        []int64 `json:"admin_user_ids"`
+	RemoteAdminEnabled  bool    `json:"remote_admin_enabled"`
+	ControlAdminUserIDs []int64 `json:"control_admin_user_ids"`
 }
 
 type telegramPersistedState struct {
@@ -101,6 +103,8 @@ func validateTelegramBotConfig(config telegramBotConfig) (telegramBotConfig, err
 	if !config.Enabled {
 		config.BotToken = ""
 		config.AdminUserIDs = nil
+		config.RemoteAdminEnabled = false
+		config.ControlAdminUserIDs = nil
 		return config, nil
 	}
 	token := strings.TrimSpace(config.BotToken)
@@ -124,6 +128,25 @@ func validateTelegramBotConfig(config telegramBotConfig) (telegramBotConfig, err
 			return telegramBotConfig{}, errors.New("Telegram administrator IDs must be unique")
 		}
 		seen[id] = struct{}{}
+	}
+	if len(config.ControlAdminUserIDs) > telegramMaxAdmins {
+		return telegramBotConfig{}, fmt.Errorf("configure no more than %d Telegram control administrator IDs", telegramMaxAdmins)
+	}
+	controlSeen := make(map[int64]struct{}, len(config.ControlAdminUserIDs))
+	for _, id := range config.ControlAdminUserIDs {
+		if id <= 0 {
+			return telegramBotConfig{}, errors.New("Telegram control administrator IDs must be positive integers")
+		}
+		if _, exists := controlSeen[id]; exists {
+			return telegramBotConfig{}, errors.New("Telegram control administrator IDs must be unique")
+		}
+		if _, allowed := seen[id]; !allowed {
+			return telegramBotConfig{}, errors.New("each control administrator must also be in admin_user_ids")
+		}
+		controlSeen[id] = struct{}{}
+	}
+	if config.RemoteAdminEnabled && len(config.ControlAdminUserIDs) == 0 {
+		return telegramBotConfig{}, errors.New("remote Telegram administration requires an explicit control_admin_user_ids allowlist")
 	}
 	config.BotToken = token
 	return config, nil
@@ -618,7 +641,7 @@ func telegramSpeedReply() string {
 func telegramReadOnlyReply(command string) (string, error) {
 	switch command {
 	case "help":
-		return "OpenLink read-only remote status\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/list — alias for the current user/session list\n/users — current clients and verified session summary\n/voucher — alias for voucher metadata (no codes)\n/vouchers — voucher metadata and lifecycle states (no codes)\n/speed — read current OpenNDS session rate/quota policy; no changes\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n\nThis bot cannot change router configuration, vouchers, firewall policy, payments or reboot the router.", nil
+		return "OpenLink administrator bot\n/help — show commands\n/stats — voucher and guest status counts\n/online — current OpenNDS guest clients\n/list — alias for the current user/session list\n/users — current clients and verified session summary\n/voucher — alias for voucher metadata (no codes)\n/vouchers — voucher metadata and lifecycle states (no codes)\n/speed — read current OpenNDS session rate/quota policy\n/banned — saved denylist and verified enforcement state\n/top — daily voucher quota usage (not per-device)\n/log — latest local operational events\n/panel — show remote OpenLink panel access and command reference\n/get <resource> — read an allowed admin-panel resource\n/post <action> <JSON> — prepare an approved panel change (control admins only)\n/confirm <code> — execute the prepared change once\n/cancel — discard your pending change\n\nRemote writes are separately disabled by default and require a control-admin allowlist. No arbitrary shell or router commands are exposed.", nil
 
 	case "stats":
 		vouchers, err := getVouchers()
@@ -726,7 +749,7 @@ func telegramReadOnlyReply(command string) (string, error) {
 func recordTelegramReadOnlyAction(command string) {
 	safeCommand := "unrecognized"
 	switch command {
-	case "help", "stats", "online", "list", "users", "voucher", "vouchers", "banned", "speed", "top", "log":
+	case "help", "stats", "online", "list", "users", "voucher", "vouchers", "banned", "speed", "top", "log", "panel", "get":
 		safeCommand = command
 	}
 	if err := recordAdminNotification(adminNotification{
@@ -758,22 +781,28 @@ func processTelegramUpdate(
 	if message != nil && message.From != nil && !message.From.IsBot &&
 		message.Chat.Type == "private" && message.Chat.ID == message.From.ID &&
 		telegramAuthorizedAdmin(config, message.From.ID) &&
-		!telegramMessageIsForwarded(*message) && len(message.Text) <= 512 {
+		!telegramMessageIsForwarded(*message) && len(message.Text) <= telegramMaxCommandBytes {
 		if last, exists := lastCommand[message.From.ID]; exists && now.Sub(last) < telegramRateInterval {
 			if err := client.sendMessage(ctx, message.Chat.ID, "Please wait before sending another command."); err != nil {
 				return err
 			}
 		} else {
 			command := telegramCommandName(message.Text)
-			reply, err := telegramReadOnlyReply(command)
+			reply, handled, err := telegramRemoteAdminCommand(config, message.From.ID, message.Text, now)
 			if err != nil {
-				return errors.New("could not build Telegram status response")
+				return errors.New("could not process Telegram administrator command")
+			}
+			if !handled {
+				reply, err = telegramReadOnlyReply(command)
+				if err != nil {
+					return errors.New("could not build Telegram status response")
+				}
+				recordTelegramReadOnlyAction(command)
 			}
 			if err := client.sendMessage(ctx, message.Chat.ID, reply); err != nil {
 				return err
 			}
 			lastCommand[message.From.ID] = now
-			recordTelegramReadOnlyAction(command)
 		}
 	}
 	state.UpdateOffset = update.UpdateID + 1
@@ -788,7 +817,7 @@ func updateTelegramRuntimeStatus(enabled, connected bool, adminCount int, lastPo
 	telegramStatus = telegramRuntimeStatus{
 		Enabled: enabled, Connected: connected, AdminCount: adminCount,
 		LastPollAt: lastPoll, LastError: lastError,
-		Commands: []string{"/help", "/stats", "/online", "/list", "/users", "/voucher", "/vouchers", "/banned", "/speed", "/top", "/log"},
+		Commands: []string{"/help", "/stats", "/online", "/list", "/users", "/voucher", "/vouchers", "/banned", "/speed", "/top", "/log", "/panel", "/get", "/post", "/confirm", "/cancel"},
 	}
 	telegramStatusMu.Unlock()
 }

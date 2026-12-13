@@ -1,0 +1,381 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	telegramMaxCommandBytes         = 4096
+	telegramMaxRemoteAdminBodyBytes = 3072
+	telegramRemoteAdminActionTTL    = 90 * time.Second
+	telegramRemoteAdminMaxBadCodes  = 3
+)
+
+type telegramRemoteAdminRoute struct {
+	Path    string
+	Handler http.HandlerFunc
+}
+
+type telegramRemoteAdminPendingAction struct {
+	Resource  string
+	Body      string
+	Code      string
+	ExpiresAt time.Time
+	BadCodes  int
+}
+
+var (
+	telegramRemoteAdminReadRoutes = map[string]telegramRemoteAdminRoute{
+		"system":        {Path: "/admin/system", Handler: adminSystemHandler},
+		"sessions":      {Path: "/admin/sessions", Handler: adminSessionsHandler},
+		"devices":       {Path: "/admin/devices", Handler: adminDevicesHandler},
+		"stats":         {Path: "/admin/stats", Handler: adminStatsHandler},
+		"settings":      {Path: "/admin/settings", Handler: adminGetSettingsHandler},
+		"blocked":       {Path: "/admin/blocked", Handler: adminBlockedDevicesHandler},
+		"allowlist":     {Path: "/admin/allowlist", Handler: adminMACAllowlistHandler},
+		"reports":       {Path: "/admin/reports", Handler: adminDataReportHandler},
+		"notifications": {Path: "/admin/notifications", Handler: adminNotificationsHandler},
+	}
+	telegramRemoteAdminWriteRoutes = map[string]telegramRemoteAdminRoute{
+		"session-disconnect":  {Path: "/admin/sessions/deauthenticate", Handler: adminSessionsDeauthenticateHandler},
+		"voucher-add":         {Path: "/admin/add", Handler: adminAddHandler},
+		"voucher-update":      {Path: "/admin/update", Handler: adminUpdateHandler},
+		"voucher-delete":      {Path: "/admin/delete", Handler: adminDeleteHandler},
+		"device-save":         {Path: "/admin/devices", Handler: adminDevicesHandler},
+		"settings-update":     {Path: "/admin/update-settings", Handler: adminUpdateSettingsHandler},
+		"blocked-save":        {Path: "/admin/blocked", Handler: adminBlockedDevicesHandler},
+		"blocked-apply":       {Path: "/admin/blocked/apply", Handler: adminBlockedDevicesApplyHandler},
+		"allowlist-save":      {Path: "/admin/allowlist", Handler: adminMACAllowlistHandler},
+		"allowlist-apply":     {Path: "/admin/allowlist/apply", Handler: adminMACAllowlistApplyHandler},
+		"notification-action": {Path: "/admin/notifications", Handler: adminNotificationsHandler},
+	}
+	telegramRemoteAdminPending = struct {
+		sync.Mutex
+		ByAdmin map[int64]telegramRemoteAdminPendingAction
+	}{ByAdmin: make(map[int64]telegramRemoteAdminPendingAction)}
+)
+
+func telegramAuthorizedControlAdmin(config telegramBotConfig, userID int64) bool {
+	if !config.Enabled || !config.RemoteAdminEnabled || !telegramAuthorizedAdmin(config, userID) {
+		return false
+	}
+	for _, allowedID := range config.ControlAdminUserIDs {
+		if userID == allowedID {
+			return true
+		}
+	}
+	return false
+}
+
+func telegramCommandArguments(text string) string {
+	trimmed := strings.TrimSpace(text)
+	fields := strings.Fields(trimmed)
+	if len(fields) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(trimmed, fields[0]))
+}
+
+func splitTelegramResourceAndPayload(arguments string) (string, string, bool) {
+	arguments = strings.TrimSpace(arguments)
+	if arguments == "" {
+		return "", "", false
+	}
+	index := strings.IndexAny(arguments, " \t\r\n")
+	if index < 0 {
+		return strings.ToLower(arguments), "", true
+	}
+	resource := strings.ToLower(strings.TrimSpace(arguments[:index]))
+	payload := strings.TrimSpace(arguments[index:])
+	return resource, payload, resource != ""
+}
+
+func validateTelegramRemoteAdminJSON(body string) error {
+	if len(body) == 0 || len(body) > telegramMaxRemoteAdminBodyBytes {
+		return fmt.Errorf("JSON body must contain 1 to %d bytes", telegramMaxRemoteAdminBodyBytes)
+	}
+	decoder := json.NewDecoder(strings.NewReader(body))
+	var object map[string]json.RawMessage
+	if err := decoder.Decode(&object); err != nil || object == nil {
+		return errors.New("request body must be one JSON object")
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("request body must contain exactly one JSON object")
+	}
+	return nil
+}
+
+func stageTelegramRemoteAdminAction(adminID int64, resource, body string, now time.Time) (string, error) {
+	if adminID <= 0 {
+		return "", errors.New("invalid Telegram administrator")
+	}
+	if _, ok := telegramRemoteAdminWriteRoutes[resource]; !ok {
+		return "", errors.New("unsupported remote-admin action")
+	}
+	if err := validateTelegramRemoteAdminJSON(body); err != nil {
+		return "", err
+	}
+	random := make([]byte, 5)
+	if _, err := rand.Read(random); err != nil {
+		return "", errors.New("could not create a confirmation code")
+	}
+	code := strings.ToUpper(hex.EncodeToString(random))
+	pending := telegramRemoteAdminPendingAction{
+		Resource: resource, Body: body, Code: code,
+		ExpiresAt: now.Add(telegramRemoteAdminActionTTL),
+	}
+	telegramRemoteAdminPending.Lock()
+	telegramRemoteAdminPending.ByAdmin[adminID] = pending
+	telegramRemoteAdminPending.Unlock()
+	return code, nil
+}
+
+func takeTelegramRemoteAdminAction(adminID int64, code string, now time.Time) (telegramRemoteAdminPendingAction, error) {
+	telegramRemoteAdminPending.Lock()
+	defer telegramRemoteAdminPending.Unlock()
+	pending, exists := telegramRemoteAdminPending.ByAdmin[adminID]
+	if !exists {
+		return telegramRemoteAdminPendingAction{}, errors.New("there is no pending change for this administrator")
+	}
+	if !now.Before(pending.ExpiresAt) {
+		delete(telegramRemoteAdminPending.ByAdmin, adminID)
+		return telegramRemoteAdminPendingAction{}, errors.New("the confirmation expired; prepare the change again")
+	}
+	if len(code) != len(pending.Code) || subtle.ConstantTimeCompare([]byte(strings.ToUpper(code)), []byte(pending.Code)) != 1 {
+		pending.BadCodes++
+		if pending.BadCodes >= telegramRemoteAdminMaxBadCodes {
+			delete(telegramRemoteAdminPending.ByAdmin, adminID)
+			return telegramRemoteAdminPendingAction{}, errors.New("too many incorrect confirmation codes; the pending change was discarded")
+		}
+		telegramRemoteAdminPending.ByAdmin[adminID] = pending
+		return telegramRemoteAdminPendingAction{}, errors.New("confirmation code did not match")
+	}
+	delete(telegramRemoteAdminPending.ByAdmin, adminID)
+	return pending, nil
+}
+
+func cancelTelegramRemoteAdminAction(adminID int64) (string, bool) {
+	telegramRemoteAdminPending.Lock()
+	defer telegramRemoteAdminPending.Unlock()
+	pending, exists := telegramRemoteAdminPending.ByAdmin[adminID]
+	delete(telegramRemoteAdminPending.ByAdmin, adminID)
+	if !exists {
+		return "", false
+	}
+	return pending.Resource, true
+}
+
+func invokeTelegramRemoteAdminHandler(route telegramRemoteAdminRoute, method, body string) (int, string) {
+	if route.Handler == nil || !strings.HasPrefix(route.Path, "/admin/") {
+		return http.StatusNotFound, "{\"error\":\"Remote admin route is unavailable\"}"
+	}
+	request := httptest.NewRequest(method, "http://127.0.0.1"+route.Path, strings.NewReader(body))
+	request.RemoteAddr = ""
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	recorder := httptest.NewRecorder()
+	route.Handler.ServeHTTP(recorder, request)
+	return recorder.Code, recorder.Body.String()
+}
+
+func redactTelegramRemoteAdminValue(value interface{}) interface{} {
+	switch typed := value.(type) {
+	case map[string]interface{}:
+		redacted := make(map[string]interface{}, len(typed))
+		for key, item := range typed {
+			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", ""), "_", ""))
+			switch normalized {
+			case "code", "vouchercode", "password", "adminpassword", "adminpasswordencrypted",
+				"passwordhash", "token", "bottoken", "sessiontoken", "secret", "clientsecret",
+				"apikey", "credential", "authorization", "signature", "privatekey", "faskey":
+				redacted[key] = "[hidden]"
+			default:
+				redacted[key] = redactTelegramRemoteAdminValue(item)
+			}
+		}
+		return redacted
+	case []interface{}:
+		result := make([]interface{}, len(typed))
+		for i, item := range typed {
+			result[i] = redactTelegramRemoteAdminValue(item)
+		}
+		return result
+	default:
+		return value
+	}
+}
+
+func truncateTelegramRemoteAdminText(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	var builder strings.Builder
+	bytesUsed := 0
+	for _, r := range value {
+		next := len(string(r))
+		if bytesUsed+next > limit {
+			break
+		}
+		builder.WriteRune(r)
+		bytesUsed += next
+	}
+	return builder.String()
+}
+
+func formatTelegramRemoteAdminResponse(status int, body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return fmt.Sprintf("Admin panel returned HTTP %d with an empty response.", status)
+	}
+	var decoded interface{}
+	if json.Unmarshal([]byte(body), &decoded) == nil {
+		decoded = redactTelegramRemoteAdminValue(decoded)
+		if formatted, err := json.MarshalIndent(decoded, "", "  "); err == nil {
+			body = string(formatted)
+		}
+	} else {
+		body = telegramSafeDisplayText(body, 500)
+	}
+	const maxBodyBytes = telegramMaxReplyBytes - 180
+	if len(body) > maxBodyBytes {
+		body = truncateTelegramRemoteAdminText(body, maxBodyBytes) + "\n… output truncated; use a narrower admin-panel resource."
+	}
+	return fmt.Sprintf("Admin panel · HTTP %d\n%s", status, body)
+}
+
+func recordTelegramRemoteAdminAction(verb, resource, outcome string) {
+	if _, allowed := telegramRemoteAdminWriteRoutes[resource]; !allowed {
+		return
+	}
+	message := fmt.Sprintf("A Telegram control administrator %s the %s action (%s).", verb, resource, outcome)
+	_ = recordAdminNotification(adminNotification{
+		Type: "telegram_remote_admin_action", Severity: "warning",
+		Message: message, Source: "telegram_admin",
+	})
+}
+
+func describeTelegramRemoteAdminAction(resource, body string) string {
+	var decoded interface{}
+	if json.Unmarshal([]byte(body), &decoded) != nil {
+		return resource
+	}
+	redacted := redactTelegramRemoteAdminValue(decoded)
+	formatted, err := json.Marshal(redacted)
+	if err != nil || len(formatted) > 900 {
+		return resource + " (request details omitted from preview)"
+	}
+	return resource + " " + string(formatted)
+}
+
+func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text string, now time.Time) (string, bool, error) {
+	command := telegramCommandName(text)
+	arguments := telegramCommandArguments(text)
+	switch command {
+	case "panel":
+		if !config.RemoteAdminEnabled {
+			return "Remote OpenLink panel control is disabled. Monitoring commands remain available. Enable remote_admin_enabled and configure control_admin_user_ids to opt in.", true, nil
+		}
+		if !telegramAuthorizedControlAdmin(config, adminID) {
+			return "This Telegram account is authorized for monitoring only; it is not in the remote-control administrator allowlist.", true, nil
+		}
+		return "OpenLink remote panel controls are enabled for this account.\n\nREAD:\n/get system\n/get sessions\n/get devices\n/get stats\n/get settings\n/get blocked\n/get allowlist\n/get reports\n/get notifications\n\nWRITE (each requires /confirm):\n/post session-disconnect {\"mac\":\"aa:bb:cc:dd:ee:ff\"}\n/post voucher-add {\"name\":\"Plan\",\"code\":\"YOUR-CODE\",\"duration\":60,\"price\":20}\n/post voucher-update {\"id\":1,\"name\":\"Updated plan\"}\n/post voucher-delete {\"id\":1}\n/post device-save {\"mac\":\"aa:bb:cc:dd:ee:ff\",\"name\":\"Device\",\"notes\":\"\"}\n/post settings-update {\"active_theme\":\"modern\"}\n/post blocked-save {\"enabled\":true,\"devices\":[]}\n/post blocked-apply {}\n/post allowlist-save {\"enabled\":true,\"devices\":[]}\n/post allowlist-apply {}\n/post notification-action {\"action\":\"ack\",\"id\":\"notification-id\"}\n\nThe pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.", true, nil
+
+	case "get":
+		resource := strings.ToLower(strings.TrimSpace(arguments))
+		if resource == "" || strings.ContainsAny(resource, " \t\r\n") {
+			return "Usage: /get <resource>. Use /panel to list available resources.", true, nil
+		}
+		route, ok := telegramRemoteAdminReadRoutes[resource]
+		if !ok {
+			return "That read-only admin resource is not exposed through Telegram. Use /panel for the allowlist.", true, nil
+		}
+		status, response := invokeTelegramRemoteAdminHandler(route, http.MethodGet, "")
+		recordTelegramReadOnlyAction("get")
+		return formatTelegramRemoteAdminResponse(status, response), true, nil
+
+	case "post":
+		if !telegramAuthorizedControlAdmin(config, adminID) {
+			return "Remote changes are not enabled for this Telegram account.", true, nil
+		}
+		resource, body, ok := splitTelegramResourceAndPayload(arguments)
+		if !ok || body == "" {
+			return "Usage: /post <action> <JSON object>. Use /panel to list supported actions.", true, nil
+		}
+		if _, allowed := telegramRemoteAdminWriteRoutes[resource]; !allowed {
+			return "That mutation is not exposed through Telegram. Use /panel for the explicit action allowlist.", true, nil
+		}
+		if err := validateTelegramRemoteAdminJSON(body); err != nil {
+			return "Change not prepared: " + err.Error(), true, nil
+		}
+		if resource == "voucher-add" {
+			var fields map[string]json.RawMessage
+			var code string
+			if json.Unmarshal([]byte(body), &fields) != nil || json.Unmarshal(fields["code"], &code) != nil || strings.TrimSpace(code) == "" {
+				return "Remote voucher creation requires an explicit code. This avoids creating an undisclosed auto-generated voucher.", true, nil
+			}
+		}
+		code, err := stageTelegramRemoteAdminAction(adminID, resource, body, now)
+		if err != nil {
+			return "Change not prepared: " + err.Error(), true, nil
+		}
+		recordTelegramRemoteAdminAction("prepared", resource, "awaiting confirmation")
+		return "PREVIEW — no change has been made.\n" + describeTelegramRemoteAdminAction(resource, body) +
+			fmt.Sprintf("\n\nTo execute this exact change, send /confirm %s within 90 seconds. Send /cancel to discard it. A new prepared change replaces your previous pending change.", code), true, nil
+
+	case "confirm":
+		if !telegramAuthorizedControlAdmin(config, adminID) {
+			return "Remote changes are not enabled for this Telegram account.", true, nil
+		}
+		fields := strings.Fields(arguments)
+		if len(fields) != 1 {
+			return "Usage: /confirm <code>", true, nil
+		}
+		pending, err := takeTelegramRemoteAdminAction(adminID, fields[0], now)
+		if err != nil {
+			return "No change was executed: " + err.Error(), true, nil
+		}
+		route := telegramRemoteAdminWriteRoutes[pending.Resource]
+		status, response := invokeTelegramRemoteAdminHandler(route, http.MethodPost, pending.Body)
+		if status < http.StatusOK || status >= http.StatusMultipleChoices {
+			recordTelegramRemoteAdminAction("attempted", pending.Resource, fmt.Sprintf("rejected with HTTP %d", status))
+			return "The confirmation was accepted, but the admin handler rejected the change.\n" +
+				formatTelegramRemoteAdminResponse(status, response), true, nil
+		}
+		recordTelegramRemoteAdminAction("completed", pending.Resource, fmt.Sprintf("HTTP %d", status))
+		if pending.Resource == "voucher-add" {
+			var fields map[string]json.RawMessage
+			var id int
+			var code string
+			if json.Unmarshal([]byte(response), &fields) == nil &&
+				json.Unmarshal(fields["id"], &id) == nil && json.Unmarshal(fields["code"], &code) == nil && code != "" {
+				return fmt.Sprintf("Voucher created successfully.\nVoucher ID: %d\nNew voucher code: %s", id, code), true, nil
+			}
+		}
+		return fmt.Sprintf("Confirmed. %s completed successfully (HTTP %d).", pending.Resource, status), true, nil
+
+	case "cancel":
+		if !telegramAuthorizedControlAdmin(config, adminID) {
+			return "Remote changes are not enabled for this Telegram account.", true, nil
+		}
+		resource, exists := cancelTelegramRemoteAdminAction(adminID)
+		if !exists {
+			return "There is no pending remote change to cancel.", true, nil
+		}
+		recordTelegramRemoteAdminAction("cancelled", resource, "pending change discarded")
+		return "Your pending remote change was discarded. No action was executed.", true, nil
+	default:
+		return "", false, nil
+	}
+}

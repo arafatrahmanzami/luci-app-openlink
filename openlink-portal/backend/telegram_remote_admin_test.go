@@ -1,0 +1,184 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func resetTelegramRemoteAdminPending(t *testing.T) {
+	t.Helper()
+	telegramRemoteAdminPending.Lock()
+	telegramRemoteAdminPending.ByAdmin = make(map[int64]telegramRemoteAdminPendingAction)
+	telegramRemoteAdminPending.Unlock()
+	t.Cleanup(func() {
+		telegramRemoteAdminPending.Lock()
+		telegramRemoteAdminPending.ByAdmin = make(map[int64]telegramRemoteAdminPendingAction)
+		telegramRemoteAdminPending.Unlock()
+	})
+}
+
+func TestTelegramRemoteAdminConfigRequiresSeparateControlAllowlist(t *testing.T) {
+	config := validTelegramConfig()
+	if telegramAuthorizedControlAdmin(config, 123456789) {
+		t.Fatal("ordinary status administrator unexpectedly has control access")
+	}
+	config.RemoteAdminEnabled = true
+	if _, err := validateTelegramBotConfig(config); err == nil {
+		t.Fatal("remote administration without a control allowlist was accepted")
+	}
+	config.ControlAdminUserIDs = []int64{123456789}
+	if _, err := validateTelegramBotConfig(config); err != nil {
+		t.Fatalf("valid control allowlist rejected: %v", err)
+	}
+	if !telegramAuthorizedControlAdmin(config, 123456789) {
+		t.Fatal("explicitly allowlisted control administrator was rejected")
+	}
+	if telegramAuthorizedControlAdmin(config, 123456780) {
+		t.Fatal("unlisted administrator received remote-control access")
+	}
+	config.ControlAdminUserIDs = []int64{999}
+	if _, err := validateTelegramBotConfig(config); err == nil {
+		t.Fatal("control ID outside the main admin allowlist was accepted")
+	}
+	config.ControlAdminUserIDs = []int64{123456789, 123456789}
+	if _, err := validateTelegramBotConfig(config); err == nil {
+		t.Fatal("duplicate control administrator IDs were accepted")
+	}
+}
+
+func TestTelegramRemoteAdminJSONValidation(t *testing.T) {
+	valid := []string{"{}", "{\"enabled\":true,\"devices\":[]}", "{\"active_theme\":\"modern\"}"}
+	for _, body := range valid {
+		if err := validateTelegramRemoteAdminJSON(body); err != nil {
+			t.Errorf("valid object %q rejected: %v", body, err)
+		}
+	}
+	invalid := []string{"", "null", "[]", "{\"id\":1} {\"id\":2}", "{\"id\":1", strings.Repeat("x", telegramMaxRemoteAdminBodyBytes+1)}
+	for _, body := range invalid {
+		if err := validateTelegramRemoteAdminJSON(body); err == nil {
+			t.Errorf("invalid JSON body was accepted: %q", body)
+		}
+	}
+}
+
+func TestTelegramRemoteAdminConfirmationIsUserBoundAndOneShot(t *testing.T) {
+	resetTelegramRemoteAdminPending(t)
+	now := time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC)
+	code, err := stageTelegramRemoteAdminAction(123456789, "settings-update", "{\"brand_name\":\"Remote test\"}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := takeTelegramRemoteAdminAction(123456780, code, now); err == nil {
+		t.Fatal("a different Telegram user consumed the pending action")
+	}
+	if _, err := takeTelegramRemoteAdminAction(123456789, "WRONGCODE", now); err == nil {
+		t.Fatal("incorrect confirmation code was accepted")
+	}
+	pending, err := takeTelegramRemoteAdminAction(123456789, code, now.Add(time.Second))
+	if err != nil {
+		t.Fatalf("correct confirmation code rejected: %v", err)
+	}
+	if pending.Resource != "settings-update" || pending.Body != "{\"brand_name\":\"Remote test\"}" {
+		t.Fatalf("consumed action changed: %#v", pending)
+	}
+	if _, err := takeTelegramRemoteAdminAction(123456789, code, now.Add(2*time.Second)); err == nil {
+		t.Fatal("confirmation code was reusable")
+	}
+}
+
+func TestTelegramRemoteAdminConfirmationExpiresAndLimitsBadCodes(t *testing.T) {
+	resetTelegramRemoteAdminPending(t)
+	now := time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC)
+	code, err := stageTelegramRemoteAdminAction(123456789, "settings-update", "{\"brand_name\":\"test\"}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := takeTelegramRemoteAdminAction(123456789, code, now.Add(telegramRemoteAdminActionTTL)); err == nil {
+		t.Fatal("expired action was accepted")
+	}
+	code, err = stageTelegramRemoteAdminAction(123456789, "settings-update", "{\"brand_name\":\"test\"}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < telegramRemoteAdminMaxBadCodes; i++ {
+		if _, err := takeTelegramRemoteAdminAction(123456789, "BAD", now); err == nil {
+			t.Fatalf("bad confirmation %d was accepted", i+1)
+		}
+	}
+	if _, err := takeTelegramRemoteAdminAction(123456789, code, now); err == nil {
+		t.Fatal("pending action survived the bad-code attempt limit")
+	}
+}
+
+func TestTelegramRemoteAdminRoutesAreExplicitAndNarrow(t *testing.T) {
+	for name, route := range telegramRemoteAdminReadRoutes {
+		if !strings.HasPrefix(route.Path, "/admin/") || route.Handler == nil {
+			t.Errorf("invalid read route %q: %#v", name, route)
+		}
+	}
+	for name, route := range telegramRemoteAdminWriteRoutes {
+		if !strings.HasPrefix(route.Path, "/admin/") || route.Handler == nil {
+			t.Errorf("invalid write route %q: %#v", name, route)
+		}
+	}
+	for _, forbidden := range []string{"shell", "exec", "reboot", "wifi", "wan", "firewall", "sysupgrade", "payment-refund", "credential-set", "password-change"} {
+		if _, ok := telegramRemoteAdminWriteRoutes[forbidden]; ok {
+			t.Errorf("unreviewed operation %q was exposed", forbidden)
+		}
+	}
+	if _, ok := telegramRemoteAdminReadRoutes["vouchers"]; ok {
+		t.Fatal("raw voucher records must not be exposed through the generic panel read route")
+	}
+}
+
+func TestTelegramRemoteAdminInvocationUsesMappedHandler(t *testing.T) {
+	called := false
+	route := telegramRemoteAdminRoute{
+		Path: "/admin/test",
+		Handler: func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			if r.Method != http.MethodPost || r.RemoteAddr != "" {
+				t.Errorf("unexpected synthetic request: method=%s remote=%q", r.Method, r.RemoteAddr)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["name"] != "safe" {
+				t.Errorf("request body was not forwarded: %#v err=%v", body, err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte("{\"status\":\"accepted\"}"))
+		},
+	}
+	status, body := invokeTelegramRemoteAdminHandler(route, http.MethodPost, "{\"name\":\"safe\"}")
+	if !called || status != http.StatusAccepted || !strings.Contains(body, "accepted") {
+		t.Fatalf("handler invocation failed: called=%t status=%d body=%q", called, status, body)
+	}
+}
+
+func TestTelegramRemoteAdminPreviewRedactsSecrets(t *testing.T) {
+	preview := describeTelegramRemoteAdminAction("voucher-add", "{\"code\":\"SECRET-CODE\",\"name\":\"Plan\",\"duration\":60}")
+	if strings.Contains(preview, "SECRET-CODE") || !strings.Contains(preview, "[hidden]") {
+		t.Fatalf("preview did not redact voucher code: %s", preview)
+	}
+}
+
+func TestTelegramRemoteAdminPanelSeparatesMonitorAndControlAdmins(t *testing.T) {
+	config := validTelegramConfig()
+	reply, handled, err := telegramRemoteAdminCommand(config, 123456789, "/panel", time.Now())
+	if err != nil || !handled || !strings.Contains(reply, "disabled") {
+		t.Fatalf("disabled panel response = %q handled=%t err=%v", reply, handled, err)
+	}
+	config.RemoteAdminEnabled = true
+	config.ControlAdminUserIDs = []int64{123456789}
+	reply, handled, err = telegramRemoteAdminCommand(config, 123456780, "/panel", time.Now())
+	if err != nil || !handled || !strings.Contains(reply, "monitoring only") {
+		t.Fatalf("monitor-only response = %q handled=%t err=%v", reply, handled, err)
+	}
+	reply, handled, err = telegramRemoteAdminCommand(config, 123456789, "/panel", time.Now())
+	if err != nil || !handled || !strings.Contains(reply, "/post voucher-add") {
+		t.Fatalf("control-admin response = %q handled=%t err=%v", reply, handled, err)
+	}
+}
