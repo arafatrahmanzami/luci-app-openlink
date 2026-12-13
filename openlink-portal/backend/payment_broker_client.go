@@ -75,6 +75,7 @@ type brokerProviderConfigStatus struct {
 	Enabled             bool      `json:"enabled"`
 	LastTestOK          bool      `json:"last_test_ok"`
 	LastTestAt          time.Time `json:"last_test_at,omitempty"`
+	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 	SandboxConfigured   bool      `json:"sandbox_configured"`
 	SandboxLastTestOK   bool      `json:"sandbox_last_test_ok"`
 	SandboxLastTestAt   time.Time `json:"sandbox_last_test_at,omitempty"`
@@ -93,6 +94,7 @@ type brokerProviderConfigureRequest struct {
 	Mode                string `json:"mode"`
 	Enabled             bool   `json:"enabled"`
 	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 	SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
 	SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
 	BKashUsername       string `json:"bkash_username,omitempty"`
@@ -336,6 +338,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			Mode                string `json:"mode"`
 			Enabled             bool   `json:"enabled"`
 			SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+			SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 			SSLCommerzStoreID   string `json:"sslcommerz_store_id,omitempty"`
 			SSLCommerzPassword  string `json:"sslcommerz_store_password,omitempty"`
 			BKashUsername       string `json:"bkash_username,omitempty"`
@@ -360,6 +363,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}()
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
+			SSLCommerzMultiCardName: payload.SSLCommerzMultiCardName,
 			SSLCommerzStoreID: payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
 			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
 			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,

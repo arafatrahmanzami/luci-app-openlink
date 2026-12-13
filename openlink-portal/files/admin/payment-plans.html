@@ -66,6 +66,16 @@
           <div><label for="ssl-sandbox-store-id">Sandbox store ID</label><input id="ssl-sandbox-store-id" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
           <div><label for="ssl-sandbox-store-password">Sandbox store password</label><input id="ssl-sandbox-store-password" type="password" maxlength="30" autocomplete="new-password"></div>
         </div>
+        <div><label for="ssl-sandbox-multi-card-name">Hosted checkout channels</label>
+          <select id="ssl-sandbox-multi-card-name">
+            <option value="default">All enabled channels (default)</option><option value="mobilebank">Mobile banking / MFS group</option>
+            <option value="internetbank">Internet banking group</option><option value="bkash">bKash</option><option value="dbblmobilebanking">DBBL mobile banking</option>
+            <option value="upay">upay</option><option value="tapnpay">Tap N Pay</option><option value="ibbl">IBBL</option><option value="mtbl">MTBL</option>
+            <option value="bankasia">Bank Asia</option><option value="abbank">AB Bank</option><option value="qcash">QCash</option><option value="dbbl_nexus">DBBL Nexus</option>
+            <option value="visacard">Visa</option><option value="mastercard">Mastercard</option><option value="amexcard">American Express</option><option value="othercard">Other cards</option>
+          </select>
+          <small>Only merchant-enabled methods can appear. Nagad/Rocket availability within mobile banking must be confirmed and sandbox-tested.</small>
+        </div>
         <div class="grid">
           <label class="check"><input id="ssl-sandbox-accepted" type="checkbox"> I confirm a real sandbox checkout and provider-verified order status were completed using these saved credentials. The broker requires that matching verified order before recording acceptance</label>
           <label class="check"><input id="ssl-sandbox-enabled" type="checkbox"> Enable SSLCOMMERZ sandbox for test purchases</label>
@@ -76,6 +86,16 @@
         <div class="grid">
           <div><label for="ssl-live-store-id">Live store ID</label><input id="ssl-live-store-id" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
           <div><label for="ssl-live-store-password">Live store password</label><input id="ssl-live-store-password" type="password" maxlength="30" autocomplete="new-password"></div>
+        </div>
+        <div><label for="ssl-live-multi-card-name">Hosted checkout channels</label>
+          <select id="ssl-live-multi-card-name">
+            <option value="default">All enabled channels (default)</option><option value="mobilebank">Mobile banking / MFS group</option>
+            <option value="internetbank">Internet banking group</option><option value="bkash">bKash</option><option value="dbblmobilebanking">DBBL mobile banking</option>
+            <option value="upay">upay</option><option value="tapnpay">Tap N Pay</option><option value="ibbl">IBBL</option><option value="mtbl">MTBL</option>
+            <option value="bankasia">Bank Asia</option><option value="abbank">AB Bank</option><option value="qcash">QCash</option><option value="dbbl_nexus">DBBL Nexus</option>
+            <option value="visacard">Visa</option><option value="mastercard">Mastercard</option><option value="amexcard">American Express</option><option value="othercard">Other cards</option>
+          </select>
+          <small>Live filter is independent from sandbox. Test the selected filter before production activation.</small>
         </div>
         <label class="check"><input id="ssl-live-enabled" type="checkbox"> Enable SSLCOMMERZ live payments for customers</label>
       </fieldset>
@@ -229,6 +249,10 @@
         const sandbox=item.sandbox_configured ? (item.sandbox_last_test_ok?'credentials checked':'credentials saved; check pending') : 'not configured';
         const live=item.live_configured ? (item.live_last_test_ok?'credentials checked':'credentials saved; check pending') : 'not configured';
         const accepted=item.sandbox_test_accepted?'sandbox acceptance recorded':'sandbox acceptance required';
+        if (provider==='sslcommerz' && (item.mode==='sandbox'||item.mode==='live')) {
+          const channelSelect=document.getElementById('ssl-'+item.mode+'-multi-card-name');
+          if (channelSelect) channelSelect.value=item.sslcommerz_multi_card_name || 'default';
+        }
         const message='Sandbox: '+sandbox+'; live: '+live+'; '+accepted+'. Active environment: '+(item.mode||'none')+(item.enabled?' (enabled for new orders)':' (disabled for new orders)');
         const line=document.getElementById(prefix+'-config-status');
         if (line) line.textContent=message;
@@ -254,6 +278,7 @@
     if (provider==='sslcommerz') {
       payload.sslcommerz_store_id=document.getElementById(prefix+'-'+mode+'-store-id').value;
       payload.sslcommerz_store_password=document.getElementById(prefix+'-'+mode+'-store-password').value;
+      payload.sslcommerz_multi_card_name=document.getElementById(prefix+'-'+mode+'-multi-card-name').value;
       secretIds.push(prefix+'-'+mode+'-store-id',prefix+'-'+mode+'-store-password');
     } else {
       payload.bkash_username=document.getElementById(prefix+'-'+mode+'-username').value;

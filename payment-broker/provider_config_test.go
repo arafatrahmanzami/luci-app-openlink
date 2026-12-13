@@ -200,6 +200,41 @@ func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *tes
 	}
 }
 
+func TestSSLCommerzChannelFilterIsAllowlistedAndCredentialBound(t *testing.T) {
+	base := testCredentialSet("sslcommerz", "sandbox")
+	if err := validateProviderCredentialSet("sslcommerz", base); err != nil {
+		t.Fatalf("default channel filter rejected: %v", err)
+	}
+	mobile := base
+	mobile.SSLCommerzMultiCardName = "mobilebank"
+	if err := validateProviderCredentialSet("sslcommerz", mobile); err != nil {
+		t.Fatalf("documented mobilebank filter rejected: %v", err)
+	}
+	for _, invalid := range []string{"nagad-direct", "https://evil.example", "mobilebank,visacard", "MobileBank"} {
+		candidate := base
+		candidate.SSLCommerzMultiCardName = invalid
+		if err := validateProviderCredentialSet("sslcommerz", candidate); err == nil {
+			t.Fatalf("unsupported filter %q accepted", invalid)
+		}
+	}
+	bkash := testCredentialSet("bkash", "sandbox")
+	bkash.SSLCommerzMultiCardName = "mobilebank"
+	if err := validateProviderCredentialSet("bkash", bkash); err == nil {
+		t.Fatal("SSLCOMMERZ filter accepted in a bKash credential set")
+	}
+	key := testProviderFingerprintKey()
+	baseID, err := providerCredentialFingerprint(key, "sslcommerz", "sandbox", base)
+	if err != nil { t.Fatal(err) }
+	mobileID, err := providerCredentialFingerprint(key, "sslcommerz", "sandbox", mobile)
+	if err != nil { t.Fatal(err) }
+	if baseID == mobileID { t.Fatal("channel filter did not create a distinct credential version") }
+	gateway, err := newProviderFromCredentialSet("sslcommerz", "sandbox", mobile)
+	if err != nil { t.Fatal(err) }
+	if gateway.(*SSLCommerz).multiCardName != "mobilebank" {
+		t.Fatal("credential version did not restore the saved filter")
+	}
+}
+
 func TestCredentialVersionsRetainOriginalGatewayAfterEnvironmentAndCredentialRotation(t *testing.T) {
 	record := testProviderRecord(t, "sslcommerz", "live")
 	store := &ProviderConfigStore{
@@ -348,6 +383,27 @@ func TestCredentialFingerprintsIncludeProviderEnvironmentAndSecretKey(t *testing
 	}
 	if sandboxID == otherID {
 		t.Fatal("order credential fingerprint must be keyed and must not permit offline guessing without the separate broker key")
+	}
+}
+
+func TestLiveSSLCOMMERZFilterMustMatchAcceptedSandboxFilter(t *testing.T) {
+	old := testProviderRecord(t, "sslcommerz", "sandbox")
+	old.SandboxCredentials.SSLCommerzMultiCardName = "mobilebank"
+	fingerprint, err := providerCredentialFingerprint(testProviderFingerprintKey(), "sslcommerz", "sandbox", old.SandboxCredentials)
+	if err != nil { t.Fatal(err) }
+	old.SandboxCredentialDigest = fingerprint
+	old.CredentialVersions[fingerprint] = ProviderCredentialVersion{
+		Mode: "sandbox", Credential: old.SandboxCredentials, CreatedAt: time.Now().UTC(),
+	}
+	next := old
+	next.Mode = "live"
+	next.LiveCredentials.SSLCommerzMultiCardName = ""
+	if err := validateProviderActivationTransition(testProviderFingerprintKey(), true, old, next, true, "sslcommerz"); err == nil {
+		t.Fatal("live channel filter different from the sandbox-accepted filter was allowed")
+	}
+	next.LiveCredentials.SSLCommerzMultiCardName = "mobilebank"
+	if err := validateProviderActivationTransition(testProviderFingerprintKey(), true, old, next, true, "sslcommerz"); err != nil {
+		t.Fatalf("matching live channel filter was rejected: %v", err)
 	}
 }
 

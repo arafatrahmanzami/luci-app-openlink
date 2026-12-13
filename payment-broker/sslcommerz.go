@@ -21,6 +21,7 @@ type SSLCommerz struct {
 	baseURL  string
 	host     string
 	client   *http.Client
+	multiCardName string
 }
 
 type ProviderSession struct {
@@ -210,6 +211,9 @@ func (c *SSLCommerz) createSession(ctx context.Context, order Order, customer Cu
 	form.Set("product_name", "OpenLink Wi-Fi voucher")
 	form.Set("product_category", "topup")
 	form.Set("product_profile", "non-physical-goods")
+	if c.multiCardName != "" {
+		form.Set("multi_card_name", c.multiCardName)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/gwprocess/v4/api.php", strings.NewReader(form.Encode()))
 	if err != nil {

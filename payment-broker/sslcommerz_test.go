@@ -47,6 +47,7 @@ func TestSSLCommerzCreatesHostedSessionServerSide(t *testing.T) {
 	client := &SSLCommerz{
 		storeID: "sandbox-store", password: "sandbox-secret",
 		baseURL: mock.URL, host: "sandbox.sslcommerz.com", client: mock.Client(),
+		multiCardName: "mobilebank",
 	}
 	order := Order{
 		ID: strings.Repeat("a", 32), AmountMinor: 1550, Currency: "BDT",
@@ -71,6 +72,7 @@ func TestSSLCommerzCreatesHostedSessionServerSide(t *testing.T) {
 		"ipn_url": "https://pay.example.test/ipn/sslcommerz",
 		"cus_name": customer.Name, "cus_email": customer.Email, "cus_phone": customer.Phone,
 		"shipping_method": "NO", "product_profile": "non-physical-goods",
+		"multi_card_name": "mobilebank",
 	} {
 		if got.Get(key) != expected {
 			t.Fatalf("session field %s=%q want %q", key, got.Get(key), expected)

@@ -35,6 +35,7 @@ type ProviderConfigureRequest struct {
 	Mode                string `json:"mode"`
 	Enabled             bool   `json:"enabled"`
 	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
+	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 	// SandboxProofOrderID is assigned by the authenticated broker handler only.
 	// It is deliberately excluded from JSON so a site cannot self-assert proof.
 	SandboxProofOrderID string `json:"-"`
@@ -52,6 +53,7 @@ type ProviderConfigureRequest struct {
 type ProviderCredentialSet struct {
 	SSLCommerzStoreID  string `json:"sslcommerz_store_id,omitempty"`
 	SSLCommerzPassword string `json:"sslcommerz_store_password,omitempty"`
+	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 	BKashUsername      string `json:"bkash_username,omitempty"`
 	BKashPassword      string `json:"bkash_password,omitempty"`
 	BKashAppKey        string `json:"bkash_app_key,omitempty"`
@@ -95,6 +97,7 @@ type ProviderConfigStatus struct {
 	LiveConfigured      bool      `json:"live_configured"`
 	LiveLastTestOK      bool      `json:"live_last_test_ok"`
 	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
+	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
 }
 
 type providerConfigDisk struct {
@@ -254,6 +257,19 @@ func validateProviderSecret(v string, max int) bool {
 	return true
 }
 
+func validSSLCommerzMultiCardName(value string) bool {
+	switch value {
+	case "", "mobilebank", "internetbank", "othercard", "visacard", "mastercard", "amexcard",
+		"brac_visa", "dbbl_visa", "city_visa", "ebl_visa", "sbl_visa",
+		"brac_master", "dbbl_master", "city_master", "ebl_master", "sbl_master",
+		"city_amex", "qcash", "dbbl_nexus", "bankasia", "abbank", "ibbl", "mtbl",
+		"bkash", "dbblmobilebanking", "city", "upay", "tapnpay":
+		return true
+	default:
+		return false
+	}
+}
+
 func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) bool {
 	switch provider {
 	case "sslcommerz":
@@ -274,9 +290,12 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 		if !validateProviderSecret(set.SSLCommerzStoreID, 30) || !validateProviderSecret(set.SSLCommerzPassword, 30) {
 			return errors.New("incomplete SSLCOMMERZ credentials")
 		}
+		if !validSSLCommerzMultiCardName(set.SSLCommerzMultiCardName) {
+			return errors.New("unsupported SSLCOMMERZ hosted payment channel filter")
+		}
 	case "bkash":
-		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" {
-			return errors.New("SSLCOMMERZ credentials cannot be stored in a bKash credential set")
+		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" {
+			return errors.New("SSLCOMMERZ credentials and filters cannot be stored in a bKash credential set")
 		}
 		if !validateProviderSecret(set.BKashUsername, 128) ||
 			!validateProviderSecret(set.BKashPassword, 256) ||
@@ -310,7 +329,8 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 			Mode string `json:"mode"`
 			StoreID  string `json:"store_id"`
 			Password string `json:"password"`
-		}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword}
+			MultiCardName string `json:"multi_card_name,omitempty"`
+		}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword, set.SSLCommerzMultiCardName}
 	case "bkash":
 		canonical = struct {
 			Provider  string `json:"provider"`
@@ -459,8 +479,15 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 		if request.SSLCommerzPassword != "" {
 			set.SSLCommerzPassword = request.SSLCommerzPassword
 		}
+		if request.SSLCommerzMultiCardName != "" {
+			if request.SSLCommerzMultiCardName == "default" {
+				set.SSLCommerzMultiCardName = ""
+			} else {
+				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
+			}
+		}
 	case "bkash":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" {
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
 			return "", errors.New("request contains credentials for a different provider")
 		}
 		if request.BKashUsername != "" {
@@ -590,6 +617,12 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 		SandboxTestAccepted: record.SandboxTestAccepted && validateSandboxAcceptanceBinding(fingerprintKey, provider, record) == nil,
 		LiveConfigured: providerCredentialSetConfigured(provider, record.LiveCredentials),
 		LiveLastTestOK: record.LiveLastTestOK, LiveLastTestAt: record.LiveLastTestAt,
+		SSLCommerzMultiCardName: func() string {
+			if provider == "sslcommerz" {
+				return active.SSLCommerzMultiCardName
+			}
+			return ""
+		}(),
 	}
 }
 
@@ -623,7 +656,12 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 	}
 	switch provider {
 	case "sslcommerz":
-		return NewSSLCommerz(mode, set.SSLCommerzStoreID, set.SSLCommerzPassword)
+		gateway, err := NewSSLCommerz(mode, set.SSLCommerzStoreID, set.SSLCommerzPassword)
+		if err != nil {
+			return nil, err
+		}
+		gateway.multiCardName = set.SSLCommerzMultiCardName
+		return gateway, nil
 	case "bkash":
 		return NewBKash(mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret)
 	default:
@@ -645,6 +683,10 @@ func validateProviderActivationTransition(fingerprintKey []byte, exists bool, ol
 	}
 	if !exists || !old.SandboxTestAccepted || validateSandboxAcceptanceBinding(fingerprintKey, provider, old) != nil {
 		return errors.New("configure and test sandbox credentials, complete the sandbox acceptance checks, then enable live payments")
+	}
+	if provider == "sslcommerz" &&
+		next.LiveCredentials.SSLCommerzMultiCardName != old.SandboxCredentials.SSLCommerzMultiCardName {
+		return errors.New("live SSLCOMMERZ channel filter must match the provider-verified sandbox channel filter")
 	}
 	return nil
 }
@@ -688,8 +730,15 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		if request.SSLCommerzPassword != "" {
 			set.SSLCommerzPassword = request.SSLCommerzPassword
 		}
+		if request.SSLCommerzMultiCardName != "" {
+			if request.SSLCommerzMultiCardName == "default" {
+				set.SSLCommerzMultiCardName = ""
+			} else {
+				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
+			}
+		}
 	case "bkash":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" {
+		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
 			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
 		}
 		if request.BKashUsername != "" {
