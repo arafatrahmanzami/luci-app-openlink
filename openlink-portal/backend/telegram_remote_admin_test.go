@@ -64,12 +64,30 @@ func TestTelegramRemoteAdminJSONValidation(t *testing.T) {
 	}
 }
 
+func TestTelegramRemoteAdminPaymentPlanArrayValidation(t *testing.T) {
+	if err := validateTelegramRemoteAdminJSONArray("[{\"id\":\"plan-a\",\"enabled\":false}]"); err != nil {
+		t.Fatalf("valid payment-plan array rejected: %v", err)
+	}
+	if err := validateTelegramRemoteAdminPayload("payment-plans-save", "[{\"id\":\"plan-a\"}]"); err != nil {
+		t.Fatalf("payment-plan action payload rejected: %v", err)
+	}
+	if err := validateTelegramRemoteAdminPayload("settings-update", "[{\"id\":1}]"); err == nil {
+		t.Fatal("array was accepted for an object-only action")
+	}
+	if err := validateTelegramRemoteAdminJSONArray("{}"); err == nil {
+		t.Fatal("object was accepted where a payment-plan array is required")
+	}
+}
+
 func TestTelegramRemoteAdminConfirmationIsUserBoundAndOneShot(t *testing.T) {
 	resetTelegramRemoteAdminPending(t)
 	now := time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC)
 	code, err := stageTelegramRemoteAdminAction(123456789, "settings-update", "{\"brand_name\":\"Remote test\"}", now)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(code) != 32 {
+		t.Fatalf("confirmation code length = %d, want 32 hex characters", len(code))
 	}
 	if _, err := takeTelegramRemoteAdminAction(123456780, code, now); err == nil {
 		t.Fatal("a different Telegram user consumed the pending action")
@@ -124,7 +142,13 @@ func TestTelegramRemoteAdminRoutesAreExplicitAndNarrow(t *testing.T) {
 			t.Errorf("invalid write route %q: %#v", name, route)
 		}
 	}
-	for _, forbidden := range []string{"shell", "exec", "reboot", "wifi", "wan", "firewall", "sysupgrade", "payment-refund", "credential-set", "password-change"} {
+	if _, ok := telegramRemoteAdminWriteRoutes["identity-review"]; !ok {
+		t.Fatal("manual identity review action is missing")
+	}
+	if _, ok := telegramRemoteAdminWriteRoutes["payment-plans-save"]; !ok {
+		t.Fatal("confirmed payment-plan editing is missing")
+	}
+	for _, forbidden := range []string{"shell", "exec", "reboot", "wifi", "wan", "firewall", "sysupgrade", "payment-refund", "payment-manual-review", "credential-set", "password-change", "provider-credential"} {
 		if _, ok := telegramRemoteAdminWriteRoutes[forbidden]; ok {
 			t.Errorf("unreviewed operation %q was exposed", forbidden)
 		}

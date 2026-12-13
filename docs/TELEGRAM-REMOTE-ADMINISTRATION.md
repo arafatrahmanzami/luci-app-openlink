@@ -64,7 +64,7 @@ Prepared operations (every write requires /confirm):
 
 The voucher-add action requires an explicit voucher code. After confirmation, the newly created code is returned only to the same authorized private-chat administrator who prepared and confirmed its creation. The bot does not expose a generic voucher-record listing through /get.
 
-The selected operations call the same existing Go handler functions as the local OpenLink administrator panel. Existing request validation and OpenNDS/nftables checks therefore remain in force; Telegram does not implement a second copy of those business rules. Only compile-time named handlers are reachable.
+Identity review only supports the existing manual inspect/dismiss actions; it cannot approve an identity or grant access. Payment plan edits can enable, disable or change public plan options, so they require the same preview and explicit confirmation. Payment orders and manual requests are available as read-only views. The selected operations call the same existing Go handler functions as the local OpenLink administrator panel. Existing request validation and OpenNDS/nftables checks therefore remain in force; Telegram does not implement a second copy of those business rules. Only compile-time named handlers are reachable.
 
 ## Confirmation, limits and audit
 
@@ -80,7 +80,7 @@ The first implementation does not expose:
 - SSH/LuCI credential retrieval or password changes
 - Wi-Fi, WAN, LAN addressing, DHCP, DNS, routing or general firewall configuration
 - firmware installation, reboot or sysupgrade
-- payment refunds, merchant/provider credentials, payment-broker configuration or unattended payment approval
+- payment refunds, merchant/provider credentials, payment-broker configuration or unattended manual-payment approval/rejection
 
 These are broader router-wide or financial operations and need individual narrowly scoped handlers, recovery paths and hardware acceptance tests. The local OpenLink administrator panel and its authentication/network restrictions remain unchanged. Telegram remote administration is not a replacement for a securely designed operating-system management channel.
 

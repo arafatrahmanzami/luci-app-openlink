@@ -45,7 +45,16 @@ var (
 		"blocked":       {Path: "/admin/blocked", Handler: adminBlockedDevicesHandler},
 		"allowlist":     {Path: "/admin/allowlist", Handler: adminMACAllowlistHandler},
 		"reports":       {Path: "/admin/reports", Handler: adminDataReportHandler},
-		"notifications": {Path: "/admin/notifications", Handler: adminNotificationsHandler},
+		"notifications":               {Path: "/admin/notifications", Handler: adminNotificationsHandler},
+		"identity-reviews":             {Path: "/admin/device-identity/reviews", Handler: adminIdentityReviewHandler},
+		"audit":                        {Path: "/admin/audit", Handler: adminVoucherAuditHandler},
+		"audit-verify":                 {Path: "/admin/audit/verify", Handler: adminVoucherAuditVerifyHandler},
+		"provider-pass-history":        {Path: "/admin/provider-pass/history", Handler: adminProviderPassHistoryHandler},
+		"provider-pass-history-verify": {Path: "/admin/provider-pass/history/verify", Handler: adminProviderPassHistoryVerifyHandler},
+		"payment-plans":                {Path: "/admin/payments/plans", Handler: adminPaymentPlansHandler},
+		"payment-providers":            {Path: "/admin/payments/providers", Handler: adminPaymentProvidersHandler},
+		"payment-orders":               {Path: "/admin/payments/orders", Handler: adminPaymentOrdersHandler},
+		"manual-payment-requests":      {Path: "/admin/payments/manual-requests", Handler: adminManualPaymentRequestsHandler},
 	}
 	telegramRemoteAdminWriteRoutes = map[string]telegramRemoteAdminRoute{
 		"session-disconnect":  {Path: "/admin/sessions/deauthenticate", Handler: adminSessionsDeauthenticateHandler},
@@ -59,6 +68,8 @@ var (
 		"allowlist-save":      {Path: "/admin/allowlist", Handler: adminMACAllowlistHandler},
 		"allowlist-apply":     {Path: "/admin/allowlist/apply", Handler: adminMACAllowlistApplyHandler},
 		"notification-action": {Path: "/admin/notifications", Handler: adminNotificationsHandler},
+		"identity-review":     {Path: "/admin/device-identity/reviews", Handler: adminIdentityReviewHandler},
+		"payment-plans-save":  {Path: "/admin/payments/plans", Handler: adminPaymentPlansHandler},
 	}
 	telegramRemoteAdminPending = struct {
 		sync.Mutex
@@ -116,6 +127,28 @@ func validateTelegramRemoteAdminJSON(body string) error {
 	return nil
 }
 
+func validateTelegramRemoteAdminJSONArray(body string) error {
+	if len(body) == 0 || len(body) > telegramMaxRemoteAdminBodyBytes {
+		return fmt.Errorf("JSON array must contain 1 to %d bytes", telegramMaxRemoteAdminBodyBytes)
+	}
+	decoder := json.NewDecoder(strings.NewReader(body))
+	var array []json.RawMessage
+	if err := decoder.Decode(&array); err != nil || array == nil {
+		return errors.New("request body must be one JSON array")
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("request body must contain exactly one JSON array")
+	}
+	return nil
+}
+
+func validateTelegramRemoteAdminPayload(resource, body string) error {
+	if resource == "payment-plans-save" {
+		return validateTelegramRemoteAdminJSONArray(body)
+	}
+	return validateTelegramRemoteAdminJSON(body)
+}
+
 func stageTelegramRemoteAdminAction(adminID int64, resource, body string, now time.Time) (string, error) {
 	if adminID <= 0 {
 		return "", errors.New("invalid Telegram administrator")
@@ -123,10 +156,10 @@ func stageTelegramRemoteAdminAction(adminID int64, resource, body string, now ti
 	if _, ok := telegramRemoteAdminWriteRoutes[resource]; !ok {
 		return "", errors.New("unsupported remote-admin action")
 	}
-	if err := validateTelegramRemoteAdminJSON(body); err != nil {
+	if err := validateTelegramRemoteAdminPayload(resource, body); err != nil {
 		return "", err
 	}
-	random := make([]byte, 5)
+	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
 		return "", errors.New("could not create a confirmation code")
 	}
@@ -255,12 +288,12 @@ func formatTelegramRemoteAdminResponse(status int, body string) string {
 	return fmt.Sprintf("Admin panel · HTTP %d\n%s", status, body)
 }
 
-func recordTelegramRemoteAdminAction(verb, resource, outcome string) {
+func recordTelegramRemoteAdminAction(verb, resource, outcome string) error {
 	if _, allowed := telegramRemoteAdminWriteRoutes[resource]; !allowed {
-		return
+		return errors.New("remote admin audit resource is not allowlisted")
 	}
 	message := fmt.Sprintf("A Telegram control administrator %s the %s action (%s).", verb, resource, outcome)
-	_ = recordAdminNotification(adminNotification{
+	return recordAdminNotification(adminNotification{
 		Type: "telegram_remote_admin_action", Severity: "warning",
 		Message: message, Source: "telegram_admin",
 	})
@@ -284,13 +317,14 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 	arguments := telegramCommandArguments(text)
 	switch command {
 	case "panel":
+		recordTelegramReadOnlyAction("panel")
 		if !config.RemoteAdminEnabled {
-			return "Remote OpenLink panel control is disabled. Monitoring commands remain available. Enable remote_admin_enabled and configure control_admin_user_ids to opt in.", true, nil
+			return "Remote writes are disabled. Allowlisted admins can still use read-only /get resources and the monitoring commands. Enable remote_admin_enabled and configure control_admin_user_ids to opt in to changes.", true, nil
 		}
 		if !telegramAuthorizedControlAdmin(config, adminID) {
 			return "This Telegram account is authorized for monitoring only; it is not in the remote-control administrator allowlist.", true, nil
 		}
-		return "OpenLink remote panel controls are enabled for this account.\n\nREAD:\n/get system\n/get sessions\n/get devices\n/get stats\n/get settings\n/get blocked\n/get allowlist\n/get reports\n/get notifications\n\nWRITE (each requires /confirm):\n/post session-disconnect {\"mac\":\"aa:bb:cc:dd:ee:ff\"}\n/post voucher-add {\"name\":\"Plan\",\"code\":\"YOUR-CODE\",\"duration\":60,\"price\":20}\n/post voucher-update {\"id\":1,\"name\":\"Updated plan\"}\n/post voucher-delete {\"id\":1}\n/post device-save {\"mac\":\"aa:bb:cc:dd:ee:ff\",\"name\":\"Device\",\"notes\":\"\"}\n/post settings-update {\"active_theme\":\"modern\"}\n/post blocked-save {\"enabled\":true,\"devices\":[]}\n/post blocked-apply {}\n/post allowlist-save {\"enabled\":true,\"devices\":[]}\n/post allowlist-apply {}\n/post notification-action {\"action\":\"ack\",\"id\":\"notification-id\"}\n\nThe pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.", true, nil
+		return "OpenLink remote panel controls are enabled for this account.\n\nREAD:\n/get system\n/get sessions\n/get devices\n/get stats\n/get settings\n/get blocked\n/get allowlist\n/get reports\n/get notifications\n/get identity-reviews\n/get audit\n/get audit-verify\n/get provider-pass-history\n/get provider-pass-history-verify\n/get payment-plans\n/get payment-providers\n/get payment-orders\n/get manual-payment-requests\n\nWRITE (each requires /confirm):\n/post session-disconnect {\"mac\":\"aa:bb:cc:dd:ee:ff\"}\n/post voucher-add {\"name\":\"Plan\",\"code\":\"YOUR-CODE\",\"duration\":60,\"price\":20}\n/post voucher-update {\"id\":1,\"name\":\"Updated plan\"}\n/post voucher-delete {\"id\":1}\n/post device-save {\"mac\":\"aa:bb:cc:dd:ee:ff\",\"name\":\"Device\",\"notes\":\"\"}\n/post settings-update {\"active_theme\":\"modern\"}\n/post blocked-save {\"enabled\":true,\"devices\":[]}\n/post blocked-apply {}\n/post allowlist-save {\"enabled\":true,\"devices\":[]}\n/post allowlist-apply {}\n/post notification-action {\"action\":\"ack\",\"id\":\"notification-id\"}\n/post identity-review {\"action\":\"inspect\",\"id\":\"review-id\",\"note\":\"Verified manually with operator\"}\n/post payment-plans-save [{\"id\":\"plan-id\",\"enabled\":false}]\n\nThe pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.", true, nil
 
 	case "get":
 		resource := strings.ToLower(strings.TrimSpace(arguments))
@@ -316,7 +350,7 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 		if _, allowed := telegramRemoteAdminWriteRoutes[resource]; !allowed {
 			return "That mutation is not exposed through Telegram. Use /panel for the explicit action allowlist.", true, nil
 		}
-		if err := validateTelegramRemoteAdminJSON(body); err != nil {
+		if err := validateTelegramRemoteAdminPayload(resource, body); err != nil {
 			return "Change not prepared: " + err.Error(), true, nil
 		}
 		if resource == "voucher-add" {
@@ -330,7 +364,10 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 		if err != nil {
 			return "Change not prepared: " + err.Error(), true, nil
 		}
-		recordTelegramRemoteAdminAction("prepared", resource, "awaiting confirmation")
+		if err := recordTelegramRemoteAdminAction("prepared", resource, "awaiting confirmation"); err != nil {
+			cancelTelegramRemoteAdminAction(adminID)
+			return "Change was not prepared because the local audit feed is unavailable. No action was executed.", true, nil
+		}
 		return "PREVIEW — no change has been made.\n" + describeTelegramRemoteAdminAction(resource, body) +
 			fmt.Sprintf("\n\nTo execute this exact change, send /confirm %s within 90 seconds. Send /cancel to discard it. A new prepared change replaces your previous pending change.", code), true, nil
 
@@ -346,14 +383,17 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 		if err != nil {
 			return "No change was executed: " + err.Error(), true, nil
 		}
+		if err := recordTelegramRemoteAdminAction("executing", pending.Resource, "confirmation accepted; execution starting"); err != nil {
+			return "No change was executed because the local audit feed is unavailable. Prepare the operation again after audit storage is restored.", true, nil
+		}
 		route := telegramRemoteAdminWriteRoutes[pending.Resource]
 		status, response := invokeTelegramRemoteAdminHandler(route, http.MethodPost, pending.Body)
 		if status < http.StatusOK || status >= http.StatusMultipleChoices {
-			recordTelegramRemoteAdminAction("attempted", pending.Resource, fmt.Sprintf("rejected with HTTP %d", status))
+			_ = recordTelegramRemoteAdminAction("attempted", pending.Resource, fmt.Sprintf("rejected with HTTP %d", status))
 			return "The confirmation was accepted, but the admin handler rejected the change.\n" +
 				formatTelegramRemoteAdminResponse(status, response), true, nil
 		}
-		recordTelegramRemoteAdminAction("completed", pending.Resource, fmt.Sprintf("HTTP %d", status))
+		_ = recordTelegramRemoteAdminAction("completed", pending.Resource, fmt.Sprintf("HTTP %d", status))
 		if pending.Resource == "voucher-add" {
 			var fields map[string]json.RawMessage
 			var id int
@@ -373,7 +413,7 @@ func telegramRemoteAdminCommand(config telegramBotConfig, adminID int64, text st
 		if !exists {
 			return "There is no pending remote change to cancel.", true, nil
 		}
-		recordTelegramRemoteAdminAction("cancelled", resource, "pending change discarded")
+		_ = recordTelegramRemoteAdminAction("cancelled", resource, "pending change discarded")
 		return "Your pending remote change was discarded. No action was executed.", true, nil
 	default:
 		return "", false, nil
