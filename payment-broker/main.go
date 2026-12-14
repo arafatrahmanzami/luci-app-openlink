@@ -308,7 +308,7 @@ func (s *Server) providerForOrder(order Order) PaymentGateway {
 
 func (s *Server) configuredProviderNames() []string {
 	if s.config.ProviderConfigs != nil {
-		names := make([]string, 0, 6)
+		names := make([]string, 0, 7)
 		for _, status := range s.config.ProviderConfigs.Statuses() {
 			if status.Configured && status.Enabled {
 				names = append(names, status.Provider)
@@ -1126,6 +1126,10 @@ func (s *Server) rocketBillPayVerify(w http.ResponseWriter, r *http.Request) {
 		s.renderRocketBillPayPage(w, order, token, "This order is no longer awaiting payment.")
 		return
 	}
+	if !s.shouldReconcileOrder("rocket:"+order.ID, time.Now()) {
+		s.renderRocketBillPayPage(w, order, token, "A status check was just attempted. Retry the same TrxID after a short pause; do not submit another payment.")
+		return
+	}
 	if err := s.store.ClaimRocketTransaction(order.ID, trxID); err != nil {
 		s.renderRocketBillPayPage(w, order, token, err.Error())
 		return
@@ -1151,7 +1155,11 @@ func (s *Server) rocketBillPayVerify(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.store.ClearPendingRocketTransaction(order.ID, trxID)
 		order, _ = s.store.GetOrder(order.SiteID, order.ID)
-		s.renderRocketBillPayPage(w, order, token, "DBBL did not find a completed payment matching this bill number and amount. Recheck the TrxID before retrying.")
+		if validation.Status == "FAILED" {
+			s.renderRocketBillPayPage(w, order, token, "DBBL reports that this TrxID is not a completed payment. Check the transaction in Rocket before trying again.")
+		} else {
+			s.renderRocketBillPayPage(w, order, token, "DBBL did not find a completed payment matching this bill number and amount. Recheck the TrxID before retrying.")
+		}
 		return
 	}
 	if validation.Status != "VALIDATED" {
