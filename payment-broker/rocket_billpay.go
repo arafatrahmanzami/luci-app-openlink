@@ -39,19 +39,27 @@ type rocketBillPayResponseFields struct {
 	ValidationID string `json:"validation_id,omitempty"`
 }
 
+type rocketBillPayAuthHeaders struct {
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
 // Rocket Bill Pay's wire protocol is merchant-specific. This profile maps
 // semantic OpenLink fields to the exact names/paths in the bank-issued guide.
 // It intentionally contains no default endpoint, field names or success codes.
 type rocketBillPayContract struct {
-	EndpointURL   string                       `json:"endpoint_url"`
-	RequestFormat string                       `json:"request_format"`
-	AuthMode      string                       `json:"auth_mode"`
-	RequestFields rocketBillPayRequestFields   `json:"request_fields"`
-	ResponseFields rocketBillPayResponseFields `json:"response_fields"`
-	SuccessValues []string                     `json:"success_values"`
-	PendingValues []string                     `json:"pending_values"`
-	NotFoundValues []string                    `json:"not_found_values"`
-	FailureValues []string                     `json:"failure_values"`
+	EndpointURL          string                       `json:"endpoint_url"`
+	RequestFormat        string                       `json:"request_format"`
+	AmountFormat         string                       `json:"amount_format"`
+	ResponseAmountFormat string                       `json:"response_amount_format"`
+	AuthMode             string                       `json:"auth_mode"`
+	AuthHeaders          rocketBillPayAuthHeaders     `json:"auth_headers,omitempty"`
+	RequestFields        rocketBillPayRequestFields   `json:"request_fields"`
+	ResponseFields       rocketBillPayResponseFields  `json:"response_fields"`
+	SuccessValues        []string                     `json:"success_values"`
+	PendingValues        []string                     `json:"pending_values"`
+	NotFoundValues       []string                     `json:"not_found_values"`
+	FailureValues        []string                     `json:"failure_values"`
 }
 
 type RocketBillPay struct {
@@ -113,6 +121,17 @@ func validDBBLAPIURL(raw string) bool {
 		host == "dbbl.com" || strings.HasSuffix(host, ".dbbl.com")
 }
 
+func validRocketHeaderName(value string) bool {
+	if value == "" || len(value) > 128 { return false }
+	for _, r := range value {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || strings.ContainsRune("!#$%&'*+-.^_`|~", r)) {
+			return false
+		}
+	}
+	return true
+}
+
 func uniqueRocketValues(values []string) bool {
 	if len(values) == 0 || len(values) > 20 {
 		return false
@@ -150,8 +169,18 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	if contract.RequestFormat != "json" && contract.RequestFormat != "form" {
 		return contract, errors.New("Rocket Bill Pay request format must be json or form")
 	}
-	if contract.AuthMode != "http_basic" && contract.AuthMode != "body_fields" {
-		return contract, errors.New("Rocket Bill Pay authentication mode must be http_basic or body_fields")
+	switch contract.AmountFormat {
+	case "decimal_string", "decimal_number", "paisa_integer", "taka_integer":
+	default:
+		return contract, errors.New("Rocket Bill Pay amount format must be explicit")
+	}
+	switch contract.ResponseAmountFormat {
+	case "decimal_taka", "paisa_integer", "taka_integer":
+	default:
+		return contract, errors.New("Rocket Bill Pay response amount format must be explicit")
+	}
+	if contract.AuthMode != "http_basic" && contract.AuthMode != "body_fields" && contract.AuthMode != "http_headers" {
+		return contract, errors.New("Rocket Bill Pay authentication mode must be http_basic, body_fields or http_headers")
 	}
 	fields := contract.RequestFields
 	requestNames := []string{fields.BillerID, fields.BillNumber, fields.Amount, fields.TrxID, fields.APIUserID, fields.APIPassword}
@@ -168,9 +197,16 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 		}
 		seenRequestNames[field] = struct{}{}
 	}
-	if contract.AuthMode == "http_basic" &&
-		(!validRocketContractField(fields.AuthUsername, 64) || !validRocketContractField(fields.AuthPassword, 64)) {
-		return contract, errors.New("HTTP Basic authentication requires the DBBL-issued auth username and password")
+	switch contract.AuthMode {
+	case "http_basic":
+		if !validRocketContractField(fields.AuthUsername, 64) || !validRocketContractField(fields.AuthPassword, 64) {
+			return contract, errors.New("HTTP Basic authentication requires the DBBL-issued auth username and password")
+		}
+	case "http_headers":
+		if !validRocketHeaderName(contract.AuthHeaders.Username) || !validRocketHeaderName(contract.AuthHeaders.Password) ||
+			strings.EqualFold(contract.AuthHeaders.Username, contract.AuthHeaders.Password) {
+			return contract, errors.New("custom HTTP authentication requires two distinct valid header names")
+		}
 	}
 	responses := contract.ResponseFields
 	if !validRocketContractField(responses.Status, 128) || !validRocketContractField(responses.Amount, 128) {
@@ -283,7 +319,7 @@ func rocketValueString(root any, path string) (string, bool) {
 	}
 }
 
-func parseRocketAmountMinor(value any) (int64, error) {
+func parseRocketAmountMinor(value any, format string) (int64, error) {
 	var raw string
 	switch v := value.(type) {
 	case string:
@@ -298,6 +334,19 @@ func parseRocketAmountMinor(value any) (int64, error) {
 	if raw == "" || strings.ContainsAny(raw, ", +-") {
 		return 0, errors.New("DBBL response amount has an invalid format")
 	}
+	if format == "paisa_integer" {
+		if strings.Contains(raw, ".") { return 0, errors.New("DBBL paisa amount must be an integer") }
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 || value > maxAmountMinor { return 0, errors.New("DBBL response amount is out of range") }
+		return value, nil
+	}
+	if format == "taka_integer" {
+		if strings.Contains(raw, ".") { return 0, errors.New("DBBL whole-BDT amount must be an integer") }
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 || value > maxAmountMinor/100 { return 0, errors.New("DBBL response amount is out of range") }
+		return value * 100, nil
+	}
+	if format != "decimal_taka" { return 0, errors.New("unsupported DBBL response amount format") }
 	parts := strings.Split(raw, ".")
 	if len(parts) > 2 || parts[0] == "" {
 		return 0, errors.New("DBBL response amount has an invalid format")
@@ -324,12 +373,32 @@ func parseRocketAmountMinor(value any) (int64, error) {
 	return whole*100 + frac, nil
 }
 
-func (c *RocketBillPay) requestValues(order Order, trxID string) map[string]string {
+func rocketAmountRequestValue(amountMinor int64, format string) (any, error) {
+	switch format {
+	case "decimal_string":
+		return amountString(amountMinor), nil
+	case "decimal_number":
+		return json.Number(amountString(amountMinor)), nil
+	case "paisa_integer":
+		return json.Number(strconv.FormatInt(amountMinor, 10)), nil
+	case "taka_integer":
+		if amountMinor%100 != 0 {
+			return nil, errors.New("DBBL contract requires whole-BDT bill amounts; this order contains paisa")
+		}
+		return json.Number(strconv.FormatInt(amountMinor/100, 10)), nil
+	default:
+		return nil, errors.New("unsupported Rocket Bill Pay amount format")
+	}
+}
+
+func (c *RocketBillPay) requestValues(order Order, trxID string) (map[string]any, error) {
 	f := c.contract.RequestFields
-	values := map[string]string{
+	amount, err := rocketAmountRequestValue(order.AmountMinor, c.contract.AmountFormat)
+	if err != nil { return nil, err }
+	values := map[string]any{
 		f.BillerID: c.billerID,
 		f.BillNumber: order.TransactionID,
-		f.Amount: amountString(order.AmountMinor),
+		f.Amount: amount,
 		f.TrxID: trxID,
 		f.APIUserID: c.apiUserID,
 		f.APIPassword: c.apiPassword,
@@ -338,7 +407,7 @@ func (c *RocketBillPay) requestValues(order Order, trxID string) map[string]stri
 		values[f.AuthUsername] = c.authUsername
 		values[f.AuthPassword] = c.authPassword
 	}
-	return values
+	return values, nil
 }
 
 func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (rocketBillPayResponse, error) {
@@ -349,7 +418,8 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 		!validPaymentOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) {
 		return result, errors.New("invalid Rocket Bill Pay verification request")
 	}
-	values := c.requestValues(order, trxID)
+	values, err := c.requestValues(order, trxID)
+	if err != nil { return result, err }
 	var body io.Reader
 	if c.contract.RequestFormat == "json" {
 		encoded, err := json.Marshal(values)
@@ -357,7 +427,7 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 		body = bytes.NewReader(encoded)
 	} else {
 		form := url.Values{}
-		for key, value := range values { form.Set(key, value) }
+		for key, value := range values { form.Set(key, fmt.Sprint(value)) }
 		body = strings.NewReader(form.Encode())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.contract.EndpointURL, body)
@@ -368,8 +438,12 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.contract.AuthMode == "http_basic" {
+	switch c.contract.AuthMode {
+	case "http_basic":
 		req.SetBasicAuth(c.authUsername, c.authPassword)
+	case "http_headers":
+		req.Header.Set(c.contract.AuthHeaders.Username, c.authUsername)
+		req.Header.Set(c.contract.AuthHeaders.Password, c.authPassword)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil { return result, errors.New("Rocket Bill Pay status request failed") }
@@ -401,7 +475,7 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	_, amountPresent := rocketJSONValue(payload, c.contract.ResponseFields.Amount)
 	if amountPresent {
 		amountValue, _ := rocketJSONValue(payload, c.contract.ResponseFields.Amount)
-		result.amount, err = parseRocketAmountMinor(amountValue)
+		result.amount, err = parseRocketAmountMinor(amountValue, c.contract.ResponseAmountFormat)
 		if err != nil || result.amount < 0 || result.amount > maxAmountMinor {
 			return result, errors.New("Rocket Bill Pay returned an invalid BDT amount")
 		}
@@ -483,8 +557,8 @@ func (c *RocketBillPay) VerifyBillPayment(ctx context.Context, order Order, trxI
 	if !rocketContains(c.contract.SuccessValues, result.status) {
 		return validation, false, errors.New("Rocket Bill Pay returned an unrecognised status; payment remains unconfirmed")
 	}
-	if result.amount < order.AmountMinor {
-		return validation, false, errors.New("Rocket Bill Pay received amount is less than the order amount")
+	if result.amount != order.AmountMinor {
+		return validation, false, errors.New("Rocket Bill Pay received amount does not exactly match the order amount")
 	}
 	if result.billerID != "" && result.billerID != c.billerID {
 		return validation, false, errors.New("Rocket Bill Pay response biller ID does not match this merchant")
