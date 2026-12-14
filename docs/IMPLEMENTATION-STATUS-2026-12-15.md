@@ -8,7 +8,7 @@ This is the current status snapshot for the release candidate. The earlier [2026
 - Candidate branch: `release-candidate/mipsle-20261129`.
 - Last successful SDK package-build source input: `9c5e3050589e10a92b39b0f33978b28c6b20bf4c`.
 - The current source adds a Rocket Bill Pay security restriction: contract profiles must use POST, preventing merchant API credentials from appearing in URL query/access logs. A regression test rejects GET profiles. This security change and the r96/r88/r69 recipe updates are committed; source/broker validation for the new head is pending.
-- The current recipes are backend r96, LuCI r88 and meta-package r69. The X-WRT SDK workflow supports manual dispatch or a deliberate `[package-build]` candidate push; the r95/r87/r68 intermediate package build is superseded and the r96/r88/r69 build is pending.
+- The current recipes are backend r96, LuCI r88 and meta-package r69. The X-WRT SDK workflow supports manual dispatch, a deliberate `[package-build]` candidate push, or a candidate-only PR title beginning `[package-build]`; the r95/r87/r68 intermediate package build is superseded and the r96/r88/r69 build is pending.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
 - Main baseline at this checkpoint: `73297e567a113397b43ff02d10fb7844c695c23b`.
 - The live Xiaomi Mi Router 3 has not been changed by this source work. Existing backups and rollback archives remain preserved.
