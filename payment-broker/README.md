@@ -4,12 +4,14 @@ This is a separate HTTPS service. It keeps all merchant API credentials and publ
 
 ## Implemented in this module
 
-- Provider registry with independently optional SSLCOMMERZ, direct bKash, PayStation hosted aggregation, shurjoPay hosted checkout, PortPos v2 and aamarPay hosted checkout.
+- Provider registry with independently optional SSLCOMMERZ, direct bKash, PayStation hosted aggregation, shurjoPay hosted checkout, PortPos v2, aamarPay hosted checkout and direct Rocket Bill Pay TrxID verification.
 - PayStation hosted checkout exposes the merchant-enabled bKash, Nagad, Rocket, Upay and card channels through one PayStation provider account. OpenLink verifies its invoice, merchant reference, BDT amount, provider transaction ID and returned payment method through the merchant-ID-header server-side status API. The public API status probe verifies reachability only; the merchant password is exercised when /initiate-payment creates a hosted session.
 - PayStation's public API documents a generic refund transaction status but not a merchant refund-initiation endpoint or a confirmed refund-amount field. OpenLink does not initiate or automatically confirm PayStation refunds; these remain manual merchant-portal operations.
 - shurjoPay hosted checkout obtains a short-lived API token, starts the provider-hosted payment and verifies the provider order server-to-server. It binds provider order ID, OpenLink transaction ID, BDT amount, payable amount and received amount; both payable and received must equal the full order amount. The public API reviewed does not document a complete refund initiation/status flow, so refunds remain merchant-portal/manual.
 - PortPos v2 creates a hosted invoice using its timestamped Bearer authentication and pins the returned invoice ID to the original order. An authenticated invoice-read request checks invoice ID, merchant reference, exact BDT amount/currency and gateway APPROVED status with an approval code. PortPos IPN and browser return fields are only lookup hints; the broker queries the original invoice. PortPos documents a refund-request endpoint, but OpenLink keeps refunds manual because the reviewed invoice-read response does not establish a reliably confirmed final refund amount/status.
 - aamarPay uses JSON hosted checkout and the documented Search Transaction API. The broker checks the store identity, exact merchant transaction ID, BDT amount/currency and success status code `2` with `Successful` text before fulfilment. Status `0` remains pending; `3` (expired) and `7` (failed) become terminal failures. Its setup probe is reachability-only and does not prove the merchant keys; live activation still requires a provider-verified sandbox order. The reviewed public API does not document a complete refund-status lifecycle, so refunds remain manual.
+- **Rocket Bill Pay** is implemented as a direct bill-reference / TrxID verification workflow, separate from Rocket merchant-present Mobile Pay and from aggregator-hosted Rocket channels. OpenLink pins a credential version, creates a DBBL-profiled bill number, stores it with the order, displays the DBBL-issued Biller ID and exact BDT amount, then accepts the customer's TrxID. The broker maps the order's bill number, TrxID, Biller ID and amount into the configured DBBL status-query request. It only accepts an explicit configured paid state with an exact amount and echoed biller ID, bill number and TrxID; unmatched, pending, failed, unknown, timed-out or reused Trxn IDs never issue a voucher. Customer PINs and OTPs are never requested or stored.
+- Rocket's actual bank wire contract is not assumed. Sandbox/live profiles are encrypted with merchant credentials and explicitly map the DBBL HTTPS endpoint, request format, bill-number prefix/length/alphabet, amount units, request/response field names, authentication placement and status values from the bank-issued guide. The source's default allowlist is restricted to DBBL-owned domain suffixes. The read-only setup probe uses a generated nonexistent bill/TrxID and requires the configured not-found state; it tests connectivity/authentication only, not payment acceptance. Live mode remains gated on a verified sandbox payment tied to the exact credential fingerprint. Refunds/reversals remain manual until DBBL supplies an authoritative final-refund API contract.
 - Site-authenticated, signed order creation and status lookup; provider ID is stored with every order.
 - Immutable BDT integer-paisa amounts and voucher-term snapshots.
 - Idempotent order creation keyed by the local OpenLink order ID.
@@ -56,12 +58,16 @@ Before describing either channel as accepted by a deployment, the merchant's aut
 
 **Direct Nagad — adapter not implemented.** Nagad's provider-specific merchant integration contract is not available in the public developer material reviewed. Community examples are not authoritative implementation contracts. A direct adapter needs the current Nagad-issued specification for the authorised merchant, including exact sandbox/live hosts, request and response schemas, cryptographic algorithms and key formats, callback authentication, transaction-status query, retry/timeout behaviour, and refund/reversal semantics. Do not guess or copy reverse-engineered endpoints.
 
-**Direct Rocket / DBBL — adapter not implemented.** DBBL's public Rocket merchant-payment description explains a merchant-initiated transaction using the merchant's mobile, followed by a receipt and customer SMS/IVR confirmation:
+**Direct Rocket Bill Pay — workflow and contract-mapped adapter implemented; DBBL acceptance pending.** The public Merchant Pay description below is a different product and is not used by this adapter:
 - https://www.dutchbanglabank.com/rocket/merchant-payment.html
 
-That public workflow is not a server-to-server checkout contract and must not be automated using customer screenshots, SMS messages, IVR confirmation or manually supplied transaction IDs. It does not prove that DBBL offers no separate e-commerce API; a direct adapter requires the exact DBBL-issued merchant API specification, authenticated status lookup, callback semantics, sandbox access and refund/reversal rules.
+The Rocket Bill Pay code supports an order-bound customer TrxID submission and authenticated server-side bill-status query. A customer-supplied TrxID, screenshot, SMS or IVR confirmation is not treated as proof. The implementation requires the DBBL-issued Biller ID, unique bill-number rules and an encrypted contract mapping for the exact request/response protocol. The public RISE guide and DBBL biller directory are discovery references only; they do not supply an authoritative DBBL wire contract. An authorized merchant representative must obtain the current DBBL Bill Pay guide, sandbox endpoint and test credentials, then populate the mapping from that guide. If DBBL uses a protocol feature not supported by the current JSON/form mapping profile (for example XML, detached signatures or payload encryption), that feature requires a reviewed adapter extension before any test or live traffic.
 
-Until separate account-specific sandbox acceptance has passed, Nagad and Rocket must remain clearly marked **unverified** in deployment status. Their provider-returned `card_type` is audit metadata only; voucher issuance still requires the broker's authenticated server-side transaction validation and order/amount/currency binding. Do not claim direct Nagad/Rocket integration is implemented.
+The Rocket Bill Pay setup probe is a read-only lookup of a deliberately non-existent bill/TrxID and is not payment acceptance. The adapter has mocked contract tests, but has not passed a genuine DBBL merchant sandbox checkout. Live activation remains blocked until a provider-verified sandbox payment is linked to the exact sandbox credential version. Automatic refund/reversal is not implemented because the authoritative DBBL lifecycle is not yet available; reconcile such cases manually under the merchant agreement.
+
+**Direct Nagad — adapter not implemented.** Nagad's provider-specific merchant integration contract is not available in the public developer material reviewed. Community examples are not authoritative implementation contracts. A direct adapter needs the current Nagad-issued specification for the authorised merchant, including exact sandbox/live hosts, request and response schemas, cryptographic algorithms and key formats, callback authentication, transaction-status query, retry/timeout behaviour, and refund/reversal semantics. Do not guess or copy reverse-engineered endpoints.
+
+Until account-specific sandbox acceptance has passed, direct Nagad and the new Rocket Bill Pay route must remain clearly marked **unverified** in deployment status. Aggregator wallet channels remain aggregator payments and do not imply direct wallet API integrations.
 
 **Google Pay and Apple Pay.** These are PSP/acquirer-dependent wallet methods, not standalone OpenLink settlement rails. Google requires an existing PSP to process Google Pay transactions and merchant/domain production approval. Apple's current published country list does not include Bangladesh. Keep both hidden unless a named acquirer/PSP confirms the merchant's country/entity, BDT processing, domain eligibility, API contract and production acceptance in writing.
 
@@ -74,6 +80,59 @@ Until separate account-specific sandbox acceptance has passed, Nagad and Rocket 
 - For each enabled gateway, an approved merchant account and the gateway's authorized sandbox/live API credentials.
 - A legally authorized adult/business representative must handle merchant onboarding, contracts, KYC and production credentials. Credentials belong only on the hosted broker, never on the router, repository, chat or CI artifacts.
 - Do not use live mode until each enabled merchant account has passed its own sandbox, callback, status, refund and reversal acceptance tests.
+
+## Rocket Bill Pay merchant contract profile
+
+The admin Payments screen has a separate **Rocket Bill Pay** provider form for sandbox and live:
+- DBBL-issued Biller ID.
+- API User ID and API password.
+- Auth username and password.
+- Non-secret contract-mapping JSON.
+
+The credential fields are write-only and stored in the provider-config AES-GCM envelope. The order pins the selected environment and credential-version ID. Blank credential inputs preserve the existing value. Do not put passwords, keys or tokens into the JSON profile.
+
+The following is a **schema template only**, not a DBBL request example. Replace every field and status value with the exact names and semantics in the authorized current DBBL merchant guide:
+
+```json
+{
+  "endpoint_url": "https://<DBBL-issued-host>/<DBBL-issued-status-path>",
+  "request_format": "json",
+  "bill_number_prefix": "OL",
+  "bill_number_length": 30,
+  "bill_number_alphabet": "alphanumeric",
+  "amount_format": "decimal_string",
+  "response_amount_format": "decimal_taka",
+  "auth_mode": "http_basic",
+  "auth_headers": {
+    "username": "X-DBBL-User",
+    "password": "X-DBBL-Password"
+  },
+  "request_fields": {
+    "biller_id": "<exact request field>",
+    "bill_number": "<exact request field>",
+    "amount": "<exact request field>",
+    "trx_id": "<exact request field>",
+    "api_user_id": "<exact request field>",
+    "api_password": "<exact request field>"
+  },
+  "response_fields": {
+    "status": "<exact response field or dotted JSON path>",
+    "amount": "<exact response field or dotted JSON path>",
+    "biller_id": "<exact echoed field>",
+    "bill_number": "<exact echoed field>",
+    "trx_id": "<exact echoed field>",
+    "validation_id": "<optional unique verification reference>"
+  },
+  "success_values": ["<exact final-paid code>"],
+  "pending_values": ["<exact pending code>"],
+  "not_found_values": ["<exact not-found code>"],
+  "failure_values": ["<exact terminal failure code>"]
+}
+```
+
+Supported request formats are JSON and URL-encoded form; the response is currently JSON. Supported amount formats are decimal string, decimal number, integer paisa or whole-BDT integer. Supported authentication placement is HTTP Basic, request-body fields or two dedicated HTTP headers. For HTTP Basic and header modes the request-fields mapping need not contain auth username/password; for body-field mode it must include both. The current bill-number profile requires a total length from 8 to 30 characters, a configured prefix and alphabet, with at least six random suffix characters. Use the exact bill-number rules from DBBL rather than copying the sample. Only HTTPS hosts beneath `dutchbanglabank.com` or `dbbl.com` are accepted by this build; another host named in an official DBBL guide requires a reviewed source allowlist change.
+
+The setup probe checks only that the configured endpoint/auth mapping returns the configured not-found result for a random nonexistent bill reference. It is not a payment and does not satisfy sandbox acceptance. A real test bill payment and a provider-confirmed status query are required before the exact sandbox credentials can be accepted for live-mode gating.
 
 ## Configuration
 
