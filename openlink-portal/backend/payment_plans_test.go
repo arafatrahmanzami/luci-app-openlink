@@ -303,3 +303,22 @@ func TestCreatePaymentOrderForPlanPreservesSelectedProvider(t *testing.T) {
 		t.Fatalf("legacy plan created provider %q, want sslcommerz", legacyOrder.Provider)
 	}
 }
+
+
+func TestPaymentPlansSupportPortPosAndAamarPayHostedProviders(t *testing.T) {
+	plans, err := validatePaymentPlans([]paymentPlan{
+		{
+			ID: "portpos-1h", Provider: "portpos", Name: "PortPos 1 hour",
+			AmountMinor: 5050, Enabled: false,
+			VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+		},
+		{
+			ID: "aamarpay-1h", Provider: "aamarpay", Name: "aamarPay 1 hour",
+			AmountMinor: 5099, Enabled: false,
+			VoucherSpec: PaymentVoucherSpec{DurationMinutes: 60, MaxDevices: 1},
+		},
+	})
+	if err != nil || len(plans) != 2 || plans[0].Provider != "portpos" || plans[1].Provider != "aamarpay" {
+		t.Fatalf("PortPos/aamarPay plans rejected: %#v err=%v", plans, err)
+	}
+}
