@@ -106,10 +106,10 @@ type brokerProviderConfigureRequest struct {
 	ShurjoPayUsername       string `json:"shurjopay_username,omitempty"`
 	ShurjoPayPassword       string `json:"shurjopay_password,omitempty"`
 	ShurjoPayPrefix         string `json:"shurjopay_prefix,omitempty"`
-	PortPosAppKey string `json:"portpos_app_key,omitempty"`
-	PortPosSecretKey string `json:"portpos_secret_key,omitempty"`
-	AamarStoreID string `json:"aamarpay_store_id,omitempty"`
-	AamarSignatureKey string `json:"aamarpay_signature_key,omitempty"`
+	PortPosAppKey           string `json:"portpos_app_key,omitempty"`
+	PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
+	AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
+	AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
@@ -377,8 +377,8 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
 			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
 			payload.ShurjoPayUsername, payload.ShurjoPayPassword, payload.ShurjoPayPrefix = "", "", ""
-		payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
-		payload.AamarStoreID, payload.AamarSignatureKey = "", ""
+			payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
+			payload.AamarStoreID, payload.AamarSignatureKey = "", ""
 			http.Error(w, `{"error":"Invalid provider configuration request"}`, http.StatusBadRequest)
 			return
 		}
@@ -388,8 +388,8 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
 			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
 			payload.ShurjoPayUsername, payload.ShurjoPayPassword, payload.ShurjoPayPrefix = "", "", ""
-		payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
-		payload.AamarStoreID, payload.AamarSignatureKey = "", ""
+			payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
+			payload.AamarStoreID, payload.AamarSignatureKey = "", ""
 		}()
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
@@ -400,7 +400,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			PayStationMerchantID: payload.PayStationMerchantID, PayStationPassword: payload.PayStationPassword,
 			ShurjoPayUsername: payload.ShurjoPayUsername, ShurjoPayPassword: payload.ShurjoPayPassword,
 			ShurjoPayPrefix: payload.ShurjoPayPrefix,
-			PortPosAppKey: payload.PortPosAppKey, PortPosSecretKey: payload.PortPosSecretKey,
+			PortPosAppKey:   payload.PortPosAppKey, PortPosSecretKey: payload.PortPosSecretKey,
 			AamarStoreID: payload.AamarStoreID, AamarSignatureKey: payload.AamarSignatureKey,
 		}
 		client, err := loadPaymentBrokerClient()
