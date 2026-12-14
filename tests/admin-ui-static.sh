@@ -217,8 +217,10 @@ grep -Fq 'ClaimRocketTransaction' payment-broker/store.go
 grep -Fq 'checkoutRequestSameOrigin' payment-broker/main.go
 grep -Fq 'payment-order-reconcile' frontend-admin/app.js
 grep -Fq 'admin/payments/orders/status' frontend-admin/app.js
-grep -Fq 'order.provider === "rocketbillpay" && o.status === "awaiting_payment"' frontend-admin/app.js
+grep -Fq 'o.provider === "rocketbillpay" && o.status === "awaiting_payment"' frontend-admin/app.js
 grep -Fq 'Reconcile Rocket TrxID' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'func adminPaymentOrderStatusHandler' openlink-portal/backend/payment_refund_admin.go
+grep -Fq 'syncBrokerPaymentOrder(order.ID)' openlink-portal/backend/payment_refund_admin.go
 grep -Fq 'request_method' payment-broker/rocket_billpay.go
 grep -Fq 'response_format' payment-broker/rocket_billpay.go
 grep -Fq 'func (c *RocketBillPay) GenerateBillNumber' payment-broker/rocket_billpay.go
