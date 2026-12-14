@@ -909,8 +909,12 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	// Recover a completed transaction when the provider IPN was delayed or lost.
 	// This is triggered by a signed router status request, not by a background poller.
+	reconcileOrderKey := order.ID
+	if order.Provider == "rocketbillpay" {
+		reconcileOrderKey = "rocket:" + order.ID
+	}
 	if (order.Status == "initiating" || order.Status == "awaiting_payment" || order.Status == "initiation_unknown") &&
-		s.shouldReconcileOrder(order.ID, time.Now()) {
+		s.shouldReconcileOrder(reconcileOrderKey, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		gateway := s.providerForOrder(order)
 		var validation ProviderValidation
@@ -1122,7 +1126,31 @@ func (s *Server) renderRocketBillPayPage(w http.ResponseWriter, order Order, tok
 	}
 }
 
+func (s *Server) checkoutRequestSameOrigin(r *http.Request) bool {
+	if s == nil || r == nil {
+		return false
+	}
+	expected, err := url.Parse(s.config.PublicURL)
+	if err != nil || expected.Scheme != "https" || expected.Host == "" || expected.User != nil {
+		return false
+	}
+	rawOrigin := strings.TrimSpace(r.Header.Get("Origin"))
+	if rawOrigin == "" {
+		rawOrigin = strings.TrimSpace(r.Header.Get("Referer"))
+	}
+	actual, err := url.Parse(rawOrigin)
+	if err != nil || actual.Scheme != "https" || actual.Host == "" || actual.User != nil {
+		return false
+	}
+	return strings.EqualFold(actual.Scheme, expected.Scheme) &&
+		strings.EqualFold(actual.Host, expected.Host)
+}
+
 func (s *Server) rocketBillPayVerify(w http.ResponseWriter, r *http.Request) {
+	if !s.checkoutRequestSameOrigin(r) {
+		http.Error(w, "same-origin checkout submission required", http.StatusForbidden)
+		return
+	}
 	token := r.PathValue("token")
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	if err := r.ParseForm(); err != nil {
