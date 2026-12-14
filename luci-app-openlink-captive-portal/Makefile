@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-openlink-captive-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=68
+PKG_RELEASE:=69
 PKG_LICENSE:=GPL-3.0-only
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
@@ -15,7 +15,7 @@ define Package/luci-app-openlink-captive-portal
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   PKGARCH:=all
   DEPENDS:=+luci-app-openlink +openlink-portal +opennds +curl
-  EXTRA_DEPENDS:=luci-app-openlink (>=1.0-r87), openlink-portal (>=1.0-r95)
+  EXTRA_DEPENDS:=luci-app-openlink (>=1.0-r88), openlink-portal (>=1.0-r96)
 endef
 
 define Package/luci-app-openlink-captive-portal/description
