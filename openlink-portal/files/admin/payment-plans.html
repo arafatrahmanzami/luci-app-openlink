@@ -31,10 +31,10 @@
 <main>
   <h1>Online payment plans</h1>
   <p>Create the fixed BDT price and voucher terms customers can purchase from the captive portal. The browser cannot change the stored price or voucher limits.</p>
-  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. OpenLink supports SSLCOMMERZ hosted checkout, direct bKash v1.2.0-beta Tokenized Checkout without-agreement, and the separate PayStation hosted aggregator. PayStation's hosted page lists bKash, Nagad, Rocket, Upay and card methods according to the merchant account; these remain PayStation orders, not direct Nagad/Rocket API adapters. The merchant must confirm its enabled methods and complete sandbox tests. shurjoPay is another hosted gateway: its public docs describe cards and mobile-wallet channels generally, but named wallet availability must be confirmed for each merchant account. Direct Nagad and direct DBBL/Rocket adapters are still not implemented. Enter merchant credentials only in the dedicated provider setup forms below, never in the broker connection fields.</div>
+  <div class="notice"><strong>Optional feature — off by default:</strong> the customer-facing payment link remains hidden until a valid HTTPS broker connection and at least one enabled plan are saved. Disable every plan to stop new online purchases. Voucher login and other portal features continue to work without any payment gateway. OpenLink supports SSLCOMMERZ hosted checkout, direct bKash v1.2.0-beta Tokenized Checkout without-agreement, PayStation hosted aggregation, shurjoPay, PortPos v2, aamarPay and a separate Rocket Bill Pay TrxID-verification route. PayStation's hosted page may offer bKash, Nagad, Rocket, Upay and card methods according to the merchant account; these remain PayStation orders, not direct MFS adapters. Rocket Bill Pay requires the DBBL-issued Biller ID and a bank-issued API contract mapping; the customer pays the displayed bill in Rocket and submits the TrxID for authenticated DBBL status verification. The broker never treats customer screenshots, SMS messages or a TrxID alone as payment proof. Direct Nagad remains pending its own merchant API contract. Enter merchant credentials only in the dedicated provider setup forms below, never in the broker connection fields.</div>
   <section class="plan" aria-labelledby="broker-title">
     <h2 id="broker-title">Hosted payment broker connection</h2>
-    <p>Store only the broker HTTPS address and this router site’s shared HMAC key. SSLCOMMERZ merchant credentials remain on the hosted broker server.</p>
+    <p>Store only the broker HTTPS address and this router site’s shared HMAC key. All merchant payment credentials remain on the separately hosted broker server.</p>
     <div id="broker-state" class="status" role="status">Checking broker configuration…</div>
     <form id="broker-form">
       <div class="grid">
@@ -256,6 +256,46 @@
       <div class="actions"><button type="submit">Save and check selected aamarPay environment</button></div>
       <p><small>Live activation remains blocked until the stored sandbox credentials are bound to a genuine provider-verified sandbox order. Payment status, currency and amount are queried server-to-server; callback fields alone never issue a voucher. Refunds remain manual.</small></p>
     </form>
+    <form id="rocketbillpay-provider-config" class="provider-config">
+      <h3>Rocket Bill Pay — direct DBBL biller / TrxID verification</h3>
+      <p id="rocket-config-status" class="status" role="status">Sandbox and live DBBL Bill Pay credentials are stored separately.</p>
+      <p>This is not the merchant-present Rocket mobile-payment flow and not a hosted wallet redirect. OpenLink creates a unique bill number and shows the configured Biller ID and fixed BDT amount. The customer pays that bill in Rocket, then submits the TrxID. The broker verifies the TrxID against DBBL's authenticated Bill Pay status service before any voucher is issued. Never collect a Rocket PIN, OTP or account password.</p>
+      <div class="grid">
+        <div><label for="rocket-mode">Environment to configure</label><select id="rocket-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
+      </div>
+      <fieldset id="rocket-sandbox-fields" class="provider-env">
+        <legend>Sandbox credentials and bank-issued contract profile</legend>
+        <div class="grid">
+          <div><label for="rocket-sandbox-biller-id">DBBL-issued Biller ID</label><input id="rocket-sandbox-biller-id" maxlength="96" autocomplete="off"></div>
+          <div><label for="rocket-sandbox-api-user-id">API User ID</label><input id="rocket-sandbox-api-user-id" maxlength="128" autocomplete="off"></div>
+          <div><label for="rocket-sandbox-api-password">API password</label><input id="rocket-sandbox-api-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="rocket-sandbox-auth-username">HTTP/body authentication username</label><input id="rocket-sandbox-auth-username" maxlength="128" autocomplete="off"></div>
+          <div><label for="rocket-sandbox-auth-password">HTTP/body authentication password</label><input id="rocket-sandbox-auth-password" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <label for="rocket-sandbox-contract-json">DBBL-issued sandbox API mapping profile (JSON)</label>
+        <textarea id="rocket-sandbox-contract-json" rows="10" spellcheck="false" placeholder='Paste the exact request/response mapping from DBBL’s merchant guide. No passwords or API keys in this JSON.'></textarea>
+        <small>The profile maps DBBL's exact HTTPS endpoint, request format, amount encoding, response amount encoding, authentication mode, request fields, response fields and status values. No endpoint, credential name or status value is assumed by OpenLink. The source currently accepts HTTPS domains under dutchbanglabank.com or dbbl.com.</small>
+        <div class="grid">
+          <label class="check"><input id="rocket-sandbox-accepted" type="checkbox"> I confirm that an actual DBBL sandbox bill payment and authenticated status verification have completed with these saved credentials. The broker also requires the matching verified order.</label>
+          <label class="check"><input id="rocket-sandbox-enabled" type="checkbox"> Enable Rocket Bill Pay sandbox for test orders</label>
+        </div>
+      </fieldset>
+      <fieldset id="rocket-live-fields" class="provider-env" hidden>
+        <legend>Live / production credentials and contract profile</legend>
+        <div class="grid">
+          <div><label for="rocket-live-biller-id">DBBL-issued Biller ID</label><input id="rocket-live-biller-id" maxlength="96" autocomplete="off"></div>
+          <div><label for="rocket-live-api-user-id">API User ID</label><input id="rocket-live-api-user-id" maxlength="128" autocomplete="off"></div>
+          <div><label for="rocket-live-api-password">API password</label><input id="rocket-live-api-password" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="rocket-live-auth-username">HTTP/body authentication username</label><input id="rocket-live-auth-username" maxlength="128" autocomplete="off"></div>
+          <div><label for="rocket-live-auth-password">HTTP/body authentication password</label><input id="rocket-live-auth-password" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <label for="rocket-live-contract-json">DBBL-issued live API mapping profile (JSON)</label>
+        <textarea id="rocket-live-contract-json" rows="10" spellcheck="false" placeholder="Paste the exact live request/response mapping from DBBL’s merchant guide."></textarea>
+        <label class="check"><input id="rocket-live-enabled" type="checkbox"> Enable Rocket Bill Pay live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save, check and apply selected Rocket Bill Pay environment</button></div>
+      <p><small>The broker's setup probe submits a random non-existent bill/TrxID and expects DBBL's configured not-found response; this checks endpoint/auth configuration only, not payment acceptance. Live activation is blocked until a successful provider-verified sandbox order is tied to the exact sandbox credential version. Refunds/reversals remain manual until DBBL issues and OpenLink verifies a final refund-status contract.</small></p>
+    </form>
     <p><small>Disabling a provider stops new orders. Every new payment order records the exact environment and credential-version ID used; historical credential versions remain encrypted on the broker so delayed callbacks, status checks and refunds can use the original credentials after rotation. The broker retains up to 32 credential versions per provider and refuses further rotations rather than deleting versions still needed by existing orders.</small></p>
   </section>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
@@ -273,7 +313,7 @@
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
       <!-- Keep this provider selector and its JavaScript allow-list aligned with payment-broker/main.go validGatewayProvider; add only implemented and tested adapters. -->
-      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option><option value="shurjopay">shurjoPay hosted gateway (cards/mobile wallets; merchant methods vary)</option><option value="portpos">PortPos v2 hosted checkout</option><option value="aamarpay">aamarPay hosted checkout</option></select></div>
+      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option><option value="shurjopay">shurjoPay hosted gateway (cards/mobile wallets; merchant methods vary)</option><option value="portpos">PortPos v2 hosted checkout</option><option value="aamarpay">aamarPay hosted checkout</option><option value="rocketbillpay">Rocket Bill Pay (DBBL direct bill reference + TrxID)</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
@@ -359,10 +399,10 @@
         return;
       }
       const statuses={};
-      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(item.provider)) statuses[item.provider]=item; });
-      ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].forEach(provider=>{
+      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].includes(item.provider)) statuses[item.provider]=item; });
+      ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].forEach(provider=>{
         const item=statuses[provider]||{};
-        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay'})[provider];
+        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay',rocketbillpay:'rocket'})[provider];
         const mode=document.getElementById(prefix+'-mode');
         if (item.mode==='sandbox'||item.mode==='live') mode.value=item.mode;
         document.getElementById(prefix+'-sandbox-enabled').checked=item.mode==='sandbox' && item.enabled===true;
@@ -374,7 +414,9 @@
             ? 'authenticated invoice API reachable'
             : provider==='aamarpay'
               ? 'transaction API reachable only; credentials still require a verified sandbox order'
-              : 'credentials checked';
+              : provider==='rocketbillpay'
+                ? 'DBBL Bill Pay read-only not-found probe passed; this is not payment acceptance'
+                : 'credentials checked';
         const sandbox=item.sandbox_configured ? (item.sandbox_last_test_ok?checkedLabel:'credentials saved; check pending') : 'not configured';
         const live=item.live_configured ? (item.live_last_test_ok?checkedLabel:'credentials saved; check pending') : 'not configured';
         const accepted=item.sandbox_test_accepted?'sandbox acceptance recorded':'sandbox acceptance required';
@@ -398,7 +440,7 @@
     }
   }
   async function saveProviderSettings(provider) {
-    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay'})[provider];
+    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay',rocketbillpay:'rocket'})[provider];
     if (!prefix) { setStatus('Unsupported payment provider.',true); return; }
     const mode=document.getElementById(prefix+'-mode').value;
     const payload={
@@ -444,6 +486,14 @@
       payload.aamarpay_store_id=document.getElementById(prefix+'-'+mode+'-store-id').value;
       payload.aamarpay_signature_key=document.getElementById(prefix+'-'+mode+'-signature-key').value;
       secretIds.push(prefix+'-'+mode+'-store-id',prefix+'-'+mode+'-signature-key');
+    } else if (provider==='rocketbillpay') {
+      payload.rocket_biller_id=document.getElementById(prefix+'-'+mode+'-biller-id').value;
+      payload.rocket_api_user_id=document.getElementById(prefix+'-'+mode+'-api-user-id').value;
+      payload.rocket_api_password=document.getElementById(prefix+'-'+mode+'-api-password').value;
+      payload.rocket_auth_username=document.getElementById(prefix+'-'+mode+'-auth-username').value;
+      payload.rocket_auth_password=document.getElementById(prefix+'-'+mode+'-auth-password').value;
+      payload.rocket_contract_json=document.getElementById(prefix+'-'+mode+'-contract-json').value;
+      secretIds.push(prefix+'-'+mode+'-api-password',prefix+'-'+mode+'-auth-password');
     }
     try {
       const result=await request('POST',payload,providerConfigApi);
@@ -452,7 +502,9 @@
         ? 'PayStation '+mode+' settings were saved. Its status API is reachable; the password is checked when a hosted checkout is initiated. '
         : provider==='aamarpay'
           ? 'aamarPay '+mode+' transaction API is reachable. This is not credential acceptance; complete a verified sandbox checkout before live activation. '
-          : provider.toUpperCase()+' '+mode+' credentials were checked and saved. ';
+          : provider==='rocketbillpay'
+            ? 'Rocket Bill Pay '+mode+' endpoint/authentication profile passed its read-only not-found probe. This is not payment acceptance. '
+            : provider.toUpperCase()+' '+mode+' credentials were checked and saved. ';
       setStatus(savedMessage+(result.enabled?'Environment enabled for new orders.':'Environment remains disabled for new orders.'),false);
       await loadProviderSettings();
       await loadProviders();
@@ -471,8 +523,13 @@
         payload.shurjopay_username=''; payload.shurjopay_password=''; payload.shurjopay_prefix='';
       } else if (provider==='portpos') {
         payload.portpos_app_key=''; payload.portpos_secret_key='';
-      } else {
+      } else if (provider==='aamarpay') {
         payload.aamarpay_store_id=''; payload.aamarpay_signature_key='';
+      } else if (provider==='rocketbillpay') {
+        payload.rocket_biller_id=''; payload.rocket_api_user_id=''; payload.rocket_api_password='';
+        payload.rocket_auth_username=''; payload.rocket_auth_password=''; payload.rocket_contract_json='';
+        const profile=document.getElementById('rocket-'+mode+'-contract-json');
+        if(profile) profile.value='';
       }
     }
   }
@@ -571,7 +628,7 @@
       if (!reusable && maxDevices!==1) throw new Error('Single-use voucher plans must have a device limit of 1.');
       const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
       const provider=document.getElementById('plan-provider').value;
-      if (!['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(provider)) throw new Error('Unsupported payment provider.');
+      if (!['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].includes(provider)) throw new Error('Unsupported payment provider.');
       const amountMinor=moneyToPaisa(document.getElementById('plan-price').value);
       if (provider==='paystation' && amountMinor%100!==0) throw new Error('PayStation accepts whole-BDT amounts only. Enter a price without paisa.');
       const enabled=document.getElementById('plan-enabled').checked;
@@ -592,7 +649,7 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+(order.payment_channel?' · channel '+order.payment_channel:'')+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
-      if (['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
+      if (['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
         const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
         check.addEventListener('click',async()=>{
           check.disabled=true;
@@ -671,18 +728,21 @@
   document.getElementById('shurjopay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('shurjopay');});
   document.getElementById('portpos-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('portpos');});
   document.getElementById('aamarpay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('aamarpay');});
+  document.getElementById('rocketbillpay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('rocketbillpay');});
   document.getElementById('ssl-mode').addEventListener('change',()=>setProviderEnvironment('ssl'));
   document.getElementById('bkash-mode').addEventListener('change',()=>setProviderEnvironment('bkash'));
   document.getElementById('paystation-mode').addEventListener('change',()=>setProviderEnvironment('paystation'));
   document.getElementById('shurjopay-mode').addEventListener('change',()=>setProviderEnvironment('shurjopay'));
   document.getElementById('portpos-mode').addEventListener('change',()=>setProviderEnvironment('portpos'));
   document.getElementById('aamarpay-mode').addEventListener('change',()=>setProviderEnvironment('aamarpay'));
+  document.getElementById('rocket-mode').addEventListener('change',()=>setProviderEnvironment('rocket'));
   setProviderEnvironment('ssl');
   setProviderEnvironment('bkash');
   setProviderEnvironment('paystation');
   setProviderEnvironment('shurjopay');
   setProviderEnvironment('portpos');
   setProviderEnvironment('aamarpay');
+  setProviderEnvironment('rocket');
   document.getElementById('reload').addEventListener('click',load);
   document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();
