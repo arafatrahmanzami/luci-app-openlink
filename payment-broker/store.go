@@ -102,6 +102,7 @@ func (s *Store) Close() error {
 func (s *Store) validateState() error {
 	seen := make(map[string]struct{}, len(s.state.Orders))
 	transactions := make(map[string]struct{}, len(s.state.Orders))
+	rocketReferences := make(map[string]string, len(s.state.Orders))
 	for _, order := range s.state.Orders {
 		if len(order.ID) != 32 || order.SiteID == "" || !isToken(order.SiteID) ||
 			!validGatewayProvider(order.Provider) ||
@@ -117,6 +118,10 @@ func (s *Store) validateState() error {
 		if order.BankTransactionID != "" &&
 			(len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID)) {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
+		}
+		if order.PendingTransactionID != "" &&
+			(order.Provider != "rocketbillpay" || !validRocketBillPayTrxID(order.PendingTransactionID) || order.Status != "awaiting_payment" || order.BankTransactionID != "") {
+			return errors.New("payment broker store contains an invalid pending Rocket TrxID")
 		}
 		if !validProviderPaymentChannel(order.PaymentChannel) {
 			return errors.New("payment broker store contains invalid payment channel metadata")
@@ -176,6 +181,15 @@ func (s *Store) validateState() error {
 		}
 		seen[order.ID] = struct{}{}
 		transactions[transactionKey] = struct{}{}
+		if order.Provider == "rocketbillpay" {
+			for _, reference := range []string{order.BankTransactionID, order.PendingTransactionID} {
+				if reference == "" { continue }
+				if existing, duplicate := rocketReferences[reference]; duplicate && existing != order.ID {
+					return errors.New("payment broker store contains a reused Rocket Bill Pay TrxID")
+				}
+				rocketReferences[reference] = order.ID
+			}
+		}
 		if _, ok := s.state.Tokens[order.ID]; !ok {
 			return errors.New("payment broker store is missing an order checkout token")
 		}
@@ -447,6 +461,84 @@ func validProviderGatewayURL(raw, provider string) bool {
 	}
 }
 
+func (s *Store) MarkAwaitingBillPayment(id string) error {
+	return s.mutate(id, func(order *Order) error {
+		if order.Provider != "rocketbillpay" {
+			return errors.New("order is not a Rocket Bill Pay order")
+		}
+		if order.Status == "awaiting_payment" && order.GatewayURL == "" {
+			return nil
+		}
+		if order.Status != "pending" {
+			return errors.New("Rocket Bill Pay order is not pending")
+		}
+		order.SessionKey = order.TransactionID
+		order.GatewayURL = ""
+		order.Status = "awaiting_payment"
+		return nil
+	})
+}
+
+// ClaimRocketTransaction reserves a submitted TrxID before the remote query.
+// This prevents simultaneous reuse while a provider lookup is pending.
+func (s *Store) ClaimRocketTransaction(orderID, trxID string) error {
+	if !validRocketBillPayTrxID(trxID) {
+		return errors.New("invalid Rocket TrxID")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.ID != orderID { continue }
+		if order.Provider != "rocketbillpay" || order.Status != "awaiting_payment" {
+			return errors.New("order is not awaiting Rocket Bill Pay")
+		}
+		if order.BankTransactionID != "" {
+			return errors.New("this order already has a verified Rocket TrxID")
+		}
+		if order.PendingTransactionID != "" && order.PendingTransactionID != trxID {
+			return errors.New("a previous TrxID is still being reconciled; retry that same TrxID before submitting another")
+		}
+		for _, other := range s.state.Orders {
+			if other.ID == orderID || other.Provider != "rocketbillpay" { continue }
+			if other.BankTransactionID == trxID || other.PendingTransactionID == trxID {
+				return errors.New("this Rocket TrxID is already linked to another OpenLink order")
+			}
+		}
+		if order.PendingTransactionID == trxID { return nil }
+		old := *order
+		order.PendingTransactionID = trxID
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return errors.New("Rocket TrxID reservation could not be stored")
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
+
+func (s *Store) ClearPendingRocketTransaction(orderID, trxID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Orders {
+		order := &s.state.Orders[i]
+		if order.ID != orderID { continue }
+		if order.Provider != "rocketbillpay" || order.PendingTransactionID != trxID {
+			return errors.New("Rocket pending TrxID does not match this order")
+		}
+		old := *order
+		order.PendingTransactionID = ""
+		order.UpdatedAt = time.Now().UTC()
+		if err := s.persistLocked(); err != nil {
+			*order = old
+			return errors.New("Rocket pending TrxID could not be released")
+		}
+		return nil
+	}
+	return os.ErrNotExist
+}
+
 func (s *Store) MarkAwaitingPayment(id, sessionKey, gatewayURL string) error {
 	if sessionKey == "" || len(sessionKey) > 128 {
 		return errors.New("invalid provider session")
@@ -507,6 +599,19 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 		if order.AmountMinor != v.AmountMinor || order.Currency != v.Currency {
 			return errors.New("validated provider amount or currency does not match order")
 		}
+		if v.Provider == "rocketbillpay" {
+			if v.Status == "VALIDATED" && (order.PendingTransactionID == "" || order.PendingTransactionID != v.BankTransactionID) {
+				return errors.New("Rocket payment validation is not bound to the reserved TrxID")
+			}
+			if v.BankTransactionID != "" {
+				for _, other := range s.state.Orders {
+					if other.ID != order.ID && other.Provider == "rocketbillpay" &&
+						(other.BankTransactionID == v.BankTransactionID || other.PendingTransactionID == v.BankTransactionID) {
+						return errors.New("Rocket TrxID has already been used for another order")
+					}
+				}
+			}
+		}
 		if order.ValidationID != "" {
 			if order.ValidationID == v.ValID && (order.Status == "verified" || order.Status == "risk_review" || order.Status == "failed" || order.Status == "cancelled") {
 				if order.PaymentChannel == "" && v.PaymentChannel != "" {
@@ -528,6 +633,7 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 			}
 			order.ValidationID = v.ValID
 			order.BankTransactionID = v.BankTransactionID
+			order.PendingTransactionID = ""
 			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.RiskLevel = v.RiskLevel
 			if v.RiskLevel == "1" {
@@ -541,7 +647,8 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 				return errors.New("order is not eligible for failed validation")
 			}
 			order.ValidationID = v.ValID
-			order.BankTransactionID = v.BankTransactionID
+			if v.Provider != "rocketbillpay" { order.BankTransactionID = v.BankTransactionID }
+			order.PendingTransactionID = ""
 			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.Status = "failed"
 		case "CANCELLED":
@@ -550,7 +657,8 @@ func (s *Store) ApplyValidation(v ProviderValidation) error {
 				return errors.New("order is not eligible for cancelled validation")
 			}
 			order.ValidationID = v.ValID
-			order.BankTransactionID = v.BankTransactionID
+			if v.Provider != "rocketbillpay" { order.BankTransactionID = v.BankTransactionID }
+			order.PendingTransactionID = ""
 			order.PaymentChannel = strings.TrimSpace(v.PaymentChannel)
 			order.Status = "cancelled"
 		default:
