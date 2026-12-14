@@ -96,17 +96,15 @@ The following is a **schema template only**, not a DBBL request example. Replace
 ```json
 {
   "endpoint_url": "https://<DBBL-issued-host>/<DBBL-issued-status-path>",
+  "request_method": "POST",
   "request_format": "json",
+  "response_format": "json",
   "bill_number_prefix": "OL",
   "bill_number_length": 30,
   "bill_number_alphabet": "alphanumeric",
   "amount_format": "decimal_string",
   "response_amount_format": "decimal_taka",
   "auth_mode": "http_basic",
-  "auth_headers": {
-    "username": "X-DBBL-User",
-    "password": "X-DBBL-Password"
-  },
   "request_fields": {
     "biller_id": "<exact request field>",
     "bill_number": "<exact request field>",
@@ -130,7 +128,7 @@ The following is a **schema template only**, not a DBBL request example. Replace
 }
 ```
 
-Supported request formats are JSON and URL-encoded form; the response is currently JSON. Supported amount formats are decimal string, decimal number, integer paisa or whole-BDT integer. Supported authentication placement is HTTP Basic, request-body fields or two dedicated HTTP headers. For HTTP Basic and header modes the request-fields mapping need not contain auth username/password; for body-field mode it must include both. The current bill-number profile requires a total length from 8 to 30 characters, a configured prefix and alphabet, with at least six random suffix characters. Use the exact bill-number rules from DBBL rather than copying the sample. Only HTTPS hosts beneath `dutchbanglabank.com` or `dbbl.com` are accepted by this build; another host named in an official DBBL guide requires a reviewed source allowlist change.
+The profile must explicitly set `request_method` to `POST` or `GET` and `response_format` to `json`. JSON and URL-encoded form requests are supported; GET is accepted only with URL-encoded query fields, while POST carries the selected body encoding. Prefer POST unless DBBL's issued guide requires GET, because GET places mapped credential values in the URL query string. The response is currently JSON; XML or signed/encrypted payload formats require a reviewed adapter extension. Supported amount formats are decimal string, decimal number, integer paisa or whole-BDT integer. Supported authentication placement is HTTP Basic, request-body fields or two dedicated HTTP headers. For HTTP Basic and header modes the request-fields mapping need not contain auth username/password; for body-field mode it must include both. The current bill-number profile requires a total length from 8 to 30 characters, a configured prefix and alphabet, with at least six random suffix characters. Use the exact bill-number rules from DBBL rather than copying the sample. Only HTTPS hosts beneath `dutchbanglabank.com` or `dbbl.com` are accepted by this build; another host named in an official DBBL guide requires a reviewed source allowlist change.
 
 The setup probe checks only that the configured endpoint/auth mapping returns the configured not-found result for a random nonexistent bill reference. It is not a payment and does not satisfy sandbox acceptance. A real test bill payment and a provider-confirmed status query are required before the exact sandbox credentials can be accepted for live-mode gating.
 
