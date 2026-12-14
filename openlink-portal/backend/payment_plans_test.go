@@ -304,7 +304,6 @@ func TestCreatePaymentOrderForPlanPreservesSelectedProvider(t *testing.T) {
 	}
 }
 
-
 func TestPaymentPlansSupportPortPosAndAamarPayHostedProviders(t *testing.T) {
 	plans, err := validatePaymentPlans([]paymentPlan{
 		{
