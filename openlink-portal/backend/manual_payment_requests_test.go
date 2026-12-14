@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -249,5 +252,207 @@ func TestManualPaymentRateLimitIsBoundedPerClientAddress(t *testing.T) {
 	}
 	if !allowManualPaymentRequest("192.0.2.56", now.Add(4*time.Second)) {
 		t.Fatal("a different client address was rate limited")
+	}
+}
+
+
+func rejectManualPaymentForArchiveTest(t *testing.T, request manualPaymentRequest) {
+	t.Helper()
+	if _, err := reviewManualPaymentRequest(
+		request.ID, "reject", "No matching merchant settlement was found", false, nil,
+	); err != nil {
+		t.Fatalf("reject request for archive test: %v", err)
+	}
+}
+
+func TestManualPaymentArchiveMovesOnlyTerminalRequestsAndPreservesCustomerStatus(t *testing.T) {
+	isolateManualPaymentTest(t)
+	now := time.Now().UTC()
+	completed, cancellationCode := createManualPaymentTestRequest(t, "ARCHIVE-TERMINAL-001", now)
+	pending, _ := createManualPaymentTestRequest(t, "ARCHIVE-PENDING-002", now.Add(time.Second))
+	rejectManualPaymentForArchiveTest(t, completed)
+
+	archived, err := archiveManualPaymentRequests(time.Now().UTC().Add(time.Second), true)
+	if err != nil {
+		t.Fatalf("archive completed manual request: %v", err)
+	}
+	if archived.Archived != 1 || archived.Moved != 1 || archived.Total != 1 {
+		t.Fatalf("archive result = %#v, want one completed request moved", archived)
+	}
+	active, err := listManualPaymentRequests(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || active[0].ID != pending.ID || active[0].Status != "pending" {
+		t.Fatalf("active requests after archive = %#v; pending request must remain", active)
+	}
+	archive, err := listManualPaymentArchive(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archive.Total != 1 || len(archive.Requests) != 1 ||
+		archive.Requests[0].ID != completed.ID || archive.Requests[0].Status != "rejected" {
+		t.Fatalf("archived requests = %#v", archive)
+	}
+	customerCopy, err := manualPaymentCustomerRequest(completed.ID, cancellationCode, time.Now())
+	if err != nil {
+		t.Fatalf("customer should still be able to track a non-redacted archived request: %v", err)
+	}
+	if customerCopy.Status != "rejected" {
+		t.Fatalf("archived customer status = %q, want rejected", customerCopy.Status)
+	}
+	info, err := os.Stat(manualPaymentArchivePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("archive file mode = %04o, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestManualPaymentArchiveRetryReconcilesExistingArchivedSnapshot(t *testing.T) {
+	isolateManualPaymentTest(t)
+	request, _ := createManualPaymentTestRequest(t, "ARCHIVE-RETRY-003", time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		t.Fatal(err)
+	}
+	entry := manualPaymentArchiveEntry{
+		Request: request,
+		ArchivedAt: time.Now().UTC().Add(time.Second),
+		TransactionReferenceHash: manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference),
+	}
+	// Use the persisted terminal request rather than the original pending copy.
+	active, err := loadManualPaymentRequestsLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		t.Fatal(err)
+	}
+	for _, current := range active.Requests {
+		if current.ID == request.ID {
+			entry.Request = current
+			break
+		}
+	}
+	archive.Requests = append(archive.Requests, entry)
+	if err := saveManualPaymentArchiveLocked(archive); err != nil {
+		manualPaymentRequestsMu.Unlock()
+		t.Fatal(err)
+	}
+	manualPaymentRequestsMu.Unlock()
+
+	result, err := archiveManualPaymentRequests(time.Now().UTC().Add(2*time.Second), true)
+	if err != nil {
+		t.Fatalf("retry archive reconciliation: %v", err)
+	}
+	if result.Archived != 0 || result.Moved != 1 || result.Total != 1 {
+		t.Fatalf("retry result = %#v; existing archive entry must be reused", result)
+	}
+	active, err = loadManualPaymentRequestsLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active.Requests) != 0 {
+		t.Fatalf("active request remained after retry reconciliation: %#v", active.Requests)
+	}
+}
+
+func TestManualPaymentArchivedReferenceCannotBeSubmittedAgain(t *testing.T) {
+	isolateManualPaymentTest(t)
+	reference := "ARCHIVE-DUPLICATE-004"
+	request, _ := createManualPaymentTestRequest(t, reference, time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+	if _, err := archiveManualPaymentRequests(time.Now().UTC().Add(time.Second), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := createManualPaymentRequest(
+		"day-pass", "bkash", strings.ToLower(reference), "01700 000 111",
+		manualPaymentTestClient(), time.Now().UTC().Add(2*time.Second),
+	); err == nil {
+		t.Fatal("transaction reference was accepted again after its original request was archived")
+	}
+}
+
+func TestManualPaymentArchiveRedactsPersonalDataAfterRetentionButKeepsAuditSummary(t *testing.T) {
+	isolateManualPaymentTest(t)
+	reference := "ARCHIVE-REDACT-005"
+	request, cancellationCode := createManualPaymentTestRequest(t, reference, time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+	archivedAt := time.Now().UTC().Add(time.Second)
+	if _, err := archiveManualPaymentRequests(archivedAt, true); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := listManualPaymentArchive(archivedAt.Add(manualPaymentArchivePIIRetention + time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Total != 1 || response.Redacted != 1 || len(response.Requests) != 1 {
+		t.Fatalf("redaction response = %#v", response)
+	}
+	view := response.Requests[0]
+	if view.PIIRedactedAt.IsZero() || view.TransactionReference != "Redacted after 90-day retention" ||
+		view.PayerPhone != "" || view.ClientIP != "" || view.ClientMAC != "" || view.ReviewNote != "" {
+		t.Fatalf("personal data was not redacted from archive view: %#v", view)
+	}
+	archived, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := archived.Requests[0]
+	if entry.TransactionReferenceHash != manualPaymentArchiveReferenceHash("bkash", reference) ||
+		entry.Request.AmountMinor != 5000 || entry.Request.Currency != "BDT" ||
+		entry.Request.Channel != "bkash" || entry.Request.Status != "rejected" ||
+		entry.Request.PlanID != "day-pass" {
+		t.Fatalf("audit summary was not retained after redaction: %#v", entry)
+	}
+	if _, err := manualPaymentCustomerRequest(request.ID, cancellationCode, time.Now()); err == nil {
+		t.Fatal("customer tracking credential remained usable after its 90-day retention window")
+	}
+	if _, _, err := createManualPaymentRequest(
+		"day-pass", "bkash", reference, "01700 000 111",
+		manualPaymentTestClient(), time.Now().UTC().Add(2*time.Second),
+	); err == nil {
+		t.Fatal("redaction removed the archived reference digest used to prevent duplicate submission")
+	}
+}
+
+func TestAdminManualPaymentArchiveRequiresExplicitConfirmation(t *testing.T) {
+	isolateManualPaymentTest(t)
+	request, _ := createManualPaymentTestRequest(t, "ARCHIVE-ADMIN-006", time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+
+	body := strings.NewReader(`{"action":"archive_completed","operator_confirmed":false}`)
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/manual-requests", body)
+	recorder := httptest.NewRecorder()
+	adminManualPaymentRequestsHandler(recorder, req)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("unconfirmed archive status = %d, want conflict", recorder.Code)
+	}
+	active, err := listManualPaymentRequests(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 {
+		t.Fatalf("unconfirmed archive changed active requests: %#v", active)
+	}
+
+	body = strings.NewReader(`{"action":"archive_completed","operator_confirmed":true}`)
+	req = httptest.NewRequest(http.MethodPost, "/admin/payments/manual-requests", body)
+	recorder = httptest.NewRecorder()
+	adminManualPaymentRequestsHandler(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("confirmed archive status = %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var result manualPaymentArchiveResult
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Moved != 1 || result.Archived != 1 {
+		t.Fatalf("confirmed archive result = %#v", result)
 	}
 }
