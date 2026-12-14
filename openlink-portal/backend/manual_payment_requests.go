@@ -826,6 +826,18 @@ func createManualPaymentRequest(planID, channel, reference, phone string, client
 			return manualPaymentRequest{},"",errors.New("this transaction reference has already been submitted for this payment channel")
 		}
 	}
+	archive, archiveErr := loadManualPaymentArchiveLocked()
+	if archiveErr != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentRequest{}, "", fmt.Errorf("check archived payment references: %w", archiveErr)
+	}
+	referenceHash := manualPaymentArchiveReferenceHash(channel, reference)
+	for _, archived := range archive.Requests {
+		if archived.Request.Channel == channel && archived.TransactionReferenceHash == referenceHash {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentRequest{}, "", errors.New("this transaction reference was already submitted for this payment channel, including archived requests")
+		}
+	}
 	if len(store.Requests) >= maxManualPaymentRequests {
 		manualPaymentRequestsMu.Unlock()
 		return manualPaymentRequest{},"",errors.New("manual payment request storage is full; ask the operator to archive completed requests")
@@ -876,20 +888,49 @@ func manualPaymentCustomerViewOf(request manualPaymentRequest) manualPaymentCust
 	return view
 }
 
-func manualPaymentCustomerRequest(requestID,cancelToken string,now time.Time)(manualPaymentRequest,error){
-	if !validPaymentOrderID(requestID)||!validManualPaymentToken(cancelToken){return manualPaymentRequest{},errors.New("invalid manual payment request credentials")}
+func manualPaymentCustomerRequest(requestID, cancelToken string, now time.Time) (manualPaymentRequest, error) {
+	if !validPaymentOrderID(requestID) || !validManualPaymentToken(cancelToken) {
+		return manualPaymentRequest{}, errors.New("invalid manual payment request credentials")
+	}
 	manualPaymentRequestsMu.Lock()
 	defer manualPaymentRequestsMu.Unlock()
-	store,err:=loadManualPaymentRequestsLocked()
-	if err!=nil{return manualPaymentRequest{},err}
-	if expireManualPaymentRequestsLocked(&store,now){if err:=saveManualPaymentRequestsLocked(store);err!=nil{return manualPaymentRequest{},err}}
-	for _,request:=range store.Requests {
-		if request.ID!=requestID{continue}
-		hash:=manualPaymentSecretHash(cancelToken)
-		if subtle.ConstantTimeCompare([]byte(hash),[]byte(request.CancelTokenHash))!=1{return manualPaymentRequest{},errors.New("manual payment request credentials are invalid")}
-		return request,nil
+	store, err := loadManualPaymentRequestsLocked()
+	if err != nil {
+		return manualPaymentRequest{}, err
 	}
-	return manualPaymentRequest{},errors.New("manual payment request not found")
+	if expireManualPaymentRequestsLocked(&store, now) {
+		if err := saveManualPaymentRequestsLocked(store); err != nil {
+			return manualPaymentRequest{}, err
+		}
+	}
+	for _, request := range store.Requests {
+		if request.ID != requestID {
+			continue
+		}
+		hash := manualPaymentSecretHash(cancelToken)
+		if subtle.ConstantTimeCompare([]byte(hash), []byte(request.CancelTokenHash)) != 1 {
+			return manualPaymentRequest{}, errors.New("manual payment request credentials are invalid")
+		}
+		return request, nil
+	}
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		return manualPaymentRequest{}, err
+	}
+	for _, entry := range archive.Requests {
+		if entry.Request.ID != requestID {
+			continue
+		}
+		if !entry.PIIRedactedAt.IsZero() || entry.Request.CancelTokenHash == "" {
+			return manualPaymentRequest{}, errors.New("manual payment request status is no longer available after the privacy-retention period")
+		}
+		hash := manualPaymentSecretHash(cancelToken)
+		if subtle.ConstantTimeCompare([]byte(hash), []byte(entry.Request.CancelTokenHash)) != 1 {
+			return manualPaymentRequest{}, errors.New("manual payment request credentials are invalid")
+		}
+		return entry.Request, nil
+	}
+	return manualPaymentRequest{}, errors.New("manual payment request not found")
 }
 
 func cancelManualPaymentRequest(requestID,cancelToken string,now time.Time)(manualPaymentRequest,error){
@@ -1081,21 +1122,65 @@ func manualPaymentCustomerCancelHandler(w http.ResponseWriter,r *http.Request){
 	_ = json.NewEncoder(w).Encode(manualPaymentCustomerViewOf(request))
 }
 
-func adminManualPaymentRequestsHandler(w http.ResponseWriter,r *http.Request){
-	w.Header().Set("Content-Type","application/json; charset=utf-8");w.Header().Set("Cache-Control","no-store")
-	switch r.Method{
+func adminManualPaymentRequestsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
 	case http.MethodGet:
-		requests,err:=listManualPaymentRequests(time.Now());if err!=nil{http.Error(w,"{\"error\":\"Manual payment requests are unavailable\"}",http.StatusInternalServerError);return}
+		if r.URL.Query().Get("view") == "archive" {
+			archive, err := listManualPaymentArchive(time.Now())
+			if err != nil {
+				http.Error(w, "{\"error\":\"Manual payment archive is unavailable\"}", http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(archive)
+			return
+		}
+		requests, err := listManualPaymentRequests(time.Now())
+		if err != nil {
+			http.Error(w, "{\"error\":\"Manual payment requests are unavailable\"}", http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(requests)
 	case http.MethodPost:
-		r.Body=http.MaxBytesReader(w,r.Body,4096)
-		var payload struct{Action string "json:\"action\"";RequestID string "json:\"request_id\"";ReviewNote string "json:\"review_note\"";OperatorConfirmed bool "json:\"operator_confirmed\""}
-		decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
-		if err:=decoder.Decode(&payload);err!=nil||decoder.Decode(&struct{}{})!=io.EOF{http.Error(w,"{\"error\":\"Invalid manual payment review request\"}",http.StatusBadRequest);return}
-		updated,err:=reviewManualPaymentRequest(strings.TrimSpace(payload.RequestID),strings.TrimSpace(payload.Action),payload.ReviewNote,payload.OperatorConfirmed,newNftRuntime())
-		if err!=nil{log.Printf("OpenLink manual payment review failed: request_id=%s error=%v",payload.RequestID,err);http.Error(w,"{\"error\":\"Manual payment request could not be updated; verify the request and retry if approval is pending reconciliation\"}",http.StatusConflict);return}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		var payload struct {
+			Action            string `json:"action"`
+			RequestID         string `json:"request_id"`
+			ReviewNote        string `json:"review_note"`
+			OperatorConfirmed bool   `json:"operator_confirmed"`
+		}
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, "{\"error\":\"Invalid manual payment review request\"}", http.StatusBadRequest)
+			return
+		}
+		if strings.TrimSpace(payload.Action) == "archive_completed" {
+			result, err := archiveManualPaymentRequests(time.Now(), payload.OperatorConfirmed)
+			if err != nil {
+				log.Printf("OpenLink manual payment archive failed: error=%v", err)
+				http.Error(w, "{\"error\":\"Completed requests could not be archived; retry is safe if the archive save completed\"}", http.StatusConflict)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(result)
+			return
+		}
+		updated, err := reviewManualPaymentRequest(
+			strings.TrimSpace(payload.RequestID),
+			strings.TrimSpace(payload.Action),
+			payload.ReviewNote,
+			payload.OperatorConfirmed,
+			newNftRuntime(),
+		)
+		if err != nil {
+			log.Printf("OpenLink manual payment review failed: request_id=%s error=%v", payload.RequestID, err)
+			http.Error(w, "{\"error\":\"Manual payment request could not be updated; verify the request and retry if approval is pending reconciliation\"}", http.StatusConflict)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(updated)
 	default:
-		w.Header().Set("Allow","GET, POST");http.Error(w,"{\"error\":\"Method not allowed\"}",http.StatusMethodNotAllowed)
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "{\"error\":\"Method not allowed\"}", http.StatusMethodNotAllowed)
 	}
 }
