@@ -273,11 +273,29 @@ func (c *AamarPay) validationFromTransaction(result aamarPayTransaction, order O
 	if err != nil || amount != order.AmountMinor || order.Currency != "BDT" {
 		return ProviderValidation{}, false, errors.New("aamarPay transaction amount does not match the stored OpenLink order")
 	}
-	if result.StatusCode != "2" || !strings.EqualFold(strings.TrimSpace(result.PayStatus), "Successful") {
+	switch strings.TrimSpace(result.StatusCode) {
+	case "0":
+		if strings.EqualFold(strings.TrimSpace(result.PayStatus), "Successful") {
+			return ProviderValidation{}, false, errors.New("aamarPay status code and payment status disagree")
+		}
 		return ProviderValidation{
 			Provider: "aamarpay", TranID: order.TransactionID,
 			AmountMinor: amount, Currency: "BDT", Status: "PENDING",
 		}, true, nil
+	case "3", "7":
+		if strings.EqualFold(strings.TrimSpace(result.PayStatus), "Successful") {
+			return ProviderValidation{}, false, errors.New("aamarPay status code and payment status disagree")
+		}
+		return ProviderValidation{
+			Provider: "aamarpay", TranID: order.TransactionID,
+			AmountMinor: amount, Currency: "BDT", Status: "FAILED",
+		}, true, nil
+	case "2":
+		if !strings.EqualFold(strings.TrimSpace(result.PayStatus), "Successful") {
+			return ProviderValidation{}, false, errors.New("aamarPay reports successful status code with an inconsistent payment status")
+		}
+	default:
+		return ProviderValidation{}, false, fmt.Errorf("aamarPay returned unsupported transaction status code %q", safeLogToken(result.StatusCode))
 	}
 	bankTxn := strings.TrimSpace(result.BankTxnID)
 	if bankTxn == "" {
