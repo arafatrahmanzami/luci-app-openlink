@@ -39,6 +39,8 @@
     paymentPlans: [],
     paymentOrders: [],
     manualPaymentRequests: [],
+    manualPaymentArchive: { requests: [], total: 0, redacted: 0 },
+    manualPaymentArchiveVisible: false,
     providerCapabilities: null,
     providerStatus: null,
     brokerStatus: null,
@@ -269,7 +271,8 @@
         api("/admin/payments/providers"),
         api("/admin/payments/provider-config"),
         api("/admin/payments/broker-config"),
-        api("/admin/payments/manual-requests")
+        api("/admin/payments/manual-requests"),
+        api("/admin/payments/manual-requests?view=archive")
       ]);
       state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
       state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
@@ -277,6 +280,7 @@
       state.providerStatus = items[3];
       state.brokerStatus = items[4];
       state.manualPaymentRequests = Array.isArray(items[5]) ? items[5] : [];
+      state.manualPaymentArchive = items[6] && Array.isArray(items[6].requests) ? items[6] : { requests: [], total: 0, redacted: 0 };
     } else if (tab === "users") {
       state.sessions = await api("/admin/sessions");
     } else if (tab === "vouchers") {
@@ -339,7 +343,8 @@
           api("/admin/payments/providers"),
           api("/admin/payments/provider-config"),
           api("/admin/payments/broker-config"),
-          api("/admin/payments/manual-requests")
+          api("/admin/payments/manual-requests"),
+          api("/admin/payments/manual-requests?view=archive")
         ]);
         state.paymentPlans = Array.isArray(items[0]) ? items[0] : [];
         state.paymentOrders = Array.isArray(items[1]) ? items[1] : [];
@@ -1231,42 +1236,81 @@
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const requests = (state.manualPaymentRequests || []).slice()
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const archiveData = state.manualPaymentArchive || { requests: [], total: 0, redacted: 0 };
+    const archivedRequests = (archiveData.requests || []).slice()
+      .sort((a, b) => new Date(b.archived_at || b.created_at) - new Date(a.archived_at || a.created_at));
+    const showingArchive = state.manualPaymentArchiveVisible === true;
+    const visibleRequests = showingArchive ? archivedRequests : requests;
+    const eligibleCount = requests.filter(request =>
+      ["approved", "rejected", "cancelled", "expired"].includes(request.status)
+    ).length;
     const rows = orders.slice(0, 30).map(order =>
       "<tr><td><span class=\"table-primary mono\">" + esc(String(order.id || "").slice(-12)) + "</span>" +
       "<span class=\"table-secondary\">" + esc(dateTime(order.created_at)) + "</span></td>" +
       "<td>" + esc(order.provider || "Provider unavailable") +
-      (order.payment_channel ? '<span class=\"table-secondary\">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
+      (order.payment_channel ? '<span class="table-secondary">' + esc(order.payment_channel) + "</span>" : "") + "</td>" +
       "<td>" + esc(moneyMinor(order.amount_minor)) + "</td>" +
       "<td>" + statusPill(order.status || "unknown") + "</td>" +
       "<td>" + statusPill(order.refund_status || "not requested") + "</td>" +
       "<td>" + (order.voucher_id ? "Voucher #" + esc(order.voucher_id) : "—") + "</td></tr>"
     ).join("");
-    const manualRows = requests.slice(0, 100).map(request => {
+    const manualRows = visibleRequests.slice(0, 100).map(request => {
       let actions = "";
-      if (request.status === "pending") {
+      if (!showingArchive && request.status === "pending") {
         actions += button("Move to review", "manual-payment-review", "soft small", 'data-id="' + esc(request.id) + '"');
         actions += button("Approve after verification", "manual-payment-approve", "primary small", 'data-id="' + esc(request.id) + '"');
         actions += button("Reject", "manual-payment-reject", "danger small", 'data-id="' + esc(request.id) + '"');
-      } else if (request.status === "under_review" || request.status === "approving") {
+      } else if (!showingArchive && (request.status === "under_review" || request.status === "approving")) {
         actions += button(request.status === "approving" ? "Retry approval / reconcile" : "Approve after verification", "manual-payment-approve", "primary small", 'data-id="' + esc(request.id) + '"');
         actions += button("Reject", "manual-payment-reject", "danger small", 'data-id="' + esc(request.id) + '"');
       }
-      return "<tr><td><span class=\"table-primary mono\">" + esc(String(request.id || "").slice(-12)) + "</span><span class=\"table-secondary\">" + esc(dateTime(request.created_at)) + "</span></td>" +
+      const referenceLabel = request.pii_redacted_at
+        ? "Redacted after 90-day retention"
+        : (request.transaction_reference || "—");
+      const payerLabel = request.pii_redacted_at ? "Personal details redacted" :
+        ("Payer: " + (request.payer_phone || "—"));
+      const locationLabel = request.pii_redacted_at ? "Redacted" :
+        ((request.client_mac || "—") + " · " + (request.client_ip || "—"));
+      const dateLabel = showingArchive ? dateTime(request.archived_at) : dateTime(request.created_at);
+      return "<tr><td><span class=\"table-primary mono\">" + esc(String(request.id || "").slice(-12)) +
+        "</span><span class=\"table-secondary\">" + esc(dateLabel) + "</span>" +
+        (showingArchive ? '<span class="table-secondary">Archived</span>' : "") + "</td>" +
         "<td>" + esc(request.plan_name || request.plan_id) + "<span class=\"table-secondary\">" + esc(manualPaymentChannelLabelForUI(request.channel)) + "</span></td>" +
         "<td>" + esc(moneyMinor(request.amount_minor)) + "</td>" +
-        "<td><span class=\"mono\">" + esc(request.transaction_reference) + "</span><span class=\"table-secondary\">Payer: " + esc(request.payer_phone) + "</span></td>" +
-        "<td><span class=\"mono\">" + esc(request.client_mac || "—") + "</span><span class=\"table-secondary\">" + esc(request.client_ip || "—") + "</span></td>" +
-        "<td>" + statusPill(request.status) + (request.voucher_id ? '<span class=\"table-secondary\">Voucher #' + esc(request.voucher_id) + "</span>" : "") + "</td>" +
+        "<td><span class=\"mono\">" + esc(referenceLabel) + "</span><span class=\"table-secondary\">" + esc(payerLabel) + "</span></td>" +
+        "<td><span class=\"mono\">" + esc(locationLabel) + "</span></td>" +
+        "<td>" + statusPill(request.status) + (request.voucher_id ? '<span class="table-secondary">Voucher #' + esc(request.voucher_id) + "</span>" : "") +
+        (request.pii_redacted_at ? '<span class="table-secondary">PII redacted ' + esc(dateTime(request.pii_redacted_at)) + "</span>" : "") + "</td>" +
         "<td>" + (request.review_note ? esc(request.review_note) : "—") + "</td>" +
         "<td><div class=\"button-row\">" + actions + "</div></td></tr>";
     }).join("");
+    const archiveToggle = button(
+      showingArchive ? "Show active requests (" + requests.length + ")" : "View archive (" + number(archiveData.total) + ")",
+      "manual-payment-archive-toggle", "soft small"
+    );
+    const archiveAction = !showingArchive && eligibleCount > 0
+      ? button("Archive completed (" + eligibleCount + ")", "manual-payment-archive", "soft small")
+      : "";
+    const archiveExport = showingArchive
+      ? button("Download archive JSON", "manual-payment-archive-export", "soft small")
+      : "";
+    const archiveContext = showingArchive
+      ? notice("Archived requests are read-only. Contact details, client IP/MAC, transaction reference, cancellation hash and review note are redacted 90 days after archival. The archive retains amount, channel, plan terms, status, timestamps, voucher link and a transaction-reference digest to prevent reuse.", "info")
+      : notice("Only approved, rejected, cancelled and expired requests can be archived. Pending, under-review and approval-in-progress requests remain in the active queue. Archiving preserves the record; it does not delete its audit history.", "info");
     return pageIntro("Requests", "Review customer-submitted manual payment references and provider-backed online orders.",
       button("Refresh requests", "refresh-page", "soft")) +
       notice("A manual reference is an unverified customer claim, not proof of payment. Approve only after an authorized operator has independently checked the merchant account and matched the exact amount, channel, transaction and payer. This page does not contact wallets or providers to verify manual transfers.", "warn") +
-      '<section class="card"><div class="card-head"><div><h3>Manual payment requests</h3><p class="card-desc">Customer submissions are stored as pending. Voucher issuance occurs only after explicit operator approval.</p></div><span class="pill">' + requests.length + " requests</span></div>" +
-      (manualRows ? '<div class="table-wrap"><table><thead><tr><th>Request</th><th>Plan / channel</th><th>Amount</th><th>Reference / payer</th><th>OpenNDS client</th><th>Status</th><th>Review note</th><th>Actions</th></tr></thead><tbody>' + manualRows + "</tbody></table></div>" :
-      '<div class="empty"><strong>No manual payment requests</strong><span>Customer requests will appear here after manual payment is enabled on a plan.</span></div>') +
-      (requests.length > 100 ? '<p class="subtle">Showing the latest 100 of ' + requests.length + " requests.</p>" : "") +
+      '<section class="card"><div class="card-head"><div><h3>' + (showingArchive ? "Archived manual payment requests" : "Manual payment requests") + '</h3><p class="card-desc">' +
+      (showingArchive ? "Read-only archive. Showing the latest " + archivedRequests.length + " of " + number(archiveData.total) + " archived requests." :
+        "Customer submissions are stored as pending. Voucher issuance occurs only after explicit operator approval.") +
+      '</p></div><div class="button-row">' + archiveToggle + archiveAction + archiveExport + '<span class="pill">' +
+      (showingArchive ? number(archiveData.total) + " archived" : requests.length + " active/history") + "</span></div></div>" +
+      archiveContext +
+      (manualRows ? '<div class="table-wrap"><table><thead><tr><th>Request / time</th><th>Plan / channel</th><th>Amount</th><th>Reference / payer</th><th>OpenNDS client</th><th>Status</th><th>Review note</th><th>Actions</th></tr></thead><tbody>' + manualRows + "</tbody></table></div>" :
+      (showingArchive ? '<div class="empty"><strong>No archived requests</strong><span>Completed requests moved from the active queue will appear here.</span></div>' :
+        '<div class="empty"><strong>No manual payment requests</strong><span>Customer requests will appear here after manual payment is enabled on a plan.</span></div>')) +
+      (visibleRequests.length > 100 ? '<p class="subtle">Showing the latest 100 of ' + visibleRequests.length + " returned requests.</p>" : "") +
+      (showingArchive && number(archiveData.redacted) ? '<p class="subtle">' + number(archiveData.redacted) + " archived record(s) have had personal details redacted.</p>" : "") +
       "</section>" +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Provider order status</h3><p class="card-desc">State returned by the configured hosted-payment provider/broker.</p></div><span class="pill">' + orders.length + " records</span></div>" +
       (rows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment state</th><th>Refund state</th><th>Voucher</th></tr></thead><tbody>' + rows + "</tbody></table></div>" :
@@ -1709,6 +1753,47 @@
         showToast(dismiss ? "Identity review dismissed." : "Identity review marked inspected.", "success");
         state.identityReviewPopupDismissed = false;
         await loadPage("identity-review");
+        return;
+      }
+      if (action === "manual-payment-archive-export") {
+        await download("/admin/payments/manual-requests?view=archive&format=export", "openlink-manual-payment-archive.json");
+        showToast("Manual payment archive export created. Store it in the protected business records location.", "success");
+        return;
+      }
+      if (action === "manual-payment-archive-toggle") {
+        state.manualPaymentArchiveVisible = !state.manualPaymentArchiveVisible;
+        try {
+          state.manualPaymentArchive = await api("/admin/payments/manual-requests?view=archive");
+        } catch (error) {
+          showToast(error.message || "Could not load the manual payment archive.", "error");
+        }
+        render();
+        return;
+      }
+      if (action === "manual-payment-archive") {
+        const eligible = (state.manualPaymentRequests || []).filter(request =>
+          ["approved", "rejected", "cancelled", "expired"].includes(request.status)
+        ).length;
+        if (!eligible) {
+          showToast("There are no completed requests eligible for archiving.", "info");
+          return;
+        }
+        if (!window.confirm("Archive " + eligible + " completed manual payment request(s)? Pending, under-review and approval-in-progress requests will remain active. Archived details are retained for 90 days, then personal data is redacted while the audit summary is preserved.")) return;
+        const result = await api("/admin/payments/manual-requests", { method: "POST", body: {
+          action: "archive_completed", operator_confirmed: true
+        }});
+        state.manualPaymentArchiveVisible = true;
+        if (state.page === "hotspot-tools") {
+          await loadHotspotToolTab("requests");
+          state.manualPaymentArchive = await api("/admin/payments/manual-requests?view=archive");
+          render();
+        } else {
+          await loadPage("payments");
+          state.manualPaymentArchiveVisible = true;
+          state.manualPaymentArchive = await api("/admin/payments/manual-requests?view=archive");
+          render();
+        }
+        showToast("Archived " + number(result.moved) + " request(s). Active queue is compacted; the history is retained.", "success");
         return;
       }
       if (action === "manual-payment-review" || action === "manual-payment-approve" || action === "manual-payment-reject") {
