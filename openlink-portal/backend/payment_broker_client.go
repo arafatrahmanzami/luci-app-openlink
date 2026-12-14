@@ -319,12 +319,12 @@ func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerPro
 	if err := c.signedRequest(ctx, http.MethodGet, path, nil, &response); err != nil {
 		return nil, err
 	}
-	if response.Status != "ok" || len(response.Providers) != 6 {
+	if response.Status != "ok" || len(response.Providers) != 7 {
 		return nil, errors.New("payment broker returned invalid provider configuration status")
 	}
 	seen := make(map[string]bool, 4)
 	for _, item := range response.Providers {
-		if item.Provider != "sslcommerz" && item.Provider != "bkash" && item.Provider != "paystation" && item.Provider != "shurjopay" && item.Provider != "portpos" && item.Provider != "aamarpay" {
+		if item.Provider != "sslcommerz" && item.Provider != "bkash" && item.Provider != "paystation" && item.Provider != "shurjopay" && item.Provider != "portpos" && item.Provider != "aamarpay" && item.Provider != "rocketbillpay" {
 			return nil, errors.New("payment broker returned an unsupported provider status")
 		}
 		if seen[item.Provider] {
@@ -335,7 +335,7 @@ func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerPro
 			return nil, errors.New("payment broker returned an unsafe provider activation state")
 		}
 	}
-	if !seen["sslcommerz"] || !seen["bkash"] || !seen["paystation"] || !seen["shurjopay"] || !seen["portpos"] || !seen["aamarpay"] {
+	if !seen["sslcommerz"] || !seen["bkash"] || !seen["paystation"] || !seen["shurjopay"] || !seen["portpos"] || !seen["aamarpay"] || !seen["rocketbillpay"] {
 		return nil, errors.New("payment broker omitted a supported provider status")
 	}
 	return response.Providers, nil
