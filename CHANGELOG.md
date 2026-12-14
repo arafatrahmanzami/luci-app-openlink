@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 — Manual-payment notification hardening and r95/r87/r68 recipes
+
+- Manual bKash/Nagad/Rocket request submission, review, rejection and operator-confirmed approval now write generic local notification events. Customer transaction references, payer phone, client IP and MAC are not copied into notification records.
+- Notification persistence failures are logged rather than silently discarded; payment state transitions continue without pretending a notification was stored.
+- Added regression coverage for notification event presence and privacy minimization across manual-payment submission, review and rejection.
+- Bumped backend to r95, LuCI to r87 (requires backend r95), and the convenience meta-package to r68 (requires LuCI r87/backend r95).
+- Source/MIPSLE validation and payment-broker checks passed for the notification source change in runs [#49371026553](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371026553), [#49371039808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039808) and [#49371039807](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039807). The new r95/r87/r68 SDK package build remains pending because the X-WRT workflow is manual-dispatch only.
+
+
 ## 2026-12-15 — Rocket Bill Pay admin reconciliation and r94/r86/r67 candidate
 
 - Added the administrator-side **Reconcile TrxID** action for Rocket Bill Pay orders still awaiting payment. The action requests the broker's authenticated order status and refreshes the order/voucher view; it does not trust a customer-provided TrxID, SMS or screenshot.
