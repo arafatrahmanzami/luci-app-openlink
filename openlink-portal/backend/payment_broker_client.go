@@ -131,6 +131,12 @@ type brokerProviderConfigureRequest struct {
 	PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
 	AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
 	AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
+	RocketBillerID          string `json:"rocket_biller_id,omitempty"`
+	RocketAPIUserID         string `json:"rocket_api_user_id,omitempty"`
+	RocketAPIPassword       string `json:"rocket_api_password,omitempty"`
+	RocketAuthUsername      string `json:"rocket_auth_username,omitempty"`
+	RocketAuthPassword      string `json:"rocket_auth_password,omitempty"`
+	RocketContractJSON      string `json:"rocket_contract_json,omitempty"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
@@ -336,7 +342,7 @@ func (c *paymentBrokerClient) providerSettings(ctx context.Context) ([]brokerPro
 }
 
 func (c *paymentBrokerClient) configureProvider(ctx context.Context, provider string, request brokerProviderConfigureRequest) (brokerProviderConfigStatus, error) {
-	if c == nil || (provider != "sslcommerz" && provider != "bkash" && provider != "paystation" && provider != "shurjopay" && provider != "portpos" && provider != "aamarpay") {
+	if c == nil || (provider != "sslcommerz" && provider != "bkash" && provider != "paystation" && provider != "shurjopay" && provider != "portpos" && provider != "aamarpay" && provider != "rocketbillpay") {
 		return brokerProviderConfigStatus{}, errors.New("unsupported payment provider")
 	}
 	body, err := json.Marshal(request)
@@ -385,6 +391,9 @@ func zeroBrokerProviderConfigureRequest(request *brokerProviderConfigureRequest)
 	request.ShurjoPayUsername, request.ShurjoPayPassword, request.ShurjoPayPrefix = "", "", ""
 	request.PortPosAppKey, request.PortPosSecretKey = "", ""
 	request.AamarStoreID, request.AamarSignatureKey = "", ""
+	request.RocketBillerID, request.RocketAPIUserID = "", ""
+	request.RocketAPIPassword, request.RocketAuthUsername, request.RocketAuthPassword = "", "", ""
+	request.RocketContractJSON = ""
 }
 
 func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -438,11 +447,17 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
 			AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
 			AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
+			RocketBillerID          string `json:"rocket_biller_id,omitempty"`
+			RocketAPIUserID         string `json:"rocket_api_user_id,omitempty"`
+			RocketAPIPassword       string `json:"rocket_api_password,omitempty"`
+			RocketAuthUsername      string `json:"rocket_auth_username,omitempty"`
+			RocketAuthPassword      string `json:"rocket_auth_password,omitempty"`
+			RocketContractJSON      string `json:"rocket_contract_json,omitempty"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-			(payload.Provider != "sslcommerz" && payload.Provider != "bkash" && payload.Provider != "paystation" && payload.Provider != "shurjopay" && payload.Provider != "portpos" && payload.Provider != "aamarpay") {
+			(payload.Provider != "sslcommerz" && payload.Provider != "bkash" && payload.Provider != "paystation" && payload.Provider != "shurjopay" && payload.Provider != "portpos" && payload.Provider != "aamarpay" && payload.Provider != "rocketbillpay") {
 			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
 			payload.BKashUsername, payload.BKashPassword = "", ""
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
@@ -450,6 +465,8 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			payload.ShurjoPayUsername, payload.ShurjoPayPassword, payload.ShurjoPayPrefix = "", "", ""
 			payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
 			payload.AamarStoreID, payload.AamarSignatureKey = "", ""
+			payload.RocketBillerID, payload.RocketAPIUserID, payload.RocketAPIPassword = "", "", ""
+			payload.RocketAuthUsername, payload.RocketAuthPassword, payload.RocketContractJSON = "", "", ""
 			http.Error(w, `{"error":"Invalid provider configuration request"}`, http.StatusBadRequest)
 			return
 		}
@@ -461,6 +478,8 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			payload.ShurjoPayUsername, payload.ShurjoPayPassword, payload.ShurjoPayPrefix = "", "", ""
 			payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
 			payload.AamarStoreID, payload.AamarSignatureKey = "", ""
+			payload.RocketBillerID, payload.RocketAPIUserID, payload.RocketAPIPassword = "", "", ""
+			payload.RocketAuthUsername, payload.RocketAuthPassword, payload.RocketContractJSON = "", "", ""
 		}()
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
@@ -473,6 +492,9 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			ShurjoPayPrefix: payload.ShurjoPayPrefix,
 			PortPosAppKey:   payload.PortPosAppKey, PortPosSecretKey: payload.PortPosSecretKey,
 			AamarStoreID: payload.AamarStoreID, AamarSignatureKey: payload.AamarSignatureKey,
+			RocketBillerID: payload.RocketBillerID, RocketAPIUserID: payload.RocketAPIUserID,
+			RocketAPIPassword: payload.RocketAPIPassword, RocketAuthUsername: payload.RocketAuthUsername,
+			RocketAuthPassword: payload.RocketAuthPassword, RocketContractJSON: payload.RocketContractJSON,
 		}
 		client, err := loadPaymentBrokerClient()
 		if err != nil {
@@ -491,6 +513,8 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		payload.ShurjoPayUsername, payload.ShurjoPayPassword, payload.ShurjoPayPrefix = "", "", ""
 		payload.PortPosAppKey, payload.PortPosSecretKey = "", ""
 		payload.AamarStoreID, payload.AamarSignatureKey = "", ""
+		payload.RocketBillerID, payload.RocketAPIUserID, payload.RocketAPIPassword = "", "", ""
+		payload.RocketAuthUsername, payload.RocketAuthPassword, payload.RocketContractJSON = "", "", ""
 		if err != nil {
 			http.Error(w, `{"error":"Provider credentials could not be validated or saved; existing settings were preserved"}`, http.StatusBadGateway)
 			return
@@ -503,7 +527,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation" && order.Provider != "shurjopay" && order.Provider != "portpos" && order.Provider != "aamarpay") || order.VoucherSpec == nil {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation" && order.Provider != "shurjopay" && order.Provider != "portpos" && order.Provider != "aamarpay" && order.Provider != "rocketbillpay") || order.VoucherSpec == nil {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for hosted checkout")
 	}
 	body, err := json.Marshal(brokerOrderRequest{
@@ -527,7 +551,7 @@ func (c *paymentBrokerClient) createOrder(ctx context.Context, order PaymentOrde
 }
 
 func (c *paymentBrokerClient) getOrder(ctx context.Context, order PaymentOrder) (brokerOrderResponse, error) {
-	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation" && order.Provider != "shurjopay" && order.Provider != "portpos" && order.Provider != "aamarpay") {
+	if !validPaymentOrderID(order.ID) || (order.Provider != "sslcommerz" && order.Provider != "bkash" && order.Provider != "paystation" && order.Provider != "shurjopay" && order.Provider != "portpos" && order.Provider != "aamarpay" && order.Provider != "rocketbillpay") {
 		return brokerOrderResponse{}, errors.New("local order is not eligible for broker status lookup")
 	}
 	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/orders/" + url.PathEscape(order.ID)
