@@ -50,7 +50,9 @@ type rocketBillPayAuthHeaders struct {
 // It intentionally contains no default endpoint, field names or success codes.
 type rocketBillPayContract struct {
 	EndpointURL          string                       `json:"endpoint_url"`
+	RequestMethod        string                       `json:"request_method"`
 	RequestFormat        string                       `json:"request_format"`
+	ResponseFormat       string                       `json:"response_format"`
 	BillNumberPrefix     string                       `json:"bill_number_prefix,omitempty"`
 	BillNumberLength     int                          `json:"bill_number_length"`
 	BillNumberAlphabet   string                       `json:"bill_number_alphabet"`
@@ -174,8 +176,17 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	if !validDBBLAPIURL(contract.EndpointURL) {
 		return contract, errors.New("Rocket Bill Pay endpoint must be an HTTPS URL on a DBBL-owned domain")
 	}
+	if contract.RequestMethod != http.MethodGet && contract.RequestMethod != http.MethodPost {
+		return contract, errors.New("Rocket Bill Pay request method must be GET or POST")
+	}
 	if contract.RequestFormat != "json" && contract.RequestFormat != "form" {
 		return contract, errors.New("Rocket Bill Pay request format must be json or form")
+	}
+	if contract.RequestMethod == http.MethodGet && contract.RequestFormat != "form" {
+		return contract, errors.New("Rocket Bill Pay GET requests must use the explicitly mapped form/query encoding")
+	}
+	if contract.ResponseFormat != "json" {
+		return contract, errors.New("Rocket Bill Pay currently requires the DBBL contract to specify JSON responses")
 	}
 	if contract.BillNumberLength < 8 || contract.BillNumberLength > 30 ||
 		len(contract.BillNumberPrefix) > contract.BillNumberLength-6 ||
@@ -484,7 +495,15 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	values, err := c.requestValues(order, trxID)
 	if err != nil { return result, err }
 	var body io.Reader
-	if c.contract.RequestFormat == "json" {
+	requestURL := c.contract.EndpointURL
+	if c.contract.RequestMethod == http.MethodGet {
+		form := url.Values{}
+		for key, value := range values { form.Set(key, fmt.Sprint(value)) }
+		parsed, parseErr := url.Parse(requestURL)
+		if parseErr != nil { return result, errors.New("invalid Rocket Bill Pay endpoint URL") }
+		parsed.RawQuery = form.Encode()
+		requestURL = parsed.String()
+	} else if c.contract.RequestFormat == "json" {
 		encoded, err := json.Marshal(values)
 		if err != nil { return result, errors.New("could not encode Rocket Bill Pay request") }
 		body = bytes.NewReader(encoded)
@@ -493,14 +512,17 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 		for key, value := range values { form.Set(key, fmt.Sprint(value)) }
 		body = strings.NewReader(form.Encode())
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.contract.EndpointURL, body)
+	req, err := http.NewRequestWithContext(ctx, c.contract.RequestMethod, requestURL, body)
 	if err != nil { return result, errors.New("could not create Rocket Bill Pay request") }
-	if c.contract.RequestFormat == "json" {
-		req.Header.Set("Content-Type", "application/json")
-	} else {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if c.contract.RequestMethod == http.MethodPost {
+		if c.contract.RequestFormat == "json" {
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
 	switch c.contract.AuthMode {
 	case "http_basic":
 		req.SetBasicAuth(c.authUsername, c.authPassword)
