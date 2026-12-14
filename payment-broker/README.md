@@ -188,3 +188,52 @@ Run from this directory:
     go vet ./...
 
 Mocked tests do not prove that a merchant account is enabled, public callbacks are reachable, real sandbox settlement works, or a live payment has been received. Complete separate authorized SSLCOMMERZ and bKash sandbox acceptance runs before enabling either provider. For Nagad and Rocket, do not add a provider choice or enable checkout until the official merchant API guide and sandbox contract have been reviewed and implemented.
+
+
+## Owner-operated deployment and merchant credential setup
+
+The router does not need merchant API credentials. Deploy this broker on a separately managed host with a stable public HTTPS hostname, valid TLS certificate, callback-reachable network path and persistent storage. Keep provider callbacks on this host; the MIR3 only makes signed outbound requests.
+
+### Required broker secrets and site pairing
+
+- PAYMENT_BROKER_CREDENTIAL_KEY_FILE: mount a separate, private 32-byte random key file for encrypting providers.enc. Do not place the key bytes in this repository or the .env file. Back up this key securely; losing it prevents decrypting provider credentials.
+- OPENLINK_SITE_KEYS: create at least 32 random bytes per site, hex-encode them, and set the exact same Site ID/key pair in the broker environment and LuCI Payments → Hosted broker connection form. The router stores this key in /etc/openlink/payment-broker.json with mode 0600 and never returns it to the browser.
+- OPENLINK_SITE_RETURN_URLS: set the matching router payment-return URL for each Site ID. This target is browser navigation only, not payment proof.
+- PAYMENT_BROKER_TLS_CERT / PAYMENT_BROKER_TLS_KEY: configure the broker's publicly trusted HTTPS certificate and private key. Callback URLs must be registered with each merchant provider exactly as deployed.
+- PAYMENT_BROKER_ARCHIVE_DIR: optional persistent directory for the encrypted manual-payment archive mirror. It defaults beside the broker order store; place it on a separate persistent volume when practical.
+
+Example generation commands for the authorized operator on the broker host (store the output in the owner's password manager; never paste generated output into chat):
+
+```sh
+umask 077
+openssl rand -hex 32   # use this value for the site HMAC key on both ends
+openssl rand 32 > /run/secrets/provider-config.key
+chmod 600 /run/secrets/provider-config.key
+```
+
+The exact key file path must match PAYMENT_BROKER_CREDENTIAL_KEY_FILE. Environment placeholders in .env.example are documentation only and must be replaced with independently generated secrets before the service starts.
+
+### Entering provider credentials
+
+An authorized merchant owner enters credentials in the authenticated OpenLink administrator Payments page over same-origin HTTPS. The form has separate sandbox/live credential sets for each adapter:
+
+| Adapter | Fields supplied by the merchant owner |
+|---|---|
+| SSLCOMMERZ | Store ID, Store password, optional merchant-approved multi_card_name |
+| bKash | Merchant username, password, App key, App secret |
+| PayStation | Merchant ID, merchant password/API key |
+| shurjoPay | Merchant username, password, prefix |
+| PortPos | App key, secret key |
+| aamarPay | Store ID, signature key |
+
+The fields are write-only. Empty secret values preserve the saved value; provider credentials are stored in the broker's encrypted provider store, not in the router's UCI or backend config. Provider setup probes do not count as a genuine payment acceptance test. Configure sandbox first, complete a real provider-hosted test checkout, ensure broker callback and authoritative status lookup succeed, and only then record sandbox proof. Live activation refuses to proceed without a matching verified sandbox order tied to that sandbox credential version.
+
+Do not send merchant usernames/passwords, API keys, PINs, OTPs or signing secrets in support messages. The repository and CI must contain only placeholders. Real onboarding and account operations are performed by the business owner or authorized merchant representative.
+
+### Nagad, Rocket and refunds
+
+PayStation can expose Nagad/Rocket only as wallet channels that the owner's PayStation merchant account has enabled. That is a PayStation aggregate transaction; it is not a direct Nagad or DBBL Rocket API. Separate direct adapters remain blocked pending official merchant API contracts and authorized test credentials. Manual receiving account numbers are configured separately through OpenLink Provider Info and do not enable automatic settlement verification. Refund initiation/status is not automatically enabled for providers without a verified refund confirmation contract; such refunds remain manual.
+
+### Encrypted archive mirror and recovery
+
+When the router broker connection is configured, the startup/daily archive maintenance pass encrypts the full manual-payment archive using AES-256-GCM with a purpose-derived key from the site's HMAC secret and uploads only ciphertext. The broker validates the envelope and stores up to 30 full snapshots per site with restricted file permissions. The Payments page's Back up archive now action can trigger an immediate snapshot. Preview remote restore decrypts and validates the latest snapshot on the router, shows additions/duplicates and requires explicit confirmation before import. Import adds terminal archive history only; it never recreates pending requests, payment orders, cancellation codes or voucher entitlements. Retain the site key to keep older snapshots decryptable. This mirror is encrypted backup storage, not an independent payment ledger or tamper-proof audit service.
