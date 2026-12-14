@@ -166,6 +166,7 @@
       </fieldset>
       <div class="actions"><button type="submit">Save, check and apply selected PayStation environment</button></div>
       <p><small>The status endpoint probe checks API reachability only; the initiate-payment password is validated when a hosted checkout is created. PayStation's public API does not document a merchant refund-initiation endpoint or a confirmed refund amount, so refunds remain a manual merchant-portal process and are not automatically initiated or revoked by OpenLink.</small></p>
+    </form>
     <form id="shurjopay-provider-config" class="provider-config">
       <h3>shurjoPay hosted gateway</h3>
       <p id="shurjopay-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
@@ -197,6 +198,64 @@
       <div class="actions"><button type="submit">Save, verify and apply selected shurjoPay environment</button></div>
       <p><small>Saving credentials obtains an API bearer token but does not initiate a charge. Live activation still requires an actual provider-verified sandbox order associated with this exact username, password and prefix. No refunds are initiated or automatically confirmed by OpenLink for this provider.</small></p>
     </form>
+    <form id="portpos-provider-config" class="provider-config">
+      <h3>PortPos v2 hosted checkout</h3>
+      <p id="portpos-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
+      <p>PortPos creates a hosted invoice and the broker verifies the original invoice over its authenticated API before voucher fulfilment. The credential probe checks an authenticated missing-invoice response only; it does not create an invoice or charge a customer. Complete a real sandbox checkout and provider-verified invoice lookup before recording acceptance. Refunds remain merchant-portal/manual until a final refunded amount and status can be checked reliably.</p>
+      <div class="grid">
+        <div><label for="portpos-mode">Environment to configure</label><select id="portpos-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
+      </div>
+      <fieldset id="portpos-sandbox-fields" class="provider-env">
+        <legend>Sandbox merchant credentials</legend>
+        <div class="grid">
+          <div><label for="portpos-sandbox-app-key">Sandbox app key</label><input id="portpos-sandbox-app-key" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="portpos-sandbox-secret-key">Sandbox secret key</label><input id="portpos-sandbox-secret-key" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input id="portpos-sandbox-accepted" type="checkbox"> I confirm a real PortPos sandbox checkout and broker-verified invoice status were completed using these saved credentials. The broker requires the matching verified order before accepting sandbox testing.</label>
+          <label class="check"><input id="portpos-sandbox-enabled" type="checkbox"> Enable PortPos sandbox for test purchases</label>
+        </div>
+      </fieldset>
+      <fieldset id="portpos-live-fields" class="provider-env" hidden>
+        <legend>Live / production merchant credentials</legend>
+        <div class="grid">
+          <div><label for="portpos-live-app-key">Live app key</label><input id="portpos-live-app-key" type="password" maxlength="256" autocomplete="new-password"></div>
+          <div><label for="portpos-live-secret-key">Live secret key</label><input id="portpos-live-secret-key" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <label class="check"><input id="portpos-live-enabled" type="checkbox"> Enable PortPos live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save, verify and apply selected PortPos environment</button></div>
+      <p><small>The broker verifies the invoice ID, OpenLink reference, BDT amount/currency and gateway approval code. Browser redirects and IPN fields are not payment proof. Refunds are not automated or treated as confirmed by OpenLink.</small></p>
+    </form>
+    <form id="aamarpay-provider-config" class="provider-config">
+      <h3>aamarPay hosted checkout</h3>
+      <p id="aamarpay-config-status" class="status" role="status">Sandbox and live credentials are stored separately.</p>
+      <p>aamarPay hosted checkout is followed by an authenticated transaction lookup using the saved merchant credentials. Its setup probe checks API reachability and JSON response only; it does not prove the merchant keys are valid. A real sandbox purchase, queried and matched to the saved OpenLink order, is required before live activation. Refunds remain manual because the reviewed public API does not document a final refund-status lookup.</p>
+      <div class="grid">
+        <div><label for="aamarpay-mode">Environment to configure</label><select id="aamarpay-mode"><option value="sandbox">Sandbox / test</option><option value="live">Live / production</option></select></div>
+      </div>
+      <fieldset id="aamarpay-sandbox-fields" class="provider-env">
+        <legend>Sandbox merchant credentials</legend>
+        <div class="grid">
+          <div><label for="aamarpay-sandbox-store-id">Sandbox store ID</label><input id="aamarpay-sandbox-store-id" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="aamarpay-sandbox-signature-key">Sandbox signature key</label><input id="aamarpay-sandbox-signature-key" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input id="aamarpay-sandbox-accepted" type="checkbox"> I confirm a real aamarPay sandbox checkout and broker-verified transaction lookup were completed using these saved credentials. The broker requires the matching verified order before accepting sandbox testing.</label>
+          <label class="check"><input id="aamarpay-sandbox-enabled" type="checkbox"> Enable aamarPay sandbox for test purchases</label>
+        </div>
+      </fieldset>
+      <fieldset id="aamarpay-live-fields" class="provider-env" hidden>
+        <legend>Live / production merchant credentials</legend>
+        <div class="grid">
+          <div><label for="aamarpay-live-store-id">Live store ID</label><input id="aamarpay-live-store-id" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="aamarpay-live-signature-key">Live signature key</label><input id="aamarpay-live-signature-key" type="password" maxlength="256" autocomplete="new-password"></div>
+        </div>
+        <label class="check"><input id="aamarpay-live-enabled" type="checkbox"> Enable aamarPay live payments for customers</label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save and check selected aamarPay environment</button></div>
+      <p><small>Live activation remains blocked until the stored sandbox credentials are bound to a genuine provider-verified sandbox order. Payment status, currency and amount are queried server-to-server; callback fields alone never issue a voucher. Refunds remain manual.</small></p>
+    </form>
     <p><small>Disabling a provider stops new orders. Every new payment order records the exact environment and credential-version ID used; historical credential versions remain encrypted on the broker so delayed callbacks, status checks and refunds can use the original credentials after rotation. The broker retains up to 32 credential versions per provider and refuses further rotations rather than deleting versions still needed by existing orders.</small></p>
   </section>
   <div id="status" class="status" role="status" aria-live="polite">Loading plans…</div>
@@ -214,7 +273,7 @@
       <div><label for="plan-id">Plan ID</label><input id="plan-id" required maxlength="64" pattern="[A-Za-z0-9_.-]+" placeholder="wifi-1h"></div>
       <div><label for="plan-name">Customer-facing name</label><input id="plan-name" required maxlength="64" placeholder="1 hour access"></div>
       <!-- Keep this provider selector and its JavaScript allow-list aligned with payment-broker/main.go validGatewayProvider; add only implemented and tested adapters. -->
-      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option><option value="shurjopay">shurjoPay hosted gateway (cards/mobile wallets; merchant methods vary)</option></select></div>
+      <div><label for="plan-provider">Payment provider</label><select id="plan-provider" required><option value="sslcommerz">SSLCOMMERZ hosted checkout</option><option value="bkash">Direct bKash v1.2.0-beta (without agreement)</option><option value="paystation">PayStation hosted (bKash, Nagad, Rocket, Upay and cards)</option><option value="shurjopay">shurjoPay hosted gateway (cards/mobile wallets; merchant methods vary)</option><option value="portpos">PortPos v2 hosted checkout</option><option value="aamarpay">aamarPay hosted checkout</option></select></div>
       <div><label for="plan-price">Price (BDT)</label><input id="plan-price" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="50.00"></div>
       <div><label for="plan-duration">Duration (minutes)</label><input id="plan-duration" required type="number" min="1" max="2147483647" value="60"></div>
       <div><label for="plan-data">Data limit (MB; 0 = unlimited)</label><input id="plan-data" required type="number" min="0" max="2147483647" value="0"></div>
@@ -300,10 +359,10 @@
         return;
       }
       const statuses={};
-      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation','shurjopay'].includes(item.provider)) statuses[item.provider]=item; });
-      ['sslcommerz','bkash','paystation','shurjopay'].forEach(provider=>{
+      result.providers.forEach(item=>{ if (item && ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(item.provider)) statuses[item.provider]=item; });
+      ['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].forEach(provider=>{
         const item=statuses[provider]||{};
-        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay'})[provider];
+        const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay'})[provider];
         const mode=document.getElementById(prefix+'-mode');
         if (item.mode==='sandbox'||item.mode==='live') mode.value=item.mode;
         document.getElementById(prefix+'-sandbox-enabled').checked=item.mode==='sandbox' && item.enabled===true;
@@ -311,7 +370,11 @@
         document.getElementById(prefix+'-sandbox-accepted').checked=item.sandbox_test_accepted===true;
         const checkedLabel=provider==='paystation'
           ? 'status API reachable; password is checked when a checkout is created'
-          : 'credentials checked';
+          : provider==='portpos'
+            ? 'authenticated invoice API reachable'
+            : provider==='aamarpay'
+              ? 'transaction API reachable only; credentials still require a verified sandbox order'
+              : 'credentials checked';
         const sandbox=item.sandbox_configured ? (item.sandbox_last_test_ok?checkedLabel:'credentials saved; check pending') : 'not configured';
         const live=item.live_configured ? (item.live_last_test_ok?checkedLabel:'credentials saved; check pending') : 'not configured';
         const accepted=item.sandbox_test_accepted?'sandbox acceptance recorded':'sandbox acceptance required';
@@ -335,7 +398,7 @@
     }
   }
   async function saveProviderSettings(provider) {
-    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay'})[provider];
+    const prefix=({sslcommerz:'ssl',bkash:'bkash',paystation:'paystation',shurjopay:'shurjopay',portpos:'portpos',aamarpay:'aamarpay'})[provider];
     if (!prefix) { setStatus('Unsupported payment provider.',true); return; }
     const mode=document.getElementById(prefix+'-mode').value;
     const payload={
@@ -368,18 +431,28 @@
       payload.paystation_merchant_id=document.getElementById(prefix+'-'+mode+'-merchant-id').value;
       payload.paystation_password=document.getElementById(prefix+'-'+mode+'-password').value;
       secretIds.push(prefix+'-'+mode+'-merchant-id',prefix+'-'+mode+'-password');
-    } else {
+    } else if (provider==='shurjopay') {
       payload.shurjopay_username=document.getElementById(prefix+'-'+mode+'-username').value;
       payload.shurjopay_password=document.getElementById(prefix+'-'+mode+'-password').value;
       payload.shurjopay_prefix=document.getElementById(prefix+'-'+mode+'-prefix').value;
       secretIds.push(prefix+'-'+mode+'-username',prefix+'-'+mode+'-password',prefix+'-'+mode+'-prefix');
+    } else if (provider==='portpos') {
+      payload.portpos_app_key=document.getElementById(prefix+'-'+mode+'-app-key').value;
+      payload.portpos_secret_key=document.getElementById(prefix+'-'+mode+'-secret-key').value;
+      secretIds.push(prefix+'-'+mode+'-app-key',prefix+'-'+mode+'-secret-key');
+    } else if (provider==='aamarpay') {
+      payload.aamarpay_store_id=document.getElementById(prefix+'-'+mode+'-store-id').value;
+      payload.aamarpay_signature_key=document.getElementById(prefix+'-'+mode+'-signature-key').value;
+      secretIds.push(prefix+'-'+mode+'-store-id',prefix+'-'+mode+'-signature-key');
     }
     try {
       const result=await request('POST',payload,providerConfigApi);
       if (!result || result.provider!==provider || result.configured!==true || result.last_test_ok!==true) throw new Error('Broker did not confirm a validated credential set for the selected environment.');
       const savedMessage=provider==='paystation'
         ? 'PayStation '+mode+' settings were saved. Its status API is reachable; the password is checked when a hosted checkout is initiated. '
-        : provider.toUpperCase()+' '+mode+' credentials were validated and saved. ';
+        : provider==='aamarpay'
+          ? 'aamarPay '+mode+' transaction API is reachable. This is not credential acceptance; complete a verified sandbox checkout before live activation. '
+          : provider.toUpperCase()+' '+mode+' credentials were checked and saved. ';
       setStatus(savedMessage+(result.enabled?'Environment enabled for new orders.':'Environment remains disabled for new orders.'),false);
       await loadProviderSettings();
       await loadProviders();
@@ -394,8 +467,12 @@
         payload.bkash_username=''; payload.bkash_password=''; payload.bkash_app_key=''; payload.bkash_app_secret='';
       } else if (provider==='paystation') {
         payload.paystation_merchant_id=''; payload.paystation_password='';
-      } else {
+      } else if (provider==='shurjopay') {
         payload.shurjopay_username=''; payload.shurjopay_password=''; payload.shurjopay_prefix='';
+      } else if (provider==='portpos') {
+        payload.portpos_app_key=''; payload.portpos_secret_key='';
+      } else {
+        payload.aamarpay_store_id=''; payload.aamarpay_signature_key='';
       }
     }
   }
@@ -494,7 +571,7 @@
       if (!reusable && maxDevices!==1) throw new Error('Single-use voucher plans must have a device limit of 1.');
       const integer=(id,max,min)=>{const value=Number(document.getElementById(id).value);if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error('Invalid value for '+id+'.');return value;};
       const provider=document.getElementById('plan-provider').value;
-      if (!['sslcommerz','bkash','paystation','shurjopay'].includes(provider)) throw new Error('Unsupported payment provider.');
+      if (!['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(provider)) throw new Error('Unsupported payment provider.');
       const amountMinor=moneyToPaisa(document.getElementById('plan-price').value);
       if (provider==='paystation' && amountMinor%100!==0) throw new Error('PayStation accepts whole-BDT amounts only. Enter a price without paisa.');
       const enabled=document.getElementById('plan-enabled').checked;
@@ -515,7 +592,7 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+(order.payment_channel?' · channel '+order.payment_channel:'')+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
-      if (['sslcommerz','bkash','paystation','shurjopay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
+      if (['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
         const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
         check.addEventListener('click',async()=>{
           check.disabled=true;
@@ -592,14 +669,20 @@
   document.getElementById('bkash-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('bkash');});
   document.getElementById('paystation-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('paystation');});
   document.getElementById('shurjopay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('shurjopay');});
+  document.getElementById('portpos-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('portpos');});
+  document.getElementById('aamarpay-provider-config').addEventListener('submit',event=>{event.preventDefault();saveProviderSettings('aamarpay');});
   document.getElementById('ssl-mode').addEventListener('change',()=>setProviderEnvironment('ssl'));
   document.getElementById('bkash-mode').addEventListener('change',()=>setProviderEnvironment('bkash'));
   document.getElementById('paystation-mode').addEventListener('change',()=>setProviderEnvironment('paystation'));
   document.getElementById('shurjopay-mode').addEventListener('change',()=>setProviderEnvironment('shurjopay'));
+  document.getElementById('portpos-mode').addEventListener('change',()=>setProviderEnvironment('portpos'));
+  document.getElementById('aamarpay-mode').addEventListener('change',()=>setProviderEnvironment('aamarpay'));
   setProviderEnvironment('ssl');
   setProviderEnvironment('bkash');
   setProviderEnvironment('paystation');
   setProviderEnvironment('shurjopay');
+  setProviderEnvironment('portpos');
+  setProviderEnvironment('aamarpay');
   document.getElementById('reload').addEventListener('click',load);
   document.getElementById('reload-orders').addEventListener('click',loadOrders);
   loadBrokerConfig();
