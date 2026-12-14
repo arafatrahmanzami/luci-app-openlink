@@ -649,8 +649,9 @@
       card.appendChild(el('h3',(order.plan||'Payment')+' — ৳'+paisaToMoney(order.amount_minor||0)));
       const details=el('p','Order '+order.id+' · '+order.provider+(order.payment_channel?' · channel '+order.payment_channel:'')+' · payment '+order.status+' · refund '+(order.refund_status||'not requested')+' · voucher '+(order.voucher_id||'not issued'));
       card.appendChild(details);
-      if (['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].includes(order.provider) && ['verified','refunded','reversed'].includes(order.status)) {
-        const check=el('button','Check provider status'); check.type='button'; check.className='secondary';
+      if (['sslcommerz','bkash','paystation','shurjopay','portpos','aamarpay','rocketbillpay'].includes(order.provider) &&
+          (['verified','refunded','reversed'].includes(order.status) || (order.provider==='rocketbillpay' && order.status==='awaiting_payment'))) {
+        const check=el('button',order.provider==='rocketbillpay'?'Reconcile Rocket TrxID':'Check provider status'); check.type='button'; check.className='secondary';
         check.addEventListener('click',async()=>{
           check.disabled=true;
           try {
