@@ -1188,7 +1188,7 @@ func adminManualPaymentRequestsHandler(w http.ResponseWriter, r *http.Request) {
 					http.Error(w, "{\"error\":\"Manual payment archive export is unavailable\"}", http.StatusInternalServerError)
 					return
 				}
-				w.Header().Set("Content-Disposition", "attachment; filename=\\"openlink-manual-payment-archive.json\\"")
+				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "openlink-manual-payment-archive.json"))
 				_ = json.NewEncoder(w).Encode(archive)
 				return
 			}
