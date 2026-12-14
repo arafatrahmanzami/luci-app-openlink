@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -1142,8 +1143,16 @@ func (s *Server) checkoutRequestSameOrigin(r *http.Request) bool {
 	if err != nil || actual.Scheme != "https" || actual.Host == "" || actual.User != nil {
 		return false
 	}
+	normalizedHost := func(value *url.URL) string {
+		host := strings.ToLower(value.Hostname())
+		port := value.Port()
+		if port == "" || (strings.EqualFold(value.Scheme, "https") && port == "443") {
+			return host
+		}
+		return net.JoinHostPort(host, port)
+	}
 	return strings.EqualFold(actual.Scheme, expected.Scheme) &&
-		strings.EqualFold(actual.Host, expected.Host)
+		normalizedHost(actual) == normalizedHost(expected)
 }
 
 func (s *Server) rocketBillPayVerify(w http.ResponseWriter, r *http.Request) {
