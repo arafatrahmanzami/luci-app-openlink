@@ -415,7 +415,14 @@ func validateManualPaymentArchiveEntry(entry manualPaymentArchiveEntry) error {
 		return errors.New("archived transaction-reference digest is invalid")
 	}
 	if entry.PIIRedactedAt.IsZero() {
-		if err := validateManualPaymentRequest(request); err != nil {
+		// Archive imports intentionally do not restore customer cancellation
+		// hashes. Validate the persisted request fields while permitting that
+		// one active-only credential to be absent.
+		validationCopy := request
+		if validationCopy.CancelTokenHash == "" {
+			validationCopy.CancelTokenHash = strings.Repeat("0", 64)
+		}
+		if err := validateManualPaymentRequest(validationCopy); err != nil {
 			return fmt.Errorf("validate archived request: %w", err)
 		}
 		if entry.TransactionReferenceHash != manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference) {
@@ -594,12 +601,13 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 				remaining = append(remaining, request)
 			}
 		}
+		activeCountBeforeCompact := len(active.Requests)
 		active.Requests = remaining
 		if err := saveManualPaymentRequestsLocked(active); err != nil {
 			manualPaymentRequestsMu.Unlock()
 			return manualPaymentArchiveResult{
 				Archived: len(additions), Moved: len(moveIDs),
-				Remaining: len(active.Requests), Total: len(archive.Requests),
+				Remaining: activeCountBeforeCompact, Total: len(archive.Requests),
 			}, fmt.Errorf("archive was saved but the active queue could not be compacted; retry archive to reconcile safely: %w", err)
 		}
 	} else if expiredChanged {
@@ -633,6 +641,124 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	}
 	return result, nil
 }
+type manualPaymentArchiveImportResult struct {
+	Added              int `json:"added"`
+	SkippedDuplicates  int `json:"skipped_duplicates"`
+	Total              int `json:"total"`
+	Redacted           int `json:"redacted"`
+}
+
+// importManualPaymentArchiveImport adds completed history records only. It
+// never restores pending requests, active orders, cancellation credentials,
+// or voucher entitlements. Preview and commit use the same strict validation.
+func importManualPaymentArchiveImport(now time.Time, imported manualPaymentArchiveExport, commit bool) (manualPaymentArchiveImportResult, error) {
+	if now.IsZero() || imported.Version != manualPaymentArchiveVersion ||
+		imported.ExportedAt.IsZero() || imported.Total != len(imported.Requests) ||
+		len(imported.Requests) > maxManualPaymentArchiveRecords {
+		return manualPaymentArchiveImportResult{}, errors.New("archive import has an unsupported version or invalid record count")
+	}
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveImportResult{}, err
+	}
+	existingByID := make(map[string]manualPaymentArchiveEntry, len(archive.Requests)+len(imported.Requests))
+	existingRefs := make(map[string]string, len(archive.Requests)+len(imported.Requests))
+	for _, entry := range archive.Requests {
+		existingByID[entry.Request.ID] = entry
+		existingRefs[entry.Request.Channel+":"+entry.TransactionReferenceHash] = entry.Request.ID
+	}
+	additions := make([]manualPaymentArchiveEntry, 0, len(imported.Requests))
+	result := manualPaymentArchiveImportResult{}
+	for index, item := range imported.Requests {
+		view := item.Request
+		piiRedactedAt := item.PIIRedactedAt
+		if !view.PIIRedactedAt.IsZero() {
+			if !piiRedactedAt.IsZero() && !piiRedactedAt.Equal(view.PIIRedactedAt) {
+				manualPaymentRequestsMu.Unlock()
+				return manualPaymentArchiveImportResult{}, fmt.Errorf("archive import record %d has conflicting redaction timestamps", index)
+			}
+			piiRedactedAt = view.PIIRedactedAt
+		}
+		request := manualPaymentRequest{
+			ID: view.ID, PlanID: view.PlanID, PlanName: view.PlanName,
+			AmountMinor: view.AmountMinor, Currency: view.Currency, Channel: view.Channel,
+			TransactionReference: view.TransactionReference, PayerPhone: view.PayerPhone,
+			ClientIP: view.ClientIP, ClientMAC: view.ClientMAC, Status: view.Status,
+			ReviewNote: view.ReviewNote, ReviewedAt: view.ReviewedAt,
+			VoucherID: view.VoucherID, VoucherSpec: view.VoucherSpec,
+			CreatedAt: view.CreatedAt, UpdatedAt: view.UpdatedAt,
+		}
+		if !piiRedactedAt.IsZero() {
+			if request.TransactionReference != "" && request.TransactionReference != "Redacted after 90-day retention" {
+				manualPaymentRequestsMu.Unlock()
+				return manualPaymentArchiveImportResult{}, fmt.Errorf("archive import record %d is marked redacted but contains a transaction reference", index)
+			}
+			request.TransactionReference, request.PayerPhone = "", ""
+			request.ClientIP, request.ClientMAC = "", ""
+			request.ReviewNote = ""
+		}
+		entry := manualPaymentArchiveEntry{
+			Request: request, ArchivedAt: item.ArchivedAt,
+			PIIRedactedAt: piiRedactedAt,
+			TransactionReferenceHash: item.TransactionReferenceHash,
+		}
+		if err := validateManualPaymentArchiveEntry(entry); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveImportResult{}, fmt.Errorf("archive import record %d: %w", index, err)
+		}
+		if existing, ok := existingByID[request.ID]; ok {
+			if existing.TransactionReferenceHash != entry.TransactionReferenceHash ||
+				existing.Request.AmountMinor != request.AmountMinor ||
+				existing.Request.Currency != request.Currency ||
+				existing.Request.Channel != request.Channel ||
+				existing.Request.Status != request.Status ||
+				existing.Request.VoucherID != request.VoucherID ||
+				existing.Request.PlanID != request.PlanID {
+				manualPaymentRequestsMu.Unlock()
+				return manualPaymentArchiveImportResult{}, errors.New("archive import request ID conflicts with an existing record")
+			}
+			result.SkippedDuplicates++
+			continue
+		}
+		referenceKey := request.Channel + ":" + entry.TransactionReferenceHash
+		if existingID, ok := existingRefs[referenceKey]; ok && existingID != request.ID {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveImportResult{}, errors.New("archive import contains a transaction reference already assigned to another request")
+		}
+		existingByID[request.ID] = entry
+		existingRefs[referenceKey] = request.ID
+		additions = append(additions, entry)
+	}
+	if len(archive.Requests)+len(additions) > maxManualPaymentArchiveRecords {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveImportResult{}, errors.New("manual payment archive reached its record limit; free protected storage or back up and migrate the archive before importing")
+	}
+	if commit && len(additions) > 0 {
+		archive.Requests = append(archive.Requests, additions...)
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveImportResult{}, err
+		}
+	}
+	result.Added = len(additions)
+	result.Total = len(archive.Requests) + func() int { if commit { return len(additions) }; return 0 }()
+	for _, entry := range archive.Requests {
+		if !entry.PIIRedactedAt.IsZero() { result.Redacted++ }
+	}
+	for _, entry := range additions {
+		if !entry.PIIRedactedAt.IsZero() { result.Redacted++ }
+	}
+	manualPaymentRequestsMu.Unlock()
+	if commit {
+		for _, entry := range additions {
+			recordManualPaymentHistory("archive_imported", entry.Request, "admin")
+		}
+	}
+	return result, nil
+}
+
 // exportManualPaymentArchive returns the complete archive for an authenticated
 // administrator backup. Cancellation-token hashes are never exported.
 func exportManualPaymentArchive(now time.Time) (manualPaymentArchiveExport, error) {
@@ -693,6 +819,56 @@ func redactExpiredManualPaymentArchiveLocked(archive *manualPaymentArchiveStore,
 		changed = true
 	}
 	return redacted, changed
+}
+
+// redactExpiredManualPaymentArchive performs retention independently of admin
+// page traffic. The caller uses a single daily worker and a startup pass.
+func redactExpiredManualPaymentArchive(now time.Time) (int, error) {
+	if now.IsZero() {
+		return 0, errors.New("archive retention timestamp is required")
+	}
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return 0, err
+	}
+	redactedEntries, changed := redactExpiredManualPaymentArchiveLocked(&archive, now)
+	if changed {
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return 0, err
+		}
+	}
+	manualPaymentRequestsMu.Unlock()
+	for _, request := range redactedEntries {
+		recordManualPaymentHistory("pii_redacted", request, "retention")
+	}
+	return len(redactedEntries), nil
+}
+
+// startManualPaymentArchiveRetentionWorker runs once during startup and then
+// once per day. It is intentionally one low-frequency goroutine, not a daemon
+// process or a rapid polling loop.
+func startManualPaymentArchiveRetentionWorker() {
+	run := func() {
+		count, err := redactExpiredManualPaymentArchive(time.Now().UTC())
+		if err != nil {
+			log.Printf("OpenLink manual payment archive retention pass failed: %v", err)
+			return
+		}
+		if count > 0 {
+			log.Printf("OpenLink manual payment archive retention redacted %d expired record(s)", count)
+		}
+	}
+	run()
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			run()
+		}
+	}()
 }
 
 func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, error) {
@@ -1247,17 +1423,37 @@ func adminManualPaymentRequestsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(requests)
 	case http.MethodPost:
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		r.Body = http.MaxBytesReader(w, r.Body, maxManualPaymentArchiveSize + 1024*1024)
 		var payload struct {
 			Action            string `json:"action"`
 			RequestID         string `json:"request_id"`
 			ReviewNote        string `json:"review_note"`
 			OperatorConfirmed bool   `json:"operator_confirmed"`
+			Archive           *manualPaymentArchiveExport `json:"archive,omitempty"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			http.Error(w, "{\"error\":\"Invalid manual payment review request\"}", http.StatusBadRequest)
+			return
+		}
+		if strings.TrimSpace(payload.Action) == "preview_archive_import" || strings.TrimSpace(payload.Action) == "import_archive" {
+			if payload.Archive == nil {
+				http.Error(w, `{"error":"Archive import data is required"}`, http.StatusBadRequest)
+				return
+			}
+			commit := strings.TrimSpace(payload.Action) == "import_archive"
+			if commit && !payload.OperatorConfirmed {
+				http.Error(w, `{"error":"Archive import requires explicit administrator confirmation"}`, http.StatusForbidden)
+				return
+			}
+			result, err := importManualPaymentArchiveImport(time.Now().UTC(), *payload.Archive, commit)
+			if err != nil {
+				log.Printf("OpenLink manual payment archive import failed: action=%s error=%v", payload.Action, err)
+				http.Error(w, `{"error":"Archive import failed validation or could not be saved; no partial import was applied"}`, http.StatusConflict)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(result)
 			return
 		}
 		if strings.TrimSpace(payload.Action) == "archive_completed" {

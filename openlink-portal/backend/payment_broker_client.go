@@ -618,56 +618,111 @@ func adminPaymentBrokerConfigHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
-		data, err := os.ReadFile(paymentBrokerConfigPath)
-		if os.IsNotExist(err) {
+		info, err := os.Lstat(paymentBrokerConfigPath)
+		if errors.Is(err, os.ErrNotExist) {
 			_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{Configured: false})
 			return
 		}
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+			info.Mode().Perm()&0077 != 0 || info.Size() <= 0 || info.Size() > 4096 {
+			http.Error(w, `{"error":"Broker configuration is unavailable or has unsafe permissions"}`, http.StatusInternalServerError)
+			return
+		}
+		data, err := os.ReadFile(paymentBrokerConfigPath)
 		if err != nil {
 			http.Error(w, `{"error":"Could not read broker configuration"}`, http.StatusInternalServerError)
 			return
 		}
+		defer zeroPaymentBrokerBytes(data)
 		var cfg paymentBrokerConfig
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&cfg) != nil {
+		if decoder.Decode(&cfg) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			http.Error(w, `{"error":"Broker configuration is invalid"}`, http.StatusInternalServerError)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(paymentBrokerConfigView{URL: cfg.URL, SiteID: cfg.SiteID, Configured: true})
 	case http.MethodPost:
-		if r.TLS == nil {
-			http.Error(w, `{"error":"Broker secrets can only be saved over HTTPS"}`, http.StatusForbidden)
+		if !secureSameOriginAdminRequest(r) {
+			http.Error(w, `{"error":"Broker credentials can only be saved by an administrator over same-origin HTTPS"}`, http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, `{"error":"Invalid broker configuration"}`, http.StatusBadRequest)
+			return
+		}
+		defer zeroPaymentBrokerBytes(body)
 		var cfg paymentBrokerConfig
-		decoder := json.NewDecoder(r.Body)
+		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&cfg); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		if decoder.Decode(&cfg) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			cfg.SiteKeyHex = ""
 			http.Error(w, `{"error":"Invalid broker configuration"}`, http.StatusBadRequest)
 			return
 		}
 		u, err := url.Parse(strings.TrimSpace(cfg.URL))
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			cfg.SiteKeyHex = ""
 			http.Error(w, `{"error":"Broker URL must be an HTTPS origin"}`, http.StatusBadRequest)
 			return
 		}
-		if !validPaymentToken(cfg.SiteID, 2, 64) {
+		if !validPaymentToken(strings.TrimSpace(cfg.SiteID), 2, 64) {
+			cfg.SiteKeyHex = ""
 			http.Error(w, `{"error":"Invalid broker site ID"}`, http.StatusBadRequest)
 			return
 		}
-		key, err := hex.DecodeString(cfg.SiteKeyHex)
+		cfg.URL = strings.TrimRight(u.String(), "/")
+		cfg.SiteID = strings.TrimSpace(cfg.SiteID)
+		if strings.TrimSpace(cfg.SiteKeyHex) == "" {
+			// A blank key means preserve the existing value; secrets are never
+			// returned to the browser after first entry.
+			info, statErr := os.Lstat(paymentBrokerConfigPath)
+			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 || info.Size() <= 0 || info.Size() > 4096 {
+				cfg.SiteKeyHex = ""
+				http.Error(w, `{"error":"Enter a site key when configuring the broker for the first time"}`, http.StatusBadRequest)
+				return
+			}
+			existingBytes, readErr := os.ReadFile(paymentBrokerConfigPath)
+			if readErr != nil {
+				cfg.SiteKeyHex = ""
+				http.Error(w, `{"error":"Could not preserve the existing broker key"}`, http.StatusInternalServerError)
+				return
+			}
+			var existing paymentBrokerConfig
+			existingDecoder := json.NewDecoder(bytes.NewReader(existingBytes))
+			existingDecoder.DisallowUnknownFields()
+			validExisting := existingDecoder.Decode(&existing) == nil && existingDecoder.Decode(&struct{}{}) == io.EOF &&
+				validPaymentToken(existing.SiteID, 2, 64)
+			zeroPaymentBrokerBytes(existingBytes)
+			if !validExisting {
+				cfg.SiteKeyHex = ""
+				http.Error(w, `{"error":"Existing broker configuration is invalid; set a new site key"}`, http.StatusConflict)
+				return
+			}
+			cfg.SiteKeyHex = existing.SiteKeyHex
+			if existing.SiteID != cfg.SiteID {
+				cfg.SiteKeyHex = ""
+				http.Error(w, `{"error":"Changing the site ID requires entering its matching site key"}`, http.StatusBadRequest)
+				return
+			}
+		}
+		key, err := hex.DecodeString(strings.TrimSpace(cfg.SiteKeyHex))
 		if err != nil || len(key) < 32 || len(key) > 128 {
+			zeroPaymentBrokerBytes(key)
+			cfg.SiteKeyHex = ""
 			http.Error(w, `{"error":"Site key must be 32 to 128 random bytes encoded as hex"}`, http.StatusBadRequest)
 			return
 		}
-		cfg.URL = strings.TrimRight(u.String(), "/")
-		cfg.SiteKeyHex = strings.ToLower(cfg.SiteKeyHex)
+		zeroPaymentBrokerBytes(key)
+		cfg.SiteKeyHex = strings.ToLower(strings.TrimSpace(cfg.SiteKeyHex))
 		if err := writeJSONAtomic(paymentBrokerConfigPath, cfg, 0600); err != nil {
+			cfg.SiteKeyHex = ""
 			http.Error(w, `{"error":"Could not securely save broker configuration"}`, http.StatusInternalServerError)
 			return
 		}
+		cfg.SiteKeyHex = ""
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.Header().Set("Allow", "GET, POST")
