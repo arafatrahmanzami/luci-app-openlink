@@ -274,7 +274,7 @@
         </div>
         <label for="rocket-sandbox-contract-json">DBBL-issued sandbox API mapping profile (JSON)</label>
         <textarea id="rocket-sandbox-contract-json" rows="10" spellcheck="false" placeholder='Paste the exact request/response mapping from DBBL’s merchant guide. No passwords or API keys in this JSON.'></textarea>
-        <small>The profile maps DBBL's exact HTTPS endpoint, request format, amount encoding, response amount encoding, authentication mode, request fields, response fields and status values. No endpoint, credential name or status value is assumed by OpenLink. The source currently accepts HTTPS domains under dutchbanglabank.com or dbbl.com.</small>
+        <small>The profile maps DBBL's exact HTTPS endpoint, GET/POST method, JSON/form request format, JSON response format, amount encodings, authentication mode, request fields, response paths, and exact status values. GET is allowed only with URL-encoded query fields; prefer POST unless the issued guide requires GET because GET may expose mapped credentials in server access logs. No endpoint, credential name or status value is assumed by OpenLink. The source currently accepts HTTPS domains under dutchbanglabank.com or dbbl.com.</small>
         <div class="grid">
           <label class="check"><input id="rocket-sandbox-accepted" type="checkbox"> I confirm that an actual DBBL sandbox bill payment and authenticated status verification have completed with these saved credentials. The broker also requires the matching verified order.</label>
           <label class="check"><input id="rocket-sandbox-enabled" type="checkbox"> Enable Rocket Bill Pay sandbox for test orders</label>
