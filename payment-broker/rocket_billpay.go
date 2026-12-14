@@ -154,14 +154,23 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 		return contract, errors.New("Rocket Bill Pay authentication mode must be http_basic or body_fields")
 	}
 	fields := contract.RequestFields
-	for _, field := range []string{fields.BillerID, fields.BillNumber, fields.Amount, fields.TrxID, fields.APIUserID, fields.APIPassword} {
-		if !validRocketContractField(field, 64) {
+	requestNames := []string{fields.BillerID, fields.BillNumber, fields.Amount, fields.TrxID, fields.APIUserID, fields.APIPassword}
+	if contract.AuthMode == "body_fields" {
+		requestNames = append(requestNames, fields.AuthUsername, fields.AuthPassword)
+	}
+	seenRequestNames := make(map[string]struct{}, len(requestNames))
+	for _, field := range requestNames {
+		if !validRocketContractField(field, 64) || strings.Contains(field, ".") {
 			return contract, errors.New("Rocket Bill Pay request field mapping is incomplete or invalid")
 		}
+		if _, exists := seenRequestNames[field]; exists {
+			return contract, errors.New("Rocket Bill Pay request field mappings must be unique")
+		}
+		seenRequestNames[field] = struct{}{}
 	}
-	if contract.AuthMode == "body_fields" &&
+	if contract.AuthMode == "http_basic" &&
 		(!validRocketContractField(fields.AuthUsername, 64) || !validRocketContractField(fields.AuthPassword, 64)) {
-		return contract, errors.New("body-field authentication requires both auth username and password field mappings")
+		return contract, errors.New("HTTP Basic authentication requires the DBBL-issued auth username and password")
 	}
 	responses := contract.ResponseFields
 	if !validRocketContractField(responses.Status, 128) || !validRocketContractField(responses.Amount, 128) {
@@ -389,25 +398,32 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 		return result, errors.New("Rocket Bill Pay response omitted its configured status field")
 	}
 	result.status = strings.ToLower(strings.TrimSpace(status))
-	amountValue, ok := rocketJSONValue(payload, c.contract.ResponseFields.Amount)
-	if !ok {
-		return result, errors.New("Rocket Bill Pay response omitted its configured amount field")
+	_, amountPresent := rocketJSONValue(payload, c.contract.ResponseFields.Amount)
+	if amountPresent {
+		amountValue, _ := rocketJSONValue(payload, c.contract.ResponseFields.Amount)
+		result.amount, err = parseRocketAmountMinor(amountValue)
+		if err != nil || result.amount < 0 || result.amount > maxAmountMinor {
+			return result, errors.New("Rocket Bill Pay returned an invalid BDT amount")
+		}
+	} else if rocketContains(c.contract.SuccessValues, result.status) {
+		return result, errors.New("Rocket Bill Pay success response omitted the configured BDT amount")
 	}
-	result.amount, err = parseRocketAmountMinor(amountValue)
-	if err != nil || result.amount < 0 || result.amount > maxAmountMinor {
-		return result, errors.New("Rocket Bill Pay returned an invalid BDT amount")
-	}
-	if c.contract.ResponseFields.BillerID != "" {
-		result.billerID, ok = rocketValueString(payload, c.contract.ResponseFields.BillerID)
-		if !ok || result.billerID == "" { return result, errors.New("Rocket Bill Pay response omitted the configured biller ID") }
-	}
-	if c.contract.ResponseFields.BillNumber != "" {
-		result.billNumber, ok = rocketValueString(payload, c.contract.ResponseFields.BillNumber)
-		if !ok || result.billNumber == "" { return result, errors.New("Rocket Bill Pay response omitted the configured bill number") }
-	}
-	if c.contract.ResponseFields.TrxID != "" {
-		result.trxID, ok = rocketValueString(payload, c.contract.ResponseFields.TrxID)
-		if !ok || result.trxID == "" { return result, errors.New("Rocket Bill Pay response omitted the configured transaction ID") }
+	// Not-found, pending and failure responses commonly omit transaction
+	// metadata. Those states must remain non-fulfilling and can be parsed
+	// without fabricating an amount or validation reference.
+	if rocketContains(c.contract.SuccessValues, result.status) {
+		if c.contract.ResponseFields.BillerID != "" {
+			result.billerID, ok = rocketValueString(payload, c.contract.ResponseFields.BillerID)
+			if !ok || result.billerID == "" { return result, errors.New("Rocket Bill Pay success response omitted the configured biller ID") }
+		}
+		if c.contract.ResponseFields.BillNumber != "" {
+			result.billNumber, ok = rocketValueString(payload, c.contract.ResponseFields.BillNumber)
+			if !ok || result.billNumber == "" { return result, errors.New("Rocket Bill Pay success response omitted the configured bill number") }
+		}
+		if c.contract.ResponseFields.TrxID != "" {
+			result.trxID, ok = rocketValueString(payload, c.contract.ResponseFields.TrxID)
+			if !ok || result.trxID == "" { return result, errors.New("Rocket Bill Pay success response omitted the configured transaction ID") }
+		}
 	}
 	if c.contract.ResponseFields.ValidationID != "" {
 		result.validationID, _ = rocketValueString(payload, c.contract.ResponseFields.ValidationID)
@@ -462,7 +478,7 @@ func (c *RocketBillPay) VerifyBillPayment(ctx context.Context, order Order, trxI
 		return ProviderValidation{Provider: "rocketbillpay", TranID: order.TransactionID, Status: "PENDING"}, false, nil
 	}
 	if rocketContains(c.contract.FailureValues, result.status) {
-		return ProviderValidation{Provider: "rocketbillpay", TranID: order.TransactionID, Status: "FAILED"}, true, nil
+		return ProviderValidation{Provider: "rocketbillpay", TranID: order.TransactionID, Status: "FAILED"}, false, nil
 	}
 	if !rocketContains(c.contract.SuccessValues, result.status) {
 		return validation, false, errors.New("Rocket Bill Pay returned an unrecognised status; payment remains unconfirmed")
