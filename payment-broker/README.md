@@ -221,7 +221,7 @@ An authorized merchant owner enters credentials in the authenticated OpenLink ad
 |---|---|
 | SSLCOMMERZ | Store ID, Store password, optional merchant-approved multi_card_name |
 | bKash | Merchant username, password, App key, App secret |
-| PayStation | Merchant ID, merchant password/API key |
+| PayStation | Merchant ID and merchant password |
 | shurjoPay | Merchant username, password, prefix |
 | PortPos | App key, secret key |
 | aamarPay | Store ID, signature key |
@@ -232,7 +232,7 @@ Do not send merchant usernames/passwords, API keys, PINs, OTPs or signing secret
 
 ### Nagad, Rocket and refunds
 
-PayStation can expose Nagad/Rocket only as wallet channels that the owner's PayStation merchant account has enabled. That is a PayStation aggregate transaction; it is not a direct Nagad or DBBL Rocket API. Separate direct adapters remain blocked pending official merchant API contracts and authorized test credentials. Manual receiving account numbers are configured separately through OpenLink Provider Info and do not enable automatic settlement verification. Refund initiation/status is not automatically enabled for providers without a verified refund confirmation contract; such refunds remain manual.
+PayStation's [official hosted-checkout documentation](https://www.paystation.com.bd/documentation) lists bKash, Nagad, Rocket and Upay mobile wallets alongside cards and internet banking. The owner enters PayStation's Merchant ID and password once; customers choose among the wallet methods displayed by the PayStation-hosted checkout. The actual methods available to a specific merchant account must be confirmed with PayStation and tested in that account's sandbox. These are PayStation aggregate transactions, not direct Nagad, DBBL Rocket or Upay API adapters. Direct Nagad's integration guide is merchant-onboarding material rather than a public API contract; an authorized owner must supply the exact current provider-issued guide before a direct adapter can be implemented. DBBL's public [Rocket Merchant Payment](https://www.dutchbanglabank.com/rocket/merchant-payment.html) page describes a merchant-mobile/receipt/SMS/IVR workflow, not a server API; do not automate it as a direct checkout. Separate direct adapters remain blocked until the relevant institution issues a server-side contract and authorized sandbox credentials. Manual receiving account numbers are configured separately through OpenLink Provider Info and do not enable automatic settlement verification. Refund initiation/status is not automatically enabled for providers without a verified refund confirmation contract; such refunds remain manual.
 
 ### Encrypted archive mirror and recovery
 
