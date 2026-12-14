@@ -154,7 +154,11 @@ func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
 }
 
 func (c *paymentBrokerClient) signedRequest(ctx context.Context, method, path string, body []byte, output any) error {
-	if c == nil || c.client == nil || len(c.key) < 32 {
+	return c.signedRequestWithResponseLimit(ctx, method, path, body, output, 16*1024)
+}
+
+func (c *paymentBrokerClient) signedRequestWithResponseLimit(ctx context.Context, method, path string, body []byte, output any, maxResponseBytes int64) error {
+	if c == nil || c.client == nil || len(c.key) < 32 || maxResponseBytes < 1 {
 		return errors.New("payment broker client is not initialized")
 	}
 	endpoint := c.baseURL + path
@@ -184,27 +188,33 @@ func (c *paymentBrokerClient) signedRequest(ctx context.Context, method, path st
 		return fmt.Errorf("payment broker request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024+1))
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("read payment broker response: %w", err)
 	}
-	if len(responseBody) > 16*1024 {
+	if int64(len(responseBody)) > maxResponseBytes {
+		zeroPaymentBrokerBytes(responseBody)
 		return errors.New("payment broker response exceeded the size limit")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		zeroPaymentBrokerBytes(responseBody)
 		return fmt.Errorf("payment broker returned HTTP %d", resp.StatusCode)
 	}
 	if output == nil {
+		zeroPaymentBrokerBytes(responseBody)
 		return nil
 	}
 	decoder := json.NewDecoder(bytes.NewReader(responseBody))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(output); err != nil {
+		zeroPaymentBrokerBytes(responseBody)
 		return fmt.Errorf("decode payment broker response: %w", err)
 	}
 	if decoder.Decode(&struct{}{}) != io.EOF {
+		zeroPaymentBrokerBytes(responseBody)
 		return errors.New("payment broker response contains trailing data")
 	}
+	zeroPaymentBrokerBytes(responseBody)
 	return nil
 }
 
