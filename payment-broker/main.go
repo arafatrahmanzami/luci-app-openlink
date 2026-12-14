@@ -216,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /checkout/{token}/status", s.checkoutStatus)
 	mux.HandleFunc("POST /ipn/sslcommerz", s.ipn)
 	mux.HandleFunc("POST /ipn/paystation", s.paystationIPN)
+	mux.HandleFunc("POST /ipn/portpos", s.portposIPN)
 	mux.HandleFunc("GET /return/{token}", s.returnPage)
 	mux.HandleFunc("POST /return/{token}", s.returnPage)
 	return securityHeaders(mux)
@@ -248,7 +249,7 @@ func (s *Server) siteProviders(w http.ResponseWriter, r *http.Request) {
 
 func validGatewayProvider(name string) bool {
 	switch name {
-	case "sslcommerz", "bkash", "paystation", "shurjopay":
+	case "sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay":
 		return true
 	default:
 		return false
@@ -298,7 +299,7 @@ func (s *Server) providerForOrder(order Order) PaymentGateway {
 
 func (s *Server) configuredProviderNames() []string {
 	if s.config.ProviderConfigs != nil {
-		names := make([]string, 0, 4)
+		names := make([]string, 0, 6)
 		for _, status := range s.config.ProviderConfigs.Statuses() {
 			if status.Configured && status.Enabled {
 				names = append(names, status.Provider)
@@ -337,6 +338,8 @@ func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
 	request.BKashAppKey, request.BKashAppSecret = "", ""
 	request.PayStationMerchantID, request.PayStationPassword = "", ""
 	request.ShurjoPayUsername, request.ShurjoPayPassword, request.ShurjoPayPrefix = "", "", ""
+	request.PortPosAppKey, request.PortPosSecretKey = "", ""
+	request.AamarStoreID, request.AamarSignatureKey = "", ""
 }
 
 func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
@@ -716,6 +719,19 @@ small{color:#596574;line-height:1.5}.amount{font-size:1.8rem;font-weight:700}
 <label for="address">Address</label><input id="address" name="address" maxlength="250" autocomplete="street-address" required>
 <label for="city">City</label><input id="city" name="city" maxlength="50" autocomplete="address-level2" required>
 <label for="postcode">Postcode (optional)</label><input id="postcode" name="postcode" maxlength="20" autocomplete="postal-code">
+{{else if eq .Provider "portpos"}}
+<label for="name">Full name</label><input id="name" name="name" maxlength="50" autocomplete="name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" maxlength="50" autocomplete="email" required>
+<label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
+<label for="address">Street address</label><input id="address" name="address" maxlength="200" autocomplete="street-address" required>
+<label for="city">City</label><input id="city" name="city" maxlength="50" autocomplete="address-level2" required>
+<label for="postcode">Postcode</label><input id="postcode" name="postcode" maxlength="8" autocomplete="postal-code" required>
+{{else if eq .Provider "aamarpay"}}
+<label for="name">Full name</label><input id="name" name="name" maxlength="100" autocomplete="name" required>
+<label for="email">Email</label><input id="email" name="email" type="email" maxlength="100" autocomplete="email" required>
+<label for="phone">Phone number</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" required>
+<label for="address">Address (optional)</label><input id="address" name="address" maxlength="100" autocomplete="street-address">
+<label for="city">City (optional)</label><input id="city" name="city" maxlength="50" autocomplete="address-level2">
 {{else}}<p>Continue to bKash. Enter your wallet details only on the official bKash hosted page.</p>{{end}}
 <button type="submit">Continue to secure payment</button></form>
 {{else}}<p>Payment status: <strong>{{.Status}}</strong></p><p>Return to the Wi-Fi sign-in page to check the payment and receive your voucher after confirmation.</p>{{end}}
@@ -812,6 +828,18 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	if order.Provider == "shurjopay" {
 		if err := validateShurjoPayCustomer(customer); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if order.Provider == "portpos" {
+		if err := validPortPosCustomer(customer); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if order.Provider == "aamarpay" {
+		if err := validAamarPayCustomer(customer); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -969,6 +997,90 @@ func (s *Server) paystationIPN(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.ApplyValidation(validation); err != nil {
 			log.Printf("PayStation status result rejected: order=%s: %v", order.ID, err)
 			http.Error(w, "PayStation order verification failed", http.StatusConflict)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "OK")
+}
+
+func (s *Server) portposIPN(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	var notice struct {
+		InvoiceID string `json:"invoice"`
+		InvoiceIDAlt string `json:"invoice_id"`
+		Reference string `json:"reference"`
+		Amount string `json:"amount"`
+	}
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(contentType, "application/json") {
+		decoder := json.NewDecoder(r.Body)
+		if err := decoder.Decode(&notice); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, "invalid PortPos IPN payload", http.StatusBadRequest)
+			return
+		}
+	} else {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid PortPos IPN request", http.StatusBadRequest)
+			return
+		}
+		notice.InvoiceID = r.FormValue("invoice")
+		notice.InvoiceIDAlt = r.FormValue("invoice_id")
+		notice.Reference = r.FormValue("reference")
+		notice.Amount = r.FormValue("amount")
+	}
+	invoice := strings.TrimSpace(notice.InvoiceID)
+	if invoice == "" {
+		invoice = strings.TrimSpace(notice.InvoiceIDAlt)
+	}
+	if invoice == "" || len(invoice) > 64 || !isToken(invoice) {
+		http.Error(w, "invalid PortPos invoice reference", http.StatusBadRequest)
+		return
+	}
+	order, err := s.store.GetOrderByProviderSessionKey("portpos", invoice)
+	if err != nil {
+		http.Error(w, "PortPos invoice is not associated with an OpenLink order", http.StatusConflict)
+		return
+	}
+	if reference := strings.TrimSpace(notice.Reference); reference != "" && reference != order.TransactionID {
+		http.Error(w, "PortPos IPN reference does not match the stored order", http.StatusConflict)
+		return
+	}
+	if rawAmount := strings.TrimSpace(notice.Amount); rawAmount != "" {
+		amount, amountErr := parseBDTMinor(rawAmount)
+		if amountErr != nil || amount != order.AmountMinor {
+			http.Error(w, "PortPos IPN amount does not match the stored order", http.StatusConflict)
+			return
+		}
+	}
+	switch order.Status {
+	case "verified", "risk_review", "failed", "cancelled", "refunded":
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "OK")
+		return
+	}
+	gateway := s.providerForOrder(order)
+	querier, ok := gateway.(OrderTransactionQuerier)
+	if !ok {
+		http.Error(w, "original PortPos credential version is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	validation, found, queryErr := querier.QueryOrder(ctx, order)
+	cancel()
+	if queryErr != nil {
+		log.Printf("PortPos invoice lookup unavailable: order=%s: %v", order.ID, queryErr)
+		http.Error(w, "PortPos invoice status is temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if found && validation.Status != "PENDING" {
+		if applyErr := s.store.ApplyValidation(validation); applyErr != nil {
+			log.Printf("PortPos server verification rejected: order=%s: %v", order.ID, applyErr)
+			http.Error(w, "PortPos invoice verification failed", http.StatusConflict)
 			return
 		}
 	}
