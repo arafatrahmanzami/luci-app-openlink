@@ -121,7 +121,7 @@ func (s *Store) validateState() error {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
 		}
 		if order.Provider == "rocketbillpay" {
-			if !validPaymentToken(order.BillNumber, 8, 30) {
+			if !validRocketBillPayToken(order.BillNumber, 8, 30) {
 				return errors.New("payment broker store contains an invalid Rocket bill number")
 			}
 		} else if order.BillNumber != "" {
@@ -302,7 +302,7 @@ func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string,
 		provider = "sslcommerz"
 	}
 	if provider == "rocketbillpay" {
-		if !validPaymentToken(req.BillNumber, 8, 30) {
+		if !validRocketBillPayToken(req.BillNumber, 8, 30) {
 			return Order{}, "", errors.New("Rocket Bill Pay order requires a unique generated bill number")
 		}
 		for _, existing := range s.state.Orders {
