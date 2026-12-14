@@ -203,9 +203,8 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	}
 	switch contract.AuthMode {
 	case "http_basic":
-		if !validRocketContractField(fields.AuthUsername, 64) || !validRocketContractField(fields.AuthPassword, 64) {
-			return contract, errors.New("HTTP Basic authentication requires the DBBL-issued auth username and password")
-		}
+		// AuthUsername/AuthPassword credentials are carried only in the HTTP
+		// Authorization header; no extra body field names are needed.
 	case "http_headers":
 		if !validRocketHeaderName(contract.AuthHeaders.Username) || !validRocketHeaderName(contract.AuthHeaders.Password) ||
 			strings.EqualFold(contract.AuthHeaders.Username, contract.AuthHeaders.Password) {
