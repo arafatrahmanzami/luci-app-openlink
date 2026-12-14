@@ -6,7 +6,7 @@
 - Notification persistence failures are logged rather than silently discarded; payment state transitions continue without pretending a notification was stored.
 - Added regression coverage for notification event presence and privacy minimization across manual-payment submission, review and rejection.
 - Bumped backend to r95, LuCI to r87 (requires backend r95), and the convenience meta-package to r68 (requires LuCI r87/backend r95).
-- Source/MIPSLE validation and payment-broker checks passed for the notification source change in runs [#49371026553](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371026553), [#49371039808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039808) and [#49371039807](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039807). The new r95/r87/r68 SDK package build remains pending because the X-WRT workflow is manual-dispatch only.
+- The complete Go/source, regression, vet, vulnerability, frontend/LuCI and MIPSLE smoke validation passed for the final r95/r87/r68 recipe head in [PR run #49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726); payment-broker unit/security checks passed in [PR run #49372301330](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301330). The manual X-WRT SDK APK build remains pending. The new r95/r87/r68 SDK package build remains pending because the X-WRT workflow is manual-dispatch only.
 
 
 ## 2026-12-15 — Rocket Bill Pay admin reconciliation and r94/r86/r67 candidate
