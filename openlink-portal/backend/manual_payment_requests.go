@@ -958,53 +958,73 @@ func manualPaymentCustomerRequest(requestID, cancelToken string, now time.Time) 
 		return manualPaymentRequest{}, errors.New("invalid manual payment request credentials")
 	}
 	manualPaymentRequestsMu.Lock()
-	defer manualPaymentRequestsMu.Unlock()
 	store, err := loadManualPaymentRequestsLocked()
 	if err != nil {
+		manualPaymentRequestsMu.Unlock()
 		return manualPaymentRequest{}, err
 	}
 	if expireManualPaymentRequestsLocked(&store, now) {
 		if err := saveManualPaymentRequestsLocked(store); err != nil {
+			manualPaymentRequestsMu.Unlock()
 			return manualPaymentRequest{}, err
 		}
 	}
+	requestHash := manualPaymentSecretHash(cancelToken)
 	for _, request := range store.Requests {
 		if request.ID != requestID {
 			continue
 		}
-		hash := manualPaymentSecretHash(cancelToken)
-		if subtle.ConstantTimeCompare([]byte(hash), []byte(request.CancelTokenHash)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(requestHash), []byte(request.CancelTokenHash)) != 1 {
+			manualPaymentRequestsMu.Unlock()
 			return manualPaymentRequest{}, errors.New("manual payment request credentials are invalid")
 		}
+		manualPaymentRequestsMu.Unlock()
 		return request, nil
 	}
 	archive, err := loadManualPaymentArchiveLocked()
 	if err != nil {
+		manualPaymentRequestsMu.Unlock()
 		return manualPaymentRequest{}, err
 	}
 	redacted, changed := redactExpiredManualPaymentArchiveLocked(&archive, now)
 	if changed {
 		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
 			return manualPaymentRequest{}, err
 		}
-		for _, old := range redacted {
-			recordManualPaymentHistory("pii_redacted", old, "retention")
-		}
 	}
+	var archivedRequest manualPaymentRequest
+	found := false
 	for _, entry := range archive.Requests {
 		if entry.Request.ID != requestID {
 			continue
 		}
 		if !entry.PIIRedactedAt.IsZero() || entry.Request.CancelTokenHash == "" {
+			manualPaymentRequestsMu.Unlock()
+			for _, old := range redacted {
+				recordManualPaymentHistory("pii_redacted", old, "retention")
+			}
 			return manualPaymentRequest{}, errors.New("manual payment request status is no longer available after the privacy-retention period")
 		}
-		hash := manualPaymentSecretHash(cancelToken)
-		if subtle.ConstantTimeCompare([]byte(hash), []byte(entry.Request.CancelTokenHash)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(requestHash), []byte(entry.Request.CancelTokenHash)) != 1 {
+			manualPaymentRequestsMu.Unlock()
+			for _, old := range redacted {
+				recordManualPaymentHistory("pii_redacted", old, "retention")
+			}
 			return manualPaymentRequest{}, errors.New("manual payment request credentials are invalid")
 		}
-		return entry.Request, nil
+		archivedRequest = entry.Request
+		found = true
+		break
 	}
-	return manualPaymentRequest{}, errors.New("manual payment request not found")
+	manualPaymentRequestsMu.Unlock()
+	for _, old := range redacted {
+		recordManualPaymentHistory("pii_redacted", old, "retention")
+	}
+	if !found {
+		return manualPaymentRequest{}, errors.New("manual payment request not found")
+	}
+	return archivedRequest, nil
 }
 
 func cancelManualPaymentRequest(requestID,cancelToken string,now time.Time)(manualPaymentRequest,error){
