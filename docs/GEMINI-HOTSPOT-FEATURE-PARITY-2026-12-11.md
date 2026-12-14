@@ -2,6 +2,16 @@
 
 Date: 2026-12-11
 
+## Current-source clarification — 2026-12-15
+
+The feature matrix later in this document was first recorded from a screenshot-derived inventory on 11–12 December. The following source changes supersede older statements that describe Telegram as read-only, device history or denylist as missing, or manual payment tracking as unimplemented:
+
+- Telegram remote administration now has a separate opt-in control allowlist and named OpenLink admin reads plus selected writes. Writes require a preview and a one-use confirmation code bound to the same administrator. This is not unrestricted router administration: shell/SSH, Wi-Fi/WAN/LAN/DHCP/DNS/routing/general firewall, firmware/reboot and financial approval/refund/merchant-secret operations remain excluded. It is still disabled by default and has not been accepted on the MIR3.
+- The local notification feed includes guest connection/state/disconnection events and manual MFS request submission, review, rejection and operator-confirmed approval. Payment references, payer phone numbers and client IP/MAC values are not put in those notification messages. Hosted provider settlement notifications are not claimed as complete.
+- Device usage history records completed sessions from OpenNDS deauthentication callbacks. It keeps a session count, first/last timestamps and up to ten recent completed-session summaries, deduplicated with session-token digests. Live OpenNDS per-session counters still disappear when OpenNDS removes a client.
+- Manual bKash/Nagad/Rocket requests have a customer tracking page with 15-second status refresh and cancellation while pending, plus a separate admin queue for review, rejection and explicitly confirmed approval. Voucher issuance requires independent merchant-side verification. The Hotspot Tools Requests tab remains a read-only hosted/provider-order view.
+- General per-device speed overrides and trusted-LAN/guest-zone classification remain deferred. Direct Nagad, official DBBL Rocket Bill Pay contract acceptance, automatic Bangla QR fulfillment and real MIR3 runtime acceptance also remain open. The 15 December implementation status, known-issues list and release checklist are the current release-gate sources.
+
 ## Implementation checkpoint — OpenNDS per-session telemetry and Hotspot Tools navigation
 
 Date: 2026-12-12
