@@ -192,7 +192,6 @@ func TestAdminNotificationsHandlerAcknowledgeAndClear(t *testing.T) {
 	}
 }
 
-
 func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *testing.T) {
 	isolateManualPaymentTest(t)
 	now := time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC)
