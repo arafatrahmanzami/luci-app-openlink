@@ -1031,6 +1031,13 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 	case "aamarpay":
 		if request.AamarStoreID != "" { set.AamarStoreID = strings.TrimSpace(request.AamarStoreID) }
 		if request.AamarSignatureKey != "" { set.AamarSignatureKey = request.AamarSignatureKey }
+	case "rocketbillpay":
+		if request.RocketBillerID != "" { set.RocketBillerID = strings.TrimSpace(request.RocketBillerID) }
+		if request.RocketAPIUserID != "" { set.RocketAPIUserID = strings.TrimSpace(request.RocketAPIUserID) }
+		if request.RocketAPIPassword != "" { set.RocketAPIPassword = request.RocketAPIPassword }
+		if request.RocketAuthUsername != "" { set.RocketAuthUsername = strings.TrimSpace(request.RocketAuthUsername) }
+		if request.RocketAuthPassword != "" { set.RocketAuthPassword = request.RocketAuthPassword }
+		if request.RocketContractJSON != "" { set.RocketContractJSON = request.RocketContractJSON }
 	}
 	if err := validateProviderCredentialSet(provider, *set); err != nil {
 		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields for the selected environment")
