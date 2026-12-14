@@ -103,6 +103,7 @@ func (s *Store) validateState() error {
 	seen := make(map[string]struct{}, len(s.state.Orders))
 	transactions := make(map[string]struct{}, len(s.state.Orders))
 	rocketReferences := make(map[string]string, len(s.state.Orders))
+	rocketBillNumbers := make(map[string]string, len(s.state.Orders))
 	for _, order := range s.state.Orders {
 		if len(order.ID) != 32 || order.SiteID == "" || !isToken(order.SiteID) ||
 			!validGatewayProvider(order.Provider) ||
@@ -118,6 +119,13 @@ func (s *Store) validateState() error {
 		if order.BankTransactionID != "" &&
 			(len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID)) {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
+		}
+		if order.Provider == "rocketbillpay" {
+			if !validPaymentToken(order.BillNumber, 8, 30) {
+				return errors.New("payment broker store contains an invalid Rocket bill number")
+			}
+		} else if order.BillNumber != "" {
+			return errors.New("payment broker store contains a bill number for a non-Rocket provider")
 		}
 		if order.PendingTransactionID != "" &&
 			(order.Provider != "rocketbillpay" || !validRocketBillPayTrxID(order.PendingTransactionID) || order.Status != "awaiting_payment" || order.BankTransactionID != "") {
@@ -182,6 +190,10 @@ func (s *Store) validateState() error {
 		seen[order.ID] = struct{}{}
 		transactions[transactionKey] = struct{}{}
 		if order.Provider == "rocketbillpay" {
+			if existing, duplicate := rocketBillNumbers[order.BillNumber]; duplicate && existing != order.ID {
+				return errors.New("payment broker store contains a duplicate Rocket bill number")
+			}
+			rocketBillNumbers[order.BillNumber] = order.ID
 			for _, reference := range []string{order.BankTransactionID, order.PendingTransactionID} {
 				if reference == "" { continue }
 				if existing, duplicate := rocketReferences[reference]; duplicate && existing != order.ID {
@@ -289,11 +301,24 @@ func (s *Store) CreateOrder(site string, req CreateOrderRequest) (Order, string,
 	if provider == "" {
 		provider = "sslcommerz"
 	}
+	if provider == "rocketbillpay" {
+		if !validPaymentToken(req.BillNumber, 8, 30) {
+			return Order{}, "", errors.New("Rocket Bill Pay order requires a unique generated bill number")
+		}
+		for _, existing := range s.state.Orders {
+			if existing.Provider == "rocketbillpay" && existing.BillNumber == req.BillNumber {
+				return Order{}, "", errors.New("generated Rocket bill number is already in use")
+			}
+		}
+	} else if req.BillNumber != "" {
+		return Order{}, "", errors.New("bill number is only valid for Rocket Bill Pay")
+	}
 	order := Order{
 		ID: req.OrderID, SiteID: site, Provider: provider,
 		ProviderMode: req.ProviderMode, ProviderCredentialID: req.ProviderCredentialID,
 		Plan: req.Plan, AmountMinor: req.AmountMinor,
 		Currency: req.Currency, VoucherSpec: req.VoucherSpec, TransactionID: transactionID,
+		BillNumber: req.BillNumber,
 		Status: "pending", CreatedAt: now, UpdatedAt: now,
 	}
 	s.state.Orders = append(s.state.Orders, order)
@@ -472,7 +497,7 @@ func (s *Store) MarkAwaitingBillPayment(id string) error {
 		if order.Status != "pending" {
 			return errors.New("Rocket Bill Pay order is not pending")
 		}
-		order.SessionKey = order.TransactionID
+		order.SessionKey = order.BillNumber
 		order.GatewayURL = ""
 		order.Status = "awaiting_payment"
 		return nil
