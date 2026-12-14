@@ -189,14 +189,11 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	if !validDBBLAPIURL(contract.EndpointURL) {
 		return contract, errors.New("Rocket Bill Pay endpoint must be an HTTPS URL on a DBBL-owned domain")
 	}
-	if contract.RequestMethod != http.MethodGet && contract.RequestMethod != http.MethodPost {
-		return contract, errors.New("Rocket Bill Pay request method must be GET or POST")
+	if contract.RequestMethod != http.MethodPost {
+		return contract, errors.New("Rocket Bill Pay requires POST so merchant API credentials are never exposed in URL query parameters")
 	}
 	if contract.RequestFormat != "json" && contract.RequestFormat != "form" {
 		return contract, errors.New("Rocket Bill Pay request format must be json or form")
-	}
-	if contract.RequestMethod == http.MethodGet && contract.RequestFormat != "form" {
-		return contract, errors.New("Rocket Bill Pay GET requests must use the explicitly mapped form/query encoding")
 	}
 	if contract.ResponseFormat != "json" {
 		return contract, errors.New("Rocket Bill Pay currently requires the DBBL contract to specify JSON responses")
@@ -509,14 +506,7 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	if err != nil { return result, err }
 	var body io.Reader
 	requestURL := c.contract.EndpointURL
-	if c.contract.RequestMethod == http.MethodGet {
-		form := url.Values{}
-		for key, value := range values { form.Set(key, fmt.Sprint(value)) }
-		parsed, parseErr := url.Parse(requestURL)
-		if parseErr != nil { return result, errors.New("invalid Rocket Bill Pay endpoint URL") }
-		parsed.RawQuery = form.Encode()
-		requestURL = parsed.String()
-	} else if c.contract.RequestFormat == "json" {
+	if c.contract.RequestFormat == "json" {
 		encoded, err := json.Marshal(values)
 		if err != nil { return result, errors.New("could not encode Rocket Bill Pay request") }
 		body = bytes.NewReader(encoded)
