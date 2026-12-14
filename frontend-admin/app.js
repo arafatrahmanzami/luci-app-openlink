@@ -1291,6 +1291,9 @@
     const archiveAction = !showingArchive && eligibleCount > 0
       ? button("Archive completed (" + eligibleCount + ")", "manual-payment-archive", "soft small")
       : "";
+    const archiveExport = showingArchive
+      ? button("Download archive JSON", "manual-payment-archive-export", "soft small")
+      : "";
     const archiveContext = showingArchive
       ? notice("Archived requests are read-only. Contact details, client IP/MAC, transaction reference, cancellation hash and review note are redacted 90 days after archival. The archive retains amount, channel, plan terms, status, timestamps, voucher link and a transaction-reference digest to prevent reuse.", "info")
       : notice("Only approved, rejected, cancelled and expired requests can be archived. Pending, under-review and approval-in-progress requests remain in the active queue. Archiving preserves the record; it does not delete its audit history.", "info");
@@ -1300,7 +1303,7 @@
       '<section class="card"><div class="card-head"><div><h3>' + (showingArchive ? "Archived manual payment requests" : "Manual payment requests") + '</h3><p class="card-desc">' +
       (showingArchive ? "Read-only archive. Showing the latest " + archivedRequests.length + " of " + number(archiveData.total) + " archived requests." :
         "Customer submissions are stored as pending. Voucher issuance occurs only after explicit operator approval.") +
-      '</p></div><div class="button-row">' + archiveToggle + archiveAction + '<span class="pill">' +
+      '</p></div><div class="button-row">' + archiveToggle + archiveAction + archiveExport + '<span class="pill">' +
       (showingArchive ? number(archiveData.total) + " archived" : requests.length + " active/history") + "</span></div></div>" +
       archiveContext +
       (manualRows ? '<div class="table-wrap"><table><thead><tr><th>Request / time</th><th>Plan / channel</th><th>Amount</th><th>Reference / payer</th><th>OpenNDS client</th><th>Status</th><th>Review note</th><th>Actions</th></tr></thead><tbody>' + manualRows + "</tbody></table></div>" :
@@ -1750,6 +1753,11 @@
         showToast(dismiss ? "Identity review dismissed." : "Identity review marked inspected.", "success");
         state.identityReviewPopupDismissed = false;
         await loadPage("identity-review");
+        return;
+      }
+      if (action === "manual-payment-archive-export") {
+        await download("/admin/payments/manual-requests?view=archive&format=export", "openlink-manual-payment-archive.json");
+        showToast("Manual payment archive export created. Store it in the protected business records location.", "success");
         return;
       }
       if (action === "manual-payment-archive-toggle") {
