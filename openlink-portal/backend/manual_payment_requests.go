@@ -1184,6 +1184,14 @@ func recordManualPaymentHistory(action string, request manualPaymentRequest, act
 	_ = file.Close()
 }
 
+func recordManualPaymentAdminNotification(eventType, message string) {
+	if err := recordAdminNotification(adminNotification{
+		Type: eventType, Severity: "info", Message: message, Source: "manual_payment",
+	}); err != nil {
+		log.Printf("OpenLink manual payment notification could not be stored: %v", err)
+	}
+}
+
 func createManualPaymentRequest(planID, channel, reference, phone string, client ndsClientInfo, now time.Time) (manualPaymentRequest, string, error) {
 	planID = strings.TrimSpace(planID)
 	channel = strings.ToLower(strings.TrimSpace(channel))
@@ -1255,7 +1263,7 @@ func createManualPaymentRequest(planID, channel, reference, phone string, client
 	if err:=saveManualPaymentRequestsLocked(store); err!=nil { manualPaymentRequestsMu.Unlock(); return manualPaymentRequest{},"",err }
 	manualPaymentRequestsMu.Unlock()
 	recordManualPaymentHistory("submitted",request,"customer")
-	_ = recordAdminNotification(adminNotification{Type:"manual_payment_request",Severity:"info",Message:"A customer submitted a manual payment request for operator review.",Source:"manual_payment"})
+	recordManualPaymentAdminNotification("manual_payment_request", "A customer submitted a manual payment request for operator review.")
 	return request,secret,nil
 }
 
@@ -1455,7 +1463,7 @@ func reviewManualPaymentRequest(requestID,action,note string,confirmed bool,runt
 			if saveErr:=saveManualPaymentRequestsLocked(latest);saveErr!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},fmt.Errorf("voucher was issued but request status persistence failed; retry approval to reconcile: %w",saveErr)}
 			updated:=latest.Requests[j];manualPaymentRequestsMu.Unlock()
 			recordManualPaymentHistory("approved",updated,"admin")
-			_ = recordAdminNotification(adminNotification{Type:"manual_payment_approved",Severity:"info",Message:"A manual payment request was approved after operator review and a voucher was issued.",Source:"manual_payment"})
+			recordManualPaymentAdminNotification("manual_payment_approved", "A manual payment request was approved after operator review and a voucher was issued.")
 			return manualPaymentRequestViewOf(updated),nil
 		}
 		manualPaymentRequestsMu.Unlock()
@@ -1468,7 +1476,7 @@ func reviewManualPaymentRequest(requestID,action,note string,confirmed bool,runt
 	if err:=saveManualPaymentRequestsLocked(store);err!=nil{manualPaymentRequestsMu.Unlock();return manualPaymentRequestView{},err}
 	manualPaymentRequestsMu.Unlock()
 	recordManualPaymentHistory(action,request,"admin")
-	_ = recordAdminNotification(adminNotification{Type:"manual_payment_"+action,Severity:"info",Message:"A manual payment request was updated by an authorized operator.",Source:"manual_payment"})
+	recordManualPaymentAdminNotification("manual_payment_"+action, "A manual payment request was updated by an authorized operator.")
 	return manualPaymentRequestViewOf(request),nil
 }
 
