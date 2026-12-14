@@ -194,6 +194,7 @@ func TestAdminNotificationsHandlerAcknowledgeAndClear(t *testing.T) {
 
 func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *testing.T) {
 	isolateManualPaymentTest(t)
+	isolateVoucherDatabase(t)
 	now := time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC)
 	request, _ := createManualPaymentTestRequest(t, "PRIVATE-REF-20261215", now)
 
@@ -202,6 +203,20 @@ func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *test
 	}
 	if _, err := reviewManualPaymentRequest(request.ID, "reject", "No matching merchant payment found", false, nil); err != nil {
 		t.Fatalf("reject unverified request: %v", err)
+	}
+
+	approvedRequest, _ := createManualPaymentTestRequest(t, "PRIVATE-APPROVE-20261215", now.Add(time.Minute))
+	dataMutex.Lock()
+	vouchersCache = []Voucher{{
+		ID: 78, Code: "MANUAL78", Name: "Day pass",
+		Duration: 1440, Price: 50,
+		ManualPaymentRequestID: approvedRequest.ID,
+	}}
+	dataMutex.Unlock()
+	if _, err := reviewManualPaymentRequest(
+		approvedRequest.ID, "approve", "Verified against merchant-side transaction statement", true, nil,
+	); err != nil {
+		t.Fatalf("approve independently verified request: %v", err)
 	}
 
 	adminNotificationsMu.Lock()
@@ -214,6 +229,7 @@ func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *test
 		"manual_payment_request": false,
 		"manual_payment_review":  false,
 		"manual_payment_reject":  false,
+		"manual_payment_approved": false,
 	}
 	for _, item := range state.Items {
 		if _, tracked := want[item.Type]; !tracked {
@@ -224,7 +240,7 @@ func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *test
 			t.Errorf("payment notification contains unexpected source or client identifiers: %#v", item)
 		}
 		for _, privateValue := range []string{
-			"PRIVATE-REF-20261215", "01700000111", "192.0.2.40", "02:00:00:00:00:40",
+			"PRIVATE-REF-20261215", "PRIVATE-APPROVE-20261215", "01700000111", "192.0.2.40", "02:00:00:00:00:40",
 		} {
 			if strings.Contains(item.Message, privateValue) {
 				t.Errorf("payment notification leaked customer data %q: %q", privateValue, item.Message)
