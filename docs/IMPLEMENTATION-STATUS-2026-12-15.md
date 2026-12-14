@@ -6,7 +6,7 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Candidate branch: `release-candidate/mipsle-20261129`.
-- Latest packaged code input: `88e7a6438c9f88a9743d38135a6f846fad75e31c`; current PR head `6940bc9f909794915e75d11a1cf10c1265e0b57d` contains documentation-only updates after that code head. The final PR-head source/MIPSLE validation passed in #49381262335 and broker tests passed in #49381262277.
+- Latest packaged code input: `88e7a6438c9f88a9743d38135a6f846fad75e31c`; every subsequent candidate-branch commit has changed documentation only. The final source/MIPSLE validation checkpoint passed in #49381262335 and broker checks passed in #49381262277; later commits only refreshed release-status wording.
 - Rocket Bill Pay POST-only credential-URL restriction is in code commit `ea41f3d91ade26fda02ef4d99d169f359f01289e`; its GET-rejection regression test is in `fe24d48708f93e0bf0f0f8f1725a8a8dad013b0e`. Exact current-head source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822); broker tests passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841).
 - Current package recipes are backend r96, LuCI r88 and meta-package r69. The matching X-WRT SDK build completed successfully in PR run #49376401822; current artifact #16803477316 is available and inspected. The older r95/r87/r68 package set is superseded.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
