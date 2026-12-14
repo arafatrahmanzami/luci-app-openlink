@@ -3,6 +3,8 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
 PKG_RELEASE:=94
+# r94 includes the Rocket Bill Pay order/admin reconciliation workflow. The
+# DBBL wire profile and merchant sandbox acceptance remain operator-supplied.
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
