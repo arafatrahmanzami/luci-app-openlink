@@ -313,7 +313,7 @@ func TestRocketBillPayCheckoutSubmissionRequiresSameOrigin(t *testing.T) {
 		want bool
 	}{
 		{name: "same origin", origin: "https://pay.example.com", want: true},
-		{name: "same origin with port", origin: "https://pay.example.com:443", want: false},
+		{name: "same origin with default port", origin: "https://pay.example.com:443", want: true},
 		{name: "cross origin", origin: "https://attacker.example", want: false},
 		{name: "downgrade", origin: "http://pay.example.com", want: false},
 		{name: "referer fallback", referer: "https://pay.example.com/checkout/token", want: true},
