@@ -1052,6 +1052,14 @@
     aamarpay: [
       {name:"aamarpay_store_id",label:"Store ID",secret:false},
       {name:"aamarpay_signature_key",label:"Signature key",secret:true}
+    ],
+    rocketbillpay: [
+      {name:"rocket_biller_id",label:"DBBL-issued Biller ID",secret:false},
+      {name:"rocket_api_user_id",label:"DBBL API User ID",secret:false},
+      {name:"rocket_api_password",label:"DBBL API password",secret:true},
+      {name:"rocket_auth_username",label:"DBBL HTTP/body authentication username",secret:false},
+      {name:"rocket_auth_password",label:"DBBL HTTP/body authentication password",secret:true},
+      {name:"rocket_contract_json",label:"Bank-issued API contract mapping (JSON)",secret:false,multiline:true,help:"Paste only the exact endpoint, field names, response paths and status values from DBBL's merchant integration guide. Do not include passwords, keys or tokens in this JSON."}
     ]
   };
 
@@ -1061,7 +1069,8 @@
     paystation: "PayStation",
     shurjopay: "shurjoPay",
     portpos: "PortPos",
-    aamarpay: "aamarPay"
+    aamarpay: "aamarPay",
+    rocketbillpay: "Rocket Bill Pay (TrxID verification)"
   };
 
   function providerConfigurationForm(status) {
@@ -1069,12 +1078,15 @@
     const fields = paymentProviderFields[provider];
     if (!fields) return "";
     const mode = status.mode === "live" ? "live" : "sandbox";
-    const fieldHTML = fields.map(field =>
-      '<div class="field"><label for="pay-' + esc(provider) + '-' + esc(field.name) + '">' + esc(field.label) + '</label>' +
-      '<input id="pay-' + esc(provider) + '-' + esc(field.name) + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
-      (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">' +
-      (field.help ? '<small class="subtle">' + esc(field.help) + '</small>' : "") + '</div>'
-    ).join("");
+    const fieldHTML = fields.map(field => {
+      const id = 'pay-' + esc(provider) + '-' + esc(field.name);
+      const control = field.multiline
+        ? '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Paste the DBBL-issued mapping profile; blank keeps the saved profile"></textarea>'
+        : '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
+          (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">';
+      return '<div class="field' + (field.multiline ? ' full' : '') + '"><label for="' + id + '">' + esc(field.label) + '</label>' +
+        control + (field.help ? '<small class="subtle">' + esc(field.help) + '</small>' : "") + '</div>';
+    }).join("");
     return '<details class="card payment-provider-card"><summary><strong>' + esc(paymentProviderLabels[provider]) + '</strong> ' +
       statusPill(status.enabled ? "enabled" : "disabled") + ' <span class="table-secondary">Sandbox: ' +
       (status.sandbox_configured ? (status.sandbox_last_test_ok ? "tested" : "configured") : "not configured") +
@@ -1157,11 +1169,11 @@
         '<p class="subtle">The broker stores ciphertext only. The router encrypts and decrypts with a key derived from the site HMAC key. Keep that key protected; rotating it makes historical snapshots unreadable unless you retain the old key.</p>' +
         '<div class="form-actions"><button class="btn primary" data-action="manual-payment-backup">Back up archive now</button><button class="btn soft" data-action="manual-payment-restore">Preview remote restore</button></div>' +
       '</section>' +
-      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Merchant credentials and activation</h3><p class="card-desc">Separate sandbox and live credentials. Fields are write-only; blank values preserve the saved secret.</p></div><span class="pill info">6 hosted providers</span></div>' +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Merchant credentials and activation</h3><p class="card-desc">Separate sandbox and live credentials. Fields are write-only; blank values preserve the saved secret.</p></div><span class="pill info">7 provider routes</span></div>' +
         (!caps.reachable ? notice("The hosted broker is not reachable. Configure and verify the broker connection first.", "warn") : "") +
         (providerStates.map(p => providerConfigurationForm(p)).join("") || '<div class="empty">Provider configuration status is unavailable.</div>') +
       '</section>' +
-      notice("Nagad and Rocket are not presented as direct API integrations because no verified direct merchant API contract is installed. They may be offered only as merchant-enabled channels through a configured aggregator, or as manual transfer instructions. Manual receiving account numbers are managed separately in LuCI → OpenLink → Provider Info; never put PINs or OTPs there.", "info") +
+      notice("Rocket Bill Pay is a separate TrxID-verification route: customers pay the displayed Biller ID, bill number and exact BDT amount in Rocket, then submit the TrxID for authenticated DBBL verification. It is not the merchant-present Rocket flow or an aggregator wallet channel. The DBBL-issued contract profile and a verified sandbox payment are required before live activation. Direct Nagad remains unavailable pending its own merchant API contract. Manual MFS transfer instructions remain separate; never collect wallet PINs or OTPs.", "info") +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Payment orders</h3><p class="card-desc">Provider-reported state stored by the broker. Voucher face value is not collected revenue.</p></div><span class="pill">' + orders.length + " orders</span></div>" +
         (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
       "</section>";
