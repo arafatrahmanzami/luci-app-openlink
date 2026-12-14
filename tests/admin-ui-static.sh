@@ -201,6 +201,24 @@ grep -Fq "saveProviderSettings('paystation')" openlink-portal/files/admin/paymen
 grep -Fq 'value="paystation"' openlink-portal/files/admin/payment-plans.html
 grep -Fq "provider==='paystation' && amountMinor%100!==0" openlink-portal/files/admin/payment-plans.html
 grep -Fq 'password is validated when a hosted checkout is created' openlink-portal/files/admin/payment-plans.html
+
+# Direct Rocket Bill Pay is a bill-reference + TrxID route, not manual transfer
+# review or merchant-present Rocket Mobile Pay.
+grep -Fq 'id="rocketbillpay-provider-config"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'id="rocket-sandbox-contract-json"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'id="rocket-live-contract-json"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'value="rocketbillpay"' openlink-portal/files/admin/payment-plans.html
+grep -Fq 'rocket_billpay' openlink-portal/backend/payment_broker_client.go
+grep -Fq 'rocket_contract_json' openlink-portal/backend/payment_broker_client.go
+grep -Fq 'rocketbillpay' frontend-admin/app.js
+grep -Fq 'rocket_contract_json' frontend-admin/app.js
+grep -Fq 'func (s *Server) rocketBillPayVerify' payment-broker/main.go
+grep -Fq 'ClaimRocketTransaction' payment-broker/store.go
+grep -Fq 'checkoutRequestSameOrigin' payment-broker/main.go
+grep -Fq 'request_method' payment-broker/rocket_billpay.go
+grep -Fq 'response_format' payment-broker/rocket_billpay.go
+grep -Fq 'func (c *RocketBillPay) GenerateBillNumber' payment-broker/rocket_billpay.go
+
 grep -Fq 'under_review' openlink-portal/backend/manual_payment_requests.go
 
 
