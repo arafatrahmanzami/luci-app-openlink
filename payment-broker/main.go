@@ -81,6 +81,7 @@ type CreateOrderRequest struct {
 	AmountMinor          int64       `json:"amount_minor"`
 	Currency             string      `json:"currency"`
 	VoucherSpec          VoucherSpec `json:"voucher_spec"`
+	BillNumber           string      `json:"-"`
 	ProviderMode         string      `json:"-"`
 	ProviderCredentialID string      `json:"-"`
 }
@@ -105,6 +106,7 @@ type Order struct {
 	Currency         string      `json:"currency"`
 	VoucherSpec      VoucherSpec `json:"voucher_spec"`
 	TransactionID    string      `json:"transaction_id"`
+	BillNumber       string      `json:"bill_number,omitempty"`
 	EventID          string      `json:"event_id,omitempty"`
 	CheckoutTokenHash string     `json:"-"`
 	Status           string      `json:"status"`
@@ -132,6 +134,7 @@ type SiteOrderResponse struct {
 	Currency       string    `json:"currency"`
 	Status         string    `json:"status"`
 	TransactionID  string    `json:"transaction_id"`
+	BillNumber     string    `json:"bill_number,omitempty"`
 	EventID        string    `json:"event_id,omitempty"`
 	RefundStatus   string    `json:"refund_status,omitempty"`
 	RefundAmountMinor int64 `json:"refund_amount_minor,omitempty"`
@@ -845,6 +848,20 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "requested payment provider is not enabled on this broker", http.StatusServiceUnavailable)
 		return
 	}
+	if req.Provider == "rocketbillpay" {
+		draft := Order{Provider: req.Provider, ProviderMode: req.ProviderMode, ProviderCredentialID: req.ProviderCredentialID}
+		gateway, ok := s.providerForOrder(draft).(*RocketBillPay)
+		if !ok || gateway == nil {
+			http.Error(w, "Rocket Bill Pay is not configured for this order", http.StatusServiceUnavailable)
+			return
+		}
+		billNumber, err := gateway.GenerateBillNumber()
+		if err != nil {
+			http.Error(w, "Rocket bill number could not be generated", http.StatusInternalServerError)
+			return
+		}
+		req.BillNumber = billNumber
+	}
 	order, token, err := s.store.CreateOrder(site, req)
 	if err != nil {
 		http.Error(w, "order could not be stored", http.StatusInternalServerError)
@@ -852,7 +869,7 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := SiteOrderResponse{
 		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
-		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
+		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, BillNumber: order.BillNumber, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		CheckoutURL: strings.TrimRight(s.config.PublicURL, "/") + "/checkout/" + token,
 		ValidationID: order.ValidationID, PaymentChannel: order.PaymentChannel, RiskLevel: order.RiskLevel,
@@ -947,7 +964,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, SiteOrderResponse{
 		OrderID: order.ID, Provider: order.Provider, Plan: order.Plan, AmountMinor: order.AmountMinor,
-		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, EventID: order.EventID,
+		Currency: order.Currency, Status: order.Status, TransactionID: order.TransactionID, BillNumber: order.BillNumber, EventID: order.EventID,
 		RefundStatus: order.RefundStatus, RefundAmountMinor: order.RefundAmountMinor,
 		ValidationID: order.ValidationID, PaymentChannel: order.PaymentChannel, RiskLevel: order.RiskLevel,
 		CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
@@ -1088,7 +1105,7 @@ func (s *Server) renderRocketBillPayPage(w http.ResponseWriter, order Order, tok
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	view := rocketBillPayCheckoutView{
-		Token: token, BillerID: gateway.BillerID(), BillNumber: order.TransactionID,
+		Token: token, BillerID: gateway.BillerID(), BillNumber: order.BillNumber,
 		Amount: amountString(order.AmountMinor), Status: order.Status, Message: message,
 		CanSubmit: order.Status == "awaiting_payment" && order.PendingTransactionID == "",
 	}
