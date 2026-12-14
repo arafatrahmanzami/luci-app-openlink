@@ -129,6 +129,10 @@ func validRocketHeaderName(value string) bool {
 			return false
 		}
 	}
+	switch strings.ToLower(value) {
+	case "host", "content-length", "content-type", "connection", "transfer-encoding", "cookie", "set-cookie", "accept", "authorization":
+		return false
+	}
 	return true
 }
 
@@ -209,13 +213,13 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 		}
 	}
 	responses := contract.ResponseFields
-	if !validRocketContractField(responses.Status, 128) || !validRocketContractField(responses.Amount, 128) {
-		return contract, errors.New("Rocket Bill Pay response status and amount paths are required")
-	}
-	for _, field := range []string{responses.BillerID, responses.BillNumber, responses.TrxID, responses.ValidationID} {
-		if field != "" && !validRocketContractField(field, 128) {
-			return contract, errors.New("Rocket Bill Pay response field path is invalid")
+	for _, field := range []string{responses.Status, responses.Amount, responses.BillerID, responses.BillNumber, responses.TrxID} {
+		if !validRocketContractField(field, 128) {
+			return contract, errors.New("Rocket Bill Pay success response must map status, amount, biller ID, bill number and TrxID")
 		}
+	}
+	if responses.ValidationID != "" && !validRocketContractField(responses.ValidationID, 128) {
+		return contract, errors.New("Rocket Bill Pay validation ID response path is invalid")
 	}
 	if !uniqueRocketValues(contract.SuccessValues) || !uniqueRocketValues(contract.NotFoundValues) {
 		return contract, errors.New("Rocket Bill Pay success and not-found response values must be explicitly configured")
