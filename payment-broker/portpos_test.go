@@ -76,8 +76,8 @@ func TestPortPosHostedCheckoutAndServerVerifiedInvoice(t *testing.T) {
 					}{Amount: "50.00", Currency: "BDT", Status: "PENDING", Type: "purchase"},
 					Action: struct {
 						Type string `json:"type"`
-						URL string `json:"url"
-						Method string `json:"method"
+						URL string `json:"url"`
+						Method string `json:"method"`
 					}{Type:"redirect", URL:"https://payment-sandbox.portpos.com/payment/index/emi/?invoice="+portPosTestInvoiceID, Method:"GET"},
 				},
 			})
@@ -138,23 +138,23 @@ func TestPortPosRejectsInvoiceReferenceAmountCurrencyAndGatewayMismatch(t *testi
 	tests := map[string]portPosInvoiceData{
 		"wrong reference": {
 			InvoiceID: portPosTestInvoiceID, Reference: "OTHER_TRANSACTION",
-			Order: struct { Amount string `json:"amount"; Currency string `json:"currency"; Status string `json:"status"; Type string `json:"type" }{Amount:"50.00", Currency:"BDT", Status:"ACCEPTED"},
-			Billing: struct { Gateway portPosGateway `json:"gateway" }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
+			Order: struct { Amount string `json:"amount"`; Currency string `json:"currency"`; Status string `json:"status"`; Type string `json:"type"` }{Amount:"50.00", Currency:"BDT", Status:"ACCEPTED"},
+			Billing: struct { Gateway portPosGateway `json:"gateway"` }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
 		},
 		"wrong amount": {
 			InvoiceID: portPosTestInvoiceID, Reference: portPosTestTransactionID,
-			Order: struct { Amount string `json:"amount"; Currency string `json:"currency"; Status string `json:"status"; Type string `json:"type" }{Amount:"49.99", Currency:"BDT", Status:"ACCEPTED"},
-			Billing: struct { Gateway portPosGateway `json:"gateway" }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
+			Order: struct { Amount string `json:"amount"`; Currency string `json:"currency"`; Status string `json:"status"`; Type string `json:"type"` }{Amount:"49.99", Currency:"BDT", Status:"ACCEPTED"},
+			Billing: struct { Gateway portPosGateway `json:"gateway"` }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
 		},
 		"wrong currency": {
 			InvoiceID: portPosTestInvoiceID, Reference: portPosTestTransactionID,
-			Order: struct { Amount string `json:"amount"; Currency string `json:"currency"; Status string `json:"status"; Type string `json:"type" }{Amount:"50.00", Currency:"USD", Status:"ACCEPTED"},
-			Billing: struct { Gateway portPosGateway `json:"gateway" }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
+			Order: struct { Amount string `json:"amount"`; Currency string `json:"currency"`; Status string `json:"status"`; Type string `json:"type"` }{Amount:"50.00", Currency:"USD", Status:"ACCEPTED"},
+			Billing: struct { Gateway portPosGateway `json:"gateway"` }{Gateway:portPosGateway{Status:"APPROVED", ApproveCode:"APPROVAL_123"}},
 		},
 		"gateway not approved": {
 			InvoiceID: portPosTestInvoiceID, Reference: portPosTestTransactionID,
-			Order: struct { Amount string `json:"amount"; Currency string `json:"currency"; Status string `json:"status"; Type string `json:"type" }{Amount:"50.00", Currency:"BDT", Status:"ACCEPTED"},
-			Billing: struct { Gateway portPosGateway `json:"gateway" }{Gateway:portPosGateway{Status:"DECLINED", ApproveCode:"APPROVAL_123"}},
+			Order: struct { Amount string `json:"amount"`; Currency string `json:"currency"`; Status string `json:"status"`; Type string `json:"type"` }{Amount:"50.00", Currency:"BDT", Status:"ACCEPTED"},
+			Billing: struct { Gateway portPosGateway `json:"gateway"` }{Gateway:portPosGateway{Status:"DECLINED", ApproveCode:"APPROVAL_123"}},
 		},
 	}
 	for name, invoice := range tests {
