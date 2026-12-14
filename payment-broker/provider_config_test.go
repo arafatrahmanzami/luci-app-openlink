@@ -901,3 +901,52 @@ func TestSiteProviderConfigurationDoesNotEchoSubmittedSecretsOnFailure(t *testin
 		t.Fatal("provider configuration error response echoed submitted credentials")
 	}
 }
+
+
+func TestPortPosAndAamarPayCredentialSetsAreIsolatedAndVersionBound(t *testing.T) {
+	key := []byte("provider-fingerprint-test-key-32-bytes!!")
+	for _, provider := range []string{"portpos", "aamarpay"} {
+		t.Run(provider, func(t *testing.T) {
+			base := testCredentialSet(provider, "sandbox")
+			if err := validateProviderCredentialSet(provider, base); err != nil {
+				t.Fatalf("valid %s credential set rejected: %v", provider, err)
+			}
+			first, err := providerCredentialFingerprint(key, provider, "sandbox", base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			live, err := providerCredentialFingerprint(key, provider, "live", base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == live {
+				t.Fatal("sandbox and live credential versions produced the same fingerprint")
+			}
+			changed := base
+			if provider == "portpos" {
+				changed.PortPosSecretKey += "-rotated"
+			} else {
+				changed.AamarSignatureKey += "-rotated"
+			}
+			rotated, err := providerCredentialFingerprint(key, provider, "sandbox", changed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == rotated {
+				t.Fatal("rotated merchant secret reused the previous credential fingerprint")
+			}
+			if _, err := newProviderFromCredentialSet(provider, "sandbox", base); err != nil {
+				t.Fatalf("could not restore %s adapter from credential set: %v", provider, err)
+			}
+			foreign := base
+			if provider == "portpos" {
+				foreign.AamarStoreID = "other-store"
+			} else {
+				foreign.PortPosAppKey = "other-app"
+			}
+			if err := validateProviderCredentialSet(provider, foreign); err == nil {
+				t.Fatal("cross-provider credential material was accepted")
+			}
+		})
+	}
+}
