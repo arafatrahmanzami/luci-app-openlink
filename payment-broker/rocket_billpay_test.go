@@ -21,13 +21,16 @@ func rocketTestContract() string {
 	return `{
 		"endpoint_url":"https://api.dutchbanglabank.com/test/bill/status",
 		"request_format":"json",
+		"bill_number_prefix":"OL",
+		"bill_number_length":30,
+		"bill_number_alphabet":"alphanumeric",
 		"amount_format":"decimal_string",
 		"response_amount_format":"decimal_taka",
 		"auth_mode":"http_basic",
 		"request_fields":{
 			"biller_id":"merchantBiller","bill_number":"billRef","amount":"billAmount",
 			"trx_id":"rocketTrx","api_user_id":"apiUser","api_password":"apiPass",
-			"auth_username":"unusedAuthUser","auth_password":"unusedAuthPass"
+			"auth_username":"authUser","auth_password":"authPass"
 		},
 		"response_fields":{
 			"status":"result.code","amount":"result.amount","biller_id":"result.biller",
@@ -57,7 +60,8 @@ func rocketTestOrder() Order {
 	return Order{
 		ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Provider: "rocketbillpay",
-		TransactionID: "OL0123456789ABCDEF0123456789AB",
+		TransactionID: "ORD0123456789ABCDEF0123456789",
+		BillNumber: "OL0123456789ABCDEF0123456789AB",
 		AmountMinor: 1500,
 		Currency: "BDT",
 		Status: "awaiting_payment",
@@ -247,7 +251,7 @@ func TestRocketBillPayTrxIDReservationPreventsCrossOrderReuse(t *testing.T) {
 		t.Helper()
 		order, _, err := store.CreateOrder("site01", CreateOrderRequest{
 			OrderID: id, Provider: "rocketbillpay", Plan: "wifi-hour",
-			AmountMinor: 1500, Currency: "BDT",
+			BillNumber: "OLBILL" + strings.ToUpper(id[:9]), AmountMinor: 1500, Currency: "BDT",
 		})
 		if err != nil {
 			t.Fatal(err)
