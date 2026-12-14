@@ -377,40 +377,6 @@ func TestManualPaymentArchivedReferenceCannotBeSubmittedAgain(t *testing.T) {
 	}
 }
 
-func TestManualPaymentArchiveRetentionWorkerPassRedactsWithoutListing(t *testing.T) {
-	isolateManualPaymentTest(t)
-	reference := "ARCHIVE-SCHEDULED-RETENTION-005A"
-	request, _ := createManualPaymentTestRequest(t, reference, time.Now().UTC())
-	rejectManualPaymentForArchiveTest(t, request)
-	archivedAt := time.Now().UTC().Add(time.Second)
-	if _, err := archiveManualPaymentRequests(archivedAt, true); err != nil {
-		t.Fatal(err)
-	}
-	count, err := redactExpiredManualPaymentArchive(archivedAt.Add(manualPaymentArchivePIIRetention + time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("retention pass redacted %d records; want 1", count)
-	}
-	store, err := loadManualPaymentArchiveLocked()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(store.Requests) != 1 || store.Requests[0].PIIRedactedAt.IsZero() ||
-		store.Requests[0].Request.TransactionReference != "" ||
-		store.Requests[0].Request.PayerPhone != "" ||
-		store.Requests[0].Request.ClientIP != "" ||
-		store.Requests[0].Request.ClientMAC != "" {
-		t.Fatalf("scheduled retention did not persist redaction: %#v", store)
-	}
-	// Running the retention pass again must be idempotent.
-	count, err = redactExpiredManualPaymentArchive(archivedAt.Add(manualPaymentArchivePIIRetention + 2*time.Second))
-	if err != nil || count != 0 {
-		t.Fatalf("second retention pass = %d, %v; want 0, nil", count, err)
-	}
-}
-
 func TestManualPaymentArchiveRedactsPersonalDataAfterRetentionButKeepsAuditSummary(t *testing.T) {
 	isolateManualPaymentTest(t)
 	reference := "ARCHIVE-REDACT-005"

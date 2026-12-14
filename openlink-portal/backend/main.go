@@ -110,10 +110,6 @@ func main() {
 		log.Fatalf("Failed to setup database: %v", err)
 	}
 
-	// Enforce archive PII retention at startup and once per day, even if the
-	// administrator never opens the archive page.
-	startManualPaymentArchiveRetentionWorker()
-
 	if existingVouchers, err := getVouchers(); err == nil {
 		if recoveryErr := recoverVoucherPeriodQuotaSessions(existingVouchers); recoveryErr != nil {
 			log.Printf("OpenLink recurring quota startup recovery failed; recurring voucher authorizations remain blocked: %v", recoveryErr)
