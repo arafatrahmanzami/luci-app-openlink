@@ -6,7 +6,7 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Candidate branch: `release-candidate/mipsle-20261129`.
-- Last successfully packaged source input (historical r94/r86/r67 bundle): `9c5e3050589e10a92b39b0f33978b28c6b20bf4c`.
+- Last successfully packaged source input (historical r95/r87/r68 bundle): `a410a5fe6d94c324ebcfab4937435af24acfdd0d`.
 - Rocket Bill Pay POST-only credential-URL restriction is in code commit `ea41f3d91ade26fda02ef4d99d169f359f01289e`; its GET-rejection regression test is in `fe24d48708f93e0bf0f0f8f1725a8a8dad013b0e`. Exact current-head source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822); broker tests passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841).
 - Current package recipes are backend r96, LuCI r88 and meta-package r69. The r96/r88/r69 X-WRT SDK build is running in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), job `151963529889`; the older r95/r87/r68 package attempt is superseded.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
@@ -29,11 +29,7 @@ Historical SDK package-build validation for the prior r94/r86/r67 source checkpo
 
 Source validation includes Go tests, `go vet`, vulnerability scan, frontend build/static checks, shell and Lua 5.1 syntax, LuCI UCI transaction tests, OpenNDS BinAuth reason tests, theme allowlist tests, sysupgrade keep-file tests, JSON validation and MIPSLE soft-float compilation.
 
-The last successful three-package bundle (r94/r86/r67) is [artifact #16795169987](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49361004353/artifacts/16795169987), 4,566,360 bytes, uploaded artifact SHA-256:
-
-`6a03714ca73f0063a26324ad38161384c1ca1aaa32f8e779b6fbf8b7c49f407d`
-
-All three APKs were extracted and inspected with the X-WRT APK 3.0.5-r4 reader and a separately rebuilt APK 3.0.2-r5 compatibility reader. Package and payload checksum manifests passed. The MIPSLE smoke binary is a test artifact, not an installation package.
+The last completed three-package bundle (historical r95/r87/r68) is [artifact #16802323245](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343/artifacts/16802323245), 4,565,779 bytes, ZIP SHA-256 `2c89f1b0f37c591b943d1a9dfd49ef851b0a60d8e902466a98cc89109861d0f9`. Its `BUILD-INFO.txt` confirms backend r95, LuCI r87 and meta r68. All three APKs were extracted and inspected with the X-WRT APK 3.0.5-r4 reader and separately rebuilt APK 3.0.2-r5 compatibility reader; package and payload checksum manifests passed. This bundle predates the r96 Rocket credential-URL fix and is superseded. The current r96/r88/r69 SDK build is running in PR run #49376401822/job #151963529889 and has not yet uploaded its artifact. The MIPSLE smoke binary is a test artifact, not an installation package.
 
 **Important:** the APKs are unsigned experimental CI artifacts. The `--allow-untrusted` option was used only for local package extraction/inspection. It is not a signature check and does not make the packages safe or approved to install.
 
