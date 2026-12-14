@@ -668,14 +668,8 @@ func exportManualPaymentArchive(now time.Time) (manualPaymentArchiveExport, erro
 
 // listManualPaymentArchive performs bounded, lazy PII compaction when an
 // administrator opens the archive. No polling daemon or timer is added.
-func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, error) {
-	manualPaymentRequestsMu.Lock()
-	archive, err := loadManualPaymentArchiveLocked()
-	if err != nil {
-		manualPaymentRequestsMu.Unlock()
-		return manualPaymentArchiveResponse{}, err
-	}
-	redactedEntries := make([]manualPaymentRequest, 0)
+func redactExpiredManualPaymentArchiveLocked(archive *manualPaymentArchiveStore, now time.Time) ([]manualPaymentRequest, bool) {
+	redacted := make([]manualPaymentRequest, 0)
 	changed := false
 	for i := range archive.Requests {
 		entry := &archive.Requests[i]
@@ -689,9 +683,20 @@ func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, erro
 		entry.Request.CancelTokenHash = ""
 		entry.Request.ReviewNote = ""
 		entry.PIIRedactedAt = now.UTC()
-		redactedEntries = append(redactedEntries, entry.Request)
+		redacted = append(redacted, entry.Request)
 		changed = true
 	}
+	return redacted, changed
+}
+
+func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, error) {
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveResponse{}, err
+	}
+	redactedEntries, changed := redactExpiredManualPaymentArchiveLocked(&archive, now)
 	if changed {
 		if err := saveManualPaymentArchiveLocked(archive); err != nil {
 			manualPaymentRequestsMu.Unlock()
@@ -970,6 +975,15 @@ func manualPaymentCustomerRequest(requestID, cancelToken string, now time.Time) 
 	archive, err := loadManualPaymentArchiveLocked()
 	if err != nil {
 		return manualPaymentRequest{}, err
+	}
+	redacted, changed := redactExpiredManualPaymentArchiveLocked(&archive, now)
+	if changed {
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			return manualPaymentRequest{}, err
+		}
+		for _, old := range redacted {
+			recordManualPaymentHistory("pii_redacted", old, "retention")
+		}
 	}
 	for _, entry := range archive.Requests {
 		if entry.Request.ID != requestID {
