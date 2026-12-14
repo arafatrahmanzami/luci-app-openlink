@@ -8,13 +8,13 @@
 - Bumped backend to r96, LuCI to r88 (requires backend r96), and the convenience meta-package to r69 (requires LuCI r88/backend r96).
 - Exact r96/r88/r69 source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), and broker unit/security checks passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841). The matching X-WRT SDK build is running in job #151963529889; no r96/r88/r69 APK artifact has been published or verified yet.
 
-## 2026-12-15 — Manual-payment notification hardening and r95/r87/r68 recipes
+## 2026-12-15 — Manual-payment notification hardening and superseded r95/r87/r68 package set
 
 - Manual bKash/Nagad/Rocket request submission, review, rejection and operator-confirmed approval now write generic local notification events. Customer transaction references, payer phone, client IP and MAC are not copied into notification records.
 - Notification persistence failures are logged rather than silently discarded; payment state transitions continue without pretending a notification was stored.
 - Added regression coverage for privacy-minimized notification presence across manual-payment submission, review, rejection and confirmed approval.
 - Bumped backend to r95, LuCI to r87 (requires backend r95), and the convenience meta-package to r68 (requires LuCI r87/backend r95).
-- The complete Go/source, regression, vet, vulnerability, frontend/LuCI and MIPSLE smoke validation passed for the final r95/r87/r68 recipe head in [PR run #49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726); payment-broker unit/security checks passed in [PR run #49372301330](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301330). The manual X-WRT SDK APK build remains pending. The new r95/r87/r68 SDK package build remains pending because the X-WRT workflow is manual-dispatch only.
+- The complete Go/source, regression, vet, vulnerability, frontend/LuCI and MIPSLE smoke validation passed for the r95/r87/r68 intermediate recipe head in [PR run #49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726); payment-broker unit/security checks passed in [PR run #49372301330](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301330). The X-WRT SDK package build also passed for r95/r87/r68 in [run #49374359343](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343), producing [artifact #16802323245](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343/artifacts/16802323245). Its dual-reader extraction and checksum checks passed. This unsigned bundle is superseded by r96/r88/r69 after the Rocket credential-URL hardening.
 
 
 ## 2026-12-15 — Rocket Bill Pay admin reconciliation and r94/r86/r67 candidate
