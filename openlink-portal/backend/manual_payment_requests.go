@@ -537,17 +537,23 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	}
 	moveIDs := make(map[string]struct{})
 	additions := make([]manualPaymentArchiveEntry, 0)
+	movedRequests := make([]manualPaymentRequest, 0)
 	for _, request := range active.Requests {
 		if !manualPaymentArchiveEligible(request.Status) {
 			continue
 		}
 		referenceHash := manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference)
 		if existing, ok := archivedByID[request.ID]; ok {
-			if existing.TransactionReferenceHash != referenceHash {
+			if existing.TransactionReferenceHash != referenceHash ||
+				existing.Request.AmountMinor != request.AmountMinor ||
+				existing.Request.Currency != request.Currency ||
+				existing.Request.Status != request.Status ||
+				existing.Request.VoucherID != request.VoucherID {
 				manualPaymentRequestsMu.Unlock()
 				return manualPaymentArchiveResult{}, errors.New("active request conflicts with its existing archived snapshot")
 			}
 			moveIDs[request.ID] = struct{}{}
+			movedRequests = append(movedRequests, request)
 			continue
 		}
 		referenceKey := request.Channel + ":" + referenceHash
@@ -565,6 +571,7 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 			return manualPaymentArchiveResult{}, err
 		}
 		additions = append(additions, entry)
+		movedRequests = append(movedRequests, request)
 		moveIDs[request.ID] = struct{}{}
 		archivedByID[request.ID] = entry
 		archivedReferences[referenceKey] = request.ID
@@ -604,7 +611,7 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	result := manualPaymentArchiveResult{
 		Archived: len(additions),
 		Moved: len(moveIDs),
-		Remaining: 0,
+		Remaining: len(active.Requests),
 		Total: len(archive.Requests),
 	}
 	for _, entry := range archive.Requests {
@@ -614,10 +621,10 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	}
 	manualPaymentRequestsMu.Unlock()
 
-	for _, entry := range additions {
-		recordManualPaymentHistory("archived", entry.Request, "admin")
+	for _, request := range movedRequests {
+		recordManualPaymentHistory("archived", request, "admin")
 	}
-	if len(additions) > 0 {
+	if len(movedRequests) > 0 {
 		_ = recordAdminNotification(adminNotification{
 			Type: "manual_payment_archived", Severity: "info",
 			Message: "Completed manual payment requests were moved to the protected archive.",
@@ -626,7 +633,6 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	}
 	return result, nil
 }
-
 // exportManualPaymentArchive returns the complete archive for an authenticated
 // administrator backup. Cancellation-token hashes are never exported.
 func exportManualPaymentArchive(now time.Time) (manualPaymentArchiveExport, error) {
