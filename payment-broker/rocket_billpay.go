@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -50,6 +51,9 @@ type rocketBillPayAuthHeaders struct {
 type rocketBillPayContract struct {
 	EndpointURL          string                       `json:"endpoint_url"`
 	RequestFormat        string                       `json:"request_format"`
+	BillNumberPrefix     string                       `json:"bill_number_prefix,omitempty"`
+	BillNumberLength     int                          `json:"bill_number_length"`
+	BillNumberAlphabet   string                       `json:"bill_number_alphabet"`
 	AmountFormat         string                       `json:"amount_format"`
 	ResponseAmountFormat string                       `json:"response_amount_format"`
 	AuthMode             string                       `json:"auth_mode"`
@@ -173,6 +177,27 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	if contract.RequestFormat != "json" && contract.RequestFormat != "form" {
 		return contract, errors.New("Rocket Bill Pay request format must be json or form")
 	}
+	if contract.BillNumberLength < 8 || contract.BillNumberLength > 30 ||
+		len(contract.BillNumberPrefix) > contract.BillNumberLength-6 ||
+		(contract.BillNumberPrefix != "" && !validPaymentToken(contract.BillNumberPrefix, 1, 24)) {
+		return contract, errors.New("Rocket Bill Pay bill number length or prefix is invalid")
+	}
+	var billAlphabet string
+	switch contract.BillNumberAlphabet {
+	case "digits":
+		billAlphabet = "0123456789"
+	case "uppercase":
+		billAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	case "alphanumeric":
+		billAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	default:
+		return contract, errors.New("Rocket Bill Pay bill number alphabet must be digits, uppercase or alphanumeric")
+	}
+	for _, r := range contract.BillNumberPrefix {
+		if !strings.ContainsRune(billAlphabet, r) {
+			return contract, errors.New("Rocket Bill Pay bill number prefix contains characters outside the configured alphabet")
+		}
+	}
 	switch contract.AmountFormat {
 	case "decimal_string", "decimal_number", "paisa_integer", "taka_integer":
 	default:
@@ -281,6 +306,39 @@ func NewRocketBillPay(mode string, set ProviderCredentialSet) (*RocketBillPay, e
 func (c *RocketBillPay) BillerID() string {
 	if c == nil { return "" }
 	return c.billerID
+}
+
+func (c *RocketBillPay) GenerateBillNumber() (string, error) {
+	if c == nil {
+		return "", errors.New("Rocket Bill Pay is not configured")
+	}
+	var alphabet string
+	switch c.contract.BillNumberAlphabet {
+	case "digits":
+		alphabet = "0123456789"
+	case "uppercase":
+		alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	case "alphanumeric":
+		alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	default:
+		return "", errors.New("Rocket Bill Pay bill number alphabet is invalid")
+	}
+	suffixLength := c.contract.BillNumberLength - len(c.contract.BillNumberPrefix)
+	var suffix strings.Builder
+	suffix.Grow(suffixLength)
+	limit := big.NewInt(int64(len(alphabet)))
+	for i := 0; i < suffixLength; i++ {
+		index, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			return "", errors.New("could not generate a unique Rocket bill number")
+		}
+		suffix.WriteByte(alphabet[index.Int64()])
+	}
+	billNumber := c.contract.BillNumberPrefix + suffix.String()
+	if !validPaymentToken(billNumber, 8, 30) {
+		return "", errors.New("generated Rocket bill number is invalid")
+	}
+	return billNumber, nil
 }
 
 func (c *RocketBillPay) CreateSession(context.Context, Order, Customer, string) (ProviderSession, error) {
@@ -400,7 +458,7 @@ func (c *RocketBillPay) requestValues(order Order, trxID string) (map[string]any
 	if err != nil { return nil, err }
 	values := map[string]any{
 		f.BillerID: c.billerID,
-		f.BillNumber: order.TransactionID,
+		f.BillNumber: order.BillNumber,
 		f.Amount: amount,
 		f.TrxID: trxID,
 		f.APIUserID: c.apiUserID,
@@ -418,7 +476,9 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	if c == nil || c.client == nil || !validRocketBillPayTrxID(trxID) ||
 		order.Provider != "rocketbillpay" || order.Currency != "BDT" ||
 		order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor ||
-		!validPaymentOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) {
+		!validPaymentOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) ||
+		!validPaymentToken(order.BillNumber, 8, 30) || len(order.BillNumber) != c.contract.BillNumberLength ||
+		!strings.HasPrefix(order.BillNumber, c.contract.BillNumberPrefix) {
 		return result, errors.New("invalid Rocket Bill Pay verification request")
 	}
 	values, err := c.requestValues(order, trxID)
