@@ -6,7 +6,7 @@
 - Rocket Bill Pay now requires POST with an explicitly configured JSON or form body and the existing Basic/body/custom-header authentication mapping. If the official DBBL guide requires GET or another protocol, add a separately reviewed credential transport before use.
 - Replaced the regression test that expected credentials in the query string with a test asserting GET profiles are rejected.
 - Bumped backend to r96, LuCI to r88 (requires backend r96), and the convenience meta-package to r69 (requires LuCI r88/backend r96).
-- Exact r96/r88/r69 source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), and broker unit/security checks passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841). The matching X-WRT SDK build is running in job #151963529889; no r96/r88/r69 APK artifact has been published or verified yet.
+- Exact r96/r88/r69 source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), and broker unit/security checks passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841). The current X-WRT r96/r88/r69 build completed in job #151963529889 and uploaded artifact #16803477316; both APK reader inspections and all checksum checks passed. ZIP SHA-256: `a404f3675437c7c28f95ac0b9ac568441f123baa9c0a063bd53090f085946fe0`.
 
 ## 2026-12-15 — Manual-payment notification hardening and superseded r95/r87/r68 package set
 
