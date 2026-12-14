@@ -54,6 +54,12 @@ type ProviderConfigureRequest struct {
 	PortPosSecretKey     string `json:"portpos_secret_key,omitempty"`
 	AamarStoreID         string `json:"aamarpay_store_id,omitempty"`
 	AamarSignatureKey    string `json:"aamarpay_signature_key,omitempty"`
+	RocketBillerID       string `json:"rocket_biller_id,omitempty"`
+	RocketAPIUserID      string `json:"rocket_api_user_id,omitempty"`
+	RocketAPIPassword    string `json:"rocket_api_password,omitempty"`
+	RocketAuthUsername   string `json:"rocket_auth_username,omitempty"`
+	RocketAuthPassword   string `json:"rocket_auth_password,omitempty"`
+	RocketContractJSON   string `json:"rocket_contract_json,omitempty"`
 }
 
 // ProviderCredentialSet holds one environment's credentials. Sandbox and
@@ -76,6 +82,12 @@ type ProviderCredentialSet struct {
 	PortPosSecretKey     string `json:"portpos_secret_key,omitempty"`
 	AamarStoreID         string `json:"aamarpay_store_id,omitempty"`
 	AamarSignatureKey    string `json:"aamarpay_signature_key,omitempty"`
+	RocketBillerID       string `json:"rocket_biller_id,omitempty"`
+	RocketAPIUserID      string `json:"rocket_api_user_id,omitempty"`
+	RocketAPIPassword    string `json:"rocket_api_password,omitempty"`
+	RocketAuthUsername   string `json:"rocket_auth_username,omitempty"`
+	RocketAuthPassword   string `json:"rocket_auth_password,omitempty"`
+	RocketContractJSON   string `json:"rocket_contract_json,omitempty"`
 }
 
 // ProviderCredentialRecord is persisted only inside the AES-GCM envelope.
@@ -116,6 +128,7 @@ type ProviderConfigStatus struct {
 	LiveLastTestOK      bool      `json:"live_last_test_ok"`
 	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
 	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
+	RocketBillerID           string    `json:"rocket_biller_id,omitempty"`
 }
 
 type providerConfigDisk struct {
@@ -333,6 +346,9 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 		return set.PortPosAppKey != "" || set.PortPosSecretKey != ""
 	case "aamarpay":
 		return set.AamarStoreID != "" || set.AamarSignatureKey != ""
+	case "rocketbillpay":
+		return set.RocketBillerID != "" || set.RocketAPIUserID != "" || set.RocketAPIPassword != "" ||
+			set.RocketAuthUsername != "" || set.RocketAuthPassword != "" || set.RocketContractJSON != ""
 	default:
 		return false
 	}
@@ -345,19 +361,23 @@ func providerCredentialSetHasForeignCredentials(provider string, set ProviderCre
 	shurjo := set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != ""
 	portpos := set.PortPosAppKey != "" || set.PortPosSecretKey != ""
 	aamar := set.AamarStoreID != "" || set.AamarSignatureKey != ""
+	rocket := set.RocketBillerID != "" || set.RocketAPIUserID != "" || set.RocketAPIPassword != "" ||
+		set.RocketAuthUsername != "" || set.RocketAuthPassword != "" || set.RocketContractJSON != ""
 	switch provider {
 	case "sslcommerz":
-		return bkash || paystation || shurjo || portpos || aamar
+		return bkash || paystation || shurjo || portpos || aamar || rocket
 	case "bkash":
-		return ssl || paystation || shurjo || portpos || aamar
+		return ssl || paystation || shurjo || portpos || aamar || rocket
 	case "paystation":
-		return ssl || bkash || shurjo || portpos || aamar
+		return ssl || bkash || shurjo || portpos || aamar || rocket
 	case "shurjopay":
-		return ssl || bkash || paystation || portpos || aamar
+		return ssl || bkash || paystation || portpos || aamar || rocket
 	case "portpos":
-		return ssl || bkash || paystation || shurjo || aamar
+		return ssl || bkash || paystation || shurjo || aamar || rocket
 	case "aamarpay":
-		return ssl || bkash || paystation || shurjo || portpos
+		return ssl || bkash || paystation || shurjo || portpos || rocket
+	case "rocketbillpay":
+		return ssl || bkash || paystation || shurjo || portpos || aamar
 	default:
 		return true
 	}
@@ -414,6 +434,17 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 		if !validateProviderSecret(set.AamarStoreID, 128) ||
 			!validateProviderSecret(set.AamarSignatureKey, 256) {
 			return errors.New("incomplete aamarPay store ID or signature key")
+		}
+	case "rocketbillpay":
+		if !validateProviderSecret(set.RocketBillerID, 96) ||
+			!validateProviderSecret(set.RocketAPIUserID, 128) ||
+			!validateProviderSecret(set.RocketAPIPassword, 256) ||
+			!validateProviderSecret(set.RocketAuthUsername, 128) ||
+			!validateProviderSecret(set.RocketAuthPassword, 256) {
+			return errors.New("incomplete DBBL Rocket Bill Pay merchant credentials")
+		}
+		if _, err := parseRocketBillPayContract(set.RocketContractJSON); err != nil {
+			return errors.New("a valid bank-issued Rocket Bill Pay contract mapping is required")
 		}
 	default:
 		return errors.New("unsupported payment provider")
@@ -481,6 +512,18 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 			StoreID string `json:"store_id"`
 			SignatureKey string `json:"signature_key"`
 		}{provider, mode, set.AamarStoreID, set.AamarSignatureKey}
+	case "rocketbillpay":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			BillerID string `json:"biller_id"`
+			APIUserID string `json:"api_user_id"`
+			APIPassword string `json:"api_password"`
+			AuthUsername string `json:"auth_username"`
+			AuthPassword string `json:"auth_password"`
+			ContractJSON string `json:"contract_json"`
+		}{provider, mode, set.RocketBillerID, set.RocketAPIUserID, set.RocketAPIPassword,
+			set.RocketAuthUsername, set.RocketAuthPassword, set.RocketContractJSON}
 	default:
 		return "", errors.New("unsupported payment provider")
 	}
@@ -619,6 +662,12 @@ func providerConfigureRequestCredentialSet(request ProviderConfigureRequest) Pro
 		PortPosSecretKey: request.PortPosSecretKey,
 		AamarStoreID: request.AamarStoreID,
 		AamarSignatureKey: request.AamarSignatureKey,
+		RocketBillerID: request.RocketBillerID,
+		RocketAPIUserID: request.RocketAPIUserID,
+		RocketAPIPassword: request.RocketAPIPassword,
+		RocketAuthUsername: request.RocketAuthUsername,
+		RocketAuthPassword: request.RocketAuthPassword,
+		RocketContractJSON: request.RocketContractJSON,
 	}
 }
 
@@ -687,6 +736,13 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 	case "aamarpay":
 		if request.AamarStoreID != "" { set.AamarStoreID = strings.TrimSpace(request.AamarStoreID) }
 		if request.AamarSignatureKey != "" { set.AamarSignatureKey = request.AamarSignatureKey }
+	case "rocketbillpay":
+		if request.RocketBillerID != "" { set.RocketBillerID = strings.TrimSpace(request.RocketBillerID) }
+		if request.RocketAPIUserID != "" { set.RocketAPIUserID = strings.TrimSpace(request.RocketAPIUserID) }
+		if request.RocketAPIPassword != "" { set.RocketAPIPassword = request.RocketAPIPassword }
+		if request.RocketAuthUsername != "" { set.RocketAuthUsername = strings.TrimSpace(request.RocketAuthUsername) }
+		if request.RocketAuthPassword != "" { set.RocketAuthPassword = request.RocketAuthPassword }
+		if request.RocketContractJSON != "" { set.RocketContractJSON = request.RocketContractJSON }
 	}
 	if err := validateProviderCredentialSet(provider, set); err != nil {
 		return "", errors.New("complete the sandbox merchant credentials before recording acceptance")
@@ -808,14 +864,18 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 			}
 			return ""
 		}(),
+		RocketBillerID: func() string {
+			if provider == "rocketbillpay" { return active.RocketBillerID }
+			return ""
+		}(),
 	}
 }
 
 func (s *ProviderConfigStore) Statuses() []ProviderConfigStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	statuses := make([]ProviderConfigStatus, 0, 6)
-	for _, provider := range []string{"sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay"} {
+	statuses := make([]ProviderConfigStatus, 0, 7)
+	for _, provider := range []string{"sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay", "rocketbillpay"} {
 		if record, ok := s.records[provider]; ok {
 			statuses = append(statuses, providerStatus(s.fingerprintKey[:], provider, record))
 		} else {
@@ -857,6 +917,8 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 		return NewPortPos(mode, set.PortPosAppKey, set.PortPosSecretKey)
 	case "aamarpay":
 		return NewAamarPay(mode, set.AamarStoreID, set.AamarSignatureKey)
+	case "rocketbillpay":
+		return NewRocketBillPay(mode, set)
 	default:
 		return nil, errors.New("unsupported payment provider")
 	}
