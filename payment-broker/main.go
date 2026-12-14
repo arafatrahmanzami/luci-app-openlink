@@ -112,6 +112,7 @@ type Order struct {
 	GatewayURL       string      `json:"-"`
 	ValidationID     string      `json:"validation_id,omitempty"`
 	BankTransactionID string     `json:"bank_transaction_id,omitempty"`
+	PendingTransactionID string  `json:"pending_transaction_id,omitempty"`
 	PaymentChannel   string      `json:"payment_channel,omitempty"`
 	RefundTransID string          `json:"refund_transaction_id,omitempty"`
 	RefundRefID string            `json:"refund_reference_id,omitempty"`
@@ -220,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sites/{site}/orders/{id}/refund", s.refundOrder)
 	mux.HandleFunc("GET /checkout/{token}", s.checkoutPage)
 	mux.HandleFunc("POST /checkout/{token}/start", s.startCheckout)
+	mux.HandleFunc("POST /checkout/{token}/rocket/verify", s.rocketBillPayVerify)
 	mux.HandleFunc("GET /checkout/{token}/status", s.checkoutStatus)
 	mux.HandleFunc("POST /ipn/sslcommerz", s.ipn)
 	mux.HandleFunc("POST /ipn/paystation", s.paystationIPN)
@@ -256,7 +258,7 @@ func (s *Server) siteProviders(w http.ResponseWriter, r *http.Request) {
 
 func validGatewayProvider(name string) bool {
 	switch name {
-	case "sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay":
+	case "sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay", "rocketbillpay":
 		return true
 	default:
 		return false
@@ -347,6 +349,9 @@ func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
 	request.ShurjoPayUsername, request.ShurjoPayPassword, request.ShurjoPayPrefix = "", "", ""
 	request.PortPosAppKey, request.PortPosSecretKey = "", ""
 	request.AamarStoreID, request.AamarSignatureKey = "", ""
+	request.RocketBillerID, request.RocketAPIUserID = "", ""
+	request.RocketAPIPassword, request.RocketAuthUsername, request.RocketAuthPassword = "", "", ""
+	request.RocketContractJSON = ""
 }
 
 func (s *Server) siteConfigureProvider(w http.ResponseWriter, r *http.Request) {
@@ -1005,6 +1010,10 @@ func (s *Server) checkoutPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if order.Provider == "rocketbillpay" {
+		s.renderRocketBillPayPage(w, order, token, "")
+		return
+	}
 	view := struct {
 		OrderID  string
 		Provider string
@@ -1020,6 +1029,143 @@ func (s *Server) checkoutPage(w http.ResponseWriter, r *http.Request) {
 	if err := checkoutPageTemplate.Execute(w, view); err != nil {
 		log.Printf("render checkout page: %v", err)
 	}
+}
+
+
+var rocketBillPayCheckoutTemplate = template.Must(template.New("rocket-billpay-checkout").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rocket Bill Pay — Wi-Fi voucher</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#18212b}
+main{max-width:520px;margin:6vh auto;background:white;padding:28px;border-radius:14px;box-shadow:0 8px 30px #0001}
+h1{font-size:1.4rem;margin-top:0}.amount{font-size:1.8rem;font-weight:700}
+label{display:block;margin:14px 0 5px}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd3dc;border-radius:8px;font:inherit}
+button{margin-top:16px;width:100%;padding:13px;background:#1458a6;color:white;border:0;border-radius:8px;font:inherit;font-weight:600}
+small{color:#596574;line-height:1.5}.message{padding:12px;background:#f4f6f8;border-radius:8px;line-height:1.5}
+</style></head><body><main><h1>Rocket Bill Pay</h1>
+<p>Complete the bill payment in the Rocket app or USSD, then enter the TrxID below. OpenLink checks the transaction with the merchant's configured DBBL Bill Pay service before issuing a voucher.</p>
+<p><strong>Biller ID:</strong> {{.BillerID}}</p><p><strong>Bill number / reference:</strong> <span style="font-family:monospace">{{.BillNumber}}</span></p>
+<p class="amount">৳{{.Amount}}</p>
+{{if .Message}}<p class="message">{{.Message}}</p>{{end}}
+{{if .CanSubmit}}<form method="post" action="/checkout/{{.Token}}/rocket/verify">
+<label for="trxid">Rocket transaction ID (TrxID)</label>
+<input id="trxid" name="trxid" type="text" required minlength="6" maxlength="64" pattern="[A-Za-z0-9_-]{6,64}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter the TrxID from your Rocket payment confirmation">
+<button type="submit">Verify Rocket Bill Payment</button></form>
+{{else}}<p><strong>Order status:</strong> {{.Status}}</p><p>Return to the Wi-Fi sign-in page to retrieve the voucher after confirmation.</p>{{end}}
+<p><small>Do not enter your Rocket PIN, OTP or account password here. A customer screenshot, SMS or submitted TrxID alone is not proof of payment. Only DBBL's authenticated Bill Pay status response can verify the order.</small></p>
+</main></body></html>`))
+
+type rocketBillPayCheckoutView struct {
+	Token string
+	BillerID string
+	BillNumber string
+	Amount string
+	Status string
+	Message string
+	CanSubmit bool
+}
+
+func (s *Server) renderRocketBillPayPage(w http.ResponseWriter, order Order, token, message string) {
+	if order.Provider == "rocketbillpay" && order.Status == "pending" {
+		if err := s.store.MarkAwaitingBillPayment(order.ID); err != nil {
+			http.Error(w, "Rocket Bill Pay order could not be prepared", http.StatusConflict)
+			return
+		}
+		order, _ = s.store.GetOrder(order.SiteID, order.ID)
+	}
+	gateway, ok := s.providerForOrder(order).(*RocketBillPay)
+	if !ok || gateway == nil {
+		http.Error(w, "Rocket Bill Pay is not configured for this order; contact the network operator", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	view := rocketBillPayCheckoutView{
+		Token: token, BillerID: gateway.BillerID(), BillNumber: order.TransactionID,
+		Amount: amountString(order.AmountMinor), Status: order.Status, Message: message,
+		CanSubmit: order.Status == "awaiting_payment" && order.PendingTransactionID == "",
+	}
+	if order.PendingTransactionID != "" {
+		view.Message = "This TrxID is being checked. Submit the same TrxID again to retry a status lookup; do not make a second payment."
+		view.CanSubmit = order.Status == "awaiting_payment"
+	}
+	if order.Status == "verified" || order.Status == "risk_review" {
+		view.Message = "DBBL's authenticated Bill Pay response confirmed this payment. Return to the Wi-Fi sign-in page to receive the voucher."
+		view.CanSubmit = false
+	}
+	if err := rocketBillPayCheckoutTemplate.Execute(w, view); err != nil {
+		log.Printf("render Rocket Bill Pay checkout: %v", err)
+	}
+}
+
+func (s *Server) rocketBillPayVerify(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid Rocket TrxID form", http.StatusBadRequest)
+		return
+	}
+	order, err := s.store.GetByToken(token)
+	if err != nil || order.Provider != "rocketbillpay" {
+		http.NotFound(w, r)
+		return
+	}
+	trxID := strings.TrimSpace(r.FormValue("trxid"))
+	if !validRocketBillPayTrxID(trxID) {
+		s.renderRocketBillPayPage(w, order, token, "Enter a valid Rocket TrxID. Do not enter your PIN or OTP.")
+		return
+	}
+	if order.Status == "pending" {
+		if err := s.store.MarkAwaitingBillPayment(order.ID); err != nil {
+			http.Error(w, "order is not ready for Rocket Bill Pay", http.StatusConflict)
+			return
+		}
+		order, _ = s.store.GetByToken(token)
+	}
+	if order.Status != "awaiting_payment" {
+		s.renderRocketBillPayPage(w, order, token, "This order is no longer awaiting payment.")
+		return
+	}
+	if err := s.store.ClaimRocketTransaction(order.ID, trxID); err != nil {
+		s.renderRocketBillPayPage(w, order, token, err.Error())
+		return
+	}
+	order, _ = s.store.GetOrder(order.SiteID, order.ID)
+	gateway, ok := s.providerForOrder(order).(*RocketBillPay)
+	if !ok || gateway == nil {
+		s.renderRocketBillPayPage(w, order, token, "The DBBL Bill Pay connection is unavailable. Your order remains pending.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	validation, found, verifyErr := gateway.VerifyBillPayment(ctx, order, trxID)
+	cancel()
+	if verifyErr != nil {
+		log.Printf("Rocket Bill Pay status check unavailable: order=%s", order.ID)
+		s.renderRocketBillPayPage(w, order, token, "DBBL could not confirm the transaction yet. Retry with the same TrxID; do not pay again.")
+		return
+	}
+	if !found {
+		if validation.Status == "PENDING" {
+			s.renderRocketBillPayPage(w, order, token, "DBBL reports that this transaction is still processing. Retry the same TrxID later; do not pay again.")
+			return
+		}
+		_ = s.store.ClearPendingRocketTransaction(order.ID, trxID)
+		order, _ = s.store.GetOrder(order.SiteID, order.ID)
+		s.renderRocketBillPayPage(w, order, token, "DBBL did not find a completed payment matching this bill number and amount. Recheck the TrxID before retrying.")
+		return
+	}
+	if validation.Status != "VALIDATED" {
+		_ = s.store.ClearPendingRocketTransaction(order.ID, trxID)
+		order, _ = s.store.GetOrder(order.SiteID, order.ID)
+		s.renderRocketBillPayPage(w, order, token, "DBBL did not confirm a paid transaction. No voucher was issued.")
+		return
+	}
+	if err := s.store.ApplyValidation(validation); err != nil {
+		log.Printf("Rocket Bill Pay verification rejected: order=%s: %v", order.ID, err)
+		s.renderRocketBillPayPage(w, order, token, "The provider response could not be bound to this order. No voucher was issued; contact the network operator.")
+		return
+	}
+	http.Redirect(w, r, "/return/"+url.PathEscape(token), http.StatusSeeOther)
 }
 
 func validateCustomer(c Customer) error {
@@ -1068,6 +1214,10 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 	order, err := s.store.GetByToken(token)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if order.Provider == "rocketbillpay" {
+		http.Error(w, "Rocket Bill Pay uses the bill reference and TrxID form, not hosted checkout initiation", http.StatusConflict)
 		return
 	}
 	if order.Provider == "sslcommerz" {
