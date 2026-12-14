@@ -276,7 +276,7 @@ func TestManualPaymentArchiveMovesOnlyTerminalRequestsAndPreservesCustomerStatus
 	if err != nil {
 		t.Fatalf("archive completed manual request: %v", err)
 	}
-	if archived.Archived != 1 || archived.Moved != 1 || archived.Total != 1 {
+	if archived.Archived != 1 || archived.Moved != 1 || archived.Total != 1 || archived.Remaining != 1 {
 		t.Fatalf("archive result = %#v, want one completed request moved", archived)
 	}
 	active, err := listManualPaymentRequests(time.Now())
