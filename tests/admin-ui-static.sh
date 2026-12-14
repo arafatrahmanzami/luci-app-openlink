@@ -208,7 +208,7 @@ grep -Fq 'id="rocketbillpay-provider-config"' openlink-portal/files/admin/paymen
 grep -Fq 'id="rocket-sandbox-contract-json"' openlink-portal/files/admin/payment-plans.html
 grep -Fq 'id="rocket-live-contract-json"' openlink-portal/files/admin/payment-plans.html
 grep -Fq 'value="rocketbillpay"' openlink-portal/files/admin/payment-plans.html
-grep -Fq 'rocket_billpay' openlink-portal/backend/payment_broker_client.go
+grep -Fq 'rocketbillpay' openlink-portal/backend/payment_broker_client.go
 grep -Fq 'rocket_contract_json' openlink-portal/backend/payment_broker_client.go
 grep -Fq 'rocketbillpay' frontend-admin/app.js
 grep -Fq 'rocket_contract_json' frontend-admin/app.js
