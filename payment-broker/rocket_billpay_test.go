@@ -253,40 +253,11 @@ func TestRocketBillPaySupportsBankMappedFormAndHeaderAuthentication(t *testing.T
 	}
 }
 
-func TestRocketBillPaySupportsBankMappedGETQueryLookup(t *testing.T) {
+func TestRocketBillPayRejectsGETToProtectCredentialsFromURLs(t *testing.T) {
 	profile := strings.Replace(rocketTestContract(), `"request_method":"POST"`, `"request_method":"GET"`, 1)
 	profile = strings.Replace(profile, `"request_format":"json"`, `"request_format":"form"`, 1)
-	adapter, err := NewRocketBillPay("sandbox", ProviderCredentialSet{
-		RocketBillerID: "BILLER-123", RocketAPIUserID: "api-user", RocketAPIPassword: "api-pass",
-		RocketAuthUsername: "http-user", RocketAuthPassword: "http-pass", RocketContractJSON: profile,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	adapter.client = &http.Client{Transport: rocketRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method != http.MethodGet || r.Body != nil {
-			t.Errorf("expected GET without a body, got method=%s body=%v", r.Method, r.Body)
-		}
-		q := r.URL.Query()
-		for key, expected := range map[string]string{
-			"merchantBiller": "BILLER-123",
-			"billRef": "OL0123456789ABCDEF0123456789AB",
-			"billAmount": "15.00",
-			"rocketTrx": "RX123456789",
-			"apiUser": "api-user",
-			"apiPass": "api-pass",
-		} {
-			if q.Get(key) != expected {
-				t.Errorf("query field %q = %q; want %q", key, q.Get(key), expected)
-			}
-		}
-		if user, pass, ok := r.BasicAuth(); !ok || user != "http-user" || pass != "http-pass" {
-			t.Error("HTTP Basic credentials were not sent for the GET lookup")
-		}
-		return rocketJSONResponse(`{"result":{"code":"00","amount":"15.00","biller":"BILLER-123","bill":"OL0123456789ABCDEF0123456789AB","trx":"RX123456789"}}`), nil
-	})}
-	if _, found, err := adapter.VerifyBillPayment(context.Background(), rocketTestOrder(), "RX123456789"); err != nil || !found {
-		t.Fatalf("GET verification failed; found=%v err=%v", found, err)
+	if _, err := parseRocketBillPayContract(profile); err == nil {
+		t.Fatal("GET query requests must be rejected because merchant API credentials would be exposed in URL logs")
 	}
 }
 
