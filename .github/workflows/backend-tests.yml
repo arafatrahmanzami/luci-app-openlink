@@ -294,14 +294,19 @@ jobs:
           retention-days: 14
 
   # Package builds are intentionally not run for every source commit.
-  # They run on an explicit manual dispatch, or on a deliberately marked
-  # one-shot package-build commit on the release-candidate branch.
+  # They run on manual dispatch, a deliberately marked one-shot candidate
+  # push, or an explicitly marked candidate PR title. The PR path is useful
+  # when the connected GitHub writer updates a branch through the Contents API
+  # (which may not emit a push workflow event).
   build_xwrt_packages:
     if: >-
-      github.ref == 'refs/heads/release-candidate/mipsle-20261129' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' &&
-        startsWith(github.event.head_commit.message, '[package-build]')))
+      (github.ref == 'refs/heads/release-candidate/mipsle-20261129' &&
+       (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' &&
+         startsWith(github.event.head_commit.message, '[package-build]'))) ) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.ref == 'release-candidate/mipsle-20261129' &&
+       startsWith(github.event.pull_request.title, '[package-build]'))
     name: Build experimental X-WRT 26.10 MIPSLE packages
     needs: validate
     uses: ./.github/workflows/xwrt-sdk-package-build.yml
