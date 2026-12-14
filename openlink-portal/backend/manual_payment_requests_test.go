@@ -489,3 +489,33 @@ func TestAdminManualPaymentArchiveExportOmitsCancellationHashes(t *testing.T) {
 		t.Fatalf("unexpected archive export: %#v", exported)
 	}
 }
+
+
+func TestManualPaymentCustomerTrackingTriggersPIIRedactionAtArchiveExpiry(t *testing.T) {
+	isolateManualPaymentTest(t)
+	request, cancelCode := createManualPaymentTestRequest(t, "ARCHIVE-TRACK-EXPIRY-008", time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+	archivedAt := time.Now().UTC().Add(time.Second)
+	if _, err := archiveManualPaymentRequests(archivedAt, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Do not visit the admin archive view first. A customer lookup itself must
+	// enforce the 90-day PII deadline before it returns archived request data.
+	_, err := manualPaymentCustomerRequest(
+		request.ID, cancelCode, archivedAt.Add(manualPaymentArchivePIIRetention+time.Second),
+	)
+	if err == nil {
+		t.Fatal("customer status lookup returned an archived request after its PII retention deadline")
+	}
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := archive.Requests[0]
+	if entry.PIIRedactedAt.IsZero() || entry.Request.TransactionReference != "" ||
+		entry.Request.PayerPhone != "" || entry.Request.ClientIP != "" ||
+		entry.Request.ClientMAC != "" || entry.Request.CancelTokenHash != "" {
+		t.Fatalf("customer lookup did not trigger the expected privacy redaction: %#v", entry)
+	}
+}
