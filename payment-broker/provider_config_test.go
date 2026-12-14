@@ -194,7 +194,7 @@ func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *tes
 		t.Fatalf("legacy provider config must load fail-closed: %v", err)
 	}
 	statuses := reopened.Statuses()
-	if len(statuses) != 6 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" || statuses[3].Provider != "shurjopay" || statuses[4].Provider != "portpos" || statuses[5].Provider != "aamarpay" {
+	if len(statuses) != 7 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" || statuses[3].Provider != "shurjopay" || statuses[4].Provider != "portpos" || statuses[5].Provider != "aamarpay" || statuses[6].Provider != "rocketbillpay" {
 		t.Fatalf("unexpected provider statuses: %#v", statuses)
 	}
 	got := statuses[0]
