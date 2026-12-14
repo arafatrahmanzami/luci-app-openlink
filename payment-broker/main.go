@@ -915,6 +915,13 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 			} else {
 				order, _ = s.store.GetOrder(site, id)
 			}
+		} else if !found && order.Provider == "rocketbillpay" && order.PendingTransactionID != "" &&
+			(validation.Status == "" || validation.Status == "FAILED") {
+			// DBBL not-found/failed is not payment proof. Release the reservation
+			// so the customer can correct a mistyped TrxID; pending/timeout keeps it.
+			if clearErr := s.store.ClearPendingRocketTransaction(order.ID, order.PendingTransactionID); clearErr == nil {
+				order, _ = s.store.GetOrder(site, id)
+			}
 		}
 	}
 	if order.RefundStatus == "processing" && order.RefundRefID != "" && s.shouldReconcileOrder("refund:"+order.ID, time.Now()) {
