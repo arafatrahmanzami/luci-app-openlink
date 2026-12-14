@@ -46,7 +46,21 @@ These are implementation retention bounds, not a legal conclusion that a particu
 
 ### Payment orders
 
-/data/payment_orders.json stores provider slug, plan key, integer BDT minor amount, currency, idempotency key, status, provider transaction/event IDs, immutable voucher-term snapshot, voucher linkage and timestamps. Do not share this database publicly. Candidate source includes SSLCOMMERZ and direct bKash adapters plus verified voucher fulfilment/reconciliation paths, but the broker is not deployed with merchant credentials and no genuine merchant sandbox acceptance has been completed. Direct Nagad/Rocket adapters are not implemented.
+/data/payment_orders.json stores provider slug, plan key, integer BDT minor amount, currency, idempotency key, status, provider transaction/event IDs, immutable voucher-term snapshot, voucher linkage and timestamps. Do not share this database publicly. Candidate source includes six provider adapters with mocked contract tests, but the hosted broker has not been provisioned for a genuine merchant sandbox end-to-end acceptance run. Some providers publish test environments; the remaining blocker is the absence of a configured and exercised account-specific integration, not a claim that every provider lacks a sandbox. Direct Nagad/Rocket API adapters remain unimplemented pending provider-issued contracts.
+
+### Manual wallet requests and archive
+
+The manual bKash/Nagad/Rocket workflow is separate from provider-verified hosted checkout. Customer-supplied transaction references, payer phone numbers and screenshots are claims, not settlement proof. An authenticated operator must independently verify the merchant-side transfer before approving a request and issuing its voucher.
+
+- `/data/manual_payment_requests.json` is the active queue. It may contain the request ID, plan and voucher-term snapshot, BDT amount/channel, transaction reference, payer phone, client IP/MAC, status/review note and a SHA-256 hash of the customer cancellation code. The raw cancellation code is not stored. The file is atomically written with mode `0600`; application limits are 2,000 records and 4 MiB. Pending requests have a 24-hour expiry, applied lazily when the store is next read or changed; no polling daemon is used.
+- `/data/manual_payment_archive.json` is a separate atomic mode-`0600` file. Only terminal requests (approved, rejected, cancelled or expired) can be moved. Pending, under-review and approval-in-progress requests remain active. The archive is capped at 10,000 records and 16 MiB; reaching either limit fails closed and does not overwrite older history.
+- Archiving is explicit and authenticated in the administrator Requests page. The archive is saved before the active queue is compacted. A retry reconciles by request ID if the archive save completed but the active-queue save did not. Archived transaction-reference digests are checked when new requests are created, so a moved or privacy-redacted reference cannot be submitted again as a duplicate.
+- Full archived request details are retained for 90 days from the archive timestamp. On an archive view/export or a customer status lookup after that deadline, OpenLink clears the raw transaction reference, payer phone, client IP/MAC, cancellation-token hash and review note. It retains the amount, currency, channel, plan/voucher specification, status, timestamps, voucher ID and a SHA-256 digest of channel plus transaction reference. The digest supports duplicate prevention; it is not an encryption mechanism or proof of settlement. After redaction, the customer's tracking/cancellation credential is no longer usable.
+- The authenticated archive view returns the latest 100 records; the JSON export includes the complete archive and excludes cancellation-token hashes. The export may still contain payer and client details during the 90-day window. Store downloaded exports only in an access-controlled business records location and encrypt backups at rest.
+- The active queue and archive limits are safety bounds, not authority to delete records. The archive is not automatically pruned when full. Export and verify an off-router backup before the archive approaches its limit; do not clear the local archive unless a separately approved retention and restore procedure exists.
+- `/data/manual_payment_history.jsonl` receives request lifecycle, archive and PII-redaction events with mode `0600`. It is a local append log, not a cryptographically tamper-proof ledger; a privileged root user can rewrite local files. Storage use must be monitored and the log must be included in the operator's protected backup plan.
+
+The 90-day detail period is a conservative project default for the source implementation, not a legal/accounting determination. Before real customer use, the responsible business operator must review the period against applicable payment, tax, dispute, fraud and privacy obligations and adjust the policy if required. The archive summary is preserved locally until an explicitly approved, backed-up retention action is implemented; this candidate does not silently delete it.
 
 ### Logs
 
@@ -65,13 +79,17 @@ For support, share only the minimum redacted excerpt needed to reproduce the iss
 
 ## Retention and deletion status
 
-There is currently no automated retention, expiry or off-router replication policy for voucher audit history and Provider Pass history. Their local files can grow until storage pressure occurs. The payment-order database is capped by application validation at 5,000 records; this is a storage safety bound, not a retention policy. The voucher and claim databases have their own product lifecycle behavior. Optional weak-signal consent withdrawal is implemented, but there is no unified privacy deletion workflow for voucher, payment, account-binding and permanent audit history.
+Manual-payment requests now have a defined source-level archive lifecycle: terminal records can be moved to a bounded protected archive, details are redacted 90 days after archival on access/export, and an authenticated full JSON export is available. The active queue is capped at 2,000 records / 4 MiB; the archive at 10,000 records / 16 MiB. Both limits fail closed. No archive-summary deletion, archive import/restore operation or automatic off-router replication is implemented. The operator must keep a verified protected export before the local archive approaches its cap.
 
-Do not invent an age-based deletion period or delete operational history ad hoc. Before deploying to customers, the operator must define:
-1. purpose and retention period for vouchers, claim bindings, audit events and payment records;
-2. legal/accounting retention needs for paid orders and refunds;
-3. a secure off-router backup/replication destination and recovery test;
+Voucher audit history and Provider Pass history still have no automated retention, expiry or off-router replication policy; their files can grow until storage pressure occurs. The payment-order database is capped by application validation at 5,000 records; this is a storage safety bound, not a retention policy. The voucher and claim databases have their own product lifecycle behavior. Optional weak-signal consent withdrawal is implemented, but there is no unified privacy deletion workflow for voucher, payment, account-binding and permanent audit history.
+
+The 90-day manual-payment detail period is a project default only. The responsible business operator must review it against applicable legal, tax/accounting, payment-dispute, fraud and privacy requirements before customer deployment. Do not infer that 90 days satisfies statutory retention or chargeback requirements. Do not delete operational history ad hoc.
+
+Before deploying to customers, the operator must define:
+1. purpose and retention period for vouchers, claim bindings, audit events, payment records and archived manual requests;
+2. legal/accounting retention needs for paid orders, reversals, disputes and refunds;
+3. a secure off-router backup/replication destination, encryption/access controls and restore test;
 4. a deletion/erasure procedure that respects legal holds, fraud review and audit integrity;
-5. how customers are informed about browser binding and session data.
+5. how customers are informed about browser binding, payment request data and tracking-code expiry.
 
-Any future retention feature must be tested for bounded CPU/RAM/flash usage, failure recovery and integrity before enabling pruning.
+Any future retention/pruning feature must be tested for bounded CPU/RAM/flash usage, failure recovery and archive integrity before enabling pruning.
