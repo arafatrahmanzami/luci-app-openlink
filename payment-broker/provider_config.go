@@ -50,6 +50,10 @@ type ProviderConfigureRequest struct {
 	ShurjoPayUsername    string `json:"shurjopay_username,omitempty"`
 	ShurjoPayPassword    string `json:"shurjopay_password,omitempty"`
 	ShurjoPayPrefix      string `json:"shurjopay_prefix,omitempty"`
+	PortPosAppKey        string `json:"portpos_app_key,omitempty"`
+	PortPosSecretKey     string `json:"portpos_secret_key,omitempty"`
+	AamarStoreID         string `json:"aamarpay_store_id,omitempty"`
+	AamarSignatureKey    string `json:"aamarpay_signature_key,omitempty"`
 }
 
 // ProviderCredentialSet holds one environment's credentials. Sandbox and
@@ -68,6 +72,10 @@ type ProviderCredentialSet struct {
 	ShurjoPayUsername    string `json:"shurjopay_username,omitempty"`
 	ShurjoPayPassword    string `json:"shurjopay_password,omitempty"`
 	ShurjoPayPrefix      string `json:"shurjopay_prefix,omitempty"`
+	PortPosAppKey        string `json:"portpos_app_key,omitempty"`
+	PortPosSecretKey     string `json:"portpos_secret_key,omitempty"`
+	AamarStoreID         string `json:"aamarpay_store_id,omitempty"`
+	AamarSignatureKey    string `json:"aamarpay_signature_key,omitempty"`
 }
 
 // ProviderCredentialRecord is persisted only inside the AES-GCM envelope.
@@ -321,12 +329,44 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 		return set.PayStationMerchantID != "" || set.PayStationPassword != ""
 	case "shurjopay":
 		return set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != ""
+	case "portpos":
+		return set.PortPosAppKey != "" || set.PortPosSecretKey != ""
+	case "aamarpay":
+		return set.AamarStoreID != "" || set.AamarSignatureKey != ""
 	default:
 		return false
 	}
 }
 
+func providerCredentialSetHasForeignCredentials(provider string, set ProviderCredentialSet) bool {
+	ssl := set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != ""
+	bkash := set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
+	paystation := set.PayStationMerchantID != "" || set.PayStationPassword != ""
+	shurjo := set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != ""
+	portpos := set.PortPosAppKey != "" || set.PortPosSecretKey != ""
+	aamar := set.AamarStoreID != "" || set.AamarSignatureKey != ""
+	switch provider {
+	case "sslcommerz":
+		return bkash || paystation || shurjo || portpos || aamar
+	case "bkash":
+		return ssl || paystation || shurjo || portpos || aamar
+	case "paystation":
+		return ssl || bkash || shurjo || portpos || aamar
+	case "shurjopay":
+		return ssl || bkash || paystation || portpos || aamar
+	case "portpos":
+		return ssl || bkash || paystation || shurjo || aamar
+	case "aamarpay":
+		return ssl || bkash || paystation || shurjo || portpos
+	default:
+		return true
+	}
+}
+
 func validateProviderCredentialSet(provider string, set ProviderCredentialSet) error {
+	if providerCredentialSetHasForeignCredentials(provider, set) {
+		return errors.New("credentials for another payment provider are present")
+	}
 	switch provider {
 	case "sslcommerz":
 		if set.PayStationMerchantID != "" || set.PayStationPassword != "" ||
@@ -360,15 +400,20 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 			return errors.New("incomplete PayStation credentials")
 		}
 	case "shurjopay":
-		if set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" ||
-			set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != "" ||
-			set.PayStationMerchantID != "" || set.PayStationPassword != "" {
-			return errors.New("credentials for other providers cannot be stored in a shurjoPay credential set")
-		}
 		if !validateProviderSecret(set.ShurjoPayUsername, 128) ||
 			!validateProviderSecret(set.ShurjoPayPassword, 256) ||
 			!validShurjoPayPrefix(set.ShurjoPayPrefix) {
 			return errors.New("incomplete shurjoPay merchant credentials or prefix")
+		}
+	case "portpos":
+		if !validateProviderSecret(set.PortPosAppKey, 256) ||
+			!validateProviderSecret(set.PortPosSecretKey, 256) {
+			return errors.New("incomplete PortPos app key or secret key")
+		}
+	case "aamarpay":
+		if !validateProviderSecret(set.AamarStoreID, 128) ||
+			!validateProviderSecret(set.AamarSignatureKey, 256) {
+			return errors.New("incomplete aamarPay store ID or signature key")
 		}
 	default:
 		return errors.New("unsupported payment provider")
@@ -422,6 +467,20 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 			Password string `json:"password"`
 			Prefix string `json:"prefix"`
 		}{provider, mode, set.ShurjoPayUsername, set.ShurjoPayPassword, set.ShurjoPayPrefix}
+	case "portpos":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			AppKey string `json:"app_key"`
+			SecretKey string `json:"secret_key"`
+		}{provider, mode, set.PortPosAppKey, set.PortPosSecretKey}
+	case "aamarpay":
+		canonical = struct {
+			Provider string `json:"provider"`
+			Mode string `json:"mode"`
+			StoreID string `json:"store_id"`
+			SignatureKey string `json:"signature_key"`
+		}{provider, mode, set.AamarStoreID, set.AamarSignatureKey}
 	default:
 		return "", errors.New("unsupported payment provider")
 	}
@@ -595,14 +654,15 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
 		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
 	case "shurjopay":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
-			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
-			request.PayStationMerchantID != "" || request.PayStationPassword != "" {
-			return "", errors.New("request contains credentials for a different provider")
-		}
 		if request.ShurjoPayUsername != "" { set.ShurjoPayUsername = strings.TrimSpace(request.ShurjoPayUsername) }
 		if request.ShurjoPayPassword != "" { set.ShurjoPayPassword = request.ShurjoPayPassword }
 		if request.ShurjoPayPrefix != "" { set.ShurjoPayPrefix = strings.TrimSpace(request.ShurjoPayPrefix) }
+	case "portpos":
+		if request.PortPosAppKey != "" { set.PortPosAppKey = strings.TrimSpace(request.PortPosAppKey) }
+		if request.PortPosSecretKey != "" { set.PortPosSecretKey = request.PortPosSecretKey }
+	case "aamarpay":
+		if request.AamarStoreID != "" { set.AamarStoreID = strings.TrimSpace(request.AamarStoreID) }
+		if request.AamarSignatureKey != "" { set.AamarSignatureKey = request.AamarSignatureKey }
 	}
 	if err := validateProviderCredentialSet(provider, set); err != nil {
 		return "", errors.New("complete the sandbox merchant credentials before recording acceptance")
@@ -730,8 +790,8 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 func (s *ProviderConfigStore) Statuses() []ProviderConfigStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	statuses := make([]ProviderConfigStatus, 0, 4)
-	for _, provider := range []string{"sslcommerz", "bkash", "paystation", "shurjopay"} {
+	statuses := make([]ProviderConfigStatus, 0, 6)
+	for _, provider := range []string{"sslcommerz", "bkash", "paystation", "shurjopay", "portpos", "aamarpay"} {
 		if record, ok := s.records[provider]; ok {
 			statuses = append(statuses, providerStatus(s.fingerprintKey[:], provider, record))
 		} else {
@@ -769,6 +829,10 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 		return NewPayStation(mode, set.PayStationMerchantID, set.PayStationPassword)
 	case "shurjopay":
 		return NewShurjoPay(mode, set.ShurjoPayUsername, set.ShurjoPayPassword, set.ShurjoPayPrefix)
+	case "portpos":
+		return NewPortPos(mode, set.PortPosAppKey, set.PortPosSecretKey)
+	case "aamarpay":
+		return NewAamarPay(mode, set.AamarStoreID, set.AamarSignatureKey)
 	default:
 		return nil, errors.New("unsupported payment provider")
 	}
@@ -869,14 +933,15 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 		if request.PayStationMerchantID != "" { set.PayStationMerchantID = strings.TrimSpace(request.PayStationMerchantID) }
 		if request.PayStationPassword != "" { set.PayStationPassword = request.PayStationPassword }
 	case "shurjopay":
-		if request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" ||
-			request.BKashUsername != "" || request.BKashPassword != "" || request.BKashAppKey != "" || request.BKashAppSecret != "" ||
-			request.PayStationMerchantID != "" || request.PayStationPassword != "" {
-			return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
-		}
 		if request.ShurjoPayUsername != "" { set.ShurjoPayUsername = strings.TrimSpace(request.ShurjoPayUsername) }
 		if request.ShurjoPayPassword != "" { set.ShurjoPayPassword = request.ShurjoPayPassword }
 		if request.ShurjoPayPrefix != "" { set.ShurjoPayPrefix = strings.TrimSpace(request.ShurjoPayPrefix) }
+	case "portpos":
+		if request.PortPosAppKey != "" { set.PortPosAppKey = strings.TrimSpace(request.PortPosAppKey) }
+		if request.PortPosSecretKey != "" { set.PortPosSecretKey = request.PortPosSecretKey }
+	case "aamarpay":
+		if request.AamarStoreID != "" { set.AamarStoreID = strings.TrimSpace(request.AamarStoreID) }
+		if request.AamarSignatureKey != "" { set.AamarSignatureKey = request.AamarSignatureKey }
 	}
 	if err := validateProviderCredentialSet(provider, *set); err != nil {
 		return ProviderConfigStatus{}, nil, errors.New("complete all required merchant credential fields for the selected environment")
