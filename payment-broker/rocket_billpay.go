@@ -359,7 +359,7 @@ func (c *RocketBillPay) GenerateBillNumber() (string, error) {
 		suffix.WriteByte(alphabet[index.Int64()])
 	}
 	billNumber := c.contract.BillNumberPrefix + suffix.String()
-	if !validPaymentToken(billNumber, 8, 30) {
+	if !validRocketBillPayToken(billNumber, 8, 30) {
 		return "", errors.New("generated Rocket bill number is invalid")
 	}
 	return billNumber, nil
@@ -500,8 +500,8 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	if c == nil || c.client == nil || !validRocketBillPayTrxID(trxID) ||
 		order.Provider != "rocketbillpay" || order.Currency != "BDT" ||
 		order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor ||
-		!validRocketBillPayOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) ||
-		!validPaymentToken(order.BillNumber, 8, 30) || len(order.BillNumber) != c.contract.BillNumberLength ||
+		!validRocketBillPayOrderID(order.ID) || !validRocketBillPayToken(order.TransactionID, 1, 30) ||
+		!validRocketBillPayToken(order.BillNumber, 8, 30) || len(order.BillNumber) != c.contract.BillNumberLength ||
 		!strings.HasPrefix(order.BillNumber, c.contract.BillNumberPrefix) {
 		return result, errors.New("invalid Rocket Bill Pay verification request")
 	}
@@ -672,7 +672,7 @@ func (c *RocketBillPay) VerifyBillPayment(ctx context.Context, order Order, trxI
 		return validation, false, errors.New("Rocket Bill Pay response transaction ID does not match the submitted TrxID")
 	}
 	validationID := result.validationID
-	if !validPaymentToken(validationID, 1, 128) { validationID = rocketValidationID(order.ID, trxID) }
+	if !validRocketBillPayToken(validationID, 1, 128) { validationID = rocketValidationID(order.ID, trxID) }
 	return ProviderValidation{
 		Provider: "rocketbillpay", ValID: validationID,
 		TranID: order.TransactionID, BankTransactionID: trxID,
