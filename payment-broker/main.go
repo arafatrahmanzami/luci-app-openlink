@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,7 @@ type Config struct {
 	ListenAddr  string
 	PublicURL   string
 	StorePath   string
+	ArchiveDir  string
 	TLSCertFile string
 	TLSKeyFile  string
 	SiteKeys       map[string][]byte
@@ -182,6 +184,9 @@ func NewServer(cfg Config, store *Store) (*Server, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("PUBLIC_URL must be an HTTPS origin or base path without credentials, query or fragment")
 	}
+	if cfg.ArchiveDir == "" {
+		cfg.ArchiveDir = filepath.Join(filepath.Dir(cfg.StorePath), "manual-payment-archive-backups")
+	}
 	if cfg.ListenAddr == "" || len(cfg.SiteKeys) == 0 {
 		return nil, errors.New("listen address and at least one site key are required")
 	}
@@ -208,6 +213,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sites/{site}/providers", s.siteProviders)
 	mux.HandleFunc("GET /v1/sites/{site}/admin/providers", s.siteAdminProviders)
 	mux.HandleFunc("POST /v1/sites/{site}/admin/providers/{provider}", s.siteConfigureProvider)
+	mux.HandleFunc("PUT /v1/sites/{site}/archives/manual-payment/latest", s.manualPaymentArchiveBackup)
+	mux.HandleFunc("GET /v1/sites/{site}/archives/manual-payment/latest", s.manualPaymentArchiveBackup)
 	mux.HandleFunc("POST /v1/sites/{site}/orders", s.createOrder)
 	mux.HandleFunc("GET /v1/sites/{site}/orders/{id}", s.getOrder)
 	mux.HandleFunc("POST /v1/sites/{site}/orders/{id}/refund", s.refundOrder)
@@ -428,6 +435,241 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool)
 		return nil, false
 	}
 	return body, true
+}
+
+const maxArchiveBackupBytes = 24 * 1024 * 1024
+const maxArchiveBackupSnapshots = 30
+
+type archiveBackupEnvelope struct {
+	Version          int       `json:"version"`
+	Algorithm        string    `json:"algorithm"`
+	SiteID           string    `json:"site_id"`
+	SnapshotID       string    `json:"snapshot_id"`
+	CreatedAt        time.Time `json:"created_at"`
+	Nonce            string    `json:"nonce"`
+	Ciphertext       string    `json:"ciphertext"`
+	CiphertextSHA256 string    `json:"ciphertext_sha256"`
+}
+
+type archiveBackupReceipt struct {
+	Status           string    `json:"status"`
+	SiteID           string    `json:"site_id"`
+	SnapshotID       string    `json:"snapshot_id"`
+	StoredAt         time.Time `json:"stored_at"`
+	RetainedSnapshots int      `json:"retained_snapshots"`
+}
+
+func validateArchiveBackupEnvelope(envelope archiveBackupEnvelope, site string) error {
+	if envelope.Version != 1 || envelope.Algorithm != "AES-256-GCM" ||
+		envelope.SiteID != site || !isToken(site) || envelope.CreatedAt.IsZero() ||
+		len(envelope.SnapshotID) != 64 || len(envelope.CiphertextSHA256) != 64 {
+		return errors.New("archive backup envelope metadata is invalid")
+	}
+	if _, err := hex.DecodeString(envelope.SnapshotID); err != nil {
+		return errors.New("archive backup snapshot ID is invalid")
+	}
+	expectedHash, err := hex.DecodeString(envelope.CiphertextSHA256)
+	if err != nil || len(expectedHash) != sha256.Size {
+		return errors.New("archive backup ciphertext digest is invalid")
+	}
+	nonce, err := base64.RawStdEncoding.DecodeString(envelope.Nonce)
+	if err != nil || len(nonce) != 12 {
+		return errors.New("archive backup nonce is invalid")
+	}
+	ciphertext, err := base64.RawStdEncoding.DecodeString(envelope.Ciphertext)
+	if err != nil || len(ciphertext) < 16 || len(ciphertext) > maxArchiveBackupBytes {
+		return errors.New("archive backup ciphertext is invalid or exceeds the size limit")
+	}
+	hash := sha256.Sum256(ciphertext)
+	if !hmac.Equal(expectedHash, hash[:]) {
+		return errors.New("archive backup ciphertext digest does not match")
+	}
+	snapshotHash := sha256.Sum256(ciphertext)
+	if !hmac.Equal([]byte(strings.ToLower(envelope.SnapshotID)), []byte(hex.EncodeToString(snapshotHash[:]))) {
+		return errors.New("archive backup snapshot ID does not match its ciphertext")
+	}
+	return nil
+}
+
+func archiveBackupSiteDirectory(root, site string) (string, error) {
+	if !isToken(site) || strings.TrimSpace(root) == "" {
+		return "", errors.New("invalid archive backup directory or site")
+	}
+	siteDigest := sha256.Sum256([]byte(site))
+	dir := filepath.Join(root, hex.EncodeToString(siteDigest[:]))
+	return dir, nil
+}
+
+func writeArchiveBackupSnapshot(root, site string, body []byte, envelope archiveBackupEnvelope, now time.Time) (archiveBackupReceipt, error) {
+	if err := validateArchiveBackupEnvelope(envelope, site); err != nil {
+		return archiveBackupReceipt{}, err
+	}
+	if len(body) == 0 || len(body) > maxArchiveBackupBytes {
+		return archiveBackupReceipt{}, errors.New("archive backup request exceeds the size limit")
+	}
+	dir, err := archiveBackupSiteDirectory(root, site)
+	if err != nil {
+		return archiveBackupReceipt{}, err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("create archive backup directory: %w", err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return archiveBackupReceipt{}, errors.New("archive backup directory is not a regular directory")
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("secure archive backup directory: %w", err)
+	}
+	fileName := fmt.Sprintf("manual-payment-archive-%020d-%s.enc", envelope.CreatedAt.UTC().UnixNano(), envelope.SnapshotID)
+	target := filepath.Join(dir, fileName)
+	tmp, err := os.CreateTemp(dir, ".archive-backup-*.tmp")
+	if err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("create archive backup temporary file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return archiveBackupReceipt{}, err
+	}
+	if _, err := tmp.Write(body); err != nil {
+		tmp.Close()
+		return archiveBackupReceipt{}, fmt.Errorf("write archive backup: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return archiveBackupReceipt{}, fmt.Errorf("sync archive backup: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return archiveBackupReceipt{}, err
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("publish archive backup: %w", err)
+	}
+	if directory, openErr := os.Open(dir); openErr == nil {
+		_ = directory.Sync()
+		_ = directory.Close()
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("list archive backup snapshots: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "manual-payment-archive-") && strings.HasSuffix(entry.Name(), ".enc") {
+			info, infoErr := os.Lstat(filepath.Join(dir, entry.Name()))
+			if infoErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+				return archiveBackupReceipt{}, errors.New("archive backup directory contains an unsafe snapshot file")
+			}
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	for len(names) > maxArchiveBackupSnapshots {
+		oldest := names[0]
+		if err := os.Remove(filepath.Join(dir, oldest)); err != nil {
+			return archiveBackupReceipt{}, fmt.Errorf("rotate old archive backup snapshot: %w", err)
+		}
+		names = names[1:]
+	}
+	return archiveBackupReceipt{
+		Status: "stored", SiteID: site, SnapshotID: envelope.SnapshotID,
+		StoredAt: now.UTC(), RetainedSnapshots: len(names),
+	}, nil
+}
+
+func readLatestArchiveBackupSnapshot(root, site string) ([]byte, error) {
+	dir, err := archiveBackupSiteDirectory(root, site)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("archive backup directory is not a regular directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "manual-payment-archive-") && strings.HasSuffix(entry.Name(), ".enc") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return nil, os.ErrNotExist
+	}
+	path := filepath.Join(dir, names[len(names)-1])
+	info, err = os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() <= 0 || info.Size() > maxArchiveBackupBytes || info.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("latest archive backup snapshot has unsafe permissions or size")
+	}
+	return os.ReadFile(path)
+}
+
+func (s *Server) manualPaymentArchiveBackup(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	site := r.PathValue("site")
+	switch r.Method {
+	case http.MethodPut:
+		r.Body = http.MaxBytesReader(w, r.Body, maxArchiveBackupBytes)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "invalid archive backup body", http.StatusBadRequest)
+			return
+		}
+		defer func() {
+			for i := range body { body[i] = 0 }
+		}()
+		if !s.authenticateSite(r, site, body) {
+			http.Error(w, "unauthorized archive backup request", http.StatusUnauthorized)
+			return
+		}
+		var envelope archiveBackupEnvelope
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&envelope) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, "invalid archive backup envelope", http.StatusBadRequest)
+			return
+		}
+		receipt, err := writeArchiveBackupSnapshot(s.config.ArchiveDir, site, body, envelope, time.Now().UTC())
+		if err != nil {
+			http.Error(w, "archive backup could not be stored", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusCreated, receipt)
+	case http.MethodGet:
+		if !s.authenticateSite(r, site, nil) {
+			http.Error(w, "unauthorized archive backup request", http.StatusUnauthorized)
+			return
+		}
+		body, err := readLatestArchiveBackupSnapshot(s.config.ArchiveDir, site)
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "no archive backup snapshot exists", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "archive backup is unavailable", http.StatusInternalServerError)
+			return
+		}
+		defer func() {
+			for i := range body { body[i] = 0 }
+		}()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) authenticateSite(r *http.Request, site string, body []byte) bool {
@@ -1215,6 +1457,10 @@ func loadConfig() (Config, error) {
 	if storePath == "" {
 		storePath = "./data/payment-broker.json"
 	}
+	archiveDir := strings.TrimSpace(os.Getenv("PAYMENT_BROKER_ARCHIVE_DIR"))
+	if archiveDir == "" {
+		archiveDir = filepath.Join(filepath.Dir(storePath), "manual-payment-archive-backups")
+	}
 	providerConfigPath := strings.TrimSpace(os.Getenv("PAYMENT_BROKER_PROVIDER_CONFIG_PATH"))
 	if providerConfigPath == "" {
 		providerConfigPath = filepath.Join(filepath.Dir(storePath), "providers.enc")
@@ -1231,6 +1477,7 @@ func loadConfig() (Config, error) {
 		ListenAddr: listenAddr,
 		PublicURL: os.Getenv("PAYMENT_BROKER_PUBLIC_URL"),
 		StorePath: storePath,
+		ArchiveDir: archiveDir,
 		TLSCertFile: os.Getenv("PAYMENT_BROKER_TLS_CERT"),
 		TLSKeyFile: os.Getenv("PAYMENT_BROKER_TLS_KEY"),
 		SiteKeys: keys, SiteReturnURLs: returnURLs,
