@@ -27,6 +27,27 @@ type paymentBrokerConfig struct {
 	SiteKeyHex string `json:"site_key_hex"`
 }
 
+const maxManualPaymentArchiveBackupEnvelopeSize = 24 * 1024 * 1024
+
+type manualPaymentArchiveBackupEnvelope struct {
+	Version          int       `json:"version"`
+	Algorithm        string    `json:"algorithm"`
+	SiteID           string    `json:"site_id"`
+	SnapshotID       string    `json:"snapshot_id"`
+	CreatedAt        time.Time `json:"created_at"`
+	Nonce            string    `json:"nonce"`
+	Ciphertext       string    `json:"ciphertext"`
+	CiphertextSHA256 string    `json:"ciphertext_sha256"`
+}
+
+type manualPaymentArchiveBackupReceipt struct {
+	Status            string    `json:"status"`
+	SiteID            string    `json:"site_id"`
+	SnapshotID        string    `json:"snapshot_id"`
+	StoredAt          time.Time `json:"stored_at"`
+	RetainedSnapshots int       `json:"retained_snapshots"`
+}
+
 type paymentBrokerClient struct {
 	baseURL string
 	siteID  string
@@ -216,6 +237,46 @@ func (c *paymentBrokerClient) signedRequestWithResponseLimit(ctx context.Context
 	}
 	zeroPaymentBrokerBytes(responseBody)
 	return nil
+}
+
+func (c *paymentBrokerClient) storeManualPaymentArchiveBackup(ctx context.Context, envelope manualPaymentArchiveBackupEnvelope) (manualPaymentArchiveBackupReceipt, error) {
+	if c == nil || !validPaymentToken(c.siteID, 2, 64) || envelope.SiteID != c.siteID {
+		return manualPaymentArchiveBackupReceipt{}, errors.New("archive backup broker client is not initialized")
+	}
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		return manualPaymentArchiveBackupReceipt{}, errors.New("could not encode encrypted archive backup")
+	}
+	defer zeroPaymentBrokerBytes(body)
+	if len(body) == 0 || len(body) > maxManualPaymentArchiveBackupEnvelopeSize {
+		return manualPaymentArchiveBackupReceipt{}, errors.New("encrypted archive backup exceeds the transfer limit")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/archives/manual-payment/latest"
+	var receipt manualPaymentArchiveBackupReceipt
+	if err := c.signedRequestWithResponseLimit(ctx, http.MethodPut, path, body, &receipt, 16*1024); err != nil {
+		return manualPaymentArchiveBackupReceipt{}, err
+	}
+	if receipt.Status != "stored" || receipt.SiteID != c.siteID ||
+		receipt.SnapshotID != envelope.SnapshotID || receipt.StoredAt.IsZero() ||
+		receipt.RetainedSnapshots < 1 || receipt.RetainedSnapshots > 30 {
+		return manualPaymentArchiveBackupReceipt{}, errors.New("payment broker returned an invalid archive backup receipt")
+	}
+	return receipt, nil
+}
+
+func (c *paymentBrokerClient) fetchManualPaymentArchiveBackup(ctx context.Context) (manualPaymentArchiveBackupEnvelope, error) {
+	if c == nil || !validPaymentToken(c.siteID, 2, 64) {
+		return manualPaymentArchiveBackupEnvelope{}, errors.New("archive backup broker client is not initialized")
+	}
+	path := "/v1/sites/" + url.PathEscape(c.siteID) + "/archives/manual-payment/latest"
+	var envelope manualPaymentArchiveBackupEnvelope
+	if err := c.signedRequestWithResponseLimit(ctx, http.MethodGet, path, nil, &envelope, maxManualPaymentArchiveBackupEnvelopeSize); err != nil {
+		return manualPaymentArchiveBackupEnvelope{}, err
+	}
+	if envelope.SiteID != c.siteID || envelope.Version != 1 || envelope.Algorithm != "AES-256-GCM" {
+		return manualPaymentArchiveBackupEnvelope{}, errors.New("payment broker returned an invalid archive backup envelope")
+	}
+	return envelope, nil
 }
 
 func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string, error) {
