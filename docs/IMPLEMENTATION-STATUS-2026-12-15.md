@@ -7,7 +7,7 @@ This is the current status snapshot for the release candidate. The earlier [2026
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Candidate branch: `release-candidate/mipsle-20261129`.
 - Last successful SDK package-build source input: `9c5e3050589e10a92b39b0f33978b28c6b20bf4c`.
-- The current manual-payment notification hardening and full-lifecycle regression test are in validated source commit `60d34028676c52289cb74560e295a192edb90f38`; push validation [#49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726), PR validation [#49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726), and broker tests [#49372301330](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301330) passed.
+- The current manual-payment notification hardening and full-lifecycle regression test are in validated source commit `60d34028676c52289cb74560e295a192edb90f38`; final PR source/MIPSLE validation [#49372301726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301726) and broker tests [#49372301330](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49372301330) passed.
 - The current recipes have advanced to backend r95, LuCI r87 and meta-package r68. The SDK package workflow is manual-dispatch only and has not yet been run for these revisions; the previously inspected r94/r86/r67 artifact is historical, not the current candidate bundle.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
 - Main baseline at this checkpoint: `73297e567a113397b43ff02d10fb7844c695c23b`.
