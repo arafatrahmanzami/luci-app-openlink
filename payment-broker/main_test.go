@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -836,5 +839,96 @@ func TestConfiguredProvidersRequireSiteSignature(t *testing.T) {
 	srv.Handler().ServeHTTP(wrongSite, signedRequest(t, key, http.MethodGet, "/v1/sites/other/providers", nil))
 	if wrongSite.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong-site provider request status=%d want 401", wrongSite.Code)
+	}
+}
+
+func TestManualPaymentArchiveBackupRequiresSiteSignatureAndStoresEncryptedSnapshots(t *testing.T) {
+	srv, _, key, _ := testServer(t)
+	srv.config.ArchiveDir = filepath.Join(t.TempDir(), "archive-backups")
+	handler := srv.Handler()
+
+	makeEnvelope := func(created time.Time, fill byte) archiveBackupEnvelope {
+		ciphertext := bytes.Repeat([]byte{fill}, 128)
+		hash := sha256.Sum256(ciphertext)
+		nonce := bytes.Repeat([]byte{fill}, 12)
+		return archiveBackupEnvelope{
+			Version: 1, Algorithm: "AES-256-GCM", SiteID: "site-a",
+			SnapshotID: hex.EncodeToString(hash[:]), CreatedAt: created.UTC(),
+			Nonce: base64.RawStdEncoding.EncodeToString(nonce),
+			Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
+			CiphertextSHA256: hex.EncodeToString(hash[:]),
+		}
+	}
+	first := makeEnvelope(time.Now().UTC(), 0x51)
+	body, err := json.Marshal(first)
+	if err != nil { t.Fatal(err) }
+	put := signedRequest(t, key, http.MethodPut, "/v1/sites/site-a/archives/manual-payment/latest", body)
+	putRec := httptest.NewRecorder()
+	handler.ServeHTTP(putRec, put)
+	if putRec.Code != http.StatusCreated {
+		t.Fatalf("signed archive PUT status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+	var receipt archiveBackupReceipt
+	if err := json.Unmarshal(putRec.Body.Bytes(), &receipt); err != nil || receipt.SnapshotID != first.SnapshotID || receipt.RetainedSnapshots != 1 {
+		t.Fatalf("unexpected archive backup receipt: %#v err=%v", receipt, err)
+	}
+
+	second := makeEnvelope(time.Now().UTC().Add(time.Second), 0x52)
+	body, _ = json.Marshal(second)
+	put = signedRequest(t, key, http.MethodPut, "/v1/sites/site-a/archives/manual-payment/latest", body)
+	putRec = httptest.NewRecorder()
+	handler.ServeHTTP(putRec, put)
+	if putRec.Code != http.StatusCreated {
+		t.Fatalf("second signed archive PUT status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+
+	get := signedRequest(t, key, http.MethodGet, "/v1/sites/site-a/archives/manual-payment/latest", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, get)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("signed archive GET status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var loaded archiveBackupEnvelope
+	if err := json.Unmarshal(getRec.Body.Bytes(), &loaded); err != nil || loaded.SnapshotID != second.SnapshotID {
+		t.Fatalf("latest archive backup = %#v err=%v; want second snapshot", loaded, err)
+	}
+
+	dir, err := archiveBackupSiteDirectory(srv.config.ArchiveDir, "site-a")
+	if err != nil { t.Fatal(err) }
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("stored archive snapshots=%d err=%v; want 2", len(entries), err)
+	}
+	info, err := os.Stat(filepath.Join(dir, entries[0].Name()))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("archive snapshot mode=%v err=%v; want 0600", info, err)
+	}
+
+	unauthorized := httptest.NewRequest(http.MethodGet, "/v1/sites/site-a/archives/manual-payment/latest", nil)
+	unauthorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorizedRec, unauthorized)
+	if unauthorizedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned archive GET status=%d want 401", unauthorizedRec.Code)
+	}
+}
+
+func TestManualPaymentArchiveBackupRejectsTamperedCiphertext(t *testing.T) {
+	srv, _, key, _ := testServer(t)
+	srv.config.ArchiveDir = filepath.Join(t.TempDir(), "archive-backups")
+	ciphertext := bytes.Repeat([]byte{0x61}, 64)
+	hash := sha256.Sum256(ciphertext)
+	envelope := archiveBackupEnvelope{
+		Version: 1, Algorithm: "AES-256-GCM", SiteID: "site-a",
+		SnapshotID: hex.EncodeToString(hash[:]), CreatedAt: time.Now().UTC(),
+		Nonce: base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 12)),
+		Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
+		CiphertextSHA256: strings.Repeat("0", 64),
+	}
+	body, _ := json.Marshal(envelope)
+	req := signedRequest(t, key, http.MethodPut, "/v1/sites/site-a/archives/manual-payment/latest", body)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("tampered archive backup status=%d want 400", rec.Code)
 	}
 }
