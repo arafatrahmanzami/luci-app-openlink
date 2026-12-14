@@ -191,3 +191,50 @@ func TestAdminNotificationsHandlerAcknowledgeAndClear(t *testing.T) {
 		t.Fatalf("notification state file should remain present: %v", err)
 	}
 }
+
+
+func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *testing.T) {
+	isolateManualPaymentTest(t)
+	now := time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC)
+	request, _ := createManualPaymentTestRequest(t, "PRIVATE-REF-20261215", now)
+
+	if _, err := reviewManualPaymentRequest(request.ID, "review", "Checking merchant-side payment", false, nil); err != nil {
+		t.Fatalf("move request to review: %v", err)
+	}
+	if _, err := reviewManualPaymentRequest(request.ID, "reject", "No matching merchant payment found", false, nil); err != nil {
+		t.Fatalf("reject unverified request: %v", err)
+	}
+
+	adminNotificationsMu.Lock()
+	state, err := loadAdminNotificationStateLocked()
+	adminNotificationsMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"manual_payment_request": false,
+		"manual_payment_review":  false,
+		"manual_payment_reject":  false,
+	}
+	for _, item := range state.Items {
+		if _, tracked := want[item.Type]; !tracked {
+			continue
+		}
+		want[item.Type] = true
+		if item.Source != "manual_payment" || item.MAC != "" || item.IP != "" {
+			t.Errorf("payment notification contains unexpected source or client identifiers: %#v", item)
+		}
+		for _, privateValue := range []string{
+			"PRIVATE-REF-20261215", "01700000111", "192.0.2.40", "02:00:00:00:00:40",
+		} {
+			if strings.Contains(item.Message, privateValue) {
+				t.Errorf("payment notification leaked customer data %q: %q", privateValue, item.Message)
+			}
+		}
+	}
+	for eventType, found := range want {
+		if !found {
+			t.Errorf("missing %s notification; events=%#v", eventType, state.Items)
+		}
+	}
+}
