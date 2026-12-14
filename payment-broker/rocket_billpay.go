@@ -584,9 +584,13 @@ func (c *RocketBillPay) TestCredentials(ctx context.Context) error {
 	if err != nil { return errors.New("could not generate Rocket Bill Pay probe reference") }
 	trx, err := newTransactionID()
 	if err != nil { return errors.New("could not generate Rocket Bill Pay probe transaction") }
+	billNumber, err := c.GenerateBillNumber()
+	if err != nil {
+		return errors.New("could not generate Rocket Bill Pay probe bill number")
+	}
 	order := Order{
 		ID: "00000000000000000000000000000000", Provider: "rocketbillpay",
-		TransactionID: bill, AmountMinor: minAmountMinor, Currency: "BDT",
+		TransactionID: bill, BillNumber: billNumber, AmountMinor: minAmountMinor, Currency: "BDT",
 	}
 	result, err := c.call(ctx, order, trx)
 	if err != nil { return errors.New("Rocket Bill Pay read-only credential/connectivity probe failed") }
@@ -626,7 +630,7 @@ func (c *RocketBillPay) VerifyBillPayment(ctx context.Context, order Order, trxI
 	if result.billerID != "" && result.billerID != c.billerID {
 		return validation, false, errors.New("Rocket Bill Pay response biller ID does not match this merchant")
 	}
-	if result.billNumber != "" && result.billNumber != order.TransactionID {
+	if result.billNumber != order.BillNumber {
 		return validation, false, errors.New("Rocket Bill Pay response bill number does not match this order")
 	}
 	if result.trxID != "" && result.trxID != trxID {
