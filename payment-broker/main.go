@@ -511,6 +511,16 @@ func writeArchiveBackupSnapshot(root, site string, body []byte, envelope archive
 	if err != nil {
 		return archiveBackupReceipt{}, err
 	}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("create archive backup root: %w", err)
+	}
+	rootInfo, rootErr := os.Lstat(root)
+	if rootErr != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return archiveBackupReceipt{}, errors.New("archive backup root is not a regular directory")
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		return archiveBackupReceipt{}, fmt.Errorf("secure archive backup root: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return archiveBackupReceipt{}, fmt.Errorf("create archive backup directory: %w", err)
 	}
@@ -584,6 +594,10 @@ func readLatestArchiveBackupSnapshot(root, site string) ([]byte, error) {
 	dir, err := archiveBackupSiteDirectory(root, site)
 	if err != nil {
 		return nil, err
+	}
+	rootInfo, err := os.Lstat(root)
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("archive backup root is not a regular directory")
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {

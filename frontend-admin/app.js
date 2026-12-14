@@ -1904,7 +1904,7 @@
         const skipped = number(result.skipped_duplicates);
         const snapshot = String(preview.snapshot_id || "");
         if (!window.confirm("Remote archive snapshot " + snapshot.slice(0, 16) + "…\\nPreview: " + added + " record(s) would be added; " + skipped + " duplicate(s) skipped.\\n\\nOnly completed archive history is restored. No active requests, payment orders, cancellation credentials or vouchers are recreated. Continue with import?")) return;
-        const committed = await api("/admin/payments/archive-backup", { method: "POST", body: { action: "import_remote", operator_confirmed: true } });
+        const committed = await api("/admin/payments/archive-backup", { method: "POST", body: { action: "import_remote", operator_confirmed: true, snapshot_id: snapshot } });
         const committedResult = committed.result || {};
         showToast("Remote archive imported: " + number(committedResult.added) + " added, " + number(committedResult.skipped_duplicates) + " duplicates skipped.", "success");
         await refreshCurrentView("payments");

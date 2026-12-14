@@ -742,7 +742,7 @@ func replicateManualPaymentArchiveBackup(now time.Time) (manualPaymentArchiveBac
 	return client.storeManualPaymentArchiveBackup(ctx, envelope)
 }
 
-func fetchAndImportRemoteManualPaymentArchive(now time.Time, commit bool) (manualPaymentArchiveImportResult, string, error) {
+func fetchAndImportRemoteManualPaymentArchive(now time.Time, commit bool, expectedSnapshotID string) (manualPaymentArchiveImportResult, string, error) {
 	client, err := loadPaymentBrokerClient()
 	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
 	defer zeroPaymentBrokerBytes(client.key)
@@ -750,6 +750,13 @@ func fetchAndImportRemoteManualPaymentArchive(now time.Time, commit bool) (manua
 	defer cancel()
 	envelope, err := client.fetchManualPaymentArchiveBackup(ctx)
 	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
+	if commit {
+		expected := strings.ToLower(strings.TrimSpace(expectedSnapshotID))
+		actual := strings.ToLower(envelope.SnapshotID)
+		if expected == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(actual)) != 1 {
+			return manualPaymentArchiveImportResult{}, envelope.SnapshotID, errors.New("remote archive changed after restore preview; preview it again before importing")
+		}
+	}
 	imported, err := openManualPaymentArchiveBackup(client, envelope)
 	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
 	result, err := importManualPaymentArchiveImport(now.UTC(), imported, commit)
@@ -1009,12 +1016,16 @@ func startManualPaymentArchiveRetentionWorker() {
 		if count > 0 {
 			log.Printf("OpenLink manual payment archive retention redacted %d expired record(s)", count)
 		}
-		if _, statErr := os.Stat(paymentBrokerConfigPath); statErr == nil {
-			receipt, backupErr := replicateManualPaymentArchiveBackup(time.Now().UTC())
-			if backupErr != nil {
-				log.Printf("OpenLink manual payment archive off-router replication failed: %v", backupErr)
-			} else {
-				log.Printf("OpenLink manual payment archive replicated: snapshot=%s retained=%d", receipt.SnapshotID, receipt.RetainedSnapshots)
+		if _, archiveErr := os.Lstat(manualPaymentArchivePath()); archiveErr == nil {
+			if _, configErr := os.Stat(paymentBrokerConfigPath); configErr == nil {
+				go func() {
+					receipt, backupErr := replicateManualPaymentArchiveBackup(time.Now().UTC())
+					if backupErr != nil {
+						log.Printf("OpenLink manual payment archive off-router replication failed: %v", backupErr)
+					} else {
+						log.Printf("OpenLink manual payment archive replicated: snapshot=%s retained=%d", receipt.SnapshotID, receipt.RetainedSnapshots)
+					}
+				}()
 			}
 		}
 	}
@@ -1582,6 +1593,7 @@ func adminManualPaymentArchiveBackupHandler(w http.ResponseWriter, r *http.Reque
 		var payload struct {
 			Action string `json:"action"`
 			OperatorConfirmed bool `json:"operator_confirmed"`
+			SnapshotID string `json:"snapshot_id,omitempty"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
@@ -1603,7 +1615,7 @@ func adminManualPaymentArchiveBackupHandler(w http.ResponseWriter, r *http.Reque
 				http.Error(w, `{"error":"Remote archive restore requires explicit administrator confirmation"}`, http.StatusForbidden)
 				return
 			}
-			result, snapshotID, err := fetchAndImportRemoteManualPaymentArchive(time.Now().UTC(), commit)
+			result, snapshotID, err := fetchAndImportRemoteManualPaymentArchive(time.Now().UTC(), commit, payload.SnapshotID)
 			if err != nil {
 				http.Error(w, `{"error":"Remote archive restore failed validation or could not be imported"}`, http.StatusConflict)
 				return
