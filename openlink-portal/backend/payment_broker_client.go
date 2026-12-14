@@ -299,7 +299,7 @@ func (c *paymentBrokerClient) configuredProviders(ctx context.Context) ([]string
 	}
 	seen := make(map[string]struct{}, len(response.Providers))
 	for _, provider := range response.Providers {
-		if provider != "sslcommerz" && provider != "bkash" && provider != "paystation" && provider != "shurjopay" && provider != "portpos" && provider != "aamarpay" {
+		if provider != "sslcommerz" && provider != "bkash" && provider != "paystation" && provider != "shurjopay" && provider != "portpos" && provider != "aamarpay" && provider != "rocketbillpay" {
 			return nil, errors.New("payment broker returned an unsupported provider capability")
 		}
 		if _, exists := seen[provider]; exists {
