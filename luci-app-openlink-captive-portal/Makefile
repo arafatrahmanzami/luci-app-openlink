@@ -15,7 +15,7 @@ define Package/luci-app-openlink-captive-portal
   URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   PKGARCH:=all
   DEPENDS:=+luci-app-openlink +openlink-portal +opennds +curl
-  EXTRA_DEPENDS:=luci-app-openlink (>=1.0-r81), openlink-portal (>=1.0-r89)
+  EXTRA_DEPENDS:=luci-app-openlink (>=1.0-r82), openlink-portal (>=1.0-r90)
 endef
 
 define Package/luci-app-openlink-captive-portal/description
