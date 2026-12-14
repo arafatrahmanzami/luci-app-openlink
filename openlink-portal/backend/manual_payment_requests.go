@@ -594,12 +594,13 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 				remaining = append(remaining, request)
 			}
 		}
+		activeCountBeforeCompact := len(active.Requests)
 		active.Requests = remaining
 		if err := saveManualPaymentRequestsLocked(active); err != nil {
 			manualPaymentRequestsMu.Unlock()
 			return manualPaymentArchiveResult{
 				Archived: len(additions), Moved: len(moveIDs),
-				Remaining: len(active.Requests), Total: len(archive.Requests),
+				Remaining: activeCountBeforeCompact, Total: len(archive.Requests),
 			}, fmt.Errorf("archive was saved but the active queue could not be compacted; retry archive to reconcile safely: %w", err)
 		}
 	} else if expiredChanged {
@@ -693,6 +694,56 @@ func redactExpiredManualPaymentArchiveLocked(archive *manualPaymentArchiveStore,
 		changed = true
 	}
 	return redacted, changed
+}
+
+// redactExpiredManualPaymentArchive performs retention independently of admin
+// page traffic. The caller uses a single daily worker and a startup pass.
+func redactExpiredManualPaymentArchive(now time.Time) (int, error) {
+	if now.IsZero() {
+		return 0, errors.New("archive retention timestamp is required")
+	}
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return 0, err
+	}
+	redactedEntries, changed := redactExpiredManualPaymentArchiveLocked(&archive, now)
+	if changed {
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return 0, err
+		}
+	}
+	manualPaymentRequestsMu.Unlock()
+	for _, request := range redactedEntries {
+		recordManualPaymentHistory("pii_redacted", request, "retention")
+	}
+	return len(redactedEntries), nil
+}
+
+// startManualPaymentArchiveRetentionWorker runs once during startup and then
+// once per day. It is intentionally one low-frequency goroutine, not a daemon
+// process or a rapid polling loop.
+func startManualPaymentArchiveRetentionWorker() {
+	run := func() {
+		count, err := redactExpiredManualPaymentArchive(time.Now().UTC())
+		if err != nil {
+			log.Printf("OpenLink manual payment archive retention pass failed: %v", err)
+			return
+		}
+		if count > 0 {
+			log.Printf("OpenLink manual payment archive retention redacted %d expired record(s)", count)
+		}
+	}
+	run()
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			run()
+		}
+	}()
 }
 
 func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, error) {
