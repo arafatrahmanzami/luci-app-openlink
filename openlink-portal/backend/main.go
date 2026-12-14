@@ -220,6 +220,7 @@ func newAdminMux() *http.ServeMux {
 	mux.Handle("/admin/payments/orders/refund", adminNetworkOnly(authMiddleware(adminPaymentRefundHandler)))
 	mux.Handle("/admin/payments/orders/status", adminNetworkOnly(authMiddleware(adminPaymentOrderStatusHandler)))
 	mux.Handle("/admin/payments/manual-requests", adminNetworkOnly(authMiddleware(adminManualPaymentRequestsHandler)))
+	mux.Handle("/admin/payments/archive-backup", adminNetworkOnly(authMiddleware(adminManualPaymentArchiveBackupHandler)))
 	mux.Handle("/admin/change-password", adminNetworkOnly(authMiddleware(adminChangePasswordSecureHandler)))
 	mux.Handle("/admin/logout", adminNetworkOnly(http.HandlerFunc(adminLogoutSecureHandler)))
 	mux.Handle("/admin/stats", adminNetworkOnly(authMiddleware(adminStatsHandler)))

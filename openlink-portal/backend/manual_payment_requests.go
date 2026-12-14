@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -641,6 +645,118 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 	}
 	return result, nil
 }
+
+func manualPaymentArchiveBackupKey(client *paymentBrokerClient) ([]byte, error) {
+	if client == nil || len(client.key) < 32 || !validPaymentToken(client.siteID, 2, 64) {
+		return nil, errors.New("payment broker key is unavailable for archive encryption")
+	}
+	mac := hmac.New(sha256.New, client.key)
+	_, _ = mac.Write([]byte("OpenLink manual-payment archive encryption key v1\x00" + client.siteID))
+	return mac.Sum(nil), nil
+}
+
+func sealManualPaymentArchiveBackup(client *paymentBrokerClient, archive manualPaymentArchiveExport) (manualPaymentArchiveBackupEnvelope, error) {
+	plain, err := json.Marshal(archive)
+	if err != nil {
+		return manualPaymentArchiveBackupEnvelope{}, errors.New("could not encode manual payment archive for backup")
+	}
+	defer zeroPaymentBrokerBytes(plain)
+	if len(plain) == 0 || len(plain) > maxManualPaymentArchiveSize {
+		return manualPaymentArchiveBackupEnvelope{}, errors.New("manual payment archive exceeds the encrypted backup size limit")
+	}
+	key, err := manualPaymentArchiveBackupKey(client)
+	if err != nil { return manualPaymentArchiveBackupEnvelope{}, err }
+	defer zeroPaymentBrokerBytes(key)
+	block, err := aes.NewCipher(key)
+	if err != nil { return manualPaymentArchiveBackupEnvelope{}, errors.New("could not initialize archive encryption") }
+	aead, err := cipher.NewGCM(block)
+	if err != nil { return manualPaymentArchiveBackupEnvelope{}, errors.New("could not initialize authenticated archive encryption") }
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil { return manualPaymentArchiveBackupEnvelope{}, errors.New("could not generate an archive encryption nonce") }
+	ciphertext := aead.Seal(nil, nonce, plain, []byte("OpenLink manual payment archive v1:"+client.siteID))
+	hash := sha256.Sum256(ciphertext)
+	return manualPaymentArchiveBackupEnvelope{
+		Version: 1, Algorithm: "AES-256-GCM", SiteID: client.siteID,
+		SnapshotID: hex.EncodeToString(hash[:]), CreatedAt: archive.ExportedAt.UTC(),
+		Nonce: base64.RawStdEncoding.EncodeToString(nonce),
+		Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
+		CiphertextSHA256: hex.EncodeToString(hash[:]),
+	}, nil
+}
+
+func openManualPaymentArchiveBackup(client *paymentBrokerClient, envelope manualPaymentArchiveBackupEnvelope) (manualPaymentArchiveExport, error) {
+	if client == nil || envelope.Version != 1 || envelope.Algorithm != "AES-256-GCM" ||
+		envelope.SiteID != client.siteID || envelope.CreatedAt.IsZero() ||
+		len(envelope.SnapshotID) != 64 || len(envelope.CiphertextSHA256) != 64 {
+		return manualPaymentArchiveExport{}, errors.New("remote archive backup metadata is invalid")
+	}
+	nonce, err := base64.RawStdEncoding.DecodeString(envelope.Nonce)
+	if err != nil || len(nonce) != 12 { return manualPaymentArchiveExport{}, errors.New("remote archive backup nonce is invalid") }
+	ciphertext, err := base64.RawStdEncoding.DecodeString(envelope.Ciphertext)
+	if err != nil || len(ciphertext) < 16 || len(ciphertext) > maxManualPaymentArchiveSize+64 {
+		return manualPaymentArchiveExport{}, errors.New("remote archive backup ciphertext is invalid or too large")
+	}
+	hash := sha256.Sum256(ciphertext)
+	if subtle.ConstantTimeCompare([]byte(strings.ToLower(envelope.SnapshotID)), []byte(hex.EncodeToString(hash[:]))) != 1 {
+		return manualPaymentArchiveExport{}, errors.New("remote archive backup snapshot digest is invalid")
+	}
+	providedHash, err := hex.DecodeString(envelope.CiphertextSHA256)
+	if err != nil || len(providedHash) != sha256.Size || subtle.ConstantTimeCompare(providedHash, hash[:]) != 1 {
+		return manualPaymentArchiveExport{}, errors.New("remote archive backup ciphertext digest does not match")
+	}
+	key, err := manualPaymentArchiveBackupKey(client)
+	if err != nil { return manualPaymentArchiveExport{}, err }
+	defer zeroPaymentBrokerBytes(key)
+	block, err := aes.NewCipher(key)
+	if err != nil { return manualPaymentArchiveExport{}, errors.New("could not initialize archive decryption") }
+	aead, err := cipher.NewGCM(block)
+	if err != nil || len(nonce) != aead.NonceSize() { return manualPaymentArchiveExport{}, errors.New("remote archive backup nonce size is invalid") }
+	plain, err := aead.Open(nil, nonce, ciphertext, []byte("OpenLink manual payment archive v1:"+client.siteID))
+	if err != nil { return manualPaymentArchiveExport{}, errors.New("remote archive backup authentication failed") }
+	defer zeroPaymentBrokerBytes(plain)
+	if len(plain) == 0 || len(plain) > maxManualPaymentArchiveSize { return manualPaymentArchiveExport{}, errors.New("decrypted archive backup exceeds the size limit") }
+	var result manualPaymentArchiveExport
+	decoder := json.NewDecoder(strings.NewReader(string(plain)))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+		!result.ExportedAt.Equal(envelope.CreatedAt) || result.Version != manualPaymentArchiveVersion ||
+		result.Total != len(result.Requests) {
+		return manualPaymentArchiveExport{}, errors.New("decrypted archive backup is malformed")
+	}
+	return result, nil
+}
+
+func replicateManualPaymentArchiveBackup(now time.Time) (manualPaymentArchiveBackupReceipt, error) {
+	if _, err := os.Lstat(manualPaymentArchivePath()); err != nil {
+		return manualPaymentArchiveBackupReceipt{}, fmt.Errorf("local manual payment archive is unavailable: %w", err)
+	}
+	client, err := loadPaymentBrokerClient()
+	if err != nil { return manualPaymentArchiveBackupReceipt{}, err }
+	defer zeroPaymentBrokerBytes(client.key)
+	exported, err := exportManualPaymentArchive(now.UTC())
+	if err != nil { return manualPaymentArchiveBackupReceipt{}, err }
+	envelope, err := sealManualPaymentArchiveBackup(client, exported)
+	if err != nil { return manualPaymentArchiveBackupReceipt{}, err }
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return client.storeManualPaymentArchiveBackup(ctx, envelope)
+}
+
+func fetchAndImportRemoteManualPaymentArchive(now time.Time, commit bool) (manualPaymentArchiveImportResult, string, error) {
+	client, err := loadPaymentBrokerClient()
+	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
+	defer zeroPaymentBrokerBytes(client.key)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	envelope, err := client.fetchManualPaymentArchiveBackup(ctx)
+	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
+	imported, err := openManualPaymentArchiveBackup(client, envelope)
+	if err != nil { return manualPaymentArchiveImportResult{}, "", err }
+	result, err := importManualPaymentArchiveImport(now.UTC(), imported, commit)
+	if err != nil { return manualPaymentArchiveImportResult{}, envelope.SnapshotID, err }
+	return result, envelope.SnapshotID, nil
+}
+
 type manualPaymentArchiveImportResult struct {
 	Added              int `json:"added"`
 	SkippedDuplicates  int `json:"skipped_duplicates"`
@@ -662,6 +778,19 @@ func importManualPaymentArchiveImport(now time.Time, imported manualPaymentArchi
 	if err != nil {
 		manualPaymentRequestsMu.Unlock()
 		return manualPaymentArchiveImportResult{}, err
+	}
+	active, err := loadManualPaymentRequestsLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveImportResult{}, err
+	}
+	activeIDs := make(map[string]struct{}, len(active.Requests))
+	activeReferences := make(map[string]string, len(active.Requests))
+	for _, request := range active.Requests {
+		activeIDs[request.ID] = struct{}{}
+		if request.TransactionReference != "" {
+			activeReferences[request.Channel+":"+manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference)] = request.ID
+		}
 	}
 	existingByID := make(map[string]manualPaymentArchiveEntry, len(archive.Requests)+len(imported.Requests))
 	existingRefs := make(map[string]string, len(archive.Requests)+len(imported.Requests))
@@ -704,6 +833,17 @@ func importManualPaymentArchiveImport(now time.Time, imported manualPaymentArchi
 			PIIRedactedAt: piiRedactedAt,
 			TransactionReferenceHash: item.TransactionReferenceHash,
 		}
+		if _, activeID := activeIDs[request.ID]; activeID {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveImportResult{}, errors.New("archive import request ID conflicts with an active manual payment request")
+		}
+		if request.TransactionReference != "" {
+			refKey := request.Channel+":"+manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference)
+			if activeID, exists := activeReferences[refKey]; exists && activeID != request.ID {
+				manualPaymentRequestsMu.Unlock()
+				return manualPaymentArchiveImportResult{}, errors.New("archive import transaction reference conflicts with an active manual payment request")
+			}
+		}
 		if err := validateManualPaymentArchiveEntry(entry); err != nil {
 			manualPaymentRequestsMu.Unlock()
 			return manualPaymentArchiveImportResult{}, fmt.Errorf("archive import record %d: %w", index, err)
@@ -743,12 +883,21 @@ func importManualPaymentArchiveImport(now time.Time, imported manualPaymentArchi
 		}
 	}
 	result.Added = len(additions)
-	result.Total = len(archive.Requests) + func() int { if commit { return len(additions) }; return 0 }()
-	for _, entry := range archive.Requests {
-		if !entry.PIIRedactedAt.IsZero() { result.Redacted++ }
+	result.Total = len(archive.Requests)
+	if !commit {
+		result.Total += len(additions)
 	}
-	for _, entry := range additions {
-		if !entry.PIIRedactedAt.IsZero() { result.Redacted++ }
+	for _, entry := range archive.Requests {
+		if !entry.PIIRedactedAt.IsZero() {
+			result.Redacted++
+		}
+	}
+	if !commit {
+		for _, entry := range additions {
+			if !entry.PIIRedactedAt.IsZero() {
+				result.Redacted++
+			}
+		}
 	}
 	manualPaymentRequestsMu.Unlock()
 	if commit {
@@ -859,6 +1008,14 @@ func startManualPaymentArchiveRetentionWorker() {
 		}
 		if count > 0 {
 			log.Printf("OpenLink manual payment archive retention redacted %d expired record(s)", count)
+		}
+		if _, statErr := os.Stat(paymentBrokerConfigPath); statErr == nil {
+			receipt, backupErr := replicateManualPaymentArchiveBackup(time.Now().UTC())
+			if backupErr != nil {
+				log.Printf("OpenLink manual payment archive off-router replication failed: %v", backupErr)
+			} else {
+				log.Printf("OpenLink manual payment archive replicated: snapshot=%s retained=%d", receipt.SnapshotID, receipt.RetainedSnapshots)
+			}
 		}
 	}
 	run()
@@ -1390,6 +1547,75 @@ func manualPaymentCustomerCancelHandler(w http.ResponseWriter,r *http.Request){
 	request,err:=cancelManualPaymentRequest(id,token,time.Now())
 	if err!=nil{http.Error(w,"{\"error\":\"Manual payment request cannot be cancelled\"}",http.StatusConflict);return}
 	_ = json.NewEncoder(w).Encode(manualPaymentCustomerViewOf(request))
+}
+
+
+func adminManualPaymentArchiveBackupHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		client, err := loadPaymentBrokerClient()
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"configured": false, "remote_available": false})
+			return
+		}
+		defer zeroPaymentBrokerBytes(client.key)
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		envelope, err := client.fetchManualPaymentArchiveBackup(ctx)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"configured": true, "remote_available": false})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"configured": true, "remote_available": true,
+			"snapshot_id": envelope.SnapshotID, "created_at": envelope.CreatedAt,
+			"algorithm": envelope.Algorithm,
+		})
+	case http.MethodPost:
+		if !secureSameOriginAdminRequest(r) {
+			http.Error(w, `{"error":"Archive backup controls require same-origin HTTPS"}`, http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2048)
+		var payload struct {
+			Action string `json:"action"`
+			OperatorConfirmed bool `json:"operator_confirmed"`
+		}
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&payload) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			http.Error(w, `{"error":"Invalid archive backup request"}`, http.StatusBadRequest)
+			return
+		}
+		switch strings.TrimSpace(payload.Action) {
+		case "replicate":
+			receipt, err := replicateManualPaymentArchiveBackup(time.Now().UTC())
+			if err != nil {
+				http.Error(w, `{"error":"Encrypted archive backup could not be replicated"}`, http.StatusBadGateway)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(receipt)
+		case "preview_restore", "import_remote":
+			commit := strings.TrimSpace(payload.Action) == "import_remote"
+			if commit && !payload.OperatorConfirmed {
+				http.Error(w, `{"error":"Remote archive restore requires explicit administrator confirmation"}`, http.StatusForbidden)
+				return
+			}
+			result, snapshotID, err := fetchAndImportRemoteManualPaymentArchive(time.Now().UTC(), commit)
+			if err != nil {
+				http.Error(w, `{"error":"Remote archive restore failed validation or could not be imported"}`, http.StatusConflict)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": snapshotID, "committed": commit, "result": result})
+		default:
+			http.Error(w, `{"error":"Unsupported archive backup action"}`, http.StatusBadRequest)
+		}
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+	}
 }
 
 func adminManualPaymentRequestsHandler(w http.ResponseWriter, r *http.Request) {

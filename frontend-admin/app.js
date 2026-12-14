@@ -1153,6 +1153,10 @@
           (providerStates.map(p => '<div style="margin-bottom:14px">' + providerStatusCard(p.provider, p) + "</div>").join("") || '<div class="empty">Provider status unavailable.</div>') +
         "</section></div>" +
       brokerConnectionForm(broker) +
+      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Manual payment archive backup</h3><p class="card-desc">Replicate an encrypted archive snapshot to the owner-operated broker, or preview a remote restore before applying it.</p></div><span class="pill info">AES-256-GCM</span></div>' +
+        '<p class="subtle">The broker stores ciphertext only. The router encrypts and decrypts with a key derived from the site HMAC key. Keep that key protected; rotating it makes historical snapshots unreadable unless you retain the old key.</p>' +
+        '<div class="form-actions"><button class="btn primary" data-action="manual-payment-backup">Back up archive now</button><button class="btn soft" data-action="manual-payment-restore">Preview remote restore</button></div>' +
+      '</section>' +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Merchant credentials and activation</h3><p class="card-desc">Separate sandbox and live credentials. Fields are write-only; blank values preserve the saved secret.</p></div><span class="pill info">6 hosted providers</span></div>' +
         (!caps.reachable ? notice("The hosted broker is not reachable. Configure and verify the broker connection first.", "warn") : "") +
         (providerStates.map(p => providerConfigurationForm(p)).join("") || '<div class="empty">Provider configuration status is unavailable.</div>') +
@@ -1885,6 +1889,25 @@
         showToast(dismiss ? "Identity review dismissed." : "Identity review marked inspected.", "success");
         state.identityReviewPopupDismissed = false;
         await loadPage("identity-review");
+        return;
+      }
+      if (action === "manual-payment-backup") {
+        const result = await api("/admin/payments/archive-backup", { method: "POST", body: { action: "replicate" } });
+        showToast("Encrypted archive backup stored. Snapshot " + String(result.snapshot_id || "").slice(0, 12) + "…", "success");
+        await refreshCurrentView("payments");
+        return;
+      }
+      if (action === "manual-payment-restore") {
+        const preview = await api("/admin/payments/archive-backup", { method: "POST", body: { action: "preview_restore" } });
+        const result = preview.result || {};
+        const added = number(result.added);
+        const skipped = number(result.skipped_duplicates);
+        const snapshot = String(preview.snapshot_id || "");
+        if (!window.confirm("Remote archive snapshot " + snapshot.slice(0, 16) + "…\\nPreview: " + added + " record(s) would be added; " + skipped + " duplicate(s) skipped.\\n\\nOnly completed archive history is restored. No active requests, payment orders, cancellation credentials or vouchers are recreated. Continue with import?")) return;
+        const committed = await api("/admin/payments/archive-backup", { method: "POST", body: { action: "import_remote", operator_confirmed: true } });
+        const committedResult = committed.result || {};
+        showToast("Remote archive imported: " + number(committedResult.added) + " added, " + number(committedResult.skipped_duplicates) + " duplicates skipped.", "success");
+        await refreshCurrentView("payments");
         return;
       }
       if (action === "manual-payment-archive-export") {
