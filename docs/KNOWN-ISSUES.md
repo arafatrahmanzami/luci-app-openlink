@@ -24,7 +24,7 @@ No candidate APK has been installed. CI artifacts remain unsigned and not firmwa
 
 PR #1 stays draft/open/unmerged, `main` remains unchanged, and the live MIR3 remains untouched. Preserve all backups and rollback archives.
 
-See [current implementation status](IMPLEMENTATION-STATUS-2026-12-07.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), and [quota architecture](QUOTA-ARCHITECTURE.md).
+See [current implementation status](IMPLEMENTATION-STATUS-2026-12-15.md), [release checklist](RELEASE_CHECKLIST.md), [MIR3 recovery runbook](MIR3-UPGRADE-RECOVERY.md), and [quota architecture](QUOTA-ARCHITECTURE.md).
 
 ## 1. Free Internet Trial: slow save, CPU load, and session expiry
 
