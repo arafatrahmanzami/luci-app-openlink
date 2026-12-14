@@ -359,6 +359,326 @@ func validateManualPaymentRequest(request manualPaymentRequest) error {
 	return nil
 }
 
+func manualPaymentArchiveEligible(status string) bool {
+	switch status {
+	case "approved", "rejected", "cancelled", "expired":
+		return true
+	default:
+		return false
+	}
+}
+
+func manualPaymentArchiveReferenceHash(channel, reference string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(channel)) + "\x00" + strings.ToLower(strings.TrimSpace(reference))))
+	return hex.EncodeToString(sum[:])
+}
+
+func emptyManualPaymentArchiveStore() manualPaymentArchiveStore {
+	return manualPaymentArchiveStore{Version: manualPaymentArchiveVersion, Requests: []manualPaymentArchiveEntry{}}
+}
+
+func validateManualPaymentArchiveEntry(entry manualPaymentArchiveEntry) error {
+	request := entry.Request
+	if !validPaymentOrderID(request.ID) || !validPaymentToken(request.PlanID, 1, 64) ||
+		strings.TrimSpace(request.PlanName) == "" || len([]rune(request.PlanName)) > 128 ||
+		request.AmountMinor < 1000 || request.AmountMinor > maxPaymentAmountMinor ||
+		request.Currency != "BDT" || !validManualPaymentChannel(request.Channel) ||
+		!manualPaymentArchiveEligible(request.Status) || request.CreatedAt.IsZero() ||
+		request.UpdatedAt.IsZero() || request.VoucherID < 0 ||
+		entry.ArchivedAt.IsZero() || entry.ArchivedAt.Before(request.CreatedAt) ||
+		entry.ArchivedAt.Before(request.UpdatedAt) {
+		return errors.New("invalid manual payment archive record")
+	}
+	if request.Status == "approved" && request.VoucherID <= 0 {
+		return errors.New("archived approved request has no voucher")
+	}
+	if normalized, err := normalizePaymentVoucherSpec(request.VoucherSpec); err != nil || normalized != request.VoucherSpec {
+		return errors.New("archived manual payment voucher specification is invalid")
+	}
+	decodedHash, err := hex.DecodeString(entry.TransactionReferenceHash)
+	if err != nil || len(decodedHash) != sha256.Size || entry.TransactionReferenceHash != strings.ToLower(entry.TransactionReferenceHash) {
+		return errors.New("archived transaction-reference digest is invalid")
+	}
+	if entry.PIIRedactedAt.IsZero() {
+		if err := validateManualPaymentRequest(request); err != nil {
+			return fmt.Errorf("validate archived request: %w", err)
+		}
+		if entry.TransactionReferenceHash != manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference) {
+			return errors.New("archived transaction-reference digest does not match its request")
+		}
+		return nil
+	}
+	if entry.PIIRedactedAt.Before(entry.ArchivedAt) ||
+		request.TransactionReference != "" || request.PayerPhone != "" ||
+		request.ClientIP != "" || request.ClientMAC != "" ||
+		request.CancelTokenHash != "" || request.ReviewNote != "" {
+		return errors.New("redacted archive record still contains retained personal data")
+	}
+	return nil
+}
+
+func loadManualPaymentArchiveLocked() (manualPaymentArchiveStore, error) {
+	store := emptyManualPaymentArchiveStore()
+	info, err := os.Lstat(manualPaymentArchivePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return store, nil
+	}
+	if err != nil {
+		return manualPaymentArchiveStore{}, fmt.Errorf("inspect manual payment archive: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0600 {
+		return manualPaymentArchiveStore{}, errors.New("manual payment archive must be a regular mode-0600 file")
+	}
+	data, err := os.ReadFile(manualPaymentArchivePath())
+	if err != nil {
+		return manualPaymentArchiveStore{}, fmt.Errorf("read manual payment archive: %w", err)
+	}
+	if len(data) > maxManualPaymentArchiveSize {
+		return manualPaymentArchiveStore{}, errors.New("manual payment archive exceeds its size limit")
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&store); err != nil {
+		return manualPaymentArchiveStore{}, fmt.Errorf("decode manual payment archive: %w", err)
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		return manualPaymentArchiveStore{}, errors.New("manual payment archive contains trailing data")
+	}
+	if store.Version != manualPaymentArchiveVersion || store.Requests == nil ||
+		len(store.Requests) > maxManualPaymentArchiveRecords {
+		return manualPaymentArchiveStore{}, errors.New("manual payment archive has an unsupported schema or exceeds its record limit")
+	}
+	seenIDs := make(map[string]struct{}, len(store.Requests))
+	seenReferences := make(map[string]struct{}, len(store.Requests))
+	for i, entry := range store.Requests {
+		if err := validateManualPaymentArchiveEntry(entry); err != nil {
+			return manualPaymentArchiveStore{}, fmt.Errorf("manual payment archive record %d: %w", i, err)
+		}
+		if _, exists := seenIDs[entry.Request.ID]; exists {
+			return manualPaymentArchiveStore{}, errors.New("manual payment archive contains a duplicate request ID")
+		}
+		seenIDs[entry.Request.ID] = struct{}{}
+		referenceKey := entry.Request.Channel + ":" + entry.TransactionReferenceHash
+		if _, exists := seenReferences[referenceKey]; exists {
+			return manualPaymentArchiveStore{}, errors.New("manual payment archive contains a duplicate transaction-reference digest")
+		}
+		seenReferences[referenceKey] = struct{}{}
+	}
+	return store, nil
+}
+
+func saveManualPaymentArchiveLocked(store manualPaymentArchiveStore) error {
+	if store.Version != manualPaymentArchiveVersion || len(store.Requests) > maxManualPaymentArchiveRecords {
+		return errors.New("invalid manual payment archive")
+	}
+	for _, entry := range store.Requests {
+		if err := validateManualPaymentArchiveEntry(entry); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(store)
+	if err != nil {
+		return fmt.Errorf("encode manual payment archive: %w", err)
+	}
+	if len(data) > maxManualPaymentArchiveSize {
+		return errors.New("manual payment archive reached its 16 MiB safety limit; export and back up the archive before archiving more requests")
+	}
+	if err := os.MkdirAll(filepath.Dir(manualPaymentArchivePath()), 0755); err != nil {
+		return fmt.Errorf("create manual payment archive directory: %w", err)
+	}
+	if err := writeJSONAtomic(manualPaymentArchivePath(), store, 0600); err != nil {
+		return fmt.Errorf("persist manual payment archive: %w", err)
+	}
+	return nil
+}
+
+// archiveManualPaymentRequests moves terminal requests only. The archive is
+// written before the active queue is reduced; retries reconcile by request ID,
+// so a failed active-store write cannot create duplicate archive entries.
+func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentArchiveResult, error) {
+	if !confirmed {
+		return manualPaymentArchiveResult{}, errors.New("archiving requires explicit operator confirmation")
+	}
+	if now.IsZero() {
+		return manualPaymentArchiveResult{}, errors.New("archive timestamp is required")
+	}
+	manualPaymentRequestsMu.Lock()
+	active, err := loadManualPaymentRequestsLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveResult{}, err
+	}
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveResult{}, err
+	}
+	expiredChanged := expireManualPaymentRequestsLocked(&active, now)
+	archivedByID := make(map[string]manualPaymentArchiveEntry, len(archive.Requests))
+	archivedReferences := make(map[string]string, len(archive.Requests))
+	for _, entry := range archive.Requests {
+		archivedByID[entry.Request.ID] = entry
+		archivedReferences[entry.Request.Channel+":"+entry.TransactionReferenceHash] = entry.Request.ID
+	}
+	moveIDs := make(map[string]struct{})
+	additions := make([]manualPaymentArchiveEntry, 0)
+	for _, request := range active.Requests {
+		if !manualPaymentArchiveEligible(request.Status) {
+			continue
+		}
+		referenceHash := manualPaymentArchiveReferenceHash(request.Channel, request.TransactionReference)
+		if existing, ok := archivedByID[request.ID]; ok {
+			if existing.TransactionReferenceHash != referenceHash {
+				manualPaymentRequestsMu.Unlock()
+				return manualPaymentArchiveResult{}, errors.New("active request conflicts with its existing archived snapshot")
+			}
+			moveIDs[request.ID] = struct{}{}
+			continue
+		}
+		referenceKey := request.Channel + ":" + referenceHash
+		if existingID, ok := archivedReferences[referenceKey]; ok && existingID != request.ID {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResult{}, errors.New("transaction reference already exists in the archive")
+		}
+		entry := manualPaymentArchiveEntry{
+			Request: request,
+			ArchivedAt: now.UTC(),
+			TransactionReferenceHash: referenceHash,
+		}
+		if err := validateManualPaymentArchiveEntry(entry); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResult{}, err
+		}
+		additions = append(additions, entry)
+		moveIDs[request.ID] = struct{}{}
+		archivedByID[request.ID] = entry
+		archivedReferences[referenceKey] = request.ID
+	}
+	if len(archive.Requests)+len(additions) > maxManualPaymentArchiveRecords {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveResult{}, errors.New("manual payment archive reached its record limit; export and back up the archive before archiving more requests")
+	}
+	if len(additions) > 0 {
+		archive.Requests = append(archive.Requests, additions...)
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResult{}, err
+		}
+	}
+	if len(moveIDs) > 0 {
+		remaining := make([]manualPaymentRequest, 0, len(active.Requests)-len(moveIDs))
+		for _, request := range active.Requests {
+			if _, moved := moveIDs[request.ID]; !moved {
+				remaining = append(remaining, request)
+			}
+		}
+		active.Requests = remaining
+		if err := saveManualPaymentRequestsLocked(active); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResult{
+				Archived: len(additions), Moved: len(moveIDs),
+				Remaining: len(active.Requests), Total: len(archive.Requests),
+			}, fmt.Errorf("archive was saved but the active queue could not be compacted; retry archive to reconcile safely: %w", err)
+		}
+	} else if expiredChanged {
+		if err := saveManualPaymentRequestsLocked(active); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResult{}, err
+		}
+	}
+	result := manualPaymentArchiveResult{
+		Archived: len(additions),
+		Moved: len(moveIDs),
+		Remaining: 0,
+		Total: len(archive.Requests),
+	}
+	for _, entry := range archive.Requests {
+		if !entry.PIIRedactedAt.IsZero() {
+			result.Redacted++
+		}
+	}
+	manualPaymentRequestsMu.Unlock()
+
+	for _, entry := range additions {
+		recordManualPaymentHistory("archived", entry.Request, "admin")
+	}
+	if len(additions) > 0 {
+		_ = recordAdminNotification(adminNotification{
+			Type: "manual_payment_archived", Severity: "info",
+			Message: "Completed manual payment requests were moved to the protected archive.",
+			Source: "manual_payment",
+		})
+	}
+	return result, nil
+}
+
+// listManualPaymentArchive performs bounded, lazy PII compaction when an
+// administrator opens the archive. No polling daemon or timer is added.
+func listManualPaymentArchive(now time.Time) (manualPaymentArchiveResponse, error) {
+	manualPaymentRequestsMu.Lock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		manualPaymentRequestsMu.Unlock()
+		return manualPaymentArchiveResponse{}, err
+	}
+	redactedEntries := make([]manualPaymentRequest, 0)
+	changed := false
+	for i := range archive.Requests {
+		entry := &archive.Requests[i]
+		if !entry.PIIRedactedAt.IsZero() || now.Sub(entry.ArchivedAt) < manualPaymentArchivePIIRetention {
+			continue
+		}
+		entry.Request.TransactionReference = ""
+		entry.Request.PayerPhone = ""
+		entry.Request.ClientIP = ""
+		entry.Request.ClientMAC = ""
+		entry.Request.CancelTokenHash = ""
+		entry.Request.ReviewNote = ""
+		entry.PIIRedactedAt = now.UTC()
+		redactedEntries = append(redactedEntries, entry.Request)
+		changed = true
+	}
+	if changed {
+		if err := saveManualPaymentArchiveLocked(archive); err != nil {
+			manualPaymentRequestsMu.Unlock()
+			return manualPaymentArchiveResponse{}, err
+		}
+	}
+	sort.Slice(archive.Requests, func(i, j int) bool {
+		return archive.Requests[i].ArchivedAt.After(archive.Requests[j].ArchivedAt)
+	})
+	pageSize := len(archive.Requests)
+	if pageSize > maxManualPaymentArchivePage {
+		pageSize = maxManualPaymentArchivePage
+	}
+	response := manualPaymentArchiveResponse{
+		Requests: make([]manualPaymentRequestView, 0, pageSize),
+		Total: len(archive.Requests),
+	}
+	for _, entry := range archive.Requests {
+		if !entry.PIIRedactedAt.IsZero() {
+			response.Redacted++
+		}
+	}
+	for i, entry := range archive.Requests {
+		if i >= maxManualPaymentArchivePage {
+			break
+		}
+		view := manualPaymentRequestViewOf(entry.Request)
+		view.ArchivedAt = entry.ArchivedAt
+		view.PIIRedactedAt = entry.PIIRedactedAt
+		if !entry.PIIRedactedAt.IsZero() {
+			view.TransactionReference = "Redacted after 90-day retention"
+		}
+		response.Requests = append(response.Requests, view)
+	}
+	manualPaymentRequestsMu.Unlock()
+	for _, request := range redactedEntries {
+		recordManualPaymentHistory("pii_redacted", request, "retention")
+	}
+	return response, nil
+}
+
 func emptyManualPaymentRequestStore() manualPaymentRequestStore {
 	return manualPaymentRequestStore{Version: manualPaymentStoreVersion, Requests: []manualPaymentRequest{}}
 }
