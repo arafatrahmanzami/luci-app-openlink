@@ -56,6 +56,10 @@ func testCredentialSet(provider, mode string) ProviderCredentialSet {
 			ShurjoPayPassword: "password-" + mode,
 			ShurjoPayPrefix: "sp",
 		}
+	case "portpos":
+		return ProviderCredentialSet{PortPosAppKey: "app-key-" + mode, PortPosSecretKey: "secret-key-" + mode}
+	case "aamarpay":
+		return ProviderCredentialSet{AamarStoreID: "store-" + mode, AamarSignatureKey: "signature-" + mode}
 	default:
 		return ProviderCredentialSet{}
 	}
@@ -190,7 +194,7 @@ func TestLegacyCheckboxOnlyLiveAcceptanceIsInvalidatedAndProviderDisabled(t *tes
 		t.Fatalf("legacy provider config must load fail-closed: %v", err)
 	}
 	statuses := reopened.Statuses()
-	if len(statuses) != 4 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" || statuses[3].Provider != "shurjopay" {
+	if len(statuses) != 6 || statuses[0].Provider != "sslcommerz" || statuses[2].Provider != "paystation" || statuses[3].Provider != "shurjopay" || statuses[4].Provider != "portpos" || statuses[5].Provider != "aamarpay" {
 		t.Fatalf("unexpected provider statuses: %#v", statuses)
 	}
 	got := statuses[0]
