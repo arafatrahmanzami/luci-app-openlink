@@ -226,9 +226,9 @@ func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *test
 		t.Fatal(err)
 	}
 	want := map[string]bool{
-		"manual_payment_request": false,
-		"manual_payment_review":  false,
-		"manual_payment_reject":  false,
+		"manual_payment_request":  false,
+		"manual_payment_review":   false,
+		"manual_payment_reject":   false,
 		"manual_payment_approved": false,
 	}
 	for _, item := range state.Items {
