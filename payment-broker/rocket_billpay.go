@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -86,6 +87,18 @@ type rocketBillPayResponse struct {
 	billNumber string
 	trxID string
 	validationID string
+}
+
+func validRocketBillPayToken(value string, minLength, maxLength int) bool {
+	return len(value) >= minLength && len(value) <= maxLength && isToken(value)
+}
+
+func validRocketBillPayOrderID(value string) bool {
+	if len(value) != 32 || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
 }
 
 func validRocketBillPayTrxID(value string) bool {
@@ -190,7 +203,7 @@ func parseRocketBillPayContract(raw string) (rocketBillPayContract, error) {
 	}
 	if contract.BillNumberLength < 8 || contract.BillNumberLength > 30 ||
 		len(contract.BillNumberPrefix) > contract.BillNumberLength-6 ||
-		(contract.BillNumberPrefix != "" && !validPaymentToken(contract.BillNumberPrefix, 1, 24)) {
+		(contract.BillNumberPrefix != "" && !validRocketBillPayToken(contract.BillNumberPrefix, 1, 24)) {
 		return contract, errors.New("Rocket Bill Pay bill number length or prefix is invalid")
 	}
 	var billAlphabet string
@@ -487,7 +500,7 @@ func (c *RocketBillPay) call(ctx context.Context, order Order, trxID string) (ro
 	if c == nil || c.client == nil || !validRocketBillPayTrxID(trxID) ||
 		order.Provider != "rocketbillpay" || order.Currency != "BDT" ||
 		order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor ||
-		!validPaymentOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) ||
+		!validRocketBillPayOrderID(order.ID) || !validPaymentToken(order.TransactionID, 1, 30) ||
 		!validPaymentToken(order.BillNumber, 8, 30) || len(order.BillNumber) != c.contract.BillNumberLength ||
 		!strings.HasPrefix(order.BillNumber, c.contract.BillNumberPrefix) {
 		return result, errors.New("invalid Rocket Bill Pay verification request")
