@@ -4,6 +4,8 @@
 
 OpenLink's Telegram integration can provide remote control of a reviewed subset of the existing OpenLink administrator panel without exposing the router's SSH, LuCI or captive-portal HTTP listener to the public internet. The router makes an outbound connection to Telegram's Bot API; a public IP address or separately hosted control server is not required for this bot channel.
 
+For the configured allowlisted private-chat administrators, Telegram status and inventory replies intentionally retain full guest IP addresses. This is an operator-approved disclosure to those specific administrator accounts, not a public endpoint or a masked-IP mode. Treat the messages and the receiving Telegram accounts/devices as sensitive operational data; restrict the allowlist and do not forward guest details to untrusted recipients. Voucher redemption codes, FAS/session tokens and credentials remain withheld.
+
 This is remote control of the OpenLink hotspot administration panel, not unrestricted administration of the underlying router operating system. It does not expose a shell, arbitrary UCI writes, arbitrary file access or a general HTTP proxy.
 
 ## Access model
