@@ -30,6 +30,12 @@ const (
 	manualPaymentRequestTTL   = 24 * time.Hour
 	manualPaymentRateWindowDuration = 10 * time.Minute
 	manualPaymentRateLimit    = 3
+
+	manualPaymentArchiveVersion = 1
+	maxManualPaymentArchiveRecords = 10000
+	maxManualPaymentArchiveSize = 16 * 1024 * 1024
+	maxManualPaymentArchivePage = 100
+	manualPaymentArchivePIIRetention = 90 * 24 * time.Hour
 )
 
 var (
@@ -88,6 +94,33 @@ type manualPaymentRequestView struct {
 	VoucherSpec PaymentVoucherSpec "json:\"voucher_spec\""
 	CreatedAt time.Time "json:\"created_at\""
 	UpdatedAt time.Time "json:\"updated_at\""
+	ArchivedAt time.Time "json:\"archived_at,omitempty\""
+	PIIRedactedAt time.Time "json:\"pii_redacted_at,omitempty\""
+}
+type manualPaymentArchiveEntry struct {
+	Request manualPaymentRequest `json:"request"`
+	ArchivedAt time.Time `json:"archived_at"`
+	PIIRedactedAt time.Time `json:"pii_redacted_at,omitempty"`
+	TransactionReferenceHash string `json:"transaction_reference_sha256"`
+}
+
+type manualPaymentArchiveStore struct {
+	Version int `json:"version"`
+	Requests []manualPaymentArchiveEntry `json:"requests"`
+}
+
+type manualPaymentArchiveResponse struct {
+	Requests []manualPaymentRequestView `json:"requests"`
+	Total int `json:"total"`
+	Redacted int `json:"redacted"`
+}
+
+type manualPaymentArchiveResult struct {
+	Archived int `json:"archived"`
+	Moved int `json:"moved"`
+	Remaining int `json:"remaining"`
+	Total int `json:"total"`
+	Redacted int `json:"redacted"`
 }
 
 type manualPaymentCustomerView struct {
@@ -128,6 +161,12 @@ func manualPaymentHistoryPath() string {
 	dir := strings.TrimSpace(dataDir)
 	if dir == "" { dir = "/data" }
 	return filepath.Join(dir, "manual_payment_history.jsonl")
+}
+
+func manualPaymentArchivePath() string {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" { dir = "/data" }
+	return filepath.Join(dir, "manual_payment_archive.json")
 }
 
 func validManualPaymentChannel(channel string) bool {
