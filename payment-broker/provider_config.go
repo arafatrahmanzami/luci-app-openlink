@@ -601,9 +601,33 @@ func validSandboxProofOrderID(value string) bool {
 	return err == nil
 }
 
+func providerConfigureRequestCredentialSet(request ProviderConfigureRequest) ProviderCredentialSet {
+	return ProviderCredentialSet{
+		SSLCommerzStoreID: request.SSLCommerzStoreID,
+		SSLCommerzPassword: request.SSLCommerzPassword,
+		SSLCommerzMultiCardName: request.SSLCommerzMultiCardName,
+		BKashUsername: request.BKashUsername,
+		BKashPassword: request.BKashPassword,
+		BKashAppKey: request.BKashAppKey,
+		BKashAppSecret: request.BKashAppSecret,
+		PayStationMerchantID: request.PayStationMerchantID,
+		PayStationPassword: request.PayStationPassword,
+		ShurjoPayUsername: request.ShurjoPayUsername,
+		ShurjoPayPassword: request.ShurjoPayPassword,
+		ShurjoPayPrefix: request.ShurjoPayPrefix,
+		PortPosAppKey: request.PortPosAppKey,
+		PortPosSecretKey: request.PortPosSecretKey,
+		AamarStoreID: request.AamarStoreID,
+		AamarSignatureKey: request.AamarSignatureKey,
+	}
+}
+
 func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, request ProviderConfigureRequest) (string, error) {
 	if s == nil || !validGatewayProvider(provider) {
 		return "", errors.New("unsupported payment provider")
+	}
+	if providerCredentialSetHasForeignCredentials(provider, providerConfigureRequestCredentialSet(request)) {
+		return "", errors.New("request contains credentials for a different provider")
 	}
 	s.mu.RLock()
 	record := s.records[provider]
@@ -863,6 +887,9 @@ func validateProviderActivationTransition(fingerprintKey []byte, exists bool, ol
 func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, request ProviderConfigureRequest) (ProviderConfigStatus, PaymentGateway, error) {
 	if s == nil || !validGatewayProvider(provider) {
 		return ProviderConfigStatus{}, nil, errors.New("unsupported payment provider")
+	}
+	if providerCredentialSetHasForeignCredentials(provider, providerConfigureRequestCredentialSet(request)) {
+		return ProviderConfigStatus{}, nil, errors.New("request contains credentials for a different provider")
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
