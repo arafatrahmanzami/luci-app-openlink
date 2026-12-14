@@ -169,6 +169,17 @@ grep -Fq 'adminManualPaymentRequestsHandler' openlink-portal/backend/main.go
 grep -Fq 'manual-payment-review' frontend-admin/app.js
 grep -Fq 'manual-payment-approve' frontend-admin/app.js
 grep -Fq 'manual-payment-reject' frontend-admin/app.js
+grep -Fq 'manual-payment-archive' frontend-admin/app.js
+grep -Fq 'manual-payment-archive-export' frontend-admin/app.js
+grep -Fq 'manualPaymentArchiveVisible' frontend-admin/app.js
+grep -Fq 'archive_completed' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'manualPaymentArchivePath' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'func archiveManualPaymentRequests' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'func listManualPaymentArchive' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'func exportManualPaymentArchive' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'redactExpiredManualPaymentArchiveLocked' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'manualPaymentArchivePIIRetention = 90 * 24 * time.Hour' openlink-portal/backend/manual_payment_requests.go
+grep -Fq 'manual_payment_archive.json' openlink-portal/backend/manual_payment_requests.go
 grep -Fq 'Cancel pending request' openlink-portal/backend/manual_payment_requests.go
 
 # SSLCOMMERZ channel filter: empty selection must explicitly reset an earlier
