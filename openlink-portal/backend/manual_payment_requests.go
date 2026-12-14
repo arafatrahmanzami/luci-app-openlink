@@ -115,6 +115,21 @@ type manualPaymentArchiveResponse struct {
 	Redacted int `json:"redacted"`
 }
 
+type manualPaymentArchiveExportEntry struct {
+	Request manualPaymentRequestView `json:"request"`
+	ArchivedAt time.Time `json:"archived_at"`
+	PIIRedactedAt time.Time `json:"pii_redacted_at,omitempty"`
+	TransactionReferenceHash string `json:"transaction_reference_sha256"`
+}
+
+type manualPaymentArchiveExport struct {
+	Version int `json:"version"`
+	ExportedAt time.Time `json:"exported_at"`
+	Total int `json:"total"`
+	Redacted int `json:"redacted"`
+	Requests []manualPaymentArchiveExportEntry `json:"requests"`
+}
+
 type manualPaymentArchiveResult struct {
 	Archived int `json:"archived"`
 	Moved int `json:"moved"`
@@ -607,6 +622,45 @@ func archiveManualPaymentRequests(now time.Time, confirmed bool) (manualPaymentA
 			Type: "manual_payment_archived", Severity: "info",
 			Message: "Completed manual payment requests were moved to the protected archive.",
 			Source: "manual_payment",
+		})
+	}
+	return result, nil
+}
+
+// exportManualPaymentArchive returns the complete archive for an authenticated
+// administrator backup. Cancellation-token hashes are never exported.
+func exportManualPaymentArchive(now time.Time) (manualPaymentArchiveExport, error) {
+	if _, err := listManualPaymentArchive(now); err != nil {
+		return manualPaymentArchiveExport{}, err
+	}
+	manualPaymentRequestsMu.Lock()
+	defer manualPaymentRequestsMu.Unlock()
+	archive, err := loadManualPaymentArchiveLocked()
+	if err != nil {
+		return manualPaymentArchiveExport{}, err
+	}
+	sort.Slice(archive.Requests, func(i, j int) bool {
+		return archive.Requests[i].ArchivedAt.After(archive.Requests[j].ArchivedAt)
+	})
+	result := manualPaymentArchiveExport{
+		Version: manualPaymentArchiveVersion,
+		ExportedAt: now.UTC(),
+		Total: len(archive.Requests),
+		Requests: make([]manualPaymentArchiveExportEntry, 0, len(archive.Requests)),
+	}
+	for _, entry := range archive.Requests {
+		view := manualPaymentRequestViewOf(entry.Request)
+		view.ArchivedAt = entry.ArchivedAt
+		view.PIIRedactedAt = entry.PIIRedactedAt
+		if !entry.PIIRedactedAt.IsZero() {
+			view.TransactionReference = "Redacted after 90-day retention"
+			result.Redacted++
+		}
+		result.Requests = append(result.Requests, manualPaymentArchiveExportEntry{
+			Request: view,
+			ArchivedAt: entry.ArchivedAt,
+			PIIRedactedAt: entry.PIIRedactedAt,
+			TransactionReferenceHash: entry.TransactionReferenceHash,
 		})
 	}
 	return result, nil
@@ -1128,6 +1182,16 @@ func adminManualPaymentRequestsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		if r.URL.Query().Get("view") == "archive" {
+			if r.URL.Query().Get("format") == "export" {
+				archive, err := exportManualPaymentArchive(time.Now())
+				if err != nil {
+					http.Error(w, "{\"error\":\"Manual payment archive export is unavailable\"}", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Disposition", "attachment; filename=\\"openlink-manual-payment-archive.json\\"")
+				_ = json.NewEncoder(w).Encode(archive)
+				return
+			}
 			archive, err := listManualPaymentArchive(time.Now())
 			if err != nil {
 				http.Error(w, "{\"error\":\"Manual payment archive is unavailable\"}", http.StatusInternalServerError)
