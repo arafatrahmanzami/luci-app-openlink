@@ -168,20 +168,27 @@ References:
 - Nagad official [Be a Merchant page](https://frontend.nagad.com.bd/en/forms/?form=be-a-merchant) (public onboarding entry; it does not publish the merchant API contract).
 - Community v3.3 implementation notes (discovery only; not an implementation authority): https://ecash.bd/gateways/nagad/
 
-### Phase D — Direct Rocket / DBBL adapter
+### Phase D — Direct Rocket / DBBL Bill Pay adapter
 
-The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. PayStation hosted checkout also lists Rocket when enabled for the merchant account. These are aggregator routes, not a direct DBBL/Rocket API adapter.
+The separate SSLCOMMERZ hosted-channel route is documented in Phase A.1. PayStation hosted checkout also lists Rocket when enabled for the merchant account. Those are aggregator routes, not a direct DBBL/Rocket adapter.
 
-**Audit checked 7 December 2026:** DBBL's public Rocket Merchant Payment page describes a merchant-initiated transaction from the merchant's mobile, a receipt issued to the customer, and customer SMS/IVR confirmation. It does not specify a server-to-server e-commerce checkout API, callback, transaction-status query endpoint or programmatic refund contract.
+**Two DBBL/Rocket products must not be conflated:**
 
-That documented merchant-present flow is not equivalent to OpenLink's automated hosted checkout and cannot safely be represented as a successful online voucher purchase. Do not build a direct Rocket adapter around screenshots, SMS messages, IVR confirmation, manual receipts or customer-supplied transaction IDs.
+1. **Rocket Merchant Pay (merchant-present):** DBBL's public merchant-payment page describes the merchant initiating a transaction from the merchant's mobile, issuing a receipt, and the customer receiving SMS/IVR confirmation. That public description does not specify a server-to-server checkout or status API. This flow is not an online self-service captive-portal checkout.
+2. **Rocket Bill Pay (biller/reference verification):** DBBL publishes a Rocket Biller directory with biller codes and names. A third-party RISE CRM integration guide describes a distinct Bill Pay integration in which the customer pays a bill in the Rocket app or USSD, then submits the transaction ID (TrxID); the bill is confirmed against the Biller ID, bill number and required amount. The guide says DBBL issues API credentials to onboarded billers and mentions a Biller ID, API User ID/password and Auth username/password. This is useful evidence that a biller transaction-check product may exist, but it is **third-party implementation documentation, not DBBL's official API contract**. Do not assume its credential names, endpoint, authentication scheme, request/response schema or status meanings are current or authoritative.
 
-Before implementing a direct Rocket adapter, an authorized DBBL-provided e-commerce/API specification must establish the exact Rocket product, server-side initiation, authenticated status lookup, callback or return semantics, transaction identifiers, settlement rules, reversal/refund process, sandbox hosts and test credentials. If DBBL only offers the merchant-initiated mobile flow for the relevant merchant product, direct automated Rocket checkout must remain unsupported.
+**Target OpenLink design:** implement Rocket Bill Pay as a transaction-reference verification adapter, not as a fabricated hosted-wallet checkout. The customer-facing flow would create a pending OpenLink order, display the merchant's DBBL-issued Biller ID, a unique bill number and the immutable BDT amount, then collect the customer's TrxID. The broker must query DBBL's authenticated biller API and verify the returned Biller ID, exact bill number/reference, transaction ID, BDT amount, final paid status and duplicate-use state before the router can issue a voucher. Customer-entered TrxID, an SMS, a screenshot or the browser return must never be treated as payment proof. A provider response that is pending, ambiguous, mismatched or unavailable must remain unfulfilled and retryable for reconciliation. Do not collect a customer's Rocket PIN, OTP or account password.
 
-If SSLCOMMERZ confirms that an enabled channel accepts Rocket wallets, test it through the hosted flow. OpenLink's session adapter now sends the documented `multi_card_name` filter when configured; the value can select `dbblmobilebanking` or the `mobilebank` group within the provider's 30-character limit. The filter is separate for sandbox/live, bound to the credential version, and live activation requires the exact filter accepted in sandbox. This is still only selection through SSLCOMMERZ, not a direct Rocket adapter or evidence that Rocket settles for the merchant.
+**Implementation is blocked on the bank-issued contract, not on the OpenLink order model.** Before adding credential fields or enabling the adapter, an authorized adult/business representative must obtain DBBL's current Bill Pay Biller API guide and sandbox access. The contract must identify the exact test/live base URLs and status-query endpoint; all request and response fields and formats; authentication/signature requirements; bill-number rules; source-IP allowlisting; transaction-status and duplicate-TrxID semantics; exact amount/currency rules; timeout/retry behavior; settlement/reconciliation details; and the refund/reversal procedure or an explicit statement that no API exists. DBBL must confirm whether the credentials listed by third-party integrations are actually issued for this merchant product. Keep credentials out of chat, Git, CI and router UCI; provision them only through the broker's encrypted secret configuration after the adapter has been implemented against the bank's real contract.
 
-Official reference:
-- https://www.dutchbanglabank.com/rocket/merchant-payment.html
+The adapter is not complete until mocked contract tests and an authorized DBBL sandbox run verify successful, pending, failed, duplicate, wrong-biller, wrong-bill-number, wrong-amount, timeout/unknown and reversal/refund cases. Live activation must remain blocked until a provider-verified sandbox payment is tied to the exact sandbox credential version. If DBBL only provisions merchant-present Mobile Pay and no Bill Pay API access for the merchant, keep automated direct Rocket checkout disabled and continue to label manual merchant payments separately.
+
+If SSLCOMMERZ confirms that an enabled channel accepts Rocket wallets, test it through the hosted flow. OpenLink's session adapter sends the documented `multi_card_name` filter when configured; this is still selection through SSLCOMMERZ, not a direct Rocket adapter or evidence that Rocket settles for the merchant.
+
+References:
+- DBBL Rocket Merchant Payment (official): https://www.dutchbanglabank.com/rocket/merchant-payment.html
+- DBBL Rocket Biller directory (official): https://app.dutchbanglabank.com/DBBLWeb/MobileBiller
+- RISE Rocket Bill Pay integration guide (third-party discovery only; not an implementation authority): https://risedocs.fairsketch.com/doc/view/rocket-payment-method/379
 
 ### Phase E — Bangla QR acquiring integration
 
