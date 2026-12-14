@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type rocketRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -301,6 +303,45 @@ func TestRocketBillPayCredentialProbeRequiresNotFoundStatus(t *testing.T) {
 	})}
 	if err := adapter.TestCredentials(context.Background()); err == nil {
 		t.Fatal("a successful or unrelated probe response must not count as a credentials test")
+	}
+}
+
+func TestRocketBillPayCheckoutSubmissionRequiresSameOrigin(t *testing.T) {
+	server := &Server{config: Config{PublicURL: "https://pay.example.com"}}
+	cases := []struct {
+		name, origin, referer string
+		want bool
+	}{
+		{name: "same origin", origin: "https://pay.example.com", want: true},
+		{name: "same origin with port", origin: "https://pay.example.com:443", want: false},
+		{name: "cross origin", origin: "https://attacker.example", want: false},
+		{name: "downgrade", origin: "http://pay.example.com", want: false},
+		{name: "referer fallback", referer: "https://pay.example.com/checkout/token", want: true},
+		{name: "missing origin and referer", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "https://pay.example.com/checkout/token/rocket/verify", nil)
+			if tc.origin != "" { r.Header.Set("Origin", tc.origin) }
+			if tc.referer != "" { r.Header.Set("Referer", tc.referer) }
+			if got := server.checkoutRequestSameOrigin(r); got != tc.want {
+				t.Fatalf("same-origin result = %v; want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRocketBillPayStatusReadAndPostShareThrottleKey(t *testing.T) {
+	server := &Server{reconcileAt: make(map[string]time.Time)}
+	now := time.Now()
+	if !server.shouldReconcileOrder("rocket:order-123", now) {
+		t.Fatal("first Rocket reconciliation should be admitted")
+	}
+	if server.shouldReconcileOrder("rocket:order-123", now.Add(time.Second)) {
+		t.Fatal("second Rocket reconciliation inside throttle window should be rejected")
+	}
+	if !server.shouldReconcileOrder("rocket:order-123", now.Add(16*time.Second)) {
+		t.Fatal("Rocket reconciliation should be admitted after the throttle window")
 	}
 }
 
