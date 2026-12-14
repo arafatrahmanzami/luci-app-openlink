@@ -6,7 +6,9 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Candidate branch: `release-candidate/mipsle-20261129`.
-- Candidate source/package input tested: `9c5e3050589e10a92b39b0f33978b28c6b20bf4c`.
+- Last successful SDK package-build source input: `9c5e3050589e10a92b39b0f33978b28c6b20bf4c`.
+- The current manual-payment notification hardening is in source commit `7060909e96bb0990695b1a829ac8f39640af7d13`; push validation [#49371026553](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371026553), PR validation [#49371039808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039808), and broker tests [#49371039807](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49371039807) passed.
+- The current recipes have advanced to backend r95, LuCI r87 and meta-package r68. The SDK package workflow is manual-dispatch only and has not yet been run for these revisions; the previously inspected r94/r86/r67 artifact is historical, not the current candidate bundle.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
 - Main baseline at this checkpoint: `73297e567a113397b43ff02d10fb7844c695c23b`.
 - The live Xiaomi Mi Router 3 has not been changed by this source work. Existing backups and rollback archives remain preserved.
@@ -15,11 +17,11 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 | Component | Candidate version | Package architecture |
 |---|---:|---|
-| `openlink-portal` | 1.0-r94 | `mipsel_24kc` |
-| `luci-app-openlink` | 1.0-r86 | `mipsel_24kc` |
-| `luci-app-openlink-captive-portal` | 1.0-r67 | `noarch` |
+| `openlink-portal` | 1.0-r95 | `mipsel_24kc` |
+| `luci-app-openlink` | 1.0-r87 | `mipsel_24kc` |
+| `luci-app-openlink-captive-portal` | 1.0-r68 | `noarch` |
 
-Validation results for the tested source checkpoint:
+Historical SDK package-build validation for the prior r94/r86/r67 source checkpoint:
 
 - [Push run #49361004353](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49361004353): source validation, MIPSLE smoke build and full X-WRT 26.10 `ramips/mt7620` package build passed.
 - [PR validation run #49361022326](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49361022326): source validation and MIPSLE smoke build passed.
@@ -27,7 +29,7 @@ Validation results for the tested source checkpoint:
 
 Source validation includes Go tests, `go vet`, vulnerability scan, frontend build/static checks, shell and Lua 5.1 syntax, LuCI UCI transaction tests, OpenNDS BinAuth reason tests, theme allowlist tests, sysupgrade keep-file tests, JSON validation and MIPSLE soft-float compilation.
 
-The successful three-package bundle is [artifact #16795169987](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49361004353/artifacts/16795169987), 4,566,360 bytes, uploaded artifact SHA-256:
+The last successful three-package bundle (r94/r86/r67) is [artifact #16795169987](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49361004353/artifacts/16795169987), 4,566,360 bytes, uploaded artifact SHA-256:
 
 `6a03714ca73f0063a26324ad38161384c1ca1aaa32f8e779b6fbf8b7c49f407d`
 
@@ -62,6 +64,7 @@ The shared order system uses durable orders, immutable voucher-term snapshots, i
 Rocket Bill Pay has encrypted sandbox/live credential slots, bank-profiled bill-number generation, durable bill orders, customer TrxID submission, authenticated order-bound status lookup, exact Biller ID/bill number/TrxID/amount matching, replay protection and an admin reconciliation action. Its wire mapping must be filled from the actual DBBL-issued merchant guide. The current mapping profile supports HTTPS DBBL-owned hosts, JSON/form requests, JSON responses and explicit authentication placement. If the actual guide specifies another protocol, it needs reviewed implementation and tests. Mock tests are not DBBL certification.
 
 A separate manual bKash/Nagad/Rocket request workflow supports customer submissions, pending/review/reject/operator-confirmed approval, duplicate-safe voucher fulfilment, audit history and encrypted off-router archive backup/preview restore. A customer-provided transaction reference, screenshot, SMS or IVR message is not authoritative payment proof. The operator must independently verify the merchant-side transfer before approval.
+Manual-payment lifecycle events are also written to the local notification feed using generic messages with no customer transaction reference, payer phone, client IP or MAC. Notification persistence errors are now logged instead of silently discarded, with a regression test for event coverage and privacy.
 
 **Payment acceptance is not complete:** no genuine provider-hosted sandbox end-to-end transaction has been completed through OpenLink, and no production merchant credentials or transactions are configured. Direct Nagad remains unimplemented pending its provider-issued merchant contract. Rocket Bill Pay source support exists, but DBBL contract review and real sandbox acceptance remain pending. SSLCOMMERZ/PayStation wallet channels are aggregator routes, not direct Nagad/Rocket APIs. Automatic Bangla QR fulfillment requires a merchant-specific acquiring bank/PSP/PSO API and authenticated order-bound transaction status. Automatic refunds/reversals remain manual where a provider contract does not expose a complete authoritative lifecycle.
 
