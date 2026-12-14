@@ -77,6 +77,31 @@ func rocketJSONResponse(body string) *http.Response {
 	}
 }
 
+func TestRocketBillPayBillNumberGenerationUsesMerchantProfile(t *testing.T) {
+	adapter := rocketTestAdapter(t)
+	first, err := adapter.GenerateBillNumber()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := adapter.GenerateBillNumber()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 30 || len(second) != 30 || !strings.HasPrefix(first, "OL") || !strings.HasPrefix(second, "OL") {
+		t.Fatalf("generated bill numbers do not match the configured prefix/length: %q %q", first, second)
+	}
+	if first == second {
+		t.Fatal("two bill number generations unexpectedly returned the same reference")
+	}
+	for _, value := range []string{first, second} {
+		for _, r := range value {
+			if !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+				t.Fatalf("generated bill number contains a character outside configured alphanumeric alphabet: %q", value)
+			}
+		}
+	}
+}
+
 func TestRocketBillPaySuccessBindsBillerBillTrxAndExactAmount(t *testing.T) {
 	adapter := rocketTestAdapter(t)
 	adapter.client = &http.Client{Transport: rocketRoundTripFunc(func(r *http.Request) (*http.Response, error) {
