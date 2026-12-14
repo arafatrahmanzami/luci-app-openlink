@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -190,7 +190,7 @@ func (c *AamarPay) CreateSession(ctx context.Context, order Order, customer Cust
 		return ProviderSession{}, errors.New("could not encode aamarPay checkout request")
 	}
 	defer zeroBytes(requestJSON)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/jsonpost.php", strings.NewReader(string(requestJSON)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/jsonpost.php", bytes.NewReader(requestJSON))
 	if err != nil {
 		return ProviderSession{}, errors.New("could not create aamarPay checkout request")
 	}
@@ -274,7 +274,10 @@ func (c *AamarPay) validationFromTransaction(result aamarPayTransaction, order O
 		return ProviderValidation{}, false, errors.New("aamarPay transaction amount does not match the stored OpenLink order")
 	}
 	if result.StatusCode != "2" || !strings.EqualFold(strings.TrimSpace(result.PayStatus), "Successful") {
-		return ProviderValidation{}, true, nil
+		return ProviderValidation{
+			Provider: "aamarpay", TranID: order.TransactionID,
+			AmountMinor: amount, Currency: "BDT", Status: "PENDING",
+		}, true, nil
 	}
 	bankTxn := strings.TrimSpace(result.BankTxnID)
 	if bankTxn == "" {
