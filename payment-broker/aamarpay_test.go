@@ -200,3 +200,50 @@ func TestAamarPayCredentialProbeIsReadOnlyAndRefundsRemainManual(t *testing.T) {
 		t.Fatal("aamarPay refund status should not be claimed without a documented API")
 	}
 }
+
+
+func TestAamarPayExpiredAndFailedTransactionsBecomeTerminal(t *testing.T) {
+	for name, status := range map[string]struct {
+		code string
+		text string
+	}{
+		"expired": {code: "3", text: "Expired"},
+		"failed":  {code: "7", text: "Failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				writeAamarPayJSON(w, aamarPayTransaction{
+					PGTxnID: "PGTXN_123456", MerchantTxnID: aamarPayTestTransactionID,
+					StoreID: "test-store", AmountBDT: json.RawMessage(`"50.00"`),
+					PayStatus: status.text, StatusCode: status.code,
+					BankTxnID: "BANK_TXN_123", Currency: "BDT",
+				})
+			}))
+			defer server.Close()
+			adapter := newAamarPayTestAdapter(server)
+			order := validAamarPayTestOrder()
+			validation, found, err := adapter.QueryOrder(context.Background(), order)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !found || validation.Status != "FAILED" {
+				t.Fatalf("aamarPay %s transaction was not terminal: found=%v validation=%#v", name, found, validation)
+			}
+		})
+	}
+}
+
+func TestAamarPayRejectsContradictorySuccessStatus(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeAamarPayJSON(w, aamarPayTransaction{
+			PGTxnID: "PGTXN_123456", MerchantTxnID: aamarPayTestTransactionID,
+			StoreID: "test-store", AmountBDT: json.RawMessage(`"50.00"`),
+			PayStatus: "Failed", StatusCode: "2", BankTxnID: "BANK_TXN_123", Currency: "BDT",
+		})
+	}))
+	defer server.Close()
+	adapter := newAamarPayTestAdapter(server)
+	if _, _, err := adapter.QueryOrder(context.Background(), validAamarPayTestOrder()); err == nil {
+		t.Fatal("contradictory aamarPay success status was accepted")
+	}
+}
