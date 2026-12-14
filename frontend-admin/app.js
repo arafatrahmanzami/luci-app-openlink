@@ -1134,12 +1134,15 @@
       "</td><td>" + esc(moneyMinor(p.amount_minor)) + "</td><td>" + statusPill(p.enabled ? "enabled" : "disabled") +
       "</td><td>" + esc(p.voucher_spec && p.voucher_spec.duration_minutes || 0) + " min</td></tr>"
     ).join("");
-    const orderRows = orders.map(o =>
-      "<tr><td><span class=\"mono\">" + esc(String(o.id || "").slice(-10)) + '</span><span class="table-secondary">' + esc(dateTime(o.created_at)) + "</span></td><td>" +
-      esc(o.provider) + (o.payment_channel ? '<span class="table-secondary">' + esc(o.payment_channel) + "</span>" : "") +
-      "</td><td>" + esc(moneyMinor(o.amount_minor)) + "</td><td>" + statusPill(o.status) + "</td><td>" + statusPill(o.refund_status || "not requested") +
-      "</td><td>" + (o.voucher_id ? "#" + esc(o.voucher_id) : "—") + "</td></tr>"
-    ).join("");
+    const orderRows = orders.map(o => {
+      const reconcile = o.provider === "rocketbillpay" && o.status === "awaiting_payment"
+        ? button("Reconcile TrxID", "payment-order-reconcile", "soft", 'data-id="' + esc(o.id) + '"')
+        : "—";
+      return "<tr><td><span class=\"mono\">" + esc(String(o.id || "").slice(-10)) + '</span><span class="table-secondary">' + esc(dateTime(o.created_at)) + "</span></td><td>" +
+        esc(o.provider) + (o.payment_channel ? '<span class="table-secondary">' + esc(o.payment_channel) + "</span>" : "") +
+        "</td><td>" + esc(moneyMinor(o.amount_minor)) + "</td><td>" + statusPill(o.status) + "</td><td>" + statusPill(o.refund_status || "not requested") +
+        "</td><td>" + (o.voucher_id ? "#" + esc(o.voucher_id) : "—") + "</td><td>" + reconcile + "</td></tr>";
+    }).join("");
     const caps = state.providerCapabilities || {};
     const providerStates = state.providerStatus && state.providerStatus.providers || [];
     const broker = state.brokerStatus || {};
@@ -1175,7 +1178,7 @@
       '</section>' +
       notice("Rocket Bill Pay is a separate TrxID-verification route: customers pay the displayed Biller ID, bill number and exact BDT amount in Rocket, then submit the TrxID for authenticated DBBL verification. It is not the merchant-present Rocket flow or an aggregator wallet channel. The DBBL-issued contract profile and a verified sandbox payment are required before live activation. Direct Nagad remains unavailable pending its own merchant API contract. Manual MFS transfer instructions remain separate; never collect wallet PINs or OTPs.", "info") +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Payment orders</h3><p class="card-desc">Provider-reported state stored by the broker. Voucher face value is not collected revenue.</p></div><span class="pill">' + orders.length + " orders</span></div>" +
-        (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
+        (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th><th>Action</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
       "</section>";
   }
 
@@ -1875,6 +1878,15 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "payment-order-reconcile") {
+        const orderID = String(target.dataset.id || "");
+        if (!/^[a-f0-9]{32}$/.test(orderID)) throw new Error("Invalid payment order ID.");
+        const result = await api("/admin/payments/orders/status?order_id=" + encodeURIComponent(orderID));
+        showToast("Rocket Bill Pay order " + orderID.slice(-10) + ": " +
+          String(result.status || "status unavailable") + (result.provider_status ? " · DBBL " + result.provider_status : ""), "success");
+        await refreshCurrentView("payments");
+        return;
+      }
       if (action === "identity-review-open") {
         state.identityReviewPopupDismissed = true;
         await loadPage("identity-review");
