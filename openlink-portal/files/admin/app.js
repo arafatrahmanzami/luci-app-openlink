@@ -1023,97 +1023,6 @@
       "</div></section>";
   }
 
-
-  const paymentProviderFields = {
-    sslcommerz: [
-      {name:"sslcommerz_store_id",label:"Store ID",secret:false},
-      {name:"sslcommerz_store_password",label:"Store password",secret:true},
-      {name:"sslcommerz_multi_card_name",label:"Hosted payment channel filter (optional)",secret:false,help:"Use only the exact channel names enabled for this merchant account. Leave blank for the provider default."}
-    ],
-    bkash: [
-      {name:"bkash_username",label:"Merchant username",secret:false},
-      {name:"bkash_password",label:"Merchant password",secret:true},
-      {name:"bkash_app_key",label:"App key",secret:true},
-      {name:"bkash_app_secret",label:"App secret",secret:true}
-    ],
-    paystation: [
-      {name:"paystation_merchant_id",label:"Merchant ID",secret:false},
-      {name:"paystation_password",label:"Merchant password / API key",secret:true}
-    ],
-    shurjopay: [
-      {name:"shurjopay_username",label:"Merchant username",secret:false},
-      {name:"shurjopay_password",label:"Merchant password",secret:true},
-      {name:"shurjopay_prefix",label:"Merchant prefix",secret:false}
-    ],
-    portpos: [
-      {name:"portpos_app_key",label:"App key",secret:false},
-      {name:"portpos_secret_key",label:"Secret key",secret:true}
-    ],
-    aamarpay: [
-      {name:"aamarpay_store_id",label:"Store ID",secret:false},
-      {name:"aamarpay_signature_key",label:"Signature key",secret:true}
-    ]
-  };
-
-  const paymentProviderLabels = {
-    sslcommerz: "SSLCOMMERZ",
-    bkash: "bKash",
-    paystation: "PayStation",
-    shurjopay: "shurjoPay",
-    portpos: "PortPos",
-    aamarpay: "aamarPay"
-  };
-
-  function providerConfigurationForm(status) {
-    const provider = String(status && status.provider || "");
-    const fields = paymentProviderFields[provider];
-    if (!fields) return "";
-    const mode = status.mode === "live" ? "live" : "sandbox";
-    const fieldHTML = fields.map(field =>
-      '<div class="field"><label for="pay-' + esc(provider) + '-' + esc(field.name) + '">' + esc(field.label) + '</label>' +
-      '<input id="pay-' + esc(provider) + '-' + esc(field.name) + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
-      (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">' +
-      (field.help ? '<small class="subtle">' + esc(field.help) + '</small>' : "") + '</div>'
-    ).join("");
-    return '<details class="card payment-provider-card"><summary><strong>' + esc(paymentProviderLabels[provider]) + '</strong> ' +
-      statusPill(status.enabled ? "enabled" : "disabled") + ' <span class="table-secondary">Sandbox: ' +
-      (status.sandbox_configured ? (status.sandbox_last_test_ok ? "tested" : "configured") : "not configured") +
-      ' · Live: ' + (status.live_configured ? (status.live_last_test_ok ? "tested" : "configured") : "not configured") +
-      '</span></summary>' +
-      '<div class="kv-list" style="margin:12px 0">' +
-        '<div class="kv"><span>Selected mode</span><strong>' + esc(status.mode || "sandbox") + '</strong></div>' +
-        '<div class="kv"><span>Last selected-mode credential test</span><strong>' + (status.last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
-        '<div class="kv"><span>Sandbox checkout accepted</span><strong>' + (status.sandbox_test_accepted ? "Yes" : "No") + '</strong></div>' +
-        '<div class="kv"><span>Live credential test</span><strong>' + (status.live_last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
-      '</div>' +
-      '<form data-form="provider-config" data-provider="' + esc(provider) + '">' +
-        '<div class="form-grid">' +
-          '<div class="field"><label>Environment</label><select name="mode"><option value="sandbox"' + (mode === "sandbox" ? " selected" : "") + '>Sandbox / test</option><option value="live"' + (mode === "live" ? " selected" : "") + '>Live / production</option></select></div>' +
-          '<div class="field"><label class="check-row"><input type="checkbox" name="enabled"' + (status.enabled ? " checked" : "") + '> Enable this provider in the selected environment</label><small class="subtle">Live activation is blocked until the current sandbox credentials have an accepted, broker-verified sandbox checkout.</small></div>' +
-          fieldHTML +
-        '</div>' +
-        (mode === "sandbox" ? '<label class="check-row" style="margin:12px 0"><input type="checkbox" name="sandbox_test_accepted"' +
-          (status.sandbox_test_accepted ? " checked" : "") +
-          '> Record sandbox acceptance after completing a real provider sandbox checkout and checking the verified order in OpenLink.</label>' : '') +
-        '<p class="subtle">Secret fields are write-only. Blank fields preserve existing credentials. Changing sandbox credentials clears prior acceptance; the broker checks the sandbox proof order rather than trusting this checkbox alone.</p>' +
-        '<div class="form-actions"><button class="btn primary" type="submit">Save and test ' + esc(paymentProviderLabels[provider]) + '</button></div>' +
-      '</form></details>';
-  }
-
-  function brokerConnectionForm(broker) {
-    const configured = !!(broker && broker.configured);
-    const secure = window.location.protocol === "https:";
-    return '<section class="card"><div class="card-head"><div><h3>Hosted broker connection</h3><p class="card-desc">Connect this router to the owner-operated HTTPS payment broker.</p></div>' +
-      statusPill(configured ? "configured" : "not configured") + '</div>' +
-      (!secure ? notice("Open the administrator panel through its configured HTTPS address before saving broker or merchant credentials. The API rejects credential changes over plain HTTP.", "warn") : "") +
-      '<form data-form="broker-config"><div class="form-grid">' +
-        '<div class="field"><label for="payment-broker-url">Broker HTTPS origin</label><input id="payment-broker-url" name="url" type="url" required value="' + esc(broker && broker.url || "") + '" placeholder="https://payments.example.com" autocomplete="url"></div>' +
-        '<div class="field"><label for="payment-broker-site">Site ID</label><input id="payment-broker-site" name="site_id" type="text" required maxlength="64" value="' + esc(broker && broker.site_id || "") + '" placeholder="mir3-lab" autocomplete="off"></div>' +
-        '<div class="field full"><label for="payment-broker-key">Site HMAC key (hex, 32–128 random bytes)</label><input id="payment-broker-key" name="site_key_hex" type="password" inputmode="text" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="' + (configured ? "Leave blank to keep the current key" : "Paste the same random hex key configured on the broker") + '"></div>' +
-      '</div><p class="subtle">The same site ID and key must be configured on the hosted broker as OPENLINK_SITE_KEYS. The key is never returned by the router API. Keep it in a protected password manager; do not put it in GitHub, source files, CI variables shared with pull requests, or this chat.</p>' +
-      '<div class="form-actions"><button class="btn primary" type="submit">Save broker connection</button></div></form></section>';
-  }
-
   function renderPayments() {
     const plans = state.paymentPlans || [];
     const orders = (state.paymentOrders || []).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -1133,7 +1042,7 @@
     const broker = state.brokerStatus || {};
     return pageIntro("Payments", "Inspect provider capabilities, plans and stored order status.",
       button("Refresh", "refresh-page", "primary")) +
-      notice("Only an authorised business owner should enter merchant credentials or enable live charging. Credentials are submitted over same-origin HTTPS and stored encrypted by the hosted broker; they are never displayed again. A provider channel label is not proof of settlement.", "warn") +
+      notice("Financial controls are intentionally read-only in this dashboard. Provider secrets, merchant activation, sandbox acceptance, reconciliation and refunds must be handled through the authorised adult/business operator process. A payment channel label alone is not proof of settlement.", "warn") +
       '<p class="subtle"><a href="/admin/payment-plans.html">Configure hosted payment plans and manual request channels</a></p>' +
       '<div class="grid three-col">' +
         '<section class="card"><div class="card-head"><h3>Hosted broker</h3>' + statusPill(broker.configured ? "configured" : "not configured") + "</div><div class=\"kv-list\">" +
@@ -1149,15 +1058,9 @@
         '<section class="card"><div class="card-head"><h3>Payment plans</h3><span class="pill">' + plans.length + " plans</span></div>" +
           (planRows ? '<div class="table-wrap"><table><thead><tr><th>Plan</th><th>Provider</th><th>Amount</th><th>State</th><th>Voucher duration</th></tr></thead><tbody>' + planRows + "</tbody></table></div>" : '<div class="empty">No payment plans configured.</div>') +
         "</section>" +
-        '<section class="card"><div class="card-head"><h3>Provider status</h3><span class="pill info">' + providerStates.length + ' records</span></div>' +
+        '<section class="card"><div class="card-head"><h3>Provider details</h3><span class="pill info">status only</span></div>' +
           (providerStates.map(p => '<div style="margin-bottom:14px">' + providerStatusCard(p.provider, p) + "</div>").join("") || '<div class="empty">Provider status unavailable.</div>') +
         "</section></div>" +
-      brokerConnectionForm(broker) +
-      '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Merchant credentials and activation</h3><p class="card-desc">Separate sandbox and live credentials. Fields are write-only; blank values preserve the saved secret.</p></div><span class="pill info">6 hosted providers</span></div>' +
-        (!caps.reachable ? notice("The hosted broker is not reachable. Configure and verify the broker connection first.", "warn") : "") +
-        (providerStates.map(p => providerConfigurationForm(p)).join("") || '<div class="empty">Provider configuration status is unavailable.</div>') +
-      '</section>' +
-      notice("Nagad and Rocket are not presented as direct API integrations because no verified direct merchant API contract is installed. They may be offered only as merchant-enabled channels through a configured aggregator, or as manual transfer instructions. Manual receiving account numbers are managed separately in LuCI → OpenLink → Provider Info; never put PINs or OTPs there.", "info") +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Payment orders</h3><p class="card-desc">Provider-reported state stored by the broker. Voucher face value is not collected revenue.</p></div><span class="pill">' + orders.length + " orders</span></div>" +
         (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
       "</section>";
@@ -1774,41 +1677,6 @@
         state.brand = form.elements.brand_name.value.trim() || "OpenLink";
         showToast("Appearance settings saved.", "success");
         await refreshCurrentView("settings");
-      } else if (type === "broker-config") {
-        const f = form.elements;
-        const payload = {
-          url: f.url.value.trim(),
-          site_id: f.site_id.value.trim(),
-          site_key_hex: f.site_key_hex.value.trim()
-        };
-        try {
-          await api("/admin/payments/broker-config", { method: "POST", body: payload });
-          showToast("Hosted broker connection saved. Refreshing provider status.", "success");
-        } finally {
-          payload.site_key_hex = "";
-          f.site_key_hex.value = "";
-        }
-        await refreshCurrentView("payments");
-      } else if (type === "provider-config") {
-        const f = form.elements;
-        const payload = {
-          provider: form.dataset.provider || "",
-          mode: f.mode.value,
-          enabled: !!f.enabled.checked,
-          sandbox_test_accepted: !!(f.sandbox_test_accepted && f.sandbox_test_accepted.checked)
-        };
-        const secretNames = [];
-        form.querySelectorAll("[data-credential-field]").forEach(input => {
-          payload[input.name] = input.value;
-          if (input.type === "password") secretNames.push(input.name);
-        });
-        try {
-          await api("/admin/payments/provider-config", { method: "POST", body: payload });
-          showToast("Provider credentials validated and saved. Refreshing status.", "success");
-        } finally {
-          secretNames.forEach(name => { payload[name] = ""; if (f[name]) f[name].value = ""; });
-        }
-        await refreshCurrentView("payments");
       } else if (type === "password") {
         const oldPassword = form.elements.old_password.value;
         const newPassword = form.elements.new_password.value;

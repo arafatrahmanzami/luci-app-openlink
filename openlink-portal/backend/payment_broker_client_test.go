@@ -199,6 +199,7 @@ func TestAdminPaymentBrokerConfigRequiresHTTPSAndNeverReturnsKey(t *testing.T) {
 	}
 	httpsPost := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(body))
 	httpsPost.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+	httpsPost.Header.Set("Origin", "https://"+httpsPost.Host)
 	httpsRec := httptest.NewRecorder()
 	adminPaymentBrokerConfigHandler(httpsRec, httpsPost)
 	if httpsRec.Code != http.StatusNoContent {
@@ -238,10 +239,60 @@ func TestAdminPaymentBrokerConfigRejectsNonHTTPSAndBadKeys(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(body))
 		req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+		req.Header.Set("Origin", "https://"+req.Host)
 		rec := httptest.NewRecorder()
 		adminPaymentBrokerConfigHandler(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("invalid config POST status=%d body=%s", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAdminPaymentBrokerConfigPreservesExistingWriteOnlyKey(t *testing.T) {
+	oldPath := paymentBrokerConfigPath
+	paymentBrokerConfigPath = filepath.Join(t.TempDir(), "etc", "openlink", "payment-broker.json")
+	defer func() { paymentBrokerConfigPath = oldPath }()
+	key := strings.Repeat("cd", 32)
+	initial := `{"url":"https://old.example.test","site_id":"mir3-lab","site_key_hex":"` + key + `"}`
+	first := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(initial))
+	first.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+	first.Header.Set("Origin", "https://"+first.Host)
+	firstRec := httptest.NewRecorder()
+	adminPaymentBrokerConfigHandler(firstRec, first)
+	if firstRec.Code != http.StatusNoContent {
+		t.Fatalf("initial configuration returned %d: %s", firstRec.Code, firstRec.Body.String())
+	}
+
+	update := `{"url":"https://new.example.test","site_id":"mir3-lab","site_key_hex":""}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(update))
+	req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+	req.Header.Set("Origin", "https://"+req.Host)
+	rec := httptest.NewRecorder()
+	adminPaymentBrokerConfigHandler(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("blank-key update returned %d: %s", rec.Code, rec.Body.String())
+	}
+	client, err := loadPaymentBrokerClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zeroPaymentBrokerBytes(client.key)
+	if client.baseURL != "https://new.example.test" || hex.EncodeToString(client.key) != key {
+		t.Fatal("broker update did not preserve the existing write-only key")
+	}
+}
+
+func TestAdminPaymentBrokerConfigRejectsCrossOriginHTTPS(t *testing.T) {
+	oldPath := paymentBrokerConfigPath
+	paymentBrokerConfigPath = filepath.Join(t.TempDir(), "payment-broker.json")
+	defer func() { paymentBrokerConfigPath = oldPath }()
+	body := `{"url":"https://pay.example.test","site_id":"mir3-lab","site_key_hex":"` + strings.Repeat("ef", 32) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/admin/payments/broker-config", strings.NewReader(body))
+	req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+	req.Header.Set("Origin", "https://attacker.example.test")
+	rec := httptest.NewRecorder()
+	adminPaymentBrokerConfigHandler(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin HTTPS POST status=%d want 403", rec.Code)
 	}
 }
