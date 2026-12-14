@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 — Rocket Bill Pay admin reconciliation and r94/r86/r67 candidate
+
+- Added the administrator-side **Reconcile TrxID** action for Rocket Bill Pay orders still awaiting payment. The action requests the broker's authenticated order status and refreshes the order/voucher view; it does not trust a customer-provided TrxID, SMS or screenshot.
+- Kept the shared per-order Rocket status-query throttle across customer submission and administrator reconciliation, and kept customer checkout POSTs same-origin protected.
+- Corrected the static admin regression assertion to match the actual `o.provider` renderer predicate and added checks for the admin status handler and broker reconciliation call.
+- Bumped backend to r94, LuCI to r86 and the convenience meta-package to r67, with dependency floors aligned to those revisions.
+- Source/MIPSLE validation passed in run [#49360190327](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49360190327); broker unit/security checks passed in [#49360204893](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49360204893). The X-WRT r94/r86/r67 package build and APK inspection remain pending.
+- Rocket Bill Pay remains unverified against DBBL: its bank-issued wire profile and genuine merchant sandbox acceptance are still required. No live credentials or transactions have been configured. Public CI APKs remain unsigned and are not installation-approved.
+
 ## 2026-12-14 — PortPos v2 and aamarPay hosted adapters, six-provider regression coverage and r90/r82/r63
 
 - Added PortPos v2 hosted-invoice support with per-environment encrypted app key/secret, timestamped Bearer authentication, authenticated invoice lookup, stored OpenLink reference/BDT amount/currency matching, gateway-approval validation and an IPN handler that only triggers a fresh server-side invoice read.
