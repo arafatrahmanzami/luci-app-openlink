@@ -456,3 +456,36 @@ func TestAdminManualPaymentArchiveRequiresExplicitConfirmation(t *testing.T) {
 		t.Fatalf("confirmed archive result = %#v", result)
 	}
 }
+
+
+func TestAdminManualPaymentArchiveExportOmitsCancellationHashes(t *testing.T) {
+	isolateManualPaymentTest(t)
+	reference := "ARCHIVE-EXPORT-007"
+	request, _ := createManualPaymentTestRequest(t, reference, time.Now().UTC())
+	rejectManualPaymentForArchiveTest(t, request)
+	if _, err := archiveManualPaymentRequests(time.Now().UTC().Add(time.Second), true); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/payments/manual-requests?view=archive&format=export", nil)
+	recorder := httptest.NewRecorder()
+	adminManualPaymentRequestsHandler(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("archive export status = %d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Header().Get("Content-Disposition"), "openlink-manual-payment-archive.json") {
+		t.Fatalf("archive export is not marked as a download: %q", recorder.Header().Get("Content-Disposition"))
+	}
+	if strings.Contains(recorder.Body.String(), "cancel_token_hash") {
+		t.Fatal("archive export disclosed a customer cancellation-token hash")
+	}
+	var exported manualPaymentArchiveExport
+	if err := json.Unmarshal(recorder.Body.Bytes(), &exported); err != nil {
+		t.Fatal(err)
+	}
+	if exported.Total != 1 || len(exported.Requests) != 1 ||
+		exported.Requests[0].Request.TransactionReference != reference ||
+		exported.Requests[0].Request.PayerPhone == "" {
+		t.Fatalf("unexpected archive export: %#v", exported)
+	}
+}
