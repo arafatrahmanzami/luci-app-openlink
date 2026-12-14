@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15 — Rocket Bill Pay credential URL hardening and r96/r88/r69 recipes
+
+- Rejected Rocket Bill Pay GET contract profiles. The previous GET path placed API user/password fields in the URL query, where reverse-proxy and server access logs can retain them.
+- Rocket Bill Pay now requires POST with an explicitly configured JSON or form body and the existing Basic/body/custom-header authentication mapping. If the official DBBL guide requires GET or another protocol, add a separately reviewed credential transport before use.
+- Replaced the regression test that expected credentials in the query string with a test asserting GET profiles are rejected.
+- Bumped backend to r96, LuCI to r88 (requires backend r96), and the convenience meta-package to r69 (requires LuCI r88/backend r96).
+- Exact-head source/MIPSLE and broker validation for this hardening, followed by the current r96/r88/r69 X-WRT package build and inspection, remain pending.
+
 ## 2026-12-15 — Manual-payment notification hardening and r95/r87/r68 recipes
 
 - Manual bKash/Nagad/Rocket request submission, review, rejection and operator-confirmed approval now write generic local notification events. Customer transaction references, payer phone, client IP and MAC are not copied into notification records.
