@@ -26,7 +26,7 @@ It is designed for routers and small network deployments where voucher access, c
 - [Using OpenLink](#using-openlink)
 - [Build from source](#build-from-source)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-07.md)
+- [Current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-15.md)
 - [Admin UI reconstruction and build process](docs/ADMIN-UI-RECONSTRUCTION-2026-12-11.md)
 - [Optional persistent MAC allowlist](docs/MAC-ALLOWLIST-IMPLEMENTATION.md)
 - [Historical candidate r22/r26 notes](docs/releases/CANDIDATE-r22-r26-DRAFT.md)
@@ -295,7 +295,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-07.md](docs/IMPLEMENTATION-STATUS-2026-12-07.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-15.md](docs/IMPLEMENTATION-STATUS-2026-12-15.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
 
 ## Package dependencies and runtime locations
 
