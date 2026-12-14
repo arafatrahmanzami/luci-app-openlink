@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14 — PortPos v2 and aamarPay hosted adapters, six-provider regression coverage and r90/r82/r63
+
+- Added PortPos v2 hosted-invoice support with per-environment encrypted app key/secret, timestamped Bearer authentication, authenticated invoice lookup, stored OpenLink reference/BDT amount/currency matching, gateway-approval validation and an IPN handler that only triggers a fresh server-side invoice read.
+- Added aamarPay JSON hosted checkout and Search Transaction API verification with separately encrypted sandbox/live store ID/signature key, exact merchant transaction ID, store ID, BDT amount/currency and documented status-code mapping (0 pending, 2 successful, 3 expired and 7 failed). Its setup probe checks API reachability only; live activation still requires a provider-verified sandbox order.
+- Added adapter tests for checkout creation, exact order and amount binding, provider status handling, read-only credential probes, and manual refund boundaries. Added credential-isolation/fingerprint and plan-provider regression tests.
+- PortPos refund initiation is documented by the provider, but OpenLink keeps it manual because the published invoice-read response does not provide a sufficiently clear final refund amount/status contract. aamarPay refunds also remain manual.
+- Bumped backend to r90, LuCI to r82 and meta-package to r63; LuCI and meta dependency floors now match those revisions.
+- Merchant credentials and genuine sandbox/production transactions have not been configured. Provider channels remain merchant-account-dependent; direct Nagad/Rocket APIs remain unimplemented pending their own provider-issued contracts.
+
 ## 2026-12-14 — shurjoPay regression tests, nftables dependency audit and r89/r81/r62
 
 - Added dedicated shurjoPay broker tests for token acquisition, hosted checkout fields, bearer-authenticated server verification, provider/OpenLink order binding, BDT amount checks, full payable/received equality and manual-refund boundaries.
