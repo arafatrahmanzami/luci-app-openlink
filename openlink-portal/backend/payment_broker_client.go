@@ -363,10 +363,10 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			ShurjoPayUsername       string `json:"shurjopay_username,omitempty"`
 			ShurjoPayPassword       string `json:"shurjopay_password,omitempty"`
 			ShurjoPayPrefix         string `json:"shurjopay_prefix,omitempty"`
-			PortPosAppKey string `json:"portpos_app_key,omitempty"`
-			PortPosSecretKey string `json:"portpos_secret_key,omitempty"`
-			AamarStoreID string `json:"aamarpay_store_id,omitempty"`
-			AamarSignatureKey string `json:"aamarpay_signature_key,omitempty"`
+			PortPosAppKey           string `json:"portpos_app_key,omitempty"`
+			PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
+			AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
+			AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
