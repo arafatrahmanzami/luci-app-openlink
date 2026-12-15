@@ -846,13 +846,16 @@
           " · " + esc(session.deauth_reason || "deauthenticated") + "</span>"
         ).join("") : "";
       const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
+      const nextUp = number(device.next_session_upload_rate_kbps);
+      const nextDown = number(device.next_session_download_rate_kbps);
+      const nextPolicy = (nextUp > 0 ? "↑ " + nextUp + " kbit/s" : "↑ inherit") + " · " + (nextDown > 0 ? "↓ " + nextDown + " kbit/s" : "↓ inherit");
       return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
         "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
         (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') +
         (device.client_interface ? '<span class="table-secondary">Interface ' + esc(device.client_interface) + "</span>" : "") + "</td>" +
         "<td>" + esc(address) + "</td>" +
         "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
-        "<td>" + usage + history + recentHistory + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + usage + history + recentHistory + "</td><td>" + esc(policy) + '<span class="table-secondary">Next auth: ' + esc(nextPolicy) + "</span></td>" +
         "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
         '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
         (device.registered ? "Edit label" : "Add label") + "</button> " +
@@ -867,19 +870,21 @@
     const editing = state.editingDevice;
     const x = editing || {};
     const rows = renderDevicesRows(devices);
-    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit device label" : "Add a device label") +
-      '</h3><p class="card-desc">Store a friendly name and optional note. This is device metadata only.</p></div>' +
+    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit saved device" : "Add a saved device") +
+      '</h3><p class="card-desc">Store a friendly name, optional note and next-session upload/download caps.</p></div>' +
       (editing ? button("Cancel edit", "cancel-device-edit", "soft small") : "") + "</div>" +
       '<form data-form="device-entry"><div class="form-grid">' +
       '<div class="field"><label for="device-name">Device name</label><input id="device-name" name="name" maxlength="64" value="' + esc(x.name || "") + '" required></div>' +
       '<div class="field"><label for="device-mac">MAC address</label><input id="device-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
       '<div class="field full"><label for="device-notes">Notes (optional)</label><input id="device-notes" name="notes" maxlength="160" value="' + esc(x.notes || "") + '" placeholder="Optional identifying note"></div>' +
-      '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save label" : "Add device") + "</button></div></form></section>";
+      '<div class="field"><label for="device-up-cap">Next-session upload cap (kbit/s)</label><input id="device-up-cap" name="next_session_upload_rate_kbps" type="number" min="0" max="2147483647" step="1" value="' + esc(number(x.next_session_upload_rate_kbps)) + '" inputmode="numeric"></div>' +
+      '<div class="field"><label for="device-down-cap">Next-session download cap (kbit/s)</label><input id="device-down-cap" name="next_session_download_rate_kbps" type="number" min="0" max="2147483647" step="1" value="' + esc(number(x.next_session_download_rate_kbps)) + '" inputmode="numeric"></div>' +
+      '</div><p class="subtle">Zero means inherit existing rates. The lower of a saved cap and an existing voucher/global/OpenNDS rate applies. Changes take effect on the next voucher, Free Trial or Provider Pass authorization; an already-connected session is unchanged.</p><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save device policy" : "Add device") + "</button></div></form></section>";
     return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline. Current-session counters and recorded usage from completed sessions are shown separately.",
       button("Refresh snapshot", "refresh-page", "primary")) +
       (data.online_status_available === false ? notice("OpenNDS status is currently unavailable. Devices are marked unknown rather than incorrectly shown as offline.", "warn") : "") +
       '<div id="session-traffic-reset" hidden>' + notice("A session counter decreased or a session changed; interval-rate baselines were reset.", "warn") + "</div>" +
-      notice("A device label is descriptive metadata only. Adding or removing a label does not authorize, block, disconnect or change the speed policy of any device.", "info") +
+      notice("Device names and notes are descriptive. Saved speed caps apply only on the next OpenNDS authorization; saving does not change or disconnect an already-authenticated session.", "info") +
       notice("Recorded totals start when this version is installed and depend on an OpenNDS deauthentication callback. Older sessions are not reconstructed. A session without final counters is counted as a session but does not add guessed bytes. MAC randomization can split one physical device across separate records.", "info") +
       '<div class="grid metrics-grid">' +
         metric("Online", number(data.online_count), "Present in the OpenNDS snapshot", "◉", "var(--teal-soft)") +
@@ -888,7 +893,7 @@
       "</div>" + form +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot. Session rates are 15-second averages.</p></div><span class="pill">' +
       devices.length + " visible</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Current / lifetime usage</th><th>Policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Current / lifetime usage</th><th>Current / next-session rate policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
         '<div class="empty"><strong>No devices in this snapshot</strong><span>Saved labels will remain here when added.</span></div>') +
       "</section>";
   }
@@ -1729,10 +1734,12 @@
       } else if (type === "device-entry") {
         const f = form.elements;
         await api("/admin/devices", { method: "POST", body: {
-          mac: f.mac.value.trim(), name: f.name.value.trim(), notes: f.notes.value.trim()
+          mac: f.mac.value.trim(), name: f.name.value.trim(), notes: f.notes.value.trim(),
+          next_session_upload_rate_kbps: Number(f.next_session_upload_rate_kbps.value || 0),
+          next_session_download_rate_kbps: Number(f.next_session_download_rate_kbps.value || 0)
         }});
         state.editingDevice = null;
-        showToast("Device label saved. Network access was not changed.", "success");
+        showToast("Device saved. Rate caps apply on its next authorization; the current session is unchanged.", "success");
         await refreshCurrentView("devices");
       } else if (type === "blocked-policy") {
         const enabled = !!form.elements.blocked_enabled.checked;
