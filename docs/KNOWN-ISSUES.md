@@ -69,9 +69,9 @@ Before changing cleanup code, compare the sanitized output of uci show firewall 
 
 ## 3. Music theme audio
 
-**Status: open — no valid audio asset is available in the current source baseline.**
+**Status: partially addressed in candidate source — optional MP3 upload is implemented in LuCI; package and live-router acceptance remain pending.**
 
-The theme markup exists, but the repository's music.mp3 was checked and contains placeholder text, not playable MP3 audio. Do not package or advertise it as music. A valid, licensed audio file must be supplied and verified before audio playback can be called functional.
+The Music Theme no longer depends on a bundled soundtrack. The LuCI General tab provides an administrator-only MP3 upload, replace and remove control (maximum 5 MiB), which streams the file to a temporary location, checks the MP3 frame/header markers and atomically applies it as `/www/voucher/music.mp3`. No default audio file is shipped. Until an administrator uploads a valid MP3 they are entitled to use, the Music Theme remains visual-only. The header check is not a full audio decode, so the resulting portal playback must still be tested in a browser. The r90/r71 candidate must pass CI/package inspection and live LuCI upload acceptance before this issue can be closed.
 
 ## 4. Provider Contact Pass renewal and data allowance
 
