@@ -6,6 +6,7 @@ PKG_RELEASE:=97
 # r95 adds privacy-minimized manual-payment notifications. r96 rejects
 # credential-bearing Rocket GET profiles. r97 adds saved per-device upload/download
 # caps for the next voucher, Trial or Provider Pass authorization.
+# Keep this recipe comment in sync with the r97 per-device rate-cap acceptance work.
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
