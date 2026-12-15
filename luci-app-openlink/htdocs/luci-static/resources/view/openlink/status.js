@@ -72,6 +72,23 @@ return view.extend({
                         'style': 'color:' + stateColor(result.opennds_status)
                     }, stateLabel(result.opennds_status))
                 ]),
+                E('h4', {}, _('Hotspot Network')),
+                E('p', {}, [
+                    _('Gateway interface: '),
+                    E('strong', {}, (result.hotspot && result.hotspot.interface) || _('Unknown'))
+                ]),
+                E('p', {}, [
+                    _('Network interface: '),
+                    E('strong', {}, (result.hotspot && result.hotspot.network_status) || _('Unknown'))
+                ]),
+                E('p', {}, [
+                    _('Firewall: '),
+                    E('strong', {}, (result.hotspot && result.hotspot.firewall_status) || _('Unknown'))
+                ]),
+                E('p', {}, [
+                    _('Guest isolation: '),
+                    E('strong', {}, (result.hotspot && result.hotspot.guest_isolation) || _('Unknown'))
+                ]),
                 E('p', { 'class': 'cbi-value-description' },
                     _('Start Portal starts the voucher server and starts openNDS if needed. Stop Portal stops and disables both services.')),
                 E('div', { 'class': 'cbi-page-actions' }, [

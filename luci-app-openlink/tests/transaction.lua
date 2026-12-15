@@ -132,6 +132,27 @@ do
     end
 end
 
+-- Hotspot SSID binding and guest isolation are structural changes; they must
+-- flow through checked Apply rather than the policy-only commit path.
+do
+    local action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "voucher_bind_2g", "guest24" }
+        }
+    })
+    assert(action, tostring(err))
+    assert(action.wireless == true and action.structural == true)
+    assert(action.network == false and action.firewall == false)
+
+    action, err = transaction.classify({
+        openlink = {
+            { "set", "settings", "guest_isolation_enabled", "1" }
+        }
+    })
+    assert(action, tostring(err))
+    assert(action.firewall == true and action.wireless == true and action.structural == true)
+end
+
 -- Hostname changes must use checked Apply and update DNS/FAS without staging timeout changes.
 do
     local action, err = transaction.classify({
@@ -546,4 +567,31 @@ do
         "canonical OpenLink portal rule was not updated")
 end
 
-print("OpenLink policy-only and hostname transaction tests passed.")
+-- Guest isolation is opt-in, keeps required FAS/DNS/DHCP/OpenNDS ports open,
+-- denies private networks and refuses to overwrite administrator-owned rules.
+do
+    local cursor = hostname_cursor({
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                guest_isolation_enabled = "1",
+                fw_forward = "1"
+            }
+        },
+        firewall = {}
+    })
+    local action, err = transaction.classify({
+        openlink = { { "set", "settings", "guest_isolation_enabled", "1" } }
+    })
+    assert(action, tostring(err))
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok, tostring(stage_error))
+    assert(cursor:get("firewall", "openlink", "input") == "REJECT")
+    assert(cursor:get("firewall", "openlink", "forward") == "REJECT")
+    assert(cursor:get("firewall", "nds_portal", "dest_port") == "53 67 2050 7891")
+    assert(cursor:get("firewall", "openlink_isolate_10", "dest_ip") == "10.0.0.0/8")
+    assert(cursor:get("firewall", "openlink_isolate_ula", "dest_ip") == "fc00::/7")
+    assert(cursor:get("firewall", "openlink_wan", "dest") == "wan")
+end
+
+print("OpenLink policy-only, hostname, wireless binding and isolation transaction tests passed.")

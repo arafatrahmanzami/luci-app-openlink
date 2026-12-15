@@ -22,10 +22,13 @@ config settings 'settings'
 	option portal_hostname_enabled '0'
 	option portal_hostname 'hotspot.home.arpa'
 	option netmask '255.255.255.0'
+	option guest_isolation_enabled '0'
 	option voucher_2g '1'
 	option voucher_ssid_2g 'OpenLink_Voucher_2G'
+	option voucher_bind_2g ''
 	option voucher_5g '1'
 	option voucher_ssid_5g 'OpenLink_Voucher_5G'
+	option voucher_bind_5g ''
 	option voucher_encryption 'none'
 	option voucher_key_2g ""
 	option voucher_key_5g ""

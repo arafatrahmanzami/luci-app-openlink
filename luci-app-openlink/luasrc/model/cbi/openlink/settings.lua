@@ -1358,6 +1358,10 @@ o = s:taboption("network", Value, "interface", translate("Gateway Interface"))
 o.default = "br-voucher"; o.rmempty = false; o.retain = true
 o = s:taboption("network", Value, "portal_ip", translate("Portal IP Address"))
 o.default = "192.168.254.1"; o.datatype = "ipaddr"; o.retain = true
+
+o = s:taboption("network", Flag, "guest_isolation_enabled", translate("Guest Network Isolation"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Blocks guest access to private IPv4/IPv6 networks and router administration. DNS, DHCP, OpenNDS and the OpenLink portal remain reachable. Explicitly bound existing AP sections must already have Wi-Fi client isolation enabled; OpenLink will not silently change a user-owned AP's radio settings.")
 o = s:taboption("network", Flag, "portal_hostname_enabled", translate("Use a Local Portal Hostname"))
 o.default = "0"; o.rmempty = false; o.retain = true
 o.description = translate("Optional customer portal DNS alias. When enabled, guest clients use the router for DNS so the local name resolves. The current IP address remains the fallback. This is HTTP and does not enable HTTPS.")
@@ -1379,11 +1383,17 @@ o = s:taboption("network", Flag, "voucher_2g", translate("Enable 2.4 GHz SSID"))
 o.default = "1"; o.retain = true
 o = s:taboption("network", Value, "voucher_ssid_2g", translate("2.4 GHz SSID Name"))
 o.default = "OpenLink_Voucher_2G"; o:depends("voucher_2g", "1"); o.rmempty = false; o.retain = true
+o = s:taboption("network", Value, "voucher_bind_2g", translate("Bind Existing 2.4 GHz AP Section"))
+o.optional = true; o.rmempty = true; o.maxlength = 15; o:depends("voucher_2g", "1"); o.retain = true
+o.description = translate("Leave blank to create/use the dedicated OpenLink SSID. To bind an existing AP, enter its wireless UCI section name; it must already be an enabled AP attached to network voucher on the 2.4 GHz radio. LAN/WAN SSIDs are refused and never reassigned.")
 
 o = s:taboption("network", Flag, "voucher_5g", translate("Enable 5 GHz SSID"))
 o.default = "1"; o.retain = true
 o = s:taboption("network", Value, "voucher_ssid_5g", translate("5 GHz SSID Name"))
 o.default = "OpenLink_Voucher_5G"; o:depends("voucher_5g", "1"); o.rmempty = false; o.retain = true
+o = s:taboption("network", Value, "voucher_bind_5g", translate("Bind Existing 5 GHz AP Section"))
+o.optional = true; o.rmempty = true; o.maxlength = 15; o:depends("voucher_5g", "1"); o.retain = true
+o.description = translate("Leave blank to create/use the dedicated OpenLink SSID. To bind an existing AP, enter its wireless UCI section name; it must already be an enabled AP attached to network voucher on the 5 GHz radio. LAN/WAN SSIDs are refused and never reassigned.")
 
 o = s:taboption("network", ListValue, "voucher_encryption", translate("Wireless Security"))
 o:value("none", translate("None (Open)"))

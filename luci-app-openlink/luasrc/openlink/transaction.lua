@@ -79,7 +79,9 @@ local WIRELESS_OPTIONS = {
     voucher_ssid_5g = true,
     voucher_encryption = true,
     voucher_key_2g = true,
-    voucher_key_5g = true
+    voucher_key_5g = true,
+    voucher_bind_2g = true,
+    voucher_bind_5g = true
 }
 
 local function uget(uci, config, section, option, default)
@@ -501,12 +503,17 @@ local function stage_dhcp(uci, settings)
 end
 
 local function stage_firewall(uci, settings)
+    local isolation = settings.guest_isolation_enabled or "0"
+    if isolation ~= "0" and isolation ~= "1" then
+        error("OpenLink isolation: enable flag must be 0 or 1", 0)
+    end
+
     ensure_section(uci, "firewall", "openlink", "zone")
     utset(uci, "firewall", "openlink", {
         name = "openlink",
-        input = "ACCEPT",
+        input = isolation == "1" and "REJECT" or "ACCEPT",
         output = "ACCEPT",
-        forward = "ACCEPT",
+        forward = isolation == "1" and "REJECT" or "ACCEPT",
         masq = "1",
         network = "voucher"
     })
@@ -543,9 +550,50 @@ local function stage_firewall(uci, settings)
         name = "Allow-OpenLink-Portal",
         src = "openlink",
         proto = "tcp udp",
-        dest_port = "53 67 80 443 2050 7891",
+        -- In isolation mode do not expose common LuCI/admin HTTP(S) ports.
+        -- OpenNDS pre-auth interception uses 2050 and FAS remains on 7891.
+        dest_port = isolation == "1" and "53 67 2050 7891" or "53 67 80 443 2050 7891",
         target = "ACCEPT"
     })
+
+    -- Explicitly reject guest forwarding to private/local address space,
+    -- even if another zone forwarding is added later. Only sections reserved
+    -- below are managed; similarly named administrator rules are not changed.
+    local isolation_rules = {
+        { "openlink_isolate_10", "OpenLink guest isolation 10/8", "ipv4", "10.0.0.0/8" },
+        { "openlink_isolate_172", "OpenLink guest isolation 172.16/12", "ipv4", "172.16.0.0/12" },
+        { "openlink_isolate_192", "OpenLink guest isolation 192.168/16", "ipv4", "192.168.0.0/16" },
+        { "openlink_isolate_linklocal", "OpenLink guest isolation link-local", "ipv4", "169.254.0.0/16" },
+        { "openlink_isolate_ula", "OpenLink guest isolation IPv6 ULA", "ipv6", "fc00::/7" },
+        { "openlink_isolate_v6linklocal", "OpenLink guest isolation IPv6 link-local", "ipv6", "fe80::/10" }
+    }
+    for _, rule in ipairs(isolation_rules) do
+        local section, name, family, destination = rule[1], rule[2], rule[3], rule[4]
+        local current_type = uget(uci, "firewall", section)
+        local current = current_type and uci:get_all("firewall", section) or nil
+        if isolation == "1" then
+            if current_type and current_type ~= "rule" then
+                error("OpenLink isolation: reserved firewall section " .. section .. " has an unexpected type", 0)
+            end
+            if current and current.name ~= name then
+                error("OpenLink isolation: reserved firewall section " .. section .. " is owned by another rule", 0)
+            end
+            ensure_section(uci, "firewall", section, "rule")
+            utset(uci, "firewall", section, {
+                name = name,
+                src = "openlink",
+                family = family,
+                proto = "all",
+                dest_ip = destination,
+                target = "REJECT"
+            })
+        elseif current then
+            if current_type ~= "rule" or current.name ~= name then
+                error("OpenLink isolation: refusing to remove an unowned firewall section " .. section, 0)
+            end
+            udelete(uci, "firewall", section)
+        end
+    end
 end
 
 local function radio_band(uci, radio)
@@ -608,6 +656,12 @@ local function stage_wireless(uci, settings)
     end
 
     local migrated = settings.voucher_wireless_migrated == "1"
+    local bind2 = settings.voucher_bind_2g or ""
+    local bind5 = settings.voucher_bind_5g or ""
+    local isolation = settings.guest_isolation_enabled or "0"
+    if isolation ~= "0" and isolation ~= "1" then
+        error("OpenLink wireless: guest isolation flag must be 0 or 1", 0)
+    end
     local ssid2_cfg = settings.voucher_ssid_2g or ""
     local ssid5_cfg = settings.voucher_ssid_5g or ""
     local ssid2 = ssid2_cfg ~= "" and ssid2_cfg or "OpenLink_Voucher_2G"
@@ -649,6 +703,38 @@ local function stage_wireless(uci, settings)
 
     validate_managed(old2, "openlink_2g")
     validate_managed(old5, "openlink_5g")
+
+    local function validate_bound(section, band)
+        if section == "" then return nil end
+        if not valid_name(section) or section == "openlink_voucher" then
+            error("OpenLink wireless: existing AP section name is invalid or reserved", 0)
+        end
+        local values = get_wireless_section(uci, section)
+        if not values then
+            error("OpenLink wireless: selected AP section " .. section .. " does not exist", 0)
+        end
+        if values.mode ~= "ap" or values.network ~= "voucher" then
+            error("OpenLink wireless: selected AP " .. section ..
+                " must already be an AP attached to the voucher network; OpenLink will not move LAN/WAN SSIDs", 0)
+        end
+        if values.disabled == "1" then
+            error("OpenLink wireless: selected AP " .. section .. " is disabled", 0)
+        end
+        if radio_band(uci, values.device) ~= band then
+            error("OpenLink wireless: selected AP " .. section .. " is not on the " .. band .. " radio", 0)
+        end
+        if isolation == "1" and values.isolate ~= "1" then
+            error("OpenLink wireless: enable Wi-Fi client isolation on existing AP " .. section ..
+                " before enabling Guest Network Isolation", 0)
+        end
+        return values
+    end
+
+    local bound2 = validate_bound(bind2, "2g")
+    local bound5 = validate_bound(bind5, "5g")
+    if bind2 ~= "" and bind2 == bind5 then
+        error("OpenLink wireless: one AP section cannot be bound to both bands", 0)
+    end
 
     if not migrated and old2 then
         if ssid2_cfg == "" or ssid2_cfg == "OpenLink_Voucher_2G" then
@@ -729,11 +815,21 @@ local function stage_wireless(uci, settings)
         udelete(uci, "wireless", "openlink_voucher")
     end
 
-    local function apply_band(band, enabled, radio, ssid, key)
+    local function apply_band(band, enabled, radio, ssid, key, bound_section)
         local section = "openlink_" .. band
         local current = get_wireless_section(uci, section)
         if not enabled then
             if current then uset(uci, "wireless", section, "disabled", "1") end
+            return
+        end
+
+        if bound_section and bound_section ~= "" then
+            -- The selected user-owned AP is deliberately left untouched.
+            -- Disable only OpenLink's former managed AP to avoid duplicate
+            -- coverage on the same band; checked Apply can roll this back.
+            if bound_section ~= section and current and current.disabled ~= "1" then
+                uset(uci, "wireless", section, "disabled", "1")
+            end
             return
         end
 
@@ -745,6 +841,9 @@ local function stage_wireless(uci, settings)
             ssid = ssid,
             encryption = encryption
         })
+        if isolation == "1" then
+            uset(uci, "wireless", section, "isolate", "1")
+        end
         if encryption == "none" then
             udelete(uci, "wireless", section, "key")
         else
@@ -753,8 +852,8 @@ local function stage_wireless(uci, settings)
         uset(uci, "wireless", section, "disabled", "0")
     end
 
-    apply_band("2g", enable2, radios["2g"][1], ssid2, key2)
-    apply_band("5g", enable5, radios["5g"][1], ssid5, key5)
+    apply_band("2g", enable2, radios["2g"][1], ssid2, key2, bind2)
+    apply_band("5g", enable5, radios["5g"][1], ssid5, key5, bind5)
 
     if not migrated then
         uset(uci, "openlink", "settings", "voucher_ssid_2g", ssid2)
@@ -892,6 +991,9 @@ function M.classify(changes)
                 action.dhcp = true
             elseif FIREWALL_OPTIONS[option] then
                 action.firewall = true
+            elseif option == "guest_isolation_enabled" then
+                action.firewall = true
+                action.wireless = true
             elseif WIRELESS_OPTIONS[option] then
                 action.wireless = true
             elseif option == "port" then
@@ -1001,6 +1103,9 @@ function M.stage(uci, action)
             voucher_ssid_5g = uget(uci, "openlink", "settings", "voucher_ssid_5g", "OpenLink_Voucher_5G"),
             voucher_key_2g = uget(uci, "openlink", "settings", "voucher_key_2g", ""),
             voucher_key_5g = uget(uci, "openlink", "settings", "voucher_key_5g", ""),
+            voucher_bind_2g = uget(uci, "openlink", "settings", "voucher_bind_2g", ""),
+            voucher_bind_5g = uget(uci, "openlink", "settings", "voucher_bind_5g", ""),
+            guest_isolation_enabled = uget(uci, "openlink", "settings", "guest_isolation_enabled", "0"),
             voucher_encryption = uget(uci, "openlink", "settings", "voucher_encryption", "none"),
             voucher_wireless_migrated = uget(uci, "openlink", "settings", "voucher_wireless_migrated", "0"),
             authidletimeout = uget(uci, "openlink", "settings", "authidletimeout", "120"),
@@ -1022,6 +1127,11 @@ function M.stage(uci, action)
         end
         if settings.portal_hostname_enabled == "1" and settings.dhcp_enabled ~= "1" then
             error("OpenLink hostname: local hostname mode requires the OpenLink guest DHCP/DNS service to be enabled", 0)
+        end
+
+        if action.firewall and settings.guest_isolation_enabled ~= "0" and
+            settings.guest_isolation_enabled ~= "1" then
+            error("OpenLink isolation: enable flag must be 0 or 1", 0)
         end
 
         if action.network then
