@@ -958,7 +958,9 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		periodLimits, err = applyAdminDeviceSpeedCaps(clientMAC, periodLimits)
 		if err != nil {
 			if releasePeriodReservation != nil {
-				if releaseErr := releasePeriodReservation(); releaseErr != nil { log.Printf("Could not release voucher reservation after rate-policy lookup failure: %v", releaseErr) }
+				if releaseErr := releasePeriodReservation(); releaseErr != nil {
+					log.Printf("Could not release voucher reservation after rate-policy lookup failure: %v", releaseErr)
+				}
 			}
 			return fmt.Errorf("apply saved device rate caps: %w", err)
 		}
