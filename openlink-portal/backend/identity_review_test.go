@@ -129,61 +129,61 @@ func TestIdentityReviewReasonClassification(t *testing.T) {
 }
 
 func TestRecordVoucherDeviceConflictReviewQueuesOnlyTrustedFASConflicts(t *testing.T) {
-    isolateIdentityReviewStore(t)
-    setDeviceIdentityModeForTest(t, deviceIdentityHybrid)
+	isolateIdentityReviewStore(t)
+	setDeviceIdentityModeForTest(t, deviceIdentityHybrid)
 
-    oldReader := openLinkIdentityReviewEnabledReader
-    openLinkIdentityReviewEnabledReader = func() bool { return true }
-    t.Cleanup(func() { openLinkIdentityReviewEnabledReader = oldReader })
+	oldReader := openLinkIdentityReviewEnabledReader
+	openLinkIdentityReviewEnabledReader = func() bool { return true }
+	t.Cleanup(func() { openLinkIdentityReviewEnabledReader = oldReader })
 
-    browserID := strings.Repeat("a", 64)
-    mac := "02:11:22:33:44:55"
-    ip := "192.168.254.123"
+	browserID := strings.Repeat("a", 64)
+	mac := "02:11:22:33:44:55"
+	ip := "192.168.254.123"
 
-    // An invalid/missing FAS handle or an unrelated rejection is not an identity review.
-    if err := recordVoucherDeviceConflictReview("", errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
-        t.Fatal(err)
-    }
-    if err := recordVoucherDeviceConflictReview(strings.Repeat("g", 64), errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
-        t.Fatal(err)
-    }
-    if err := recordVoucherDeviceConflictReview(strings.Repeat("a", 64), errors.New("voucher has expired"), browserID, mac, ip); err != nil {
-        t.Fatal(err)
-    }
+	// An invalid/missing FAS handle or an unrelated rejection is not an identity review.
+	if err := recordVoucherDeviceConflictReview("", errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordVoucherDeviceConflictReview(strings.Repeat("g", 64), errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordVoucherDeviceConflictReview(strings.Repeat("a", 64), errors.New("voucher has expired"), browserID, mac, ip); err != nil {
+		t.Fatal(err)
+	}
 
-    identityReviewMu.Lock()
-    state, err := loadIdentityReviewStateLocked()
-    identityReviewMu.Unlock()
-    if err != nil || len(state.Items) != 0 {
-        t.Fatalf("unexpected review records for untrusted/non-identity failures: count=%d err=%v", len(state.Items), err)
-    }
+	identityReviewMu.Lock()
+	state, err := loadIdentityReviewStateLocked()
+	identityReviewMu.Unlock()
+	if err != nil || len(state.Items) != 0 {
+		t.Fatalf("unexpected review records for untrusted/non-identity failures: count=%d err=%v", len(state.Items), err)
+	}
 
-    // A current, syntactically valid FAS handle plus a device conflict creates
-    // a pending admin review without persisting the raw browser identifier.
-    if err := recordVoucherDeviceConflictReview(strings.Repeat("b", 64),
-        errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
-        t.Fatal(err)
-    }
+	// A current, syntactically valid FAS handle plus a device conflict creates
+	// a pending admin review without persisting the raw browser identifier.
+	if err := recordVoucherDeviceConflictReview(strings.Repeat("b", 64),
+		errors.New("voucher is already used by another device"), browserID, mac, ip); err != nil {
+		t.Fatal(err)
+	}
 
-    identityReviewMu.Lock()
-    state, err = loadIdentityReviewStateLocked()
-    identityReviewMu.Unlock()
-    if err != nil || len(state.Items) != 1 {
-        t.Fatalf("device conflict review count=%d err=%v", len(state.Items), err)
-    }
-    item := state.Items[0]
-    if item.Feature != "voucher" || item.Reason != "identity_unavailable" ||
-        item.Policy != deviceIdentityHybrid || !item.BrowserSignalPresent ||
-        item.MAC != mac || item.IP != ip || item.Status != "pending" {
-        t.Fatalf("unexpected voucher conflict review item: %#v", item)
-    }
-    data, err := os.ReadFile(identityReviewPath())
-    if err != nil {
-        t.Fatal(err)
-    }
-    if strings.Contains(string(data), browserID) {
-        t.Fatal("raw browser identifier was persisted")
-    }
+	identityReviewMu.Lock()
+	state, err = loadIdentityReviewStateLocked()
+	identityReviewMu.Unlock()
+	if err != nil || len(state.Items) != 1 {
+		t.Fatalf("device conflict review count=%d err=%v", len(state.Items), err)
+	}
+	item := state.Items[0]
+	if item.Feature != "voucher" || item.Reason != "identity_unavailable" ||
+		item.Policy != deviceIdentityHybrid || !item.BrowserSignalPresent ||
+		item.MAC != mac || item.IP != ip || item.Status != "pending" {
+		t.Fatalf("unexpected voucher conflict review item: %#v", item)
+	}
+	data, err := os.ReadFile(identityReviewPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), browserID) {
+		t.Fatal("raw browser identifier was persisted")
+	}
 }
 
 func TestAdminIdentityReviewHandlerRequiresManualInspectionNote(t *testing.T) {

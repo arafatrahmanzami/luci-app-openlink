@@ -262,21 +262,21 @@ func recordIdentityReviewFailure(feature string, identityErr error, browserID, c
 // conflict for manual inspection. Ordinary expiry, quota and authorization
 // failures are deliberately excluded. The browser ID itself is never stored.
 func recordVoucherDeviceConflictReview(fasSessionID string, redemptionErr error, browserID, clientMAC, clientIP string) error {
-    if redemptionErr == nil || len(fasSessionID) != fasPortalSessionIDSize*2 {
-        return nil
-    }
-    for _, ch := range fasSessionID {
-        if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
-            return nil
-        }
-    }
+	if redemptionErr == nil || len(fasSessionID) != fasPortalSessionIDSize*2 {
+		return nil
+	}
+	for _, ch := range fasSessionID {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			return nil
+		}
+	}
 
-    message := strings.ToLower(redemptionErr.Error())
-    if !strings.Contains(message, "voucher is already used by another device") &&
-        !strings.Contains(message, "voucher device limit reached") {
-        return nil
-    }
-    return recordIdentityReviewFailure("voucher", redemptionErr, browserID, clientMAC, clientIP)
+	message := strings.ToLower(redemptionErr.Error())
+	if !strings.Contains(message, "voucher is already used by another device") &&
+		!strings.Contains(message, "voucher device limit reached") {
+		return nil
+	}
+	return recordIdentityReviewFailure("voucher", redemptionErr, browserID, clientMAC, clientIP)
 }
 
 // recordIdentityReviewUnavailable records a provider/verifier outage after the
