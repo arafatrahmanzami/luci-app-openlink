@@ -314,6 +314,7 @@ local function music_json_response(status, success, message)
         [400] = "Bad Request",
         [403] = "Forbidden",
         [405] = "Method Not Allowed",
+        [411] = "Length Required",
         [409] = "Conflict",
         [413] = "Payload Too Large",
         [500] = "Internal Server Error",
@@ -384,7 +385,11 @@ function action_music_upload()
     end
 
     local content_length = tonumber(http.getenv("CONTENT_LENGTH") or "")
-    if content_length and content_length > MUSIC_UPLOAD_LIMIT + 65536 then
+    if not content_length or content_length < 1 then
+        music_json_response(411, false, "A Content-Length header is required for the bounded MP3 upload.")
+        return
+    end
+    if content_length > MUSIC_UPLOAD_LIMIT + 65536 then
         music_json_response(413, false, "The MP3 must be no larger than 5 MiB.")
         return
     end
