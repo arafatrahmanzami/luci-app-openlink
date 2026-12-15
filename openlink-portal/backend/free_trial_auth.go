@@ -289,6 +289,12 @@ func freeTrialStageHandlerWithDeps(
 		UploadQuota:   trialNDSDefaults.UploadQuota,
 		DownloadQuota: trialNDSDefaults.DownloadQuota,
 	}
+	limits, err = applyAdminDeviceSpeedCaps(clientMAC, limits)
+	if err != nil {
+		log.Printf("Could not read saved device rate policy for Free Trial: %v", err)
+		writeTrialJSONResponse(w, http.StatusServiceUnavailable, map[string]interface{}{"error": "Saved device rate policy is unavailable; contact the administrator"})
+		return
+	}
 	args, err := buildNDSTrialAuthArgs(authTarget, duration, limits, deviceHash)
 	if err != nil {
 		log.Printf("Could not build trial authorization arguments: %v", err)
