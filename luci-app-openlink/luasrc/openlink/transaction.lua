@@ -69,7 +69,11 @@ local DHCP_OPTIONS = {
 }
 
 local FIREWALL_OPTIONS = {
-    fw_forward = true
+    fw_forward = true,
+    hotspot_ttl_enabled = true,
+    hotspot_ipv4_ttl = true,
+    hotspot_ipv6_hoplimit = true,
+    hotspot_ttl_direction = true
 }
 
 local WIRELESS_OPTIONS = {
@@ -991,6 +995,7 @@ function M.classify(changes)
                 action.dhcp = true
             elseif FIREWALL_OPTIONS[option] then
                 action.firewall = true
+                action.hotspot_ttl = true
             elseif option == "guest_isolation_enabled" then
                 action.firewall = true
                 action.wireless = true
@@ -1106,6 +1111,10 @@ function M.stage(uci, action)
             voucher_bind_2g = uget(uci, "openlink", "settings", "voucher_bind_2g", ""),
             voucher_bind_5g = uget(uci, "openlink", "settings", "voucher_bind_5g", ""),
             guest_isolation_enabled = uget(uci, "openlink", "settings", "guest_isolation_enabled", "0"),
+            hotspot_ttl_enabled = uget(uci, "openlink", "settings", "hotspot_ttl_enabled", "0"),
+            hotspot_ipv4_ttl = uget(uci, "openlink", "settings", "hotspot_ipv4_ttl", "64"),
+            hotspot_ipv6_hoplimit = uget(uci, "openlink", "settings", "hotspot_ipv6_hoplimit", "64"),
+            hotspot_ttl_direction = uget(uci, "openlink", "settings", "hotspot_ttl_direction", "both"),
             voucher_encryption = uget(uci, "openlink", "settings", "voucher_encryption", "none"),
             voucher_wireless_migrated = uget(uci, "openlink", "settings", "voucher_wireless_migrated", "0"),
             authidletimeout = uget(uci, "openlink", "settings", "authidletimeout", "120"),
@@ -1154,6 +1163,28 @@ function M.stage(uci, action)
         if action.firewall then
             if settings.fw_forward ~= "0" and settings.fw_forward ~= "1" then
                 error("OpenLink: WAN forwarding flag must be 0 or 1", 0)
+            end
+            if settings.hotspot_ttl_enabled ~= "0" and settings.hotspot_ttl_enabled ~= "1" then
+                error("OpenLink TTL: enable flag must be 0 or 1", 0)
+            end
+            if settings.hotspot_ttl_enabled == "1" then
+                local ipv4_ttl = tonumber(settings.hotspot_ipv4_ttl or "")
+                local ipv6_hoplimit = tonumber(settings.hotspot_ipv6_hoplimit or "")
+                if not ipv4_ttl or ipv4_ttl ~= math.floor(ipv4_ttl) or ipv4_ttl < 1 or ipv4_ttl > 255 then
+                    error("OpenLink TTL: IPv4 TTL must be an integer from 1 to 255", 0)
+                end
+                if not ipv6_hoplimit or ipv6_hoplimit ~= math.floor(ipv6_hoplimit) or
+                    ipv6_hoplimit < 1 or ipv6_hoplimit > 255 then
+                    error("OpenLink TTL: IPv6 Hop Limit must be an integer from 1 to 255", 0)
+                end
+                if settings.hotspot_ttl_direction ~= "guest_to_uplink" and
+                    settings.hotspot_ttl_direction ~= "uplink_to_guest" and
+                    settings.hotspot_ttl_direction ~= "both" then
+                    error("OpenLink TTL: traffic direction is invalid", 0)
+                end
+                if not valid_name(settings.interface) then
+                    error("OpenLink TTL: hotspot gateway interface name is invalid", 0)
+                end
             end
             stage_firewall(uci, settings)
         end

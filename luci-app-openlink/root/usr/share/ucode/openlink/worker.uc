@@ -381,22 +381,34 @@ function session_can_apply(session) {
 function apply_action(args) {
     if (type(args) != 'object' ||
         type(args.setup) != 'bool' ||
-        type(args.theme) != 'bool')
+        type(args.theme) != 'bool' ||
+        (args.hotspot_ttl != null && type(args.hotspot_ttl) != 'bool'))
         return { success: false, error: 'Invalid apply action arguments' };
 
     for (let key in args) {
-        if (key != 'ubus_rpc_session' && key != 'setup' && key != 'theme')
+        if (key != 'ubus_rpc_session' && key != 'setup' &&
+            key != 'theme' && key != 'hotspot_ttl')
             return { success: false, error: 'Unsupported apply action argument' };
     }
 
     if (args.setup)
         return { success: false, error: 'Structural setup must be staged by the LuCI checked-Apply transaction' };
 
-    if (!args.theme)
+    let hotspot_ttl = args.hotspot_ttl == true;
+    if (!args.theme && !hotspot_ttl)
         return { success: true, skipped: true };
 
     if (!session_can_apply(args.ubus_rpc_session))
         return { success: false, error: 'Permission denied for OpenLink apply action' };
+
+    if (hotspot_ttl) {
+        let sync = run_command(['/usr/libexec/openlink-hotspot-ttl', 'apply']);
+        if (!sync.success)
+            return { success: false, error: 'Hotspot TTL/Hop Limit rules could not be synchronized', code: sync.code, output: sync.output };
+    }
+
+    if (!args.theme)
+        return { success: true, action: 'hotspot_ttl' };
 
     let u = cursor();
     let theme = u.get('openlink', 'settings', 'theme') ?? 'default';

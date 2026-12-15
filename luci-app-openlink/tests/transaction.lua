@@ -132,6 +132,19 @@ do
     end
 end
 
+-- Hotspot TTL changes are firewall/structural changes and use checked Apply.
+do
+    for _, option in ipairs({ "hotspot_ttl_enabled", "hotspot_ipv4_ttl",
+        "hotspot_ipv6_hoplimit", "hotspot_ttl_direction" }) do
+        local action, err = transaction.classify({
+            openlink = { { "set", "settings", option, "1" } }
+        })
+        assert(action, tostring(err))
+        assert(action.firewall == true and action.structural == true)
+        assert(action.hotspot_ttl == true)
+    end
+end
+
 -- Hotspot SSID binding and guest isolation are structural changes; they must
 -- flow through checked Apply rather than the policy-only commit path.
 do
@@ -565,6 +578,38 @@ do
     assert(cursor.db.firewall.unrelated_portal ~= nil, "unrelated portal rule was removed")
     assert(cursor.db.firewall.nds_portal.name == "Allow-OpenLink-Portal",
         "canonical OpenLink portal rule was not updated")
+end
+
+-- Invalid hotspot TTL values/directions are rejected before a transaction can be staged.
+do
+    local function ttl_cursor(values)
+        local settings = {
+            [".type"] = "settings", enabled = "0", port = "7891",
+            interface = "br-voucher", portal_ip = "192.168.254.1",
+            portal_hostname_enabled = "0", portal_hostname = "hotspot.home.arpa",
+            netmask = "255.255.255.0", auto_bridge = "1", disable_ipv6 = "1",
+            dhcp_enabled = "1", dhcp_start = "192.168.254.100",
+            dhcp_limit = "150", leasetime = "12h", dns1 = "8.8.8.8",
+            dns2 = "8.8.4.4", fw_forward = "1", guest_isolation_enabled = "0",
+            hotspot_ttl_enabled = "1", hotspot_ipv4_ttl = "64",
+            hotspot_ipv6_hoplimit = "64", hotspot_ttl_direction = "both"
+        }
+        for k,v in pairs(values or {}) do settings[k]=v end
+        return hostname_cursor({ openlink={settings=settings}, firewall={} })
+    end
+    local action = assert(transaction.classify({
+        openlink = { { "set", "settings", "hotspot_ipv4_ttl", "999" } }
+    }))
+    local cursor = ttl_cursor({ hotspot_ipv4_ttl = "999" })
+    local ok, err = transaction.stage(cursor, action)
+    assert(ok == false and tostring(err):find("IPv4 TTL"))
+
+    action = assert(transaction.classify({
+        openlink = { { "set", "settings", "hotspot_ttl_direction", "invalid" } }
+    }))
+    cursor = ttl_cursor({ hotspot_ttl_direction = "invalid" })
+    ok, err = transaction.stage(cursor, action)
+    assert(ok == false and tostring(err):find("direction"))
 end
 
 -- Guest isolation is opt-in, keeps required FAS/DNS/DHCP/OpenNDS ports open,

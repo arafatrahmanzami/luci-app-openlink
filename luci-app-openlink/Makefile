@@ -2,8 +2,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=91
-# r91 adds opt-in guest isolation, safe voucher-AP binding, and network status diagnostics.
+PKG_RELEASE:=92
+# r92 adds optional hotspot-scoped IPv4 TTL and IPv6 Hop Limit controls.
 PKG_LICENSE:=GPL-3.0-only AND MIT
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
@@ -66,6 +66,7 @@ define Package/luci-app-openlink/install
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-wireless $(1)/usr/libexec/openlink-wireless
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-voucher $(1)/usr/libexec/openlink-voucher
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-backend-migrate $(1)/usr/libexec/openlink-backend-migrate
+	$(INSTALL_BIN) ./root/usr/libexec/openlink-hotspot-ttl $(1)/usr/libexec/openlink-hotspot-ttl
 
 
 	# Install the default UCI config

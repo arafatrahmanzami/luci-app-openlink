@@ -1410,6 +1410,19 @@ o.default = "0"; o.datatype = "uinteger"; o.retain = true
 o = s:taboption("network", Value, "upload_limit", translate("Upload Limit (kbit/s, 0 = unlimited)"))
 o.default = "0"; o.datatype = "uinteger"; o.retain = true
 
+o = s:taboption("network", Flag, "hotspot_ttl_enabled", translate("Enable Hotspot IPv4 TTL / IPv6 Hop Limit"))
+o.default = "0"; o.rmempty = false; o.retain = true
+o.description = translate("Optional hop-count normalization on forwarded traffic through the OpenLink gateway interface only. Disabled by default. This is a packet-handling setting, not device identification, authentication, or a security boundary.")
+o = s:taboption("network", Value, "hotspot_ipv4_ttl", translate("IPv4 TTL Value"))
+o.default = "64"; o.datatype = "range(1,255)"; o.rmempty = false; o:depends("hotspot_ttl_enabled", "1"); o.retain = true
+o = s:taboption("network", Value, "hotspot_ipv6_hoplimit", translate("IPv6 Hop Limit Value"))
+o.default = "64"; o.datatype = "range(1,255)"; o.rmempty = false; o:depends("hotspot_ttl_enabled", "1"); o.retain = true
+o = s:taboption("network", ListValue, "hotspot_ttl_direction", translate("Traffic Direction"))
+o:value("guest_to_uplink", translate("Guest to upstream"))
+o:value("uplink_to_guest", translate("Upstream to guest"))
+o:value("both", translate("Both directions"))
+o.default = "both"; o.rmempty = false; o:depends("hotspot_ttl_enabled", "1"); o.retain = true
+
 -- ==========================================
 -- TAB 3: Free Internet Trial
 -- ==========================================
@@ -2918,6 +2931,7 @@ m.on_after_apply = function(self)
             opennds = action.opennds == true,
             lifecycle = action.lifecycle == true,
             theme = action.theme == true,
+            hotspot_ttl = action.hotspot_ttl == true,
             opennds_reload = action.opennds_reload == true,
             opennds_was_running = action.opennds_was_running == true
         }

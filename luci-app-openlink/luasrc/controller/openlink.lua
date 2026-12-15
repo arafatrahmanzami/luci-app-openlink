@@ -110,6 +110,19 @@ local function run_post_confirm_actions(record, session)
         end
     end
 
+    if action.hotspot_ttl == true then
+        local result, err = util.ubus("openlink", "apply_action", {
+            ubus_rpc_session = session,
+            setup = false,
+            theme = false,
+            hotspot_ttl = true
+        })
+        if err or type(result) ~= "table" or result.success ~= true then
+            messages[#messages + 1] = "Configuration confirmed, but hotspot TTL/Hop Limit rules could not be synchronized: " ..
+                tostring(result and result.error or err or "unknown error")
+        end
+    end
+
     if action.lifecycle == true then
         local enabled = uci:get("openlink", "settings", "enabled")
         local method = enabled == "1" and "start_service" or "stop_service"
