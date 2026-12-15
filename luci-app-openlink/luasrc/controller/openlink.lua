@@ -438,13 +438,13 @@ function action_music_upload()
                             upload_active = true
                         end
                     end
+                elseif upload_complete then
+                    upload_error = "Only one MP3 file may be uploaded at a time."
                 elseif not upload_active then
-                    upload_error = "Only one MP3 file may be uploaded at a time."
-                else
-                    upload_error = "Only one MP3 file may be uploaded at a time."
-                    close_upload_file()
-                    upload_active = false
+                    upload_error = upload_error or "The MP3 upload could not be opened."
                 end
+                -- LuCI may repeat the current part metadata for each chunk.
+                -- When the file is already active, keep streaming the same part.
             elseif meta.file then
                 upload_error = "Unexpected file field in upload."
                 close_upload_file()
