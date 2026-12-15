@@ -2,7 +2,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=97
+PKG_RELEASE:=98
+# r98 queues trusted-FAS voucher device conflicts for administrator identity review.
 # r95 adds privacy-minimized manual-payment notifications. r96 rejects
 # credential-bearing Rocket GET profiles. r97 adds saved per-device upload/download
 # caps for the next voucher, Trial or Provider Pass authorization.

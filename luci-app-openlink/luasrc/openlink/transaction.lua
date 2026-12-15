@@ -995,7 +995,11 @@ function M.classify(changes)
                 action.dhcp = true
             elseif FIREWALL_OPTIONS[option] then
                 action.firewall = true
-                action.hotspot_ttl = true
+                -- WAN-forwarding changes already reload fw4 through checked Apply.
+                -- Only TTL/Hop Limit option changes need the post-confirm fragment sync.
+                if option ~= "fw_forward" then
+                    action.hotspot_ttl = true
+                end
             elseif option == "guest_isolation_enabled" then
                 action.firewall = true
                 action.wireless = true

@@ -145,6 +145,16 @@ do
     end
 end
 
+-- The WAN-forwarding toggle must not cause a second, unrelated TTL fragment sync.
+do
+    local action, err = transaction.classify({
+        openlink = { { "set", "settings", "fw_forward", "0" } }
+    })
+    assert(action, tostring(err))
+    assert(action.firewall == true and action.structural == true)
+    assert(action.hotspot_ttl ~= true)
+end
+
 -- Gateway-interface changes also regenerate the interface-scoped TTL fragment.
 do
     local action, err = transaction.classify({

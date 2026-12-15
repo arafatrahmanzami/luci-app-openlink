@@ -1065,6 +1065,9 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"OpenNDS could not confirm this voucher session. The redemption is reserved and any configured quota is retained for recovery. Reconnect before trying again."}`, http.StatusServiceUnavailable)
 			return
 		}
+		if reviewErr := recordVoucherDeviceConflictReview(fasSessionID, err, browserID, ndsClient.MAC, clientIP); reviewErr != nil {
+			log.Printf("Could not queue voucher device-conflict identity review: %v", reviewErr)
+		}
 		if authorized {
 			revokeOut, revokeErr := runNDSCommand("/usr/bin/ndsctl", "deauth", ndsClient.Token)
 			revokeConfirmed := revokeErr == nil && ndsctlDeauthSucceeded(revokeOut)
