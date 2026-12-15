@@ -45,9 +45,9 @@ type adminDeviceRegistry struct {
 }
 
 type adminDeviceView struct {
-	MAC                        string                        `json:"mac"`
-	Name                       string                        `json:"name,omitempty"`
-	Notes                      string                        `json:"notes,omitempty"`
+	MAC                         string                        `json:"mac"`
+	Name                        string                        `json:"name,omitempty"`
+	Notes                       string                        `json:"notes,omitempty"`
 	NextSessionUploadRateKbps   int64                         `json:"next_session_upload_rate_kbps,omitempty"`
 	NextSessionDownloadRateKbps int64                         `json:"next_session_download_rate_kbps,omitempty"`
 	IP                         string                        `json:"ip,omitempty"`
@@ -97,10 +97,10 @@ type adminDevicesResponse struct {
 }
 
 type adminDeviceUpdateRequest struct {
-	MAC string `json:"mac"`
-	Name string `json:"name"`
-	Notes string `json:"notes,omitempty"`
-	NextSessionUploadRateKbps *int64 `json:"next_session_upload_rate_kbps,omitempty"`
+	MAC                         string `json:"mac"`
+	Name                        string `json:"name"`
+	Notes                       string `json:"notes,omitempty"`
+	NextSessionUploadRateKbps   *int64 `json:"next_session_upload_rate_kbps,omitempty"`
 	NextSessionDownloadRateKbps *int64 `json:"next_session_download_rate_kbps,omitempty"`
 }
 
@@ -211,8 +211,12 @@ func loadAdminDeviceRegistryLocked() (adminDeviceRegistry, error) {
 
 // capNDSRate never relaxes an inherited OpenNDS/voucher speed limit.
 func capNDSRate(inherited, deviceCap int64) int64 {
-	if deviceCap <= 0 { return inherited }
-	if inherited <= 0 || deviceCap < inherited { return deviceCap }
+	if deviceCap <= 0 {
+		return inherited
+	}
+	if inherited <= 0 || deviceCap < inherited {
+		return deviceCap
+	}
 	return inherited
 }
 
@@ -220,12 +224,18 @@ func capNDSRate(inherited, deviceCap int64) int64 {
 // It does not change or disconnect an already-Authenticated OpenNDS client.
 func applyAdminDeviceSpeedCaps(mac string, limits ndsAuthLimits) (ndsAuthLimits, error) {
 	canonical, err := canonicalAdminDeviceMAC(mac)
-	if err != nil { return ndsAuthLimits{}, err }
-	if limits.UploadRate < 0 || limits.DownloadRate < 0 || limits.UploadRate > 2147483647 || limits.DownloadRate > 2147483647 { return ndsAuthLimits{}, errors.New("inherited OpenNDS rate outside supported range") }
+	if err != nil {
+		return ndsAuthLimits{}, err
+	}
+	if limits.UploadRate < 0 || limits.DownloadRate < 0 || limits.UploadRate > 2147483647 || limits.DownloadRate > 2147483647 {
+		return ndsAuthLimits{}, errors.New("inherited OpenNDS rate outside supported range")
+	}
 	adminDevicesMu.Lock()
 	registry, err := loadAdminDeviceRegistryLocked()
 	adminDevicesMu.Unlock()
-	if err != nil { return ndsAuthLimits{}, fmt.Errorf("read saved device speed policy: %w", err) }
+	if err != nil {
+		return ndsAuthLimits{}, fmt.Errorf("read saved device speed policy: %w", err)
+	}
 	for _, device := range registry.Devices {
 		if device.MAC == canonical {
 			limits.UploadRate = capNDSRate(limits.UploadRate, device.NextSessionUploadRateKbps)
@@ -286,9 +296,9 @@ func buildAdminDevicesResponse(records []adminDeviceRecord, clients []adminOpenN
 		}
 		views[record.MAC] = adminDeviceView{
 			MAC: record.MAC, Name: record.Name, Notes: record.Notes,
-			NextSessionUploadRateKbps: record.NextSessionUploadRateKbps,
+			NextSessionUploadRateKbps:   record.NextSessionUploadRateKbps,
 			NextSessionDownloadRateKbps: record.NextSessionDownloadRateKbps,
-			LastKnownIP: record.LastKnownIP, OnlineState: onlineState, Registered: true,
+			LastKnownIP:                 record.LastKnownIP, OnlineState: onlineState, Registered: true,
 			FirstSeenAt: record.FirstSeenAt, LastSeenAt: record.LastSeenAt,
 			CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 		}
@@ -549,15 +559,23 @@ func adminDevicesHandlerWithDeps(w http.ResponseWriter, r *http.Request, readCli
 					loadErr = fmt.Errorf("device directory is limited to %d saved devices", maxAdminDeviceRecords)
 				} else {
 					up, down := int64(0), int64(0)
-					if request.NextSessionUploadRateKbps != nil { up = *request.NextSessionUploadRateKbps }
-					if request.NextSessionDownloadRateKbps != nil { down = *request.NextSessionDownloadRateKbps }
+					if request.NextSessionUploadRateKbps != nil {
+						up = *request.NextSessionUploadRateKbps
+					}
+					if request.NextSessionDownloadRateKbps != nil {
+						down = *request.NextSessionDownloadRateKbps
+					}
 					registry.Devices = append(registry.Devices, adminDeviceRecord{MAC: mac, Name: name, Notes: notes, NextSessionUploadRateKbps: up, NextSessionDownloadRateKbps: down, FirstSeenAt: now, CreatedAt: now, UpdatedAt: now})
 				}
 			} else {
 				registry.Devices[index].Name = name
 				registry.Devices[index].Notes = notes
-				if request.NextSessionUploadRateKbps != nil { registry.Devices[index].NextSessionUploadRateKbps = *request.NextSessionUploadRateKbps }
-				if request.NextSessionDownloadRateKbps != nil { registry.Devices[index].NextSessionDownloadRateKbps = *request.NextSessionDownloadRateKbps }
+				if request.NextSessionUploadRateKbps != nil {
+					registry.Devices[index].NextSessionUploadRateKbps = *request.NextSessionUploadRateKbps
+				}
+				if request.NextSessionDownloadRateKbps != nil {
+					registry.Devices[index].NextSessionDownloadRateKbps = *request.NextSessionDownloadRateKbps
+				}
 				registry.Devices[index].UpdatedAt = now
 			}
 			if loadErr == nil {
