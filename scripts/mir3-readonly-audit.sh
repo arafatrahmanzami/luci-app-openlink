@@ -3,7 +3,7 @@
 set -eu
 umask 077
 STAMP=$(date +%Y%m%d-%H%M%S 2>/dev/null || echo unknown)
-BASE="$TMPDIR"
+BASE=/tmp
 [ -n "$BASE" ] || BASE=/tmp
 WORK="$BASE/openlink-mir3-audit-$STAMP"
 ARCHIVE="$WORK.tar.gz"
