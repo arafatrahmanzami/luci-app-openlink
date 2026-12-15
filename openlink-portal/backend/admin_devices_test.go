@@ -267,9 +267,9 @@ func TestApplyAdminDeviceSpeedCapsOnlyRestrictsNextAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name string
-		in ndsAuthLimits
-		wantUpload int64
+		name         string
+		in           ndsAuthLimits
+		wantUpload   int64
 		wantDownload int64
 	}{
 		{name: "caps unlimited baseline", in: ndsAuthLimits{}, wantUpload: 1200, wantDownload: 6400},
