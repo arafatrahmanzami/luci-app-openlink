@@ -173,7 +173,7 @@ func TestAdminDevicesHandlerSaveListAndRemoveLabel(t *testing.T) {
 	}
 
 	post := httptest.NewRequest("POST", "/admin/devices",
-		strings.NewReader(`{"mac":"02:00:00:00:00:01","name":"Router test phone","notes":"Living room"}`))
+		strings.NewReader(`{"mac":"02:00:00:00:00:01","name":"Router test phone","notes":"Living room","next_session_upload_rate_kbps":1200,"next_session_download_rate_kbps":6400}`))
 	postResult := httptest.NewRecorder()
 	adminDevicesHandlerWithDeps(postResult, post, readClients)
 	if postResult.Code != 200 || !strings.Contains(postResult.Body.String(), `"access_policy_changed":false`) {
@@ -188,7 +188,7 @@ func TestAdminDevicesHandlerSaveListAndRemoveLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	if getResult.Code != 200 || response.RegisteredCount != 1 || response.OnlineCount != 1 ||
-		response.Devices[0].Name != "Router test phone" || response.Devices[0].Notes != "Living room" {
+		response.Devices[0].Name != "Router test phone" || response.Devices[0].Notes != "Living room" || response.Devices[0].NextSessionUploadRateKbps != 1200 || response.Devices[0].NextSessionDownloadRateKbps != 6400 {
 		t.Fatalf("listed device = %#v, status=%d", response, getResult.Code)
 	}
 
@@ -251,6 +251,48 @@ func TestAdminDevicesHandlerRejectsUnknownFieldsAndUnsupportedMethods(t *testing
 	adminDevicesHandlerWithDeps(methodResult, method, nil)
 	if methodResult.Code != 405 {
 		t.Fatalf("PATCH status = %d, want 405", methodResult.Code)
+	}
+}
+
+func TestApplyAdminDeviceSpeedCapsOnlyRestrictsNextAuthorization(t *testing.T) {
+	useTemporaryAdminDeviceDirectory(t)
+	now := time.Now().UTC()
+	record := testAdminDeviceRecord("02:00:00:00:00:01", "Test phone", now)
+	record.NextSessionUploadRateKbps = 1200
+	record.NextSessionDownloadRateKbps = 6400
+	adminDevicesMu.Lock()
+	err := saveAdminDeviceRegistryLocked(adminDeviceRegistry{Version: 1, Devices: []adminDeviceRecord{record}})
+	adminDevicesMu.Unlock()
+	if err != nil { t.Fatal(err) }
+	tests := []struct {
+		name string
+		in ndsAuthLimits
+		wantUpload int64
+		wantDownload int64
+	}{
+		{name: "caps unlimited baseline", in: ndsAuthLimits{}, wantUpload: 1200, wantDownload: 6400},
+		{name: "preserves stricter inherited rates", in: ndsAuthLimits{UploadRate: 500, DownloadRate: 3000, UploadQuota: 99}, wantUpload: 500, wantDownload: 3000},
+		{name: "applies both directions", in: ndsAuthLimits{UploadRate: 4000, DownloadRate: 8000}, wantUpload: 1200, wantDownload: 6400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, applyErr := applyAdminDeviceSpeedCaps("02:00:00:00:00:01", tt.in)
+			if applyErr != nil { t.Fatal(applyErr) }
+			if got.UploadRate != tt.wantUpload || got.DownloadRate != tt.wantDownload {
+				t.Fatalf("rates = %d/%d want %d/%d", got.UploadRate, got.DownloadRate, tt.wantUpload, tt.wantDownload)
+			}
+			if got.UploadQuota != tt.in.UploadQuota || got.DownloadQuota != tt.in.DownloadQuota {
+				t.Fatalf("device rate caps changed quotas: got %#v want %#v", got, tt.in)
+			}
+		})
+	}
+	unknown, err := applyAdminDeviceSpeedCaps("02:00:00:00:00:99", ndsAuthLimits{UploadRate: 700, DownloadRate: 900})
+	if err != nil || unknown.UploadRate != 700 || unknown.DownloadRate != 900 {
+		t.Fatalf("unknown device did not inherit base rates: got %#v err=%v", unknown, err)
+	}
+	if err := os.WriteFile(adminDevicesPath(), []byte("{broken"), 0600); err != nil { t.Fatal(err) }
+	if _, err := applyAdminDeviceSpeedCaps("02:00:00:00:00:01", ndsAuthLimits{}); err == nil {
+		t.Fatal("corrupt saved device registry must fail closed")
 	}
 }
 
