@@ -2,7 +2,7 @@
 
 ## Current candidate checkpoint — 2026-12-15
 
-The current source recipes are backend `openlink-portal 1.0-r96`, LuCI `luci-app-openlink 1.0-r88` and meta-package `luci-app-openlink-captive-portal 1.0-r69`. The current production code and package recipes passed source/MIPSLE and broker validation; the additional diagnostic scripts and static CI test also passed source run [#49451504384](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504384), while broker checks passed in [#49451504476](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504476). The matching r96/r88/r69 SDK build completed in PR run #49376401822; artifact #16803477316 was independently downloaded and its outer ZIP and inner manifest SHA-256 checks passed. The packages remain unsigned, so trust/signing and router acceptance gates are still open.
+The current source recipes are backend `openlink-portal 1.0-r97`, LuCI `luci-app-openlink 1.0-r89` and meta-package `luci-app-openlink-captive-portal 1.0-r70`; their matching SDK package build and source validation are pending. The built r96/r88/r69 artifact is historical and does not include the new per-device speed caps. The current production code and package recipes passed source/MIPSLE and broker validation; the additional diagnostic scripts and static CI test also passed source run [#49451504384](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504384), while broker checks passed in [#49451504476](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504476). The matching r96/r88/r69 SDK build completed in PR run #49376401822; artifact #16803477316 was independently downloaded and its outer ZIP and inner manifest SHA-256 checks passed. The packages remain unsigned, so trust/signing and router acceptance gates are still open.
 
 The SMS/Google/Facebook provider proofs, guest-consented weak DHCP/browser signals, fail-closed Risk-based Hybrid behavior, admin identity review queue, privacy withdrawal and OAuth walled-garden gate are implemented and pass source/broker tests. Live identity-provider credentials/callback acceptance and merchant/provider sandbox acceptance remain outstanding. All additional identity factors remain off by default.
 
@@ -10,6 +10,8 @@ No candidate APK has been installed. CI artifacts remain unsigned and not firmwa
 The new manual-payment notification code records submit/review/reject/approval events in the local private feed with generic text and logs persistence failures; a regression test covers privacy minimization. Rocket Bill Pay also now rejects GET profiles because credential-bearing query strings can be retained in access logs; the POST-only restriction has a regression test. This source change does not validate any merchant settlement or replace the operator's merchant-side verification.
 
 ### Still open — requires evidence or implementation
+
+- Saved per-device upload/download caps are now stored with the Connected Devices record and applied to the next voucher, Free Trial or Provider Pass authorization. Zero inherits the base rate; a stricter saved cap wins. OpenNDS 11.2 does not change an active session, so a real MIR3 fresh-session rate test is still needed.
 
 - Free Trial Save latency/prolonged CPU and session expiry/re-prompt behavior require timestamped MIR3 measurements.
 - Duplicate firewall/UCI/nftables entries and guest-zone isolation require comparison of the exact UCI sections with active fw4/nftables state.
