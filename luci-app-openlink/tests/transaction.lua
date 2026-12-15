@@ -145,6 +145,15 @@ do
     end
 end
 
+-- Gateway-interface changes also regenerate the interface-scoped TTL fragment.
+do
+    local action, err = transaction.classify({
+        openlink = { { "set", "settings", "interface", "br-guest-new" } }
+    })
+    assert(action, tostring(err))
+    assert(action.network == true and action.hotspot_ttl == true)
+end
+
 -- Hotspot SSID binding and guest isolation are structural changes; they must
 -- flow through checked Apply rather than the policy-only commit path.
 do
@@ -623,7 +632,11 @@ do
                 fw_forward = "1"
             }
         },
-        firewall = {}
+        firewall = {},
+        wireless = {
+            radio2g = { [".type"] = "wifi-device", band = "2g" },
+            radio5g = { [".type"] = "wifi-device", band = "5g" }
+        }
     })
     local action, err = transaction.classify({
         openlink = { { "set", "settings", "guest_isolation_enabled", "1" } }
@@ -637,6 +650,39 @@ do
     assert(cursor:get("firewall", "openlink_isolate_10", "dest_ip") == "10.0.0.0/8")
     assert(cursor:get("firewall", "openlink_isolate_ula", "dest_ip") == "fc00::/7")
     assert(cursor:get("firewall", "openlink_wan", "dest") == "wan")
+    assert(cursor:get("wireless", "openlink_2g", "isolate") == "1")
+    assert(cursor:get("wireless", "openlink_5g", "isolate") == "1")
+end
+
+-- Disabling isolation clears the flag only on OpenLink-owned AP sections.
+do
+    local cursor = hostname_cursor({
+        openlink = {
+            settings = {
+                [".type"] = "settings",
+                guest_isolation_enabled = "0",
+                fw_forward = "1",
+                voucher_2g = "1",
+                voucher_5g = "1",
+                voucher_wireless_migrated = "1"
+            }
+        },
+        firewall = {},
+        wireless = {
+            radio2g = { [".type"] = "wifi-device", band = "2g" },
+            radio5g = { [".type"] = "wifi-device", band = "5g" },
+            openlink_2g = { [".type"] = "wifi-iface", device = "radio2g", network = "voucher", mode = "ap", ssid = "Guest2G", encryption = "none", isolate = "1" },
+            openlink_5g = { [".type"] = "wifi-iface", device = "radio5g", network = "voucher", mode = "ap", ssid = "Guest5G", encryption = "none", isolate = "1" }
+        }
+    })
+    local action, err = transaction.classify({
+        openlink = { { "set", "settings", "guest_isolation_enabled", "0" } }
+    })
+    assert(action, tostring(err))
+    local ok, stage_error = transaction.stage(cursor, action)
+    assert(ok, tostring(stage_error))
+    assert(cursor:get("wireless", "openlink_2g", "isolate") == "0")
+    assert(cursor:get("wireless", "openlink_5g", "isolate") == "0")
 end
 
 print("OpenLink policy-only, hostname, wireless binding and isolation transaction tests passed.")

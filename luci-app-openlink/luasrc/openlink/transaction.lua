@@ -845,9 +845,9 @@ local function stage_wireless(uci, settings)
             ssid = ssid,
             encryption = encryption
         })
-        if isolation == "1" then
-            uset(uci, "wireless", section, "isolate", "1")
-        end
+        -- OpenLink owns these dedicated AP sections, so keep their client
+        -- isolation flag synchronized with the explicit administrator option.
+        uset(uci, "wireless", section, "isolate", isolation)
         if encryption == "none" then
             udelete(uci, "wireless", section, "key")
         else
