@@ -3,6 +3,7 @@ local uci = require "luci.model.uci".cursor()
 local json = require "luci.jsonc"
 local util = require "luci.util"
 local dispatcher = require "luci.dispatcher"
+local fs = require "nixio.fs"
 local openlink_transaction = require "luci.openlink.transaction"
 local openlink_voucher_list = require "luci.openlink.voucher_list"
 
@@ -1255,6 +1256,58 @@ o:value("corporate", translate("Corporate Theme"))
 o:value("music", translate("Music Theme"))
 o:value("bangla-business", translate("Bangla Business / Service Center Theme"))
 o.default = "modern"; o.retain = true
+
+
+o = s:taboption("general", DummyValue, "_music_audio_upload", translate("Music Theme Audio"))
+o.rawhtml = true
+o.cfgvalue = function()
+    local path = "/www/voucher/music.mp3"
+    local stat = fs.lstat(path)
+    local installed = stat and stat.type == "reg"
+    local size_text = installed and string.format("Installed MP3: %d bytes.", tonumber(stat.size) or 0) or
+        translate("No MP3 is installed. The Music Theme will be visual-only until an audio file is uploaded.")
+    local selected_theme = uci:get("openlink", "settings", "theme") or "default"
+    local theme_text = selected_theme == "music" and
+        translate("Music Theme is selected; new portal page loads will use this track.") or
+        translate("Music Theme is not selected. Choose Music Theme above and Save & Apply to use this track.")
+    local endpoint = openlink_html_escape(dispatcher.build_url("admin", "services", "openlink", "music"))
+    local token = openlink_html_escape(dispatcher.context.authtoken or "")
+    local remove_style = installed and "" or "display:none;"
+    return '<div id="openlink-music-audio" data-endpoint="' .. endpoint .. '" style="padding:12px;margin:8px 0;border:1px solid var(--border-color);border-radius:8px;">' ..
+        '<p><strong>' .. translate("Upload a background track for the Music Theme") .. '</strong></p>' ..
+        '<p>' .. translate("MP3 only, maximum 5 MiB. Uploading replaces the current track and applies it immediately for new portal loads. No router reboot or service restart is needed.") .. '</p>' ..
+        '<p>' .. size_text .. ' ' .. theme_text .. '</p>' ..
+        '<input type="hidden" id="openlink-music-token" value="' .. token .. '">' ..
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' ..
+        '<input type="file" id="openlink-music-file" accept=".mp3,audio/mpeg">' ..
+        '<button type="button" class="cbi-button cbi-button-action" id="openlink-music-upload">' .. translate("Upload and Apply MP3") .. '</button>' ..
+        '<button type="button" class="cbi-button" id="openlink-music-remove" style="' .. remove_style .. '">' .. translate("Remove Audio") .. '</button>' ..
+        '</div>' ..
+        '<p id="openlink-music-status" role="status" aria-live="polite" style="margin-top:8px;"></p>' ..
+        '</div>' ..
+        '<script>(function(){' ..
+        'var root=document.getElementById("openlink-music-audio");' ..
+        'if(!root||root.dataset.bound==="1")return;root.dataset.bound="1";' ..
+        'var input=document.getElementById("openlink-music-file");' ..
+        'var token=document.getElementById("openlink-music-token");' ..
+        'var upload=document.getElementById("openlink-music-upload");' ..
+        'var remove=document.getElementById("openlink-music-remove");' ..
+        'var status=document.getElementById("openlink-music-status");' ..
+        'async function send(action){' ..
+        'var data=new FormData();data.append("token",token.value);data.append("music_action",action);' ..
+        'if(action==="upload"){var file=input.files&&input.files[0];if(!file){status.textContent="Choose an MP3 file first.";return;}data.append("music_file",file,file.name);}' ..
+        'upload.disabled=true;remove.disabled=true;status.textContent="Uploading...";' ..
+        'try{var response=await fetch(root.dataset.endpoint,{method:"POST",credentials:"same-origin",body:data});' ..
+        'var result=await response.json();if(!response.ok||!result||result.success!==true)throw new Error(result&&result.message?result.message:"Music audio operation failed.");' ..
+        'status.textContent=result.message||"Music audio updated.";if(action==="upload"){input.value="";remove.style.display="";}' ..
+        'else{remove.style.display="none";}' ..
+        '}catch(error){status.textContent=error&&error.message?error.message:"Music audio operation failed";' ..
+        '}finally{upload.disabled=false;remove.disabled=false;}}' ..
+        'upload.addEventListener("click",function(){send("upload");});' ..
+        'remove.addEventListener("click",function(){if(window.confirm("Remove the installed Music Theme audio?"))send("remove");});' ..
+        '})();</script>'
+end
+
 
 o = s:taboption("general", DummyValue, "_hdr_timeout", "")
 o.rawhtml = true
