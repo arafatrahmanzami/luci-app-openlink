@@ -8,7 +8,7 @@ This is the current status snapshot for the release candidate. The earlier [2026
 - Candidate branch: `release-candidate/mipsle-20261129`.
 - Latest packaged production-code input: `88e7a6438c9f88a9743d38135a6f846fad75e31c`; later branch commits add only diagnostic scripts/tests, CI wiring and release documentation, not backend/package source or Makefiles. After that work, source/MIPSLE validation including the new MIR3 diagnostic static test passed in [PR run #49451504384](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504384); broker unit/security checks passed in [#49451504476](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504476).
 - Rocket Bill Pay POST-only credential-URL restriction is in code commit `ea41f3d91ade26fda02ef4d99d169f359f01289e`; its GET-rejection regression test is in `fe24d48708f93e0bf0f0f8f1725a8a8dad013b0e`. Exact current-head source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822); broker tests passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841).
-- Current package recipes are backend r96, LuCI r88 and meta-package r69. The matching X-WRT SDK build completed successfully in PR run #49376401822; current artifact #16803477316 is available and inspected. The older r95/r87/r68 package set is superseded.
+- Current source recipes are backend r97, LuCI r89 and meta-package r70. The r97/r89/r70 source validation and X-WRT SDK build are pending. The previously inspected r96/r88/r69 bundle (artifact #16803477316) is historical and does not contain the new per-device speed-cap feature.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
 - Main baseline at this checkpoint: `73297e567a113397b43ff02d10fb7844c695c23b`.
 - The live Xiaomi Mi Router 3 has not been changed by this source work. Existing backups and rollback archives remain preserved.
@@ -18,9 +18,9 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 | Component | Candidate version | Package architecture |
 |---|---:|---|
-| `openlink-portal` | 1.0-r96 | `mipsel_24kc` |
-| `luci-app-openlink` | 1.0-r88 | `mipsel_24kc` |
-| `luci-app-openlink-captive-portal` | 1.0-r69 | `noarch` |
+| `openlink-portal` | 1.0-r97 | `mipsel_24kc` |
+| `luci-app-openlink` | 1.0-r89 | `mipsel_24kc` |
+| `luci-app-openlink-captive-portal` | 1.0-r70 | `noarch` |
 
 Historical SDK package-build validation for the prior r94/r86/r67 source checkpoint:
 
@@ -39,6 +39,10 @@ The prior r95/r87/r68 bundle, artifact #16802323245, is historical and supersede
 ## Implemented source capabilities
 
 ### Captive portal and voucher administration
+### Per-device speed caps
+
+The saved Connected Devices directory supports optional upload/download caps in kbit/s. Voucher, Free Trial and Provider Pass paths apply them during the next OpenNDS authorization. A zero value inherits the baseline and the lower of a device cap and an inherited nonzero rate is used. Existing authenticated sessions are not modified. The detailed policy is in [PER-DEVICE-SPEED-CAPS.md](PER-DEVICE-SPEED-CAPS.md); the real MIR3 still needs a fresh-session throughput acceptance test.
+
 
 The candidate includes the OpenNDS-backed captive portal, voucher lifecycle and batch operations, Free Trial and Provider Contact Pass, per-voucher rate/quota/session policies, durable usage state, LuCI settings, web admin UI, themes, backup/restore and sysupgrade preservation. Optional policies remain configurable and should remain disabled/unlimited until measured on the target router.
 
