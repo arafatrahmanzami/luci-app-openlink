@@ -44,7 +44,7 @@ It is designed for routers and small network deployments where voucher access, c
 
 ## Project status
 
-The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, `main` is unchanged, and the live MIR3 has not been modified. Current source recipes are backend r96, LuCI r88 and meta-package r69. Exact r96/r88/r69 source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), and payment-broker unit/security checks passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841). The current r96/r88/r69 X-WRT build completed successfully in PR run #49376401822 and is published as [artifact #16803477316](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822/artifacts/16803477316) (4,565,422 bytes; ZIP SHA-256 `a404f3675437c7c28f95ac0b9ac568441f123baa9c0a063bd53090f085946fe0`). Its inner checksum manifest passed independent verification and CI extracted all three APKs with both the X-WRT APK 3.0.5-r4 reader and the rebuilt APK 3.0.2-r5 reader. The old r95/r87/r68 set is superseded.
+The release candidate is maintained on `release-candidate/mipsle-20261129`; PR #1 remains **open, draft and unmerged**, `main` is unchanged, and the live MIR3 has not been modified. Current source recipes are backend r97, LuCI r89 and meta-package r70; the matching r97/r89/r70 source validation and package build are pending. Exact r96/r88/r69 source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822), and payment-broker unit/security checks passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841). The current r96/r88/r69 X-WRT build completed successfully in PR run #49376401822 and is published as [artifact #16803477316](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822/artifacts/16803477316) (4,565,422 bytes; ZIP SHA-256 `a404f3675437c7c28f95ac0b9ac568441f123baa9c0a063bd53090f085946fe0`). Its inner checksum manifest passed independent verification and CI extracted all three APKs with both the X-WRT APK 3.0.5-r4 reader and the rebuilt APK 3.0.2-r5 reader. The old r95/r87/r68 set is superseded.
 
 The one-shot candidate package-build trigger has completed and the marker was removed from the PR title. No repeated SDK build is queued.
 
@@ -52,13 +52,17 @@ The one-shot candidate package-build trigger has completed and the marker was re
 
 | Component | Candidate revision | Architecture |
 |---|---:|---|
-| Go backend and portal assets — `openlink-portal` | 1.0-r96 | `mipsel_24kc` |
-| LuCI application — `luci-app-openlink` | 1.0-r88 | `mipsel_24kc` |
-| Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r69 | `noarch` |
+| Go backend and portal assets — `openlink-portal` | 1.0-r97 | `mipsel_24kc` |
+| LuCI application — `luci-app-openlink` | 1.0-r89 | `mipsel_24kc` |
+| Convenience meta-package — `luci-app-openlink-captive-portal` | 1.0-r70 | `noarch` |
 
-The r89/r81/r62, r90/r82/r63, r92/r84/r65 and r94/r86/r67 bundles are historical. The most recent successful X-WRT 26.10 SDK build before the current security fix was r95/r87/r68 in [run #49374359343](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343), producing [artifact #16802323245](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343/artifacts/16802323245). Its `BUILD-INFO.txt` confirms the r95/r87/r68 revisions; both APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers extracted all three packages and the SHA-256 manifest passed. It is unsigned and superseded because it predates the r96 Rocket GET/query credential restriction. The current r96/r88/r69 recipes are fully built and dual-reader inspected in artifact #16803477316.
+The r89/r81/r62, r90/r82/r63, r92/r84/r65 and r94/r86/r67 bundles are historical. The most recent successful X-WRT 26.10 SDK build before the current security fix was r95/r87/r68 in [run #49374359343](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343), producing [artifact #16802323245](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49374359343/artifacts/16802323245). Its `BUILD-INFO.txt` confirms the r95/r87/r68 revisions; both APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers extracted all three packages and the SHA-256 manifest passed. It is unsigned and superseded because it predates the r96 Rocket GET/query credential restriction. The previously built r96/r88/r69 bundle is historical and does not include the r97 per-device speed-cap changes. The new r97/r89/r70 recipes need their own source validation and SDK package build.
 
 **All CI APKs are unsigned experimental outputs, not installation-approved packages.** They have not been verified with the router's trusted keyring or tested by the router's normal-trust APK solver.
+
+### Connected-device speed policy
+
+Connected Devices can save optional per-device upload/download caps in kbit/s. They apply at the next OpenNDS authorization for voucher, Free Trial or Provider Pass. Zero inherits existing rates; the lower of a saved cap and an inherited nonzero rate is used. Already-authenticated sessions are not changed or disconnected. See [the detailed policy](docs/PER-DEVICE-SPEED-CAPS.md).
 
 ### Identity and privacy
 
