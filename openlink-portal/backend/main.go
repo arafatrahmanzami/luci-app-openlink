@@ -955,6 +955,13 @@ func binauthStageHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fmt.Errorf("reserve voucher recurring quota: %w", err)
 		}
+		periodLimits, err = applyAdminDeviceSpeedCaps(clientMAC, periodLimits)
+		if err != nil {
+			if releasePeriodReservation != nil {
+				if releaseErr := releasePeriodReservation(); releaseErr != nil { log.Printf("Could not release voucher reservation after rate-policy lookup failure: %v", releaseErr) }
+			}
+			return fmt.Errorf("apply saved device rate caps: %w", err)
+		}
 		args, err := buildNDSAuthArgs(authTarget, voucher, periodLimits, deviceHash)
 		if err != nil {
 			if releasePeriodReservation != nil {
