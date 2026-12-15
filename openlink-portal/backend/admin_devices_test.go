@@ -263,7 +263,9 @@ func TestApplyAdminDeviceSpeedCapsOnlyRestrictsNextAuthorization(t *testing.T) {
 	adminDevicesMu.Lock()
 	err := saveAdminDeviceRegistryLocked(adminDeviceRegistry{Version: 1, Devices: []adminDeviceRecord{record}})
 	adminDevicesMu.Unlock()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name string
 		in ndsAuthLimits
@@ -277,7 +279,9 @@ func TestApplyAdminDeviceSpeedCapsOnlyRestrictsNextAuthorization(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, applyErr := applyAdminDeviceSpeedCaps("02:00:00:00:00:01", tt.in)
-			if applyErr != nil { t.Fatal(applyErr) }
+			if applyErr != nil {
+				t.Fatal(applyErr)
+			}
 			if got.UploadRate != tt.wantUpload || got.DownloadRate != tt.wantDownload {
 				t.Fatalf("rates = %d/%d want %d/%d", got.UploadRate, got.DownloadRate, tt.wantUpload, tt.wantDownload)
 			}
@@ -290,7 +294,9 @@ func TestApplyAdminDeviceSpeedCapsOnlyRestrictsNextAuthorization(t *testing.T) {
 	if err != nil || unknown.UploadRate != 700 || unknown.DownloadRate != 900 {
 		t.Fatalf("unknown device did not inherit base rates: got %#v err=%v", unknown, err)
 	}
-	if err := os.WriteFile(adminDevicesPath(), []byte("{broken"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(adminDevicesPath(), []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := applyAdminDeviceSpeedCaps("02:00:00:00:00:01", ndsAuthLimits{}); err == nil {
 		t.Fatal("corrupt saved device registry must fail closed")
 	}
