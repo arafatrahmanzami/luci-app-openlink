@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 — Next-session per-device rate caps and r97/r89/r70 recipes
+
+- Added optional per-device upload/download maximums to saved Connected Devices records, matched against the MAC reported by OpenNDS.
+- Applies the lower of a saved device cap and an inherited nonzero voucher/global/OpenNDS rate on the next voucher, Free Trial or Provider Pass authorization. Zero inherits the baseline. Already-authenticated sessions are not changed or disconnected.
+- Optional fields preserve existing values when older API clients omit them during a device-label update; explicitly submitting zero clears that direction.
+- Corrupt/unreadable saved device data fails closed for new authorization rather than silently bypassing a saved device policy.
+- Added tests for rate precedence, independent directions, quotas remaining unchanged, unknown devices inheriting the baseline, corrupt registry handling and API round-trip.
+- Bumped backend to r97, LuCI to r89 (requires backend r97), and convenience meta-package to r70 (requires LuCI r89/backend r97). Source validation and the new X-WRT package build are pending. Existing r96/r88/r69 artifact is historical.
+
 ## 2026-12-15 — Rocket Bill Pay credential URL hardening and r96/r88/r69 recipes
 
 - Rejected Rocket Bill Pay GET contract profiles. The previous GET path placed API user/password fields in the URL query, where reverse-proxy and server access logs can retain them.
