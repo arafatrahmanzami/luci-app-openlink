@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15 — LuCI Music Theme MP3 upload and r90/r71 recipes
+
+- Added a Music Theme audio manager to the LuCI General tab. Administrators can upload, replace or remove the portal's custom MP3 without editing files over SSH.
+- The upload streams to a temporary file, accepts one MP3 up to 5 MiB, checks the filename and MPEG/ID3 frame header, sets mode 0644 and atomically replaces `/www/voucher/music.mp3`. Invalid uploads leave an existing track untouched.
+- Uploading is separate from UCI Save & Apply and does not restart OpenNDS or the OpenLink backend. Visitors start playback after pressing Connect, subject to browser audio policy.
+- No default soundtrack is bundled; the administrator supplies the MP3. Bumped LuCI to r90 (requires backend r97) and the convenience meta-package to r71 (requires LuCI r90/backend r97).
+
 ## 2026-12-15 — Next-session per-device rate caps and r97/r89/r70 recipes
 
 - Added optional per-device upload/download maximums to saved Connected Devices records, matched against the MAC reported by OpenNDS.
