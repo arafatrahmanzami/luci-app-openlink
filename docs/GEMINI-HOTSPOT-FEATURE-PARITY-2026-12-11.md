@@ -29,9 +29,9 @@ The candidate now exposes current OpenNDS per-session usage and policy metadata 
 - The UI distinguishes session total usage, OpenNDS session-average throughput, browser-derived 15-second interval rates and the configured rate/quota policy. These are not Wi-Fi PHY speed or router-wide totals.
 - Session counters are live-session data; when OpenNDS removes a client after deauthentication, this view no longer has that client's historical per-device total. Voucher-level durable quota history remains separate.
 
-### Why the per-device speed selector remains deferred
+### Why saved per-device speed caps are next-session only
 
-OpenNDS 11.2 `ndsctl auth` assigns a client's session start/end, upload/download rates and quotas only inside the `Preauthenticated` branch. It does not apply new values to an already-Authenticated record. See [OpenNDS v11.2.0 `src/ndsctl_thread.c`](https://github.com/openNDS/openNDS/blob/v11.2.0/src/ndsctl_thread.c#L616-L639). Therefore the new UI reports the limits OpenNDS currently applies; it does not pretend a post-authentication setting has changed live traffic. A general per-device override still needs an owned enforcement design, clear expiry/reset behavior and MIR3-specific nftables/tc validation. No ad-hoc firewall rate rules have been added.
+OpenNDS 11.2 `ndsctl auth` assigns a client's session start/end, upload/download rates and quotas only inside the `Preauthenticated` branch. It does not apply new values to an already-Authenticated record. See [OpenNDS v11.2.0 `src/ndsctl_thread.c`](https://github.com/openNDS/openNDS/blob/v11.2.0/src/ndsctl_thread.c#L616-L639). OpenLink therefore stores optional upload/download maxima with the saved device record and applies the lower of the device cap and inherited nonzero voucher/global/OpenNDS rate on the next voucher, Free Trial or Provider Pass authorization. Zero inherits the baseline. The UI distinguishes active OpenNDS rates from saved next-session caps; it never claims to modify or disconnect a live session. A fresh-session MIR3 rate measurement remains required; no extra tc/nftables rate rules or polling daemon are added.
 
 ### Telegram aliases and Hotspot Tools continuity
 
