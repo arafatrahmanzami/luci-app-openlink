@@ -65,6 +65,11 @@ grep -Fq 'adminMACAllowlistHandler' openlink-portal/backend/main.go
 grep -Fq 'adminMACAllowlistApplyHandler' openlink-portal/backend/main.go
 grep -Fq 'adminDevicesHandler' openlink-portal/backend/main.go
 grep -Fq 'device-entry' frontend-admin/app.js
+grep -Fq 'next_session_upload_rate_kbps' frontend-admin/app.js
+grep -Fq 'next_session_download_rate_kbps' frontend-admin/app.js
+grep -Fq 'applyAdminDeviceSpeedCaps(clientMAC, periodLimits)' openlink-portal/backend/main.go
+grep -Fq 'applyAdminDeviceSpeedCaps(clientMAC, limits)' openlink-portal/backend/free_trial_auth.go
+grep -Fq 'applyAdminDeviceSpeedCaps(clientMAC, limits)' openlink-portal/backend/provider_pass_auth.go
 grep -Fq 'Connected devices' frontend-admin/app.js
 grep -Fq 'online_status_available' frontend-admin/app.js
 grep -Fq 'access_policy_changed' openlink-portal/backend/admin_devices.go
