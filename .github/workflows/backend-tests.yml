@@ -197,6 +197,8 @@ jobs:
 
       - name: Test OpenLink sysupgrade backup keep rules
         run: sh tests/sysupgrade-keepfiles.sh
+      - name: Test MIR3 read-only diagnostic scripts
+        run: sh tests/mir3-diagnostic-scripts-static.sh
 
       - name: Check Lua 5.1 syntax
         run: |
