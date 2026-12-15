@@ -6,9 +6,9 @@ This is the current status snapshot for the release candidate. The earlier [2026
 
 - Repository: `arafatrahmanzami/luci-app-openlink`.
 - Candidate branch: `release-candidate/mipsle-20261129`.
-- Latest packaged production-code input: `88e7a6438c9f88a9743d38135a6f846fad75e31c`; later branch commits add only diagnostic scripts/tests, CI wiring and release documentation, not backend/package source or Makefiles. After that work, source/MIPSLE validation including the new MIR3 diagnostic static test passed in [PR run #49451504384](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504384); broker unit/security checks passed in [#49451504476](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49451504476).
+- The r97 backend and per-device speed-cap source passed source/MIPSLE validation and the X-WRT SDK package build in [run #49455015130](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49455015130). That build produced [artifact #16841815309](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49455015130/artifacts/16841815309), SHA-256 `a587f79a411f5506f80db53aedd01e1f5e2bcd50b5b846e55507302a4f64265d`; it contains backend r97 / LuCI r89 / meta r70 and predates the new LuCI audio uploader. The latest candidate adds the Music Theme upload endpoint/UI and r90/r71 package recipes; its validation and package build are pending.
 - Rocket Bill Pay POST-only credential-URL restriction is in code commit `ea41f3d91ade26fda02ef4d99d169f359f01289e`; its GET-rejection regression test is in `fe24d48708f93e0bf0f0f8f1725a8a8dad013b0e`. Exact current-head source/MIPSLE validation passed in [PR run #49376401822](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376401822); broker tests passed in [PR run #49376400841](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49376400841).
-- Current source recipes are backend r97, LuCI r89 and meta-package r70. The r97/r89/r70 source validation and X-WRT SDK build are pending. The previously inspected r96/r88/r69 bundle (artifact #16803477316) is historical and does not contain the new per-device speed-cap feature.
+- Current source recipes are backend r97, LuCI r90 and meta-package r71. LuCI r90 adds the Music Theme MP3 manager; meta r71 depends on LuCI r90 and backend r97. The completed r97/r89/r70 artifact is historical with respect to this new UI change. The r96/r88/r69 bundle is also historical and does not contain per-device speed caps.
 - PR #1 remains open, draft and unmerged; base branch is `main`.
 - Main baseline at this checkpoint: `73297e567a113397b43ff02d10fb7844c695c23b`.
 - The live Xiaomi Mi Router 3 has not been changed by this source work. Existing backups and rollback archives remain preserved.
@@ -19,8 +19,8 @@ This is the current status snapshot for the release candidate. The earlier [2026
 | Component | Candidate version | Package architecture |
 |---|---:|---|
 | `openlink-portal` | 1.0-r97 | `mipsel_24kc` |
-| `luci-app-openlink` | 1.0-r89 | `mipsel_24kc` |
-| `luci-app-openlink-captive-portal` | 1.0-r70 | `noarch` |
+| `luci-app-openlink` | 1.0-r90 | `mipsel_24kc` |
+| `luci-app-openlink-captive-portal` | 1.0-r71 | `noarch` |
 
 Historical SDK package-build validation for the prior r94/r86/r67 source checkpoint:
 
@@ -35,6 +35,16 @@ The current r96/r88/r69 package build completed in [PR run #49376401822](https:/
 The prior r95/r87/r68 bundle, artifact #16802323245, is historical and superseded because it predates the r96 Rocket credential-URL restriction. The exact r96/r88/r69 build also confirms that the SDK did not ship `staging_dir/target-*/kernel.version`; its generic kernel metadata says 6.18.64 only. The last supplied MIR3 inventory reports kernel 6.18.55, so module/kernel compatibility is still unproven.
 
 **Important:** the APKs are unsigned experimental CI artifacts. The `--allow-untrusted` option was used only for local package extraction/inspection. It is not a signature check and does not make the packages safe or approved to install.
+
+## Music Theme audio upload
+
+The LuCI General tab now includes a Music Theme audio manager. An administrator can upload, replace or remove one MP3 file (maximum 5 MiB). The controller streams the upload to a temporary file, checks the extension and MPEG/ID3 frame header, restricts file permissions to 0644, and atomically replaces `/www/voucher/music.mp3`. Failed validation leaves the previous file untouched. The upload does not modify UCI, restart OpenNDS or restart the OpenLink backend. New Music Theme portal loads use the installed track; visitors start playback with the existing Connect action.
+
+No audio file is bundled by default. The administrator supplies an MP3 they are entitled to use. This is source-level implementation only until current LuCI r90/meta r71 source validation, matching X-WRT APK build and live LuCI upload acceptance pass. The previously built r97/r89/r70 artifact does not contain this feature and must not be presented as containing it.
+
+## Trusted LAN and guest network boundary
+
+The current configuration identifies `br-voucher` (`192.168.254.1`) as the captive-portal/guest interface. Trusted-LAN classification means identifying which separate interface, bridge, VLAN and subnet the owner uses to reach LuCI/SSH. Guest clients should be able to reach only the captive portal and internet, not the administrator interface, SSH, home LAN or private devices. The current voucher-interface setting alone does not identify the administrator's actual management path. Do not create automatic trusted-zone firewall rules until a read-only inventory verifies the physical/Wi-Fi/VLAN topology and current management route; incorrect rules could either expose administration to guests or lock the owner out.
 
 ## Implemented source capabilities
 
