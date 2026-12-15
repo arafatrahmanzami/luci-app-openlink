@@ -1016,6 +1016,12 @@ function M.classify(changes)
         end
     end
 
+    if action.network then
+        -- The TTL/Hop Limit nft fragment is scoped to this interface. Refresh
+        -- it after an interface/gateway topology change, after checked Apply.
+        action.hotspot_ttl = true
+    end
+
     if action.hostname then
         -- Hostname changes need DNS + the FAS redirect settings, but must not
         -- overwrite OpenNDS timeout values managed by a separate option group.
