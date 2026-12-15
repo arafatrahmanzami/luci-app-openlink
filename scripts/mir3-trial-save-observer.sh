@@ -2,12 +2,12 @@
 # Passive Free Trial Save latency / CPU observer. No configuration changes.
 set -eu
 umask 077
-MAX_SECONDS="$1"
-[ -n "$MAX_SECONDS" ] || MAX_SECONDS=600
+MAX_SECONDS=600
+if [ "$#" -gt 0 ]; then MAX_SECONDS="$1"; fi
 case "$MAX_SECONDS" in ''|*[!0-9]*) echo 'Usage: mir3-trial-save-observer.sh [max-seconds 30..1800]' >&2; exit 2 ;; esac
 [ "$MAX_SECONDS" -ge 30 ] && [ "$MAX_SECONDS" -le 1800 ] || { echo 'max-seconds must be 30..1800' >&2; exit 2; }
 STAMP=$(date +%Y%m%d-%H%M%S 2>/dev/null || echo unknown)
-BASE="$TMPDIR"
+BASE=/tmp
 [ -n "$BASE" ] || BASE=/tmp
 WORK="$BASE/openlink-trial-save-$STAMP"
 mkdir -p "$WORK"
