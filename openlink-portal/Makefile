@@ -2,10 +2,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=96
-# r95 adds privacy-minimized manual-payment lifecycle notifications and logs
-# notification persistence failures. r96 rejects GET-based Rocket profiles so
-# merchant API credentials cannot be exposed in URL query/access logs.
+PKG_RELEASE:=97
+# r95 adds privacy-minimized manual-payment notifications. r96 rejects
+# credential-bearing Rocket GET profiles. r97 adds saved per-device upload/download
+# caps for the next voucher, Trial or Provider Pass authorization.
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
