@@ -197,7 +197,7 @@ The native LuCI application includes:
 - Authenticated administrator password update.
 - ACL-protected rpcd/Ucode integration.
 - Validated configuration changes with a checked apply/confirm/rollback workflow.
-- Five portal themes are selectable on the candidate branch: Default, Modern, Corporate, Music (visual theme; no audio asset), and Bangla Business. The Bangla Business theme supports editable business name, tagline, address, opening hours, and one-service-per-line lists.
+- Five portal themes are selectable on the candidate branch: Default, Modern, Corporate, Music (optional administrator-uploaded MP3; no default soundtrack is bundled), and Bangla Business. The LuCI General tab includes an MP3 upload/replace/remove control for the Music Theme (maximum 5 MiB). The Bangla Business theme supports editable business name, tagline, address, opening hours, and one-service-per-line lists.
 - Locally generated QR codes for the customer portal URL and administrator URL.
 
 The status view reads the current state when the tab is rendered; it does not run a continuous status-polling daemon.
@@ -390,7 +390,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Payments:** six hosted/direct provider adapters are implemented with mocked tests, and Rocket Bill Pay now has a separate contract-mapped bill-reference/TrxID workflow with mocked tests. No genuine merchant sandbox transaction has been accepted through OpenLink. Direct Nagad still requires its provider-issued contract; the Rocket Bill Pay flow remains unverified until a real DBBL guide and sandbox acceptance are supplied. Aggregator wallet channels are not direct APIs. PayStation, shurjoPay, PortPos, aamarPay and Rocket refunds/reversals remain manual without a documented authoritative final-refund lifecycle.
 - **Manual wallet requests:** separate bKash/Nagad/Rocket request channels support customer submission, status tracking/cancellation, admin review/rejection and voucher issuance only after explicit operator confirmation. A reference or screenshot is not payment proof; merchant-side transfer verification remains a human/business operation.
 - **Device identity:** Browser-only remains the default Trial/Pass identity policy. MAC and Hybrid aliases reject conflicting records instead of auto-merging. Optional SMS/OIDC/account proofs are fail-closed when enabled; DHCP/browser signals are consented risk/review evidence, not hardware attestation.
-- **Music theme audio:** the visual theme exists, but no playable licensed MP3 is included.
+- **Music theme audio:** no default MP3 is bundled. The candidate LuCI r90 UI lets an administrator upload, replace or remove a custom MP3 (up to 5 MiB); package validation and live-router upload/playback acceptance remain pending.
 - **Other targets:** only the MIPSLE ramips/mt7620 SDK package build is covered by this candidate. Other targets require their own SDK builds and device tests.
 
 These limitations remain visible because source tests and a clean APK build do not replace merchant acceptance or real-device acceptance. See [the current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-15.md), [Known-issue diagnosis](docs/KNOWN-ISSUES.md), [the security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md), and [the quota architecture decision record](docs/QUOTA-ARCHITECTURE.md).
