@@ -282,6 +282,12 @@ func providerPassStageHandlerWithDeps(
 		UploadQuota:   ndsDefaults.UploadQuota,
 		DownloadQuota: ndsDefaults.DownloadQuota,
 	}
+	limits, err = applyAdminDeviceSpeedCaps(clientMAC, limits)
+	if err != nil {
+		log.Printf("Could not read saved device rate policy for Provider Pass: %v", err)
+		writeTrialJSONResponse(w, http.StatusServiceUnavailable, map[string]interface{}{"error": "Saved device rate policy is unavailable; contact the administrator"})
+		return
+	}
 	args, err := buildNDSProviderPassAuthArgs(session.RHID, duration, limits, deviceHash)
 	if err != nil {
 		log.Printf("Could not build provider-pass authorization arguments: %v", err)
