@@ -82,6 +82,14 @@ Candidate branch now includes:
 
 No real signature operation has been run because the firmware-trusted private key and fresh router public-key snapshot are available only in the user's private PVE/MIR3 environment. Do not put a signing key in Git, CI or chat.
 
+## Newly reconciled historical MIR3 inventory — 2026-12-07
+
+A saved, user-supplied router terminal capture dated December 7 was found and reviewed. It confirms the last recorded installed OpenLink set was backend `openlink-portal 1.0-r23`, LuCI `luci-app-openlink 1.0-r28`, and meta-package `luci-app-openlink-captive-portal 1.0-r4`. The package-manager version was APK 3.0.5 (OpenSSL flavor `apk-openssl 3.0.5-r4`); `apk --print-arch` reported `mipsel`, while `/etc/apk/arch` contained `mipsel_24kc`. The capture shows exact identity-hash pins for all three OpenLink entries in `/etc/apk/world`.
+
+The same captured device state reports X-WRT/OpenWrt snapshot `r0-d4ebb18`, kernel `6.18.55`, OpenNDS `11.2.0-r1`, `nftables-json`, and `kmod-nft-bridge 6.18.55-r1` installed. This is historical December 7 evidence, not a December 16 refresh. Resource samples from that capture show overlay available 27,656 KiB, /tmp available 27,112 KiB, MemAvailable 9,520 KiB, no swap, and MemTotal 120,876 KiB. These values must be refreshed before any package decision.
+
+A separate December 1 record confirms that backend r19 and LuCI r23 rollback APKs were staged and verified with the router's own keyring on that date. That older pair does **not** match the later December 7 installed state r23/r28/r4. The r19/r23 files are historical older fallback media, not the identified current rollback baseline. The exact r23/r28/r4 package files matching the world identity pins have not yet been located in this session, and no rollback simulation should be run using a guessed package set.
+
 ## Outstanding deployment gates
 
 1. Run scripts/mir3-readonly-audit.sh on the actual MIR3 and collect its mode-0600 archive. Refresh current /etc/apk/world, installed DB location, package architecture/priority, APK flavor/version, public-key trust, installed package set, OpenNDS/dependency versions, service state, overlay and memory.
