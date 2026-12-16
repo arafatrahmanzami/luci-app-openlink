@@ -129,6 +129,7 @@ A December 1, 2026 audit separately documents an older rollback pair:
 - LuCI r23, SHA-256 `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
 
 The r19/r23 pair was staged and signature/hash-verified on the router on December 1, but it is **not** a package-for-package match for the later r23/r28/r4 installed state. Treat it only as historical older fallback media, not as the identified December 7 rollback baseline. Do not run the reverse solver with it or call it a tested recovery path. First capture the current installed DB/world/keyring, then locate the exact signed r23/r28/r4 package files that match the current world identity pins. If those originals cannot be recovered, the authorized operator must explicitly choose and assess an older rollback target before any reverse simulation.
+The untouched `main` branch currently builds backend r19, LuCI r23 and meta r1, so those recipes also do not reproduce the router's December 7 r23/r28/r4 package identity pins. Do not substitute a newly built `main` package for the exact installed baseline archive.
 
 
 ## 6. Still required before any installation decision
