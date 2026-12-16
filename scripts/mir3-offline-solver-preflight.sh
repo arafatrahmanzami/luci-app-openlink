@@ -92,6 +92,7 @@ metadata_check luci-app-openlink-1.0-r93.apk luci-app-openlink 1.0-r93 mipsel_24
 metadata_check luci-app-openlink-captive-portal-1.0-r73.apk luci-app-openlink-captive-portal 1.0-r73 noarch
 
 APK_PRINT_ARCH="$(apk --print-arch 2>&1)" || fail "apk --print-arch failed."
+APK_PACKAGE_VERSION="$(apk info -v apk-openssl 2>&1 || true)"
 CONFIG_ARCH=""
 if [ -r /etc/apk/arch ]; then
     CONFIG_ARCH="$(sed -n '/^[[:space:]]*#/d; /^[[:space:]]*$/d; p' /etc/apk/arch | tr '\n' ' ')"
@@ -108,6 +109,7 @@ WORLD_BEFORE="$(sha256sum /etc/apk/world | awk '{print $1}')"
     echo "OpenLink APK normal-trust offline solver preflight"
     echo "Collected: $(date -Iseconds 2>/dev/null || date)"
     echo "APK: $APK_VERSION"
+    echo "Installed APK package: $APK_PACKAGE_VERSION"
     echo "apk --print-arch: $APK_PRINT_ARCH"
     if [ -n "$CONFIG_ARCH" ]; then
         echo "/etc/apk/arch: $CONFIG_ARCH"
@@ -140,7 +142,7 @@ WORLD_BEFORE="$(sha256sum /etc/apk/world | awk '{print $1}')"
 # --no-cache prevents using cached repository packages; --simulate opens the
 # installed APK database read-only. Missing dependencies fail safely.
 set +e
-apk --no-network --no-cache --simulate --repositories-file /dev/null \
+apk --no-network --no-cache --no-logfile --simulate --repositories-file /dev/null \
     add "$SIGNED_DIR/packages/openlink-portal-1.0-r98.apk" \
         "$SIGNED_DIR/packages/luci-app-openlink-1.0-r93.apk" \
         "$SIGNED_DIR/packages/luci-app-openlink-captive-portal-1.0-r73.apk" \
