@@ -294,7 +294,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-15.md](docs/IMPLEMENTATION-STATUS-2026-12-16.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-16.md](docs/IMPLEMENTATION-STATUS-2026-12-16.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
 
 ## Package dependencies and runtime locations
 
