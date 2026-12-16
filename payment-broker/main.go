@@ -353,6 +353,7 @@ func (s *Server) siteAdminProviders(w http.ResponseWriter, r *http.Request) {
 func zeroProviderConfigureRequest(request *ProviderConfigureRequest) {
 	if request == nil { return }
 	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
+	request.SSLCommerzInvoiceRefer = ""
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""
 	request.PayStationMerchantID, request.PayStationPassword = "", ""
