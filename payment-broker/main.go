@@ -113,6 +113,9 @@ type Order struct {
 	Status           string      `json:"status"`
 	SessionKey       string      `json:"-"`
 	GatewayURL       string      `json:"-"`
+	InvoiceID        string      `json:"invoice_id,omitempty"`
+	InvoicePaymentURL string     `json:"invoice_payment_url,omitempty"`
+	BanglaQRData     string      `json:"bangla_qr_data,omitempty"`
 	ValidationID     string      `json:"validation_id,omitempty"`
 	BankTransactionID string     `json:"bank_transaction_id,omitempty"`
 	PendingTransactionID string  `json:"pending_transaction_id,omitempty"`
@@ -227,6 +230,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /checkout/{token}/start", s.startCheckout)
 	mux.HandleFunc("POST /checkout/{token}/rocket/verify", s.rocketBillPayVerify)
 	mux.HandleFunc("GET /checkout/{token}/status", s.checkoutStatus)
+	mux.HandleFunc("GET /invoice/{token}", s.invoicePage)
+	mux.HandleFunc("GET /invoice/{token}/qr.png", s.invoiceQR)
+	mux.HandleFunc("POST /invoice/{token}/check", s.invoiceCheck)
 	mux.HandleFunc("POST /ipn/sslcommerz", s.ipn)
 	mux.HandleFunc("POST /ipn/paystation", s.paystationIPN)
 	mux.HandleFunc("POST /ipn/portpos", s.portposIPN)
@@ -241,7 +247,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -1043,6 +1049,10 @@ func (s *Server) checkoutPage(w http.ResponseWriter, r *http.Request) {
 		s.renderRocketBillPayPage(w, order, token, "")
 		return
 	}
+	if order.InvoiceID != "" {
+		s.renderInvoicePage(w, order, token, "")
+		return
+	}
 	view := struct {
 		OrderID  string
 		Provider string
@@ -1344,6 +1354,14 @@ func (s *Server) startCheckout(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.MarkInitiationUnknown(order.ID)
 		log.Printf("%s session initiation failed: order=%s: %v", order.Provider, order.ID, err)
 		http.Error(w, "payment session could not be confirmed; do not retry payment until the order is reconciled", http.StatusServiceUnavailable)
+		return
+	}
+	if session.InvoiceID != "" {
+		if err := s.store.MarkAwaitingInvoicePayment(order.ID, session.InvoiceID, session.InvoicePaymentURL, session.BanglaQRData); err != nil {
+			http.Error(w, "invoice was created but its reference could not be persisted; contact the network operator before retrying", http.StatusServiceUnavailable)
+			return
+		}
+		http.Redirect(w, r, session.GatewayURL, http.StatusSeeOther)
 		return
 	}
 	if err := s.store.MarkAwaitingPayment(order.ID, session.SessionKey, session.GatewayURL); err != nil {
