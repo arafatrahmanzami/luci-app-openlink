@@ -743,11 +743,17 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
 			}
 		}
-		if request.SSLCommerzCheckoutMode != "" {
-			set.SSLCommerzCheckoutMode = strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
-		}
 		if request.SSLCommerzInvoiceRefer != "" {
 			set.SSLCommerzInvoiceRefer = strings.TrimSpace(request.SSLCommerzInvoiceRefer)
+		}
+		if request.SSLCommerzCheckoutMode != "" {
+			checkoutMode := strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
+			// Preserve the pre-invoice credential fingerprint for existing hosted
+			// accounts that have no Invoice API settings configured.
+			if checkoutMode == "hosted" && set.SSLCommerzInvoiceRefer == "" && !request.SSLCommerzBanglaQREnabled {
+				checkoutMode = ""
+			}
+			set.SSLCommerzCheckoutMode = checkoutMode
 		}
 		set.SSLCommerzBanglaQREnabled = request.SSLCommerzBanglaQREnabled
 	case "bkash":
@@ -1058,11 +1064,17 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
 			}
 		}
-		if request.SSLCommerzCheckoutMode != "" {
-			set.SSLCommerzCheckoutMode = strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
-		}
 		if request.SSLCommerzInvoiceRefer != "" {
 			set.SSLCommerzInvoiceRefer = strings.TrimSpace(request.SSLCommerzInvoiceRefer)
+		}
+		if request.SSLCommerzCheckoutMode != "" {
+			checkoutMode := strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
+			// Preserve the pre-invoice credential fingerprint for existing hosted
+			// accounts that have no Invoice API settings configured.
+			if checkoutMode == "hosted" && set.SSLCommerzInvoiceRefer == "" && !request.SSLCommerzBanglaQREnabled {
+				checkoutMode = ""
+			}
+			set.SSLCommerzCheckoutMode = checkoutMode
 		}
 		set.SSLCommerzBanglaQREnabled = request.SSLCommerzBanglaQREnabled
 	case "bkash":
