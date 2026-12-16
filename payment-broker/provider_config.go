@@ -37,7 +37,6 @@ type ProviderConfigureRequest struct {
 	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
 	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
 	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
-	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
 	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
 	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
 	// SandboxProofOrderID is assigned by the authenticated broker handler only.
