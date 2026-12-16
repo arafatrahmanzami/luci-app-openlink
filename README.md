@@ -293,7 +293,7 @@ go test ./...
 go vet ./...
 ~~~
 
-See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-15.md](docs/IMPLEMENTATION-STATUS-2026-12-15.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
+See [Building](docs/BUILDING.md), [Installation and upgrade](docs/INSTALLATION.md), and [Compatibility](docs/COMPATIBILITY.md) for the detailed procedures and verification requirements. The [release checklist](docs/RELEASE_CHECKLIST.md) defines the package and router tests required before publishing a release. The current package, signing, solver and MIR3 status is recorded in [IMPLEMENTATION-STATUS-2026-12-15.md](docs/IMPLEMENTATION-STATUS-2026-12-16.md). Historical r21/r25 and r19/r23 drafts are not the current package set and are not published releases.
 
 ## Package dependencies and runtime locations
 
@@ -384,7 +384,7 @@ Remove or redact voucher codes, client IP/MAC addresses, session tokens, and oth
 - **Music theme audio:** no default MP3 is bundled. The r93 LuCI package includes the MP3 upload/replace/remove manager (up to 5 MiB); package build passed, while live-router upload/playback acceptance remains pending.
 - **Other targets:** only the MIPSLE ramips/mt7620 SDK package build is covered by this candidate. Other targets require their own SDK builds and device tests.
 
-These limitations remain visible because source tests and a clean APK build do not replace merchant acceptance or real-device acceptance. See [the current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-15.md), [Known-issue diagnosis](docs/KNOWN-ISSUES.md), [the security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md), and [the quota architecture decision record](docs/QUOTA-ARCHITECTURE.md).
+These limitations remain visible because source tests and a clean APK build do not replace merchant acceptance or real-device acceptance. See [the current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-16.md), [Known-issue diagnosis](docs/KNOWN-ISSUES.md), [the security review](docs/FEATURE-PARITY-AND-SECURITY-REVIEW.md), and [the quota architecture decision record](docs/QUOTA-ARCHITECTURE.md).
 
 ## Project lineage
 
