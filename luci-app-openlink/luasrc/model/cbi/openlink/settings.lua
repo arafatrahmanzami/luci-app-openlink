@@ -959,6 +959,33 @@ s.anonymous = true
 s.addremove = false
 
 -- ==========================================
+-- TAB: Payment Providers
+-- Merchant credentials are configured in the authenticated HTTPS admin app.
+-- They are never written to UCI or stored on the router.
+-- ==========================================
+s:tab("payments", translate("Payments & Providers"))
+o = s:taboption("payments", DummyValue, "_payment_provider_manager", "")
+o.rawhtml = true
+o.cfgvalue = function()
+    local base = openlink_admin_management_base_url()
+    if not base then
+        return '<div role="alert" class="alert-message warning">' ..
+            translate("Configure a valid HTTPS administrator bind before opening payment-provider settings.") ..
+            '</div>'
+    end
+    local url = openlink_html_escape(base .. "admin/")
+    return '<div style="max-width:760px;padding:16px;border:1px solid var(--border-color);border-radius:8px;">' ..
+        '<h3 style="margin-top:0;">' .. translate("Payment provider management") .. '</h3>' ..
+        '<p>' .. translate("Configure SSLCOMMERZ hosted or Invoice/Bangla QR checkout, bKash, PayStation, shurjoPay, PortPos, aamarPay and Rocket Bill Pay from the authenticated OpenLink Payments page.") .. '</p>' ..
+        '<p>' .. translate("Each provider has separate sandbox and live credentials. Merchant secrets are sent over HTTPS to the hosted broker and stored encrypted there; LuCI never writes them to router UCI.") .. '</p>' ..
+        '<a class="btn cbi-button cbi-button-positive" href="' .. url .. '" target="_blank" rel="noopener noreferrer">' ..
+        translate("Open Payment & Provider Manager") .. '</a>' ..
+        '<p class="cbi-value-description" style="margin-top:12px;">' ..
+        translate("Keep live payment plans disabled until the provider-authorized sandbox checkout, payment verification and settlement checks have passed.") ..
+        '</p></div>'
+end
+
+-- ==========================================
 -- TAB 1: General Settings
 -- ==========================================
 s:tab("status", translate("Portal Status"))
