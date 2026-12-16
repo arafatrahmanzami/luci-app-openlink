@@ -152,8 +152,10 @@ if command -v sha256sum >/dev/null 2>&1; then
 fi
 cat > "$WORK/README.txt" <<'NOTE'
 Read-only OpenLink/MIR3 diagnostic snapshot.
-Includes package DB/world/arch, public keys, selected redacted UCI, fw4/nftables,
-sanitized OpenNDS status, aggregate ndsctl state counts, and process/resource data.
+Includes both possible APK installed-database locations, world/arch, public keys
+from /etc/apk/keys and /lib/apk/keys plus an effective merged keyring, selected
+redacted UCI, fw4/nftables, sanitized OpenNDS status, aggregate ndsctl state
+counts, and process/resource data.
 Raw ndsctl JSON is not retained. Archive mode is 0600. It may contain LAN/WAN
 addresses and router topology; review before sharing. No Wi-Fi config, provider
 credentials, private keys, logs, voucher codes or raw client MAC/IP/token lists.
