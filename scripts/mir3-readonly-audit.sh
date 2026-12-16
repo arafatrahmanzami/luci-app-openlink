@@ -98,7 +98,12 @@ fi
 # This is read-only: never extract, copy, remove or modify any package file.
 STAGED_LIST="$WORK/runtime/.staged-openlink-apks.tmp"
 : > "$STAGED_LIST"
-for search_root in /tmp /etc/apk/cache; do
+CACHE_SEARCH_ROOT=/etc/apk/cache
+if command -v readlink >/dev/null 2>&1; then
+    resolved_cache_root=$(readlink -f /etc/apk/cache 2>/dev/null || true)
+    [ -z "$resolved_cache_root" ] || CACHE_SEARCH_ROOT="$resolved_cache_root"
+fi
+for search_root in /tmp "$CACHE_SEARCH_ROOT"; do
     [ -d "$search_root" ] || continue
     find "$search_root" -type f \( \
         -name 'openlink-portal-*.apk' -o \
@@ -108,6 +113,7 @@ for search_root in /tmp /etc/apk/cache; do
 done
 {
     echo "Collected: $(date -Iseconds 2>/dev/null || date)"
+    echo "APK cache search path: $CACHE_SEARCH_ROOT"
     if [ ! -s "$STAGED_LIST" ]; then
         echo "No matching OpenLink APK files found in /tmp or /etc/apk/cache."
     else
