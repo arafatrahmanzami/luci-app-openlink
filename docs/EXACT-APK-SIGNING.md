@@ -89,7 +89,32 @@ After copying only the three signed APKs to a temporary staging directory on the
 
 These are verification-only commands. Do not run apk add, apk upgrade, apk fix, or any command that changes the package database as part of this stage. Record the signed-file SHA-256 values and compare them against the PVE output manifest.
 
-## 5. Still required before any installation decision
+## 5. Router-side offline forward-solver preflight
+
+After the three signed files have passed normal-trust verification, copy the entire signed output directory created by the PVE signer to a private temporary directory on the MIR3. Keep its `packages/`, `reports/`, and `SHA256SUMS` structure intact. Also copy `scripts/mir3-offline-solver-preflight.sh` to the router.
+
+Run only this simulation:
+
+    SIGNED_DIR="/tmp/openlink-signed-r98-r93-r73" \
+      sh /tmp/mir3-offline-solver-preflight.sh
+
+The script:
+- checks the signed-output SHA-256 manifest;
+- verifies all three APKs with the router's default trusted keys (no key override and no untrusted flag);
+- confirms package names, exact versions and architectures;
+- records current APK version, architecture settings, OpenNDS package, overlay/tmpfs and memory;
+- records SHA-256 hashes of the installed package DB and /etc/apk/world before and after;
+- runs the forward resolver with the exact local APK paths in no-network, no-cache, empty-repository and simulation-only mode.
+
+The underlying APK global options are documented by upstream: `--simulate` opens the installed database read-only, `--network=no` disables network access, `--cache=no` disables cache paths, and `--repositories-file` replaces normal repository configuration. <Link url="https://github.com/alpinelinux/apk-tools/blob/master/doc/apk.8.scd" title="APK 3.x command reference"/>. Global options must precede the `add` command.
+
+**Expected effect:** no package, service, configuration, database, world file, feed, or firewall changes. The script fails closed when a dependency is not already installed or the three exact packages cannot be solved from the current installed state plus the local files. It records the solver plan and report in a mode-0700 directory under `/tmp`, retaining diagnostics on failure.
+
+A successful forward simulation is only one gate. It does not prove runtime behavior, disk transaction headroom or rollback. The earlier `/etc/apk/arch` versus `apk --print-arch` discrepancy is recorded for review; do not infer that an architecture mismatch is harmless. Stop and inspect the plan if it proposes any unrelated package changes/removals, kernel/module action or base-system replacement.
+
+No rollback simulation is included yet. First obtain the fresh installed DB/world and identify the exact last-known-good backend, LuCI and meta-package files, versions, hashes and trusted signatures. Do not guess those files from historical notes.
+
+## 6. Still required before any installation decision
 
 Signing and successful signature verification are necessary but not sufficient. The following remain separate gates:
 
