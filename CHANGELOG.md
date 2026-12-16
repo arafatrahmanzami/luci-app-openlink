@@ -7,6 +7,7 @@
 - Added read-only MIR3 inventory collection for both possible installed APK database locations and public-key directories, including effective key precedence and public-key SHA-256 fingerprints.
 - Added a maintainer-host-only APK signing helper that signs copies of the three exact packages and requires normal-trust verification against a current router public-key snapshot. The private signing key is read in place and never copied to the output.
 - Added mock success/failure tests for signing helper behavior, private-key non-disclosure and cleanup when trusted verification fails. These mocks do not replace real cryptographic signing.
+- Added `scripts/mir3-offline-solver-preflight.sh` for router-side normal-trust signature checks and a read-only forward solver plan using no network, no cache, an empty repositories file and APK simulation. It verifies installed database and world hashes are unchanged. Static shell/safety checks passed in run #49766820362; actual router execution and the separately grounded rollback simulation remain pending.
 - Fixed a stale manual-payment lifecycle test fixture that used a fixed date and therefore expired after its 24-hour TTL in later CI runs. Production payment logic was unchanged.
 - Updated generic shell syntax validation to use Bash or POSIX sh based on each script's declared interpreter.
 - Source validation/MIPSLE smoke build and payment-broker unit/security checks passed on the updated code checkpoint. The PR remains draft; packages are unsigned and router/provider acceptance remain pending.
