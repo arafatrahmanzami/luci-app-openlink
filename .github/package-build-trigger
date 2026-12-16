@@ -1,0 +1,5 @@
+Purpose: trigger the experimental X-WRT 26.10 ramips/mt7620 SDK build for the OpenLink release candidate.
+Scope: build and inspect openlink-portal r98, luci-app-openlink r93, and luci-app-openlink-captive-portal r73.
+Source validation and payment-broker CI both passed at c6beec9ac60b69b6c32cb43e20a52f4702a8c187.
+This file is the sole push-path trigger for .github/workflows/xwrt-sdk-package-build.yml.
+This request does not authorize package signing, installation, router changes, or release publication.
