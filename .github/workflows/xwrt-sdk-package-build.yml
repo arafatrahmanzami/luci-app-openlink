@@ -1,10 +1,16 @@
 name: Experimental X-WRT 26.10 MIPSLE APK package build
 
 # The full SDK + Go/APK host-tool build is expensive. Invoke it manually or
-# through the candidate-only [package-build] marker after source validation.
+# by committing the dedicated marker file after candidate source validation.
+# The path filter prevents ordinary source commits from rebuilding the SDK.
 on:
   workflow_dispatch:
   workflow_call:
+  push:
+    branches:
+      - release-candidate/mipsle-20261129
+    paths:
+      - .github/package-build-trigger
 
 permissions:
   contents: read
