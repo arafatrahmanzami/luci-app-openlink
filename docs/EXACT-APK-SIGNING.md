@@ -6,11 +6,11 @@
 
 ## 1. Exact unsigned input set
 
-Download and extract artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975). Its outer ZIP SHA-256 is:
+Download artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975). GitHub's artifact ZIP contains one inner file, openlink-xwrt-26.10-mt7620-apk-packages.tar.gz. Extract both layers; SOURCE_ROOT must point to the resulting directory containing SHA256SUMS, packages/ and BUILD-INFO.txt. Example:
 
     d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2
 
-The bundle contains these exact input APKs:
+\n    mkdir -m 700 -p "$HOME/openlink-r98-r93-r73/outer" "$HOME/openlink-r98-r93-r73/bundle"\n    unzip openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip -d "$HOME/openlink-r98-r93-r73/outer"\n    tar -xzf "$HOME/openlink-r98-r93-r73/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$HOME/openlink-r98-r93-r73/bundle"\n\nThe bundle contains these exact input APKs:
 
 | Package | Version | Architecture | SHA-256 |
 |---|---|---|---|
