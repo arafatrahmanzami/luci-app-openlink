@@ -6,7 +6,7 @@ This status supersedes the package/CI readiness statements in earlier dated impl
 
 - Repository: arafatrahmanzami/luci-app-openlink.
 - Candidate branch: release-candidate/mipsle-20261129.
-- Latest passing source/test code head: 491a7628b1dbf4d77e51637eb50af382d587c778. Later branch commits are documentation-only.
+- Latest passing source/test code head: 196e51739d3ba2a2d9dc00e94da17cfb56c6ed8b in [run #49766820362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49766820362). Later branch commits are documentation-only.
 - PR #1 remains open, draft and unmerged against main. Main is unchanged.
 - Source validation and MIPSLE smoke build passed in [push run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151) and [PR run #49720039672](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039672).
 - Payment-broker unit/security tests passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669). These are unit/mock checks, not a real merchant sandbox transaction.
@@ -78,7 +78,7 @@ Candidate branch now includes:
 - scripts/sign-openlink-apks.sh: local signing helper that signs copies of the exact three packages, checks the original SHA256SUMS, enforces package versions/architectures and verifies each output with the captured router public-key set using normal trust. It never copies the private key.
 - tests/sign-openlink-apks-mock.sh: mock success/failure, no-key-copy and failure-cleanup tests.
 - docs/EXACT-APK-SIGNING.md: exact two-layer artifact extraction, hashes, signing procedure and verification commands.
-- scripts/mir3-offline-solver-preflight.sh: router-side, normal-trust verification plus a no-network/no-cache/empty-repository forward solver simulation; checks installed database and world hashes before/after. Static tests passed on the current branch; actual execution on the MIR3 is still outstanding. Rollback simulation must wait until the fresh inventory identifies exact trusted rollback APKs.
+- scripts/mir3-offline-solver-preflight.sh: router-side, normal-trust verification plus a no-network/no-cache/empty-repository forward solver simulation; checks installed database and world hashes before/after. Its shell and safety checks passed in run #49766820362; actual execution on the MIR3 is still outstanding. Rollback simulation must wait until the fresh inventory identifies exact trusted rollback APKs.
 
 No real signature operation has been run because the firmware-trusted private key and fresh router public-key snapshot are available only in the user's private PVE/MIR3 environment. Do not put a signing key in Git, CI or chat.
 
