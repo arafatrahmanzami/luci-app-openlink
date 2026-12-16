@@ -102,17 +102,33 @@ The script:
 - checks the signed-output SHA-256 manifest;
 - verifies all three APKs with the router's default trusted keys (no key override and no untrusted flag);
 - confirms package names, exact versions and architectures;
-- records current APK version, architecture settings, OpenNDS package, overlay/tmpfs and memory;
+- records current APK version, installed `apk-openssl` package version, architecture settings, OpenNDS package, overlay/tmpfs and memory;
 - records SHA-256 hashes of the installed package DB and /etc/apk/world before and after;
-- runs the forward resolver with the exact local APK paths in no-network, no-cache, empty-repository and simulation-only mode.
+- runs the forward resolver with the exact local APK paths in no-network, no-cache, no-logfile, empty-repository and simulation-only mode.
 
-The underlying APK global options are documented by upstream: `--simulate` opens the installed database read-only, `--network=no` disables network access, `--cache=no` disables cache paths, and `--repositories-file` replaces normal repository configuration. [APK 3.0.5 command reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk.8.scd). Global options must precede the `add` command. In APK 3.0.5, the `apk add` manual specifies that adding a local APK file constrains the package identity hash to that exact file; therefore the script uses the actual signed file paths, not only package names. See the [APK 3.0.5 add reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk-add.8.scd).
+The underlying APK 3.0.5 global options are documented by upstream: `--simulate` opens the installed database read-only, `--network=no` disables network access, `--cache=no` disables cache paths, `--logfile=no` disables APK logfile writes, and `--repositories-file` replaces normal repository configuration. [APK 3.0.5 command reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk.8.scd). Global options must precede the `add` command. In APK 3.0.5, the `apk add` manual specifies that adding a local APK file constrains the package identity hash to that exact file; therefore the script uses the actual signed file paths, not only package names. See the [APK 3.0.5 add reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk-add.8.scd).
 
 **Expected effect:** no package, service, configuration, database, world file, feed, or firewall changes. The script fails closed when a dependency is not already installed or the three exact packages cannot be solved from the current installed state plus the local files. It records the solver plan and report in a mode-0700 directory under `/tmp`, retaining diagnostics on failure.
 
 A successful forward simulation is only one gate. It does not prove runtime behavior, disk transaction headroom or rollback. The earlier `/etc/apk/arch` versus `apk --print-arch` discrepancy is recorded for review; do not infer that an architecture mismatch is harmless. Stop and inspect the plan if it proposes any unrelated package changes/removals, kernel/module action or base-system replacement.
 
 No rollback simulation is included yet. First obtain the fresh installed DB/world and identify the exact last-known-good backend, LuCI and meta-package files, versions, hashes and trusted signatures. Do not guess those files from historical notes.
+
+### Historical rollback media is not the December 7 baseline
+
+The December 7, 2026 user-supplied MIR3 inventory records the installed OpenLink package state as:
+- backend `openlink-portal 1.0-r23`;
+- LuCI `luci-app-openlink 1.0-r28`;
+- meta-package `luci-app-openlink-captive-portal 1.0-r4`.
+
+That same inventory records the APK world entries as local-identity-hash pins. The exact installed package database and those package files have not yet been provided in this session.
+
+A December 1, 2026 audit separately documents an older rollback pair:
+- backend r19, SHA-256 `a221b925882ff31ba039c30f292b43a936f546a0616506acb4e7bd48b42b9095`;
+- LuCI r23, SHA-256 `86b6228324e8da0b4154a893f09ce95a9b785383c5a2b4d20b4d69bac89624a3`.
+
+The r19/r23 pair was staged and signature/hash-verified on the router on December 1, but it is **not** a package-for-package match for the later r23/r28/r4 installed state. Treat it only as historical older fallback media, not as the identified December 7 rollback baseline. Do not run the reverse solver with it or call it a tested recovery path. First capture the current installed DB/world/keyring, then locate the exact signed r23/r28/r4 package files that match the current world identity pins. If those originals cannot be recovered, the authorized operator must explicitly choose and assess an older rollback target before any reverse simulation.
+
 
 ## 6. Still required before any installation decision
 
