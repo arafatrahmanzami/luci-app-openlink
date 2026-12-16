@@ -137,10 +137,10 @@ WORLD_BEFORE="$(sha256sum /etc/apk/world | awk '{print $1}')"
 } > "$WORK/PREFLIGHT-REPORT.txt"
 
 # /dev/null disables configured repositories; --no-network prevents fetching;
-# --simulate opens the installed APK database read-only.
-# Missing dependencies fail safely instead of refreshing feeds or using a network.
+# --no-cache prevents using cached repository packages; --simulate opens the
+# installed APK database read-only. Missing dependencies fail safely.
 set +e
-apk --no-network --simulate --repositories-file /dev/null \
+apk --no-network --no-cache --simulate --repositories-file /dev/null \
     add "$SIGNED_DIR/packages/openlink-portal-1.0-r98.apk" \
         "$SIGNED_DIR/packages/luci-app-openlink-1.0-r93.apk" \
         "$SIGNED_DIR/packages/luci-app-openlink-captive-portal-1.0-r73.apk" \
