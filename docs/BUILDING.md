@@ -14,7 +14,7 @@ The combined installed-size metadata is 13,924,855 bytes (~13.28 MiB). This does
 
 The full package collector checked package names/versions/architectures and dependency floors, extracted the packages with X-WRT APK 3.0.5-r4 and rebuilt APK 3.0.2-r5, and validated payload file modes, checksums and ELF bounds/build info. The bundle's outer SHA-256 is d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2. It expires 2026-12-30.
 
-Current source validation and MIPSLE smoke checks passed in [run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151) and [PR run #49720039672](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039672). Payment-broker unit/security tests passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669).
+Current source validation and MIPSLE smoke checks, including the router-side solver helper's static/safety checks, passed in [run #49766820362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49766820362). Payment-broker unit/security tests passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669).
 
 **The three CI APKs are unsigned experimental outputs.** The CI untrusted option was used only for local inspection/extraction, not signature verification or installation. Use the PVE-local procedure in [EXACT-APK-SIGNING.md](EXACT-APK-SIGNING.md) with the existing private key trusted by the target MIR3. Do not place signing keys in Git, CI, artifacts or chat.
 
