@@ -1,13 +1,28 @@
 # Building OpenLink
 
-## Current MIR3 candidate and package evidence
+## Current r98/r93/r73 MIR3 candidate build evidence — 2026-12-16
 
-The latest completed experimental package set is backend `openlink-portal 1.0-r49`, LuCI `luci-app-openlink 1.0-r55`, and convenience meta-package `luci-app-openlink-captive-portal 1.0-r34`. The candidate branch remains draft/unmerged. The matching X-WRT 26.10 `ramips/mt7620` build [run 47760716497](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47760716497) passed package construction and static inspection; its APKs are unsigned experimental outputs, not installation approval.
+The exact experimental candidate package set was successfully built with the X-WRT 26.10 ramips/mt7620 SDK in [run #49683464084](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084), producing [artifact #16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975).
 
-The report-refresh source validation [run 47765133683](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/47765133683) passed. Its package build was still in progress at the last checkpoint. Consult [the authoritative December 7 status](IMPLEMENTATION-STATUS-2026-12-07.md) for artifact digests, current router inventory, signing gates and exact outstanding acceptance work.
+| Package | Version | Architecture | Installed-size metadata |
+|---|---:|---|---:|
+| openlink-portal | 1.0-r98 | mipsel_24kc | 13,565,847 bytes |
+| luci-app-openlink | 1.0-r93 | mipsel_24kc | 359,007 bytes |
+| luci-app-openlink-captive-portal | 1.0-r73 | noarch | 1 byte |
 
-The supplied live Xiaomi Mi Router 3 inventory reports firmware snapshot `r0-d4ebb18`, `ramips/mt7620`, `mipsel_24kc`, musl, APK 3.0.5-r4 and openNDS 11.2.0-r1. The build uses X-WRT 26.10 SDK. Target/architecture align, but the exact package transaction, trusted signature and runtime behavior remain unverified. Do not install based on build success.
+The combined installed-size metadata is 13,924,855 bytes (~13.28 MiB). This does not measure package extraction/journal headroom or runtime RSS. The backend is a 13,215,892-byte static ELF32 little-endian MIPS binary; its embedded Go build info confirms linux/mipsle and GOMIPS=softfloat.
 
+The full package collector checked package names/versions/architectures and dependency floors, extracted the packages with X-WRT APK 3.0.5-r4 and rebuilt APK 3.0.2-r5, and validated payload file modes, checksums and ELF bounds/build info. The bundle's outer SHA-256 is d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2. It expires 2026-12-30.
+
+Current source validation and MIPSLE smoke checks passed in [run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151) and [PR run #49720039672](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039672). Payment-broker unit/security tests passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669).
+
+**The three CI APKs are unsigned experimental outputs.** The CI untrusted option was used only for local inspection/extraction, not signature verification or installation. Use the PVE-local procedure in [EXACT-APK-SIGNING.md](EXACT-APK-SIGNING.md) with the existing private key trusted by the target MIR3. Do not place signing keys in Git, CI, artifacts or chat.
+
+The SDK did not ship staging_dir/target-mipsel_24kc_musl/kernel.version. Its generic kernel metadata says 6.18.64; the last supplied MIR3 inventory (2026-12-07) says 6.18.55. The three OpenLink packages contain no kernel modules, but whole-firmware/feed provenance and normal-trust solver compatibility are still unverified. The last known router architecture discrepancy (configured mipsel_24kc vs apk --print-arch mipsel), package DB/world, public-key trust, dependency set and current resource headroom all require a fresh read-only MIR3 audit.
+
+Do not install any candidate package yet. Complete trusted signing, router verification, network-disabled simulation-only forward/rollback solving, transaction headroom and explicit controlled MIR3 acceptance first. Keep all prior backups and archives until r8 captive-portal and voucher-auth acceptance tests pass. See [current implementation status](IMPLEMENTATION-STATUS-2026-12-16.md), [release checklist](RELEASE_CHECKLIST.md), and [exact signing steps](EXACT-APK-SIGNING.md).
+
+---
 ## SDK-local single-target build
 
 The backend uses the SDK-staged Go 1.27 host compiler. Populate and verify the Go module cache before the final offline package build:
