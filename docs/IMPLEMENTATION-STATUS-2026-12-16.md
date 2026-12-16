@@ -6,11 +6,11 @@ This status supersedes the package/CI readiness statements in earlier dated impl
 
 - Repository: arafatrahmanzami/luci-app-openlink.
 - Candidate branch: release-candidate/mipsle-20261129.
-- Latest passing source/test code head: 196e51739d3ba2a2d9dc00e94da17cfb56c6ed8b in [run #49766820362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49766820362). Later branch commits are documentation-only.
-- PR #1 remains open, draft and unmerged against main. Main is unchanged.
-- Source validation and MIPSLE smoke build passed in [push run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151) and [PR run #49720039672](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039672).
-- Payment-broker unit/security tests passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669). These are unit/mock checks, not a real merchant sandbox transaction.
-- Current source checks include Go unit/regression tests, go vet, govulncheck, shell syntax with interpreter selection from shebang, frontend tests, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep rules, MIR3 diagnostics, Lua syntax, LuCI UCI/voucher-list tests, JSON validation and MIPSLE smoke cross-compilation.
+- Current PR head: `4c7cab916b2771d5747a4f8ac8d20fe64ca571c6`. The last production-code checkpoint is `29ad3042c04d2d34156740035e34c1f7f9f41a94`; commits after it are documentation-only.
+- Source validation and MIPSLE smoke build passed on the current PR head in [run #49771057602](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49771057602). The source-check/MIPSLE job concluded success. The SDK package-build job was intentionally skipped on this documentation-only update; the full package build passed separately in run #49683464084 below.
+- Payment-broker unit/security tests passed on the current PR head in [run #49771057656](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49771057656). These are unit/mock checks, not a real merchant sandbox transaction.
+- PR #1 remains open, draft and unmerged against main. The PR base SHA is `73297e567a113397b43ff02d10fb7844c695c23b`; main remains unchanged.
+- Current source checks include Go unit/regression tests, go vet, govulncheck, shell syntax with interpreter selection from shebang, frontend tests, OpenNDS BinAuth checks, theme allowlists, sysupgrade keep rules, MIR3 diagnostics, signer helper mock tests, Lua syntax, LuCI UCI/voucher-list tests, JSON validation and MIPSLE smoke cross-compilation.
 - The manual-payment lifecycle regression fixture now derives its timestamp from current UTC rather than a fixed December 15, 2026 timestamp. This is a test-only fix; production payment behavior did not change.
 - Generic CI shell syntax validation now invokes bash -n for Bash scripts and sh -n for POSIX shell scripts. The new local APK signer mock tests passed both successful-verification and failed-verification/cleanup cases. Mock tests do not constitute cryptographic signature verification.
 
@@ -78,7 +78,7 @@ Candidate branch now includes:
 - scripts/sign-openlink-apks.sh: local signing helper that signs copies of the exact three packages, checks the original SHA256SUMS, enforces package versions/architectures and verifies each output with the captured router public-key set using normal trust. It never copies the private key.
 - tests/sign-openlink-apks-mock.sh: mock success/failure, no-key-copy and failure-cleanup tests.
 - docs/EXACT-APK-SIGNING.md: exact two-layer artifact extraction, hashes, signing procedure and verification commands.
-- scripts/mir3-offline-solver-preflight.sh: router-side, normal-trust verification plus a no-network/no-cache/empty-repository forward solver simulation; checks installed database and world hashes before/after. Its shell and safety checks passed in run #49766820362; actual execution on the MIR3 is still outstanding. Rollback simulation must wait until the fresh inventory identifies exact trusted rollback APKs.
+- scripts/mir3-offline-solver-preflight.sh: router-side, normal-trust verification plus a no-network/no-cache/empty-repository forward solver simulation; checks installed database and world hashes before/after. Static shell/safety checks passed in current PR-head source validation run #49771057602; actual execution on the MIR3 is still outstanding. Rollback simulation must wait until the fresh inventory identifies exact trusted rollback APKs.
 
 No real signature operation has been run because the firmware-trusted private key and fresh router public-key snapshot are available only in the user's private PVE/MIR3 environment. Do not put a signing key in Git, CI or chat.
 
