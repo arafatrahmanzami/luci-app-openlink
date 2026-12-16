@@ -10,7 +10,11 @@ Download artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-op
 
     d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2
 
-\n    mkdir -m 700 -p "$HOME/openlink-r98-r93-r73/outer" "$HOME/openlink-r98-r93-r73/bundle"\n    unzip openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip -d "$HOME/openlink-r98-r93-r73/outer"\n    tar -xzf "$HOME/openlink-r98-r93-r73/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$HOME/openlink-r98-r93-r73/bundle"\n\nThe bundle contains these exact input APKs:
+    mkdir -m 700 -p "$HOME/openlink-r98-r93-r73/outer" "$HOME/openlink-r98-r93-r73/bundle"
+    unzip openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip -d "$HOME/openlink-r98-r93-r73/outer"
+    tar -xzf "$HOME/openlink-r98-r93-r73/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$HOME/openlink-r98-r93-r73/bundle"
+
+The bundle contains these exact input APKs:
 
 | Package | Version | Architecture | SHA-256 |
 |---|---|---|---|
