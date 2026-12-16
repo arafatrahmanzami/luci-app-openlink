@@ -97,6 +97,9 @@ type brokerProviderConfigStatus struct {
 	LastTestOK              bool      `json:"last_test_ok"`
 	LastTestAt              time.Time `json:"last_test_at,omitempty"`
 	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceReferConfigured bool `json:"sslcommerz_invoice_refer_configured"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled"`
 	SandboxConfigured       bool      `json:"sandbox_configured"`
 	SandboxLastTestOK       bool      `json:"sandbox_last_test_ok"`
 	SandboxLastTestAt       time.Time `json:"sandbox_last_test_at,omitempty"`
@@ -116,6 +119,9 @@ type brokerProviderConfigureRequest struct {
 	Enabled                 bool   `json:"enabled"`
 	SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
 	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
 	SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
 	SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
 	BKashUsername           string `json:"bkash_username,omitempty"`
@@ -385,6 +391,7 @@ func zeroBrokerProviderConfigureRequest(request *brokerProviderConfigureRequest)
 		return
 	}
 	request.SSLCommerzStoreID, request.SSLCommerzPassword = "", ""
+	request.SSLCommerzInvoiceRefer = ""
 	request.BKashUsername, request.BKashPassword = "", ""
 	request.BKashAppKey, request.BKashAppSecret = "", ""
 	request.PayStationMerchantID, request.PayStationPassword = "", ""
@@ -432,6 +439,9 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 			Enabled                 bool   `json:"enabled"`
 			SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
 			SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
+			SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+			SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
+			SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
 			SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
 			SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
 			BKashUsername           string `json:"bkash_username,omitempty"`
@@ -459,6 +469,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		if err := decoder.Decode(&payload); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
 			(payload.Provider != "sslcommerz" && payload.Provider != "bkash" && payload.Provider != "paystation" && payload.Provider != "shurjopay" && payload.Provider != "portpos" && payload.Provider != "aamarpay" && payload.Provider != "rocketbillpay") {
 			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+			payload.SSLCommerzInvoiceRefer = ""
 			payload.BKashUsername, payload.BKashPassword = "", ""
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
 			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
@@ -472,6 +483,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		defer func() {
 			payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+			payload.SSLCommerzInvoiceRefer = ""
 			payload.BKashUsername, payload.BKashPassword = "", ""
 			payload.BKashAppKey, payload.BKashAppSecret = "", ""
 			payload.PayStationMerchantID, payload.PayStationPassword = "", ""
@@ -484,6 +496,9 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
 			SSLCommerzMultiCardName: payload.SSLCommerzMultiCardName,
+			SSLCommerzCheckoutMode: payload.SSLCommerzCheckoutMode,
+			SSLCommerzInvoiceRefer: payload.SSLCommerzInvoiceRefer,
+			SSLCommerzBanglaQREnabled: payload.SSLCommerzBanglaQREnabled,
 			SSLCommerzStoreID:       payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
 			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
 			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,
@@ -507,6 +522,7 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		status, err := client.configureProvider(ctx, payload.Provider, config)
 		zeroBrokerProviderConfigureRequest(&config)
 		payload.SSLCommerzStoreID, payload.SSLCommerzPassword = "", ""
+		payload.SSLCommerzInvoiceRefer = ""
 		payload.BKashUsername, payload.BKashPassword = "", ""
 		payload.BKashAppKey, payload.BKashAppSecret = "", ""
 		payload.PayStationMerchantID, payload.PayStationPassword = "", ""
