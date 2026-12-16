@@ -120,6 +120,20 @@ func (s *Store) validateState() error {
 			(len(order.BankTransactionID) > 80 || !isToken(order.BankTransactionID)) {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
 		}
+		if order.InvoiceID != "" {
+			if order.Provider != "sslcommerz" || !isToken(order.InvoiceID) || len(order.InvoiceID) > 50 ||
+				!validProviderGatewayURL(order.InvoicePaymentURL, "sslcommerz") ||
+				len(order.BanglaQRData) > 500 {
+				return errors.New("payment broker store contains invalid SSLCOMMERZ invoice metadata")
+			}
+			for _, r := range order.BanglaQRData {
+				if r < 0x20 || r == 0x7f {
+					return errors.New("payment broker store contains invalid Bangla QR data")
+				}
+			}
+		} else if order.InvoicePaymentURL != "" || order.BanglaQRData != "" {
+			return errors.New("payment broker store contains invoice payload without an invoice ID")
+		}
 		if order.Provider == "rocketbillpay" {
 			if !validRocketBillPayToken(order.BillNumber, 8, 30) {
 				return errors.New("payment broker store contains an invalid Rocket bill number")
@@ -562,6 +576,30 @@ func (s *Store) ClearPendingRocketTransaction(orderID, trxID string) error {
 		return nil
 	}
 	return os.ErrNotExist
+}
+
+func (s *Store) MarkAwaitingInvoicePayment(id, invoiceID, paymentURL, banglaQRData string) error {
+	if !isToken(invoiceID) || len(invoiceID) > 50 ||
+		!validProviderGatewayURL(paymentURL, "sslcommerz") || len(banglaQRData) > 500 {
+		return errors.New("invalid SSLCOMMERZ invoice response")
+	}
+	for _, r := range banglaQRData {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("invalid SSLCOMMERZ Bangla QR data")
+		}
+	}
+	return s.mutate(id, func(order *Order) error {
+		if order.Provider != "sslcommerz" || order.Status != "initiating" {
+			return errors.New("order is not an initiating SSLCOMMERZ checkout")
+		}
+		order.InvoiceID = invoiceID
+		order.InvoicePaymentURL = paymentURL
+		order.BanglaQRData = banglaQRData
+		order.SessionKey = invoiceID
+		order.GatewayURL = ""
+		order.Status = "awaiting_payment"
+		return nil
+	})
 }
 
 func (s *Store) MarkAwaitingPayment(id, sessionKey, gatewayURL string) error {
