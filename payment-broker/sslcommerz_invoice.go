@@ -36,7 +36,7 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 		return ProviderSession{}, errors.New("SSLCOMMERZ Invoice API refer is not configured")
 	}
 	if order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor ||
-		order.Currency != "BDT" || !validPaymentOrderID(order.ID) ||
+		order.Currency != "BDT" || len(order.ID) != 32 || !isToken(order.ID) || strings.ToLower(order.ID) != order.ID ||
 		!isToken(order.TransactionID) || len(order.TransactionID) > 30 {
 		return ProviderSession{}, errors.New("invalid OpenLink order for SSLCOMMERZ Invoice API")
 	}
