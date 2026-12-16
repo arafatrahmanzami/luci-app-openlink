@@ -90,23 +90,23 @@ type brokerProviderListResponse struct {
 }
 
 type brokerProviderConfigStatus struct {
-	Provider                string    `json:"provider"`
-	Mode                    string    `json:"mode,omitempty"`
-	Configured              bool      `json:"configured"`
-	Enabled                 bool      `json:"enabled"`
-	LastTestOK              bool      `json:"last_test_ok"`
-	LastTestAt              time.Time `json:"last_test_at,omitempty"`
-	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
-	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
-	SSLCommerzInvoiceReferConfigured bool `json:"sslcommerz_invoice_refer_configured"`
-	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled"`
-	SandboxConfigured       bool      `json:"sandbox_configured"`
-	SandboxLastTestOK       bool      `json:"sandbox_last_test_ok"`
-	SandboxLastTestAt       time.Time `json:"sandbox_last_test_at,omitempty"`
-	SandboxTestAccepted     bool      `json:"sandbox_test_accepted"`
-	LiveConfigured          bool      `json:"live_configured"`
-	LiveLastTestOK          bool      `json:"live_last_test_ok"`
-	LiveLastTestAt          time.Time `json:"live_last_test_at,omitempty"`
+	Provider                         string    `json:"provider"`
+	Mode                             string    `json:"mode,omitempty"`
+	Configured                       bool      `json:"configured"`
+	Enabled                          bool      `json:"enabled"`
+	LastTestOK                       bool      `json:"last_test_ok"`
+	LastTestAt                       time.Time `json:"last_test_at,omitempty"`
+	SSLCommerzMultiCardName          string    `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode           string    `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceReferConfigured bool      `json:"sslcommerz_invoice_refer_configured"`
+	SSLCommerzBanglaQREnabled        bool      `json:"sslcommerz_bangla_qr_enabled"`
+	SandboxConfigured                bool      `json:"sandbox_configured"`
+	SandboxLastTestOK                bool      `json:"sandbox_last_test_ok"`
+	SandboxLastTestAt                time.Time `json:"sandbox_last_test_at,omitempty"`
+	SandboxTestAccepted              bool      `json:"sandbox_test_accepted"`
+	LiveConfigured                   bool      `json:"live_configured"`
+	LiveLastTestOK                   bool      `json:"live_last_test_ok"`
+	LiveLastTestAt                   time.Time `json:"live_last_test_at,omitempty"`
 }
 
 type brokerProviderSettingsResponse struct {
@@ -115,34 +115,34 @@ type brokerProviderSettingsResponse struct {
 }
 
 type brokerProviderConfigureRequest struct {
-	Mode                    string `json:"mode"`
-	Enabled                 bool   `json:"enabled"`
-	SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
-	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
-	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
-	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
-	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
-	SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
-	SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
-	BKashUsername           string `json:"bkash_username,omitempty"`
-	BKashPassword           string `json:"bkash_password,omitempty"`
-	BKashAppKey             string `json:"bkash_app_key,omitempty"`
-	BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
-	PayStationMerchantID    string `json:"paystation_merchant_id,omitempty"`
-	PayStationPassword      string `json:"paystation_password,omitempty"`
-	ShurjoPayUsername       string `json:"shurjopay_username,omitempty"`
-	ShurjoPayPassword       string `json:"shurjopay_password,omitempty"`
-	ShurjoPayPrefix         string `json:"shurjopay_prefix,omitempty"`
-	PortPosAppKey           string `json:"portpos_app_key,omitempty"`
-	PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
-	AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
-	AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
-	RocketBillerID          string `json:"rocket_biller_id,omitempty"`
-	RocketAPIUserID         string `json:"rocket_api_user_id,omitempty"`
-	RocketAPIPassword       string `json:"rocket_api_password,omitempty"`
-	RocketAuthUsername      string `json:"rocket_auth_username,omitempty"`
-	RocketAuthPassword      string `json:"rocket_auth_password,omitempty"`
-	RocketContractJSON      string `json:"rocket_contract_json,omitempty"`
+	Mode                      string `json:"mode"`
+	Enabled                   bool   `json:"enabled"`
+	SandboxTestAccepted       bool   `json:"sandbox_test_accepted"`
+	SSLCommerzMultiCardName   string `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode    string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceRefer    string `json:"sslcommerz_invoice_refer,omitempty"`
+	SSLCommerzBanglaQREnabled bool   `json:"sslcommerz_bangla_qr_enabled,omitempty"`
+	SSLCommerzStoreID         string `json:"sslcommerz_store_id,omitempty"`
+	SSLCommerzPassword        string `json:"sslcommerz_store_password,omitempty"`
+	BKashUsername             string `json:"bkash_username,omitempty"`
+	BKashPassword             string `json:"bkash_password,omitempty"`
+	BKashAppKey               string `json:"bkash_app_key,omitempty"`
+	BKashAppSecret            string `json:"bkash_app_secret,omitempty"`
+	PayStationMerchantID      string `json:"paystation_merchant_id,omitempty"`
+	PayStationPassword        string `json:"paystation_password,omitempty"`
+	ShurjoPayUsername         string `json:"shurjopay_username,omitempty"`
+	ShurjoPayPassword         string `json:"shurjopay_password,omitempty"`
+	ShurjoPayPrefix           string `json:"shurjopay_prefix,omitempty"`
+	PortPosAppKey             string `json:"portpos_app_key,omitempty"`
+	PortPosSecretKey          string `json:"portpos_secret_key,omitempty"`
+	AamarStoreID              string `json:"aamarpay_store_id,omitempty"`
+	AamarSignatureKey         string `json:"aamarpay_signature_key,omitempty"`
+	RocketBillerID            string `json:"rocket_biller_id,omitempty"`
+	RocketAPIUserID           string `json:"rocket_api_user_id,omitempty"`
+	RocketAPIPassword         string `json:"rocket_api_password,omitempty"`
+	RocketAuthUsername        string `json:"rocket_auth_username,omitempty"`
+	RocketAuthPassword        string `json:"rocket_auth_password,omitempty"`
+	RocketContractJSON        string `json:"rocket_contract_json,omitempty"`
 }
 
 func loadPaymentBrokerClient() (*paymentBrokerClient, error) {
@@ -434,35 +434,35 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		defer zeroPaymentBrokerBytes(body)
 		var payload struct {
-			Provider                string `json:"provider"`
-			Mode                    string `json:"mode"`
-			Enabled                 bool   `json:"enabled"`
-			SandboxTestAccepted     bool   `json:"sandbox_test_accepted"`
-			SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
-			SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
-			SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
-			SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
-			SSLCommerzStoreID       string `json:"sslcommerz_store_id,omitempty"`
-			SSLCommerzPassword      string `json:"sslcommerz_store_password,omitempty"`
-			BKashUsername           string `json:"bkash_username,omitempty"`
-			BKashPassword           string `json:"bkash_password,omitempty"`
-			BKashAppKey             string `json:"bkash_app_key,omitempty"`
-			BKashAppSecret          string `json:"bkash_app_secret,omitempty"`
-			PayStationMerchantID    string `json:"paystation_merchant_id,omitempty"`
-			PayStationPassword      string `json:"paystation_password,omitempty"`
-			ShurjoPayUsername       string `json:"shurjopay_username,omitempty"`
-			ShurjoPayPassword       string `json:"shurjopay_password,omitempty"`
-			ShurjoPayPrefix         string `json:"shurjopay_prefix,omitempty"`
-			PortPosAppKey           string `json:"portpos_app_key,omitempty"`
-			PortPosSecretKey        string `json:"portpos_secret_key,omitempty"`
-			AamarStoreID            string `json:"aamarpay_store_id,omitempty"`
-			AamarSignatureKey       string `json:"aamarpay_signature_key,omitempty"`
-			RocketBillerID          string `json:"rocket_biller_id,omitempty"`
-			RocketAPIUserID         string `json:"rocket_api_user_id,omitempty"`
-			RocketAPIPassword       string `json:"rocket_api_password,omitempty"`
-			RocketAuthUsername      string `json:"rocket_auth_username,omitempty"`
-			RocketAuthPassword      string `json:"rocket_auth_password,omitempty"`
-			RocketContractJSON      string `json:"rocket_contract_json,omitempty"`
+			Provider                  string `json:"provider"`
+			Mode                      string `json:"mode"`
+			Enabled                   bool   `json:"enabled"`
+			SandboxTestAccepted       bool   `json:"sandbox_test_accepted"`
+			SSLCommerzMultiCardName   string `json:"sslcommerz_multi_card_name,omitempty"`
+			SSLCommerzCheckoutMode    string `json:"sslcommerz_checkout_mode,omitempty"`
+			SSLCommerzInvoiceRefer    string `json:"sslcommerz_invoice_refer,omitempty"`
+			SSLCommerzBanglaQREnabled bool   `json:"sslcommerz_bangla_qr_enabled,omitempty"`
+			SSLCommerzStoreID         string `json:"sslcommerz_store_id,omitempty"`
+			SSLCommerzPassword        string `json:"sslcommerz_store_password,omitempty"`
+			BKashUsername             string `json:"bkash_username,omitempty"`
+			BKashPassword             string `json:"bkash_password,omitempty"`
+			BKashAppKey               string `json:"bkash_app_key,omitempty"`
+			BKashAppSecret            string `json:"bkash_app_secret,omitempty"`
+			PayStationMerchantID      string `json:"paystation_merchant_id,omitempty"`
+			PayStationPassword        string `json:"paystation_password,omitempty"`
+			ShurjoPayUsername         string `json:"shurjopay_username,omitempty"`
+			ShurjoPayPassword         string `json:"shurjopay_password,omitempty"`
+			ShurjoPayPrefix           string `json:"shurjopay_prefix,omitempty"`
+			PortPosAppKey             string `json:"portpos_app_key,omitempty"`
+			PortPosSecretKey          string `json:"portpos_secret_key,omitempty"`
+			AamarStoreID              string `json:"aamarpay_store_id,omitempty"`
+			AamarSignatureKey         string `json:"aamarpay_signature_key,omitempty"`
+			RocketBillerID            string `json:"rocket_biller_id,omitempty"`
+			RocketAPIUserID           string `json:"rocket_api_user_id,omitempty"`
+			RocketAPIPassword         string `json:"rocket_api_password,omitempty"`
+			RocketAuthUsername        string `json:"rocket_auth_username,omitempty"`
+			RocketAuthPassword        string `json:"rocket_auth_password,omitempty"`
+			RocketContractJSON        string `json:"rocket_contract_json,omitempty"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
@@ -495,11 +495,11 @@ func adminPaymentProviderConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}()
 		config := brokerProviderConfigureRequest{
 			Mode: payload.Mode, Enabled: payload.Enabled, SandboxTestAccepted: payload.SandboxTestAccepted,
-			SSLCommerzMultiCardName: payload.SSLCommerzMultiCardName,
-			SSLCommerzCheckoutMode: payload.SSLCommerzCheckoutMode,
-			SSLCommerzInvoiceRefer: payload.SSLCommerzInvoiceRefer,
+			SSLCommerzMultiCardName:   payload.SSLCommerzMultiCardName,
+			SSLCommerzCheckoutMode:    payload.SSLCommerzCheckoutMode,
+			SSLCommerzInvoiceRefer:    payload.SSLCommerzInvoiceRefer,
 			SSLCommerzBanglaQREnabled: payload.SSLCommerzBanglaQREnabled,
-			SSLCommerzStoreID:       payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
+			SSLCommerzStoreID:         payload.SSLCommerzStoreID, SSLCommerzPassword: payload.SSLCommerzPassword,
 			BKashUsername: payload.BKashUsername, BKashPassword: payload.BKashPassword,
 			BKashAppKey: payload.BKashAppKey, BKashAppSecret: payload.BKashAppSecret,
 			PayStationMerchantID: payload.PayStationMerchantID, PayStationPassword: payload.PayStationPassword,
