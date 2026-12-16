@@ -195,7 +195,7 @@ func TestAdminNotificationsHandlerAcknowledgeAndClear(t *testing.T) {
 func TestManualPaymentLifecycleNotificationsContainNoCustomerIdentifiers(t *testing.T) {
 	isolateManualPaymentTest(t)
 	isolateVoucherDatabase(t)
-	now := time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	request, _ := createManualPaymentTestRequest(t, "PRIVATE-REF-20261215", now)
 
 	if _, err := reviewManualPaymentRequest(request.ID, "review", "Checking merchant-side payment", false, nil); err != nil {
