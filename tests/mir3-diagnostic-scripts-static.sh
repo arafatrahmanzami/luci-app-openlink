@@ -5,11 +5,13 @@ AUDIT="$ROOT/scripts/mir3-readonly-audit.sh"
 OBSERVER="$ROOT/scripts/mir3-trial-save-observer.sh"
 SIGNER="$ROOT/scripts/sign-openlink-apks.sh"
 SIGNER_TEST="$ROOT/tests/sign-openlink-apks-mock.sh"
-[ -s "$AUDIT" ] && [ -s "$OBSERVER" ] && [ -s "$SIGNER" ] && [ -s "$SIGNER_TEST" ]
+SOLVER="$ROOT/scripts/mir3-offline-solver-preflight.sh"
+[ -s "$AUDIT" ] && [ -s "$OBSERVER" ] && [ -s "$SIGNER" ] && [ -s "$SIGNER_TEST" ] && [ -s "$SOLVER" ]
 sh -n "$AUDIT"
 sh -n "$OBSERVER"
 bash -n "$SIGNER"
 bash -n "$SIGNER_TEST"
+sh -n "$SOLVER"
 grep -q 'ndsctl json' "$AUDIT"
 grep -q 'Raw ndsctl JSON intentionally discarded' "$AUDIT"
 grep -q 'fw4 print' "$AUDIT"
@@ -18,6 +20,11 @@ grep -q 'etc-apk/installed' "$AUDIT"
 grep -q 'lib-apk/installed' "$AUDIT"
 grep -q '/lib/apk/keys' "$AUDIT"
 grep -q 'keyring/effective' "$AUDIT"
+grep -q '/lib/apk/db/installed' "$SOLVER"
+grep -q 'apk verify' "$SOLVER"
+grep -Fq 'apk --no-network --simulate --repositories-file /dev/null' "$SOLVER"
+grep -Fq 'sha256sum "$INSTALLED_DB"' "$SOLVER"
+grep -Fq 'sha256sum /etc/apk/world' "$SOLVER"
 grep -q 'ndsctl-before.txt' "$OBSERVER"
 grep -Fq -- '--allow-untrusted --sign-key' "$SIGNER"
 grep -Fq -- '--keys-dir "$ROUTER_KEYS_DIR" verify' "$SIGNER"
@@ -28,6 +35,14 @@ if grep -E 'apk[^\n]*(add|del|upgrade)' "$SIGNER"; then
   echo 'local package signer must not install or change packages' >&2
   exit 1
 fi
+if grep -E 'apk[[:space:]]+(del|upgrade|fix)' "$SOLVER"; then
+  echo 'offline solver preflight must not remove, upgrade or fix packages' >&2
+  exit 1
+fi
+grep -q 'apk --no-network --simulate --repositories-file /dev/null' "$SOLVER" || {
+  echo 'offline solver must require both no-network and simulate modes' >&2
+  exit 1
+}
 grep -q 'measured_elapsed_seconds' "$OBSERVER"
 grep -Fqx 'BASE=/tmp' "$AUDIT"
 grep -Fqx 'BASE=/tmp' "$OBSERVER"
