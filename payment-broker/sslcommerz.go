@@ -22,11 +22,17 @@ type SSLCommerz struct {
 	host     string
 	client   *http.Client
 	multiCardName string
+	checkoutMode string
+	invoiceRefer string
+	banglaQREnabled bool
 }
 
 type ProviderSession struct {
 	SessionKey string
 	GatewayURL string
+	InvoiceID string
+	InvoicePaymentURL string
+	BanglaQRData string
 }
 
 type ProviderValidation struct {
@@ -160,6 +166,9 @@ func (c *SSLCommerz) CreateSession(ctx context.Context, order Order, customer Cu
 	if order.AmountMinor < minAmountMinor || order.AmountMinor > maxAmountMinor ||
 		order.Currency != "BDT" || order.TransactionID == "" {
 		return ProviderSession{}, errors.New("invalid order for SSLCOMMERZ")
+	}
+	if c.checkoutMode == "invoice" {
+		return c.createInvoice(ctx, order, customer, token)
 	}
 	public := strings.TrimRight(cPublicURL(ctx), "/")
 	_ = public
