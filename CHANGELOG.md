@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-16 — r98/r93/r73 X-WRT package build and deployment preparation
+
+- Built and inspected the exact backend r98, LuCI r93 and convenience meta-package r73 with the X-WRT 26.10 ramips/mt7620 SDK. The experimental artifact is #16947804975; all three packages passed APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 metadata/extraction, payload checksums/modes and dependency-floor checks.
+- Confirmed backend ELF32 little-endian MIPS, static linking and embedded Go 1.27.4 linux/mipsle soft-float build info.
+- Added read-only MIR3 inventory collection for both possible installed APK database locations and public-key directories, including effective key precedence and public-key SHA-256 fingerprints.
+- Added a maintainer-host-only APK signing helper that signs copies of the three exact packages and requires normal-trust verification against a current router public-key snapshot. The private signing key is read in place and never copied to the output.
+- Added mock success/failure tests for signing helper behavior, private-key non-disclosure and cleanup when trusted verification fails. These mocks do not replace real cryptographic signing.
+- Fixed a stale manual-payment lifecycle test fixture that used a fixed date and therefore expired after its 24-hour TTL in later CI runs. Production payment logic was unchanged.
+- Updated generic shell syntax validation to use Bash or POSIX sh based on each script's declared interpreter.
+- Source validation/MIPSLE smoke build and payment-broker unit/security checks passed on the updated code checkpoint. The PR remains draft; packages are unsigned and router/provider acceptance remain pending.
+
 ## 2026-12-15 — LuCI Music Theme MP3 upload and r90/r71 recipes
 
 - Added a Music Theme audio manager to the LuCI General tab. Administrators can upload, replace or remove the portal's custom MP3 without editing files over SSH.
