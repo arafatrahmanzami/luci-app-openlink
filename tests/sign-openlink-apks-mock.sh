@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 SIGNER="$ROOT/scripts/sign-openlink-apks.sh"
-TMP="$(mktemp -d "\${TMPDIR:-/tmp}/openlink-sign-test.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/openlink-sign-test.XXXXXX")"
 trap 'rm -rf -- "$TMP"' EXIT HUP INT TERM
 
 mkdir -p "$TMP/input/packages" "$TMP/trust"
@@ -40,7 +40,7 @@ case "$1" in
         file="$1"
         [ -s "$keydir/router.pub" ] || exit 95
         grep -q 'MOCK-SIGNED-BY-TEST-KEY' "$file" || exit 96
-        [ "\${MOCK_REJECT_VERIFY:-0}" = "0" ] || exit 97
+        [ "${MOCK_REJECT_VERIFY:-0}" = "0" ] || exit 97
         echo "mock trust verification passed"
         ;;
     adbdump)
