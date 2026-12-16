@@ -3,15 +3,27 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 AUDIT="$ROOT/scripts/mir3-readonly-audit.sh"
 OBSERVER="$ROOT/scripts/mir3-trial-save-observer.sh"
-[ -s "$AUDIT" ] && [ -s "$OBSERVER" ]
+SIGNER="$ROOT/scripts/sign-openlink-apks.sh"
+[ -s "$AUDIT" ] && [ -s "$OBSERVER" ] && [ -s "$SIGNER" ]
 sh -n "$AUDIT"
 sh -n "$OBSERVER"
+bash -n "$SIGNER"
 grep -q 'ndsctl json' "$AUDIT"
 grep -q 'Raw ndsctl JSON intentionally discarded' "$AUDIT"
 grep -q 'fw4 print' "$AUDIT"
 grep -q 'nft -a list ruleset' "$AUDIT"
 grep -q 'etc-apk/installed' "$AUDIT"
+grep -q 'lib-apk/installed' "$AUDIT"
+grep -q '/lib/apk/keys' "$AUDIT"
+grep -q 'keyring/effective' "$AUDIT"
 grep -q 'ndsctl-before.txt' "$OBSERVER"
+grep -q 'apk --allow-untrusted --sign-key' "$SIGNER"
+grep -q 'apk --keys-dir "$ROUTER_KEYS_DIR" verify' "$SIGNER"
+grep -q 'expected_arches' "$SIGNER"
+if grep -E 'apk[^\n]*(add|del|upgrade)' "$SIGNER"; then
+  echo 'local package signer must not install or change packages' >&2
+  exit 1
+fi
 grep -q 'measured_elapsed_seconds' "$OBSERVER"
 grep -Fqx 'BASE=/tmp' "$AUDIT"
 grep -Fqx 'BASE=/tmp' "$OBSERVER"
