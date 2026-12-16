@@ -1,5 +1,37 @@
 # OpenLink package and release checklist
 
+## Verified r98/r93/r73 candidate package checkpoint — 2026-12-16
+
+This is the current package-build checkpoint. Historical sections below are retained for audit history and must not override this section.
+
+- [x] Candidate branch is release-candidate/mipsle-20261129 at source commit 334f9c717293a58a6f57a7efd53dfd393a89a796. PR #1 remains open, draft and unmerged against main.
+- [x] Source validation and MIPSLE smoke build passed on that commit in [run #49683473812](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683473812).
+- [x] Payment-broker unit/security checks passed on that commit in [run #49683473808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683473808). This is mocked/unit acceptance, not live merchant sandbox acceptance.
+- [x] Exact X-WRT 26.10 ramips/mt7620 SDK package build and collection/inspection passed in [run #49683464084](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084).
+- [x] Uploaded package artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975), size 4,577,762 bytes; outer artifact SHA-256 d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2. The artifact expires 2026-12-30.
+- [x] Exact packages:
+  - Backend openlink-portal 1.0-r98, mipsel_24kc; APK SHA-256 3fbb782d9db4f38df773a78c6bbc003a059c0b50f413a5aa5eabb6452a89c35d; installed-size metadata 13,565,847 bytes.
+  - LuCI luci-app-openlink 1.0-r93, mipsel_24kc; APK SHA-256 ca6875d05b57346c35b8b0edf0aa2d534fc4fba0270afe45c46ca2aa1a10025b; installed-size metadata 359,007 bytes; dependency floor openlink-portal >=1.0-r98.
+  - Meta luci-app-openlink-captive-portal 1.0-r73, noarch; APK SHA-256 fd678b7fec9aea8780a20cd3aa5c70c1f05261beb118e3646ac06d1ae338b6cd; installed-size metadata 1 byte; dependency floors luci-app-openlink >=1.0-r93 and openlink-portal >=1.0-r98.
+- [x] Both X-WRT APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers parsed and extracted all three packages; package metadata and payload mode/hash inventories passed. Bundle SHA256SUMS passed.
+- [x] Backend ELF inspection passed: statically linked ELF32 little-endian MIPS; embedded Go 1.27.4 build info confirms linux/mipsle, GOMIPS=softfloat and CGO_ENABLED=0. Backend ELF size 13,215,892 bytes.
+- [x] Total candidate package installed-size metadata is 13,924,855 bytes (about 13.28 MiB). This is metadata, not peak transaction scratch-space or runtime RSS.
+- [x] Source-level signing preparation added: scripts/sign-openlink-apks.sh signs copies only, requires APK 3.0.5, checks the exact source manifest and architectures, and verifies each signed copy against the captured router public-key trust set without --allow-untrusted. The private key is read in place and is never copied into the output.
+- [x] MIR3 read-only inventory now captures both /etc/apk/db/installed and /lib/apk/db/installed when present, both /etc/apk/keys and /lib/apk/keys public-key directories, effective key precedence and public-key SHA-256 fingerprints.
+- [ ] Run the new local signer on the authorized PVE host with the pre-existing private key corresponding to the current router trust store. No signing key is in Git, CI or chat. Verify these same signed files on the router with its normal keyring. See [exact APK signing procedure](EXACT-APK-SIGNING.md).
+- [ ] Obtain a fresh MIR3 audit archive and confirm the effective installed DB location, world file, package architecture, apk variant, trusted keys, OpenNDS/dependency versions, service state, overlay and memory. The last user-supplied inventory is dated 2026-12-07 and is not current deployment evidence.
+- [ ] Run network-disabled, normal-trust, simulation-only forward and rollback solver checks against the exact current package DB/world and exact signed APKs. No repository/feed refresh, no untrusted override and no transaction commit.
+- [ ] Confirm no unrelated dependency, base-system, kernel or module change/removal is proposed. Validate the last-known-good rollback package set and signatures.
+- [ ] Measure net installed-space delta, /tmp/journal/extraction headroom and candidate backend RSS/CPU using current router measurements. The prior overlay/MemAvailable samples are historical.
+- [ ] After all evidence has been reviewed, obtain explicit authorization before any package transaction. Then perform controlled MIR3 acceptance for voucher/FAS, trial/provider pass, quotas, OpenNDS callbacks, identity review, firewall/Wi-Fi isolation, TTL/Hop Limit, LuCI and rollback. Keep all prior backups/archives until r8 captive-portal and voucher-auth acceptance tests pass.
+- [ ] Complete genuine merchant sandbox acceptance and external contract validation separately. Keep all online payment plans disabled; unit/mocked tests do not certify a provider connection.
+
+**ABI evidence limitation:** The SDK did not ship staging_dir/target-mipsel_24kc_musl/kernel.version. Generic SDK metadata reports kernel 6.18.64; the last supplied router inventory reported 6.18.55. The three OpenLink APKs contain no kernel modules, but this missing evidence does not establish whole-firmware/feed/package compatibility.
+
+**Signing and installation status:** The CI packages are unsigned. The CI --allow-untrusted flag was used only for local package inspection/extraction. No package has been signed with the router's private key, verified on the live router, installed, or acceptance-tested. No router setting or backup was changed.
+
+---
+
 ## Current identity, payments and package checkpoint — 2026-12-15
 
 This checkpoint records the Rocket Bill Pay source integration, the latest manual-payment notification hardening and the last successful X-WRT package build. It does not authorize live payments or router installation.
