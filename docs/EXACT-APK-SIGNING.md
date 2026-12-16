@@ -39,6 +39,7 @@ The audit now captures:
 - public keys from both /etc/apk/keys and /lib/apk/keys;
 - an effective public-key directory that applies /etc key-name precedence over /lib;
 - SHA-256 fingerprints for captured public keys;
+- already-staged OpenLink APK files found under `/tmp` and the resolved `/etc/apk/cache` location, with file paths, sizes, SHA-256, package metadata and normal-trust verification results;
 - current kernel, APK version/architectures, package versions, free space and memory.
 
 Inspect the summary and confirm that the snapshot is current. The archive contains configuration/topology metadata and should be reviewed before sharing. It does not collect private keys or raw OpenNDS client/session lists.
