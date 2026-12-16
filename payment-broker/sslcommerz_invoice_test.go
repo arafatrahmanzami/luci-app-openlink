@@ -52,7 +52,8 @@ func TestSSLCommerzCreateInvoiceRequestsBanglaQRAndReturnsInvoiceMetadata(t *tes
 		got = r.Form
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(invoiceCreateResponse{
-			Status: "SUCCESS",
+			Status: "success",
+			InvoiceRefer: "SANDBOXREF123",
 			InvoiceID: invoiceTestID,
 			PayURL: "https://sandbox.sslcommerz.com/invoice/pay/123",
 			BanglaQRCode: "00020101021226580014BD.TEST.MERCHANT0116INVOICE-123456",
@@ -91,7 +92,12 @@ func TestSSLCommerzCreateInvoiceRequestsBanglaQRAndReturnsInvoiceMetadata(t *tes
 		"currency": "BDT",
 		"tran_id": order.TransactionID,
 		"acct_no": order.ID,
+		"product_name": "OpenLink Wi-Fi voucher",
 		"product_category": "topup",
+		"product_profile": "non-physical-goods",
+		"shipping_method": "NO",
+		"num_of_item": "1",
+		"ipn_url": "https://pay.example.test/ipn/sslcommerz",
 		"is_bangla_qr_enabled": "YES",
 		"cus_name": customer.Name,
 		"cus_email": customer.Email,
@@ -335,5 +341,154 @@ func TestSSLCommerzInvoiceOrderMetadataPersistsAndQRHandlerRendersPNG(t *testing
 	}
 	if img.Bounds().Dx() != 384 || img.Bounds().Dy() != 384 {
 		t.Fatalf("QR dimensions=%dx%d want 384x384", img.Bounds().Dx(), img.Bounds().Dy())
+	}
+}
+
+
+func TestSSLCommerzInvoiceIPNUsesTheExistingServerValidationPath(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	request := validCreateRequest()
+	request.Provider = "sslcommerz"
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create invoice order: status=%d body=%s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", request.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingInvoicePayment(
+		order.ID, invoiceTestID, "https://sandbox.sslcommerz.com/invoice/pay/123",
+		"00020101021226580014BD.TEST.MERCHANT0116INVOICE-123456",
+	); err != nil {
+		t.Fatal(err)
+	}
+	provider.validation = ProviderValidation{
+		Provider: "sslcommerz",
+		ValID: "VAL-IPN-01",
+		TranID: order.TransactionID,
+		BankTransactionID: "BANK-IPN-01",
+		AmountMinor: order.AmountMinor,
+		Currency: "BDT",
+		Status: "VALID",
+		RiskLevel: "0",
+	}
+	form := url.Values{}
+	form.Set("val_id", "VAL-IPN-01")
+	form.Set("tran_id", order.TransactionID)
+	ipn := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(ipn, httptest.NewRequest(
+		http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()),
+	))
+	if ipn.Code != http.StatusOK || strings.TrimSpace(ipn.Body.String()) != "OK" {
+		t.Fatalf("invoice IPN status=%d body=%s", ipn.Code, ipn.Body.String())
+	}
+	updated, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != "verified" || updated.ValidationID != "VAL-IPN-01" ||
+		updated.BankTransactionID != "BANK-IPN-01" {
+		t.Fatalf("server-validated invoice IPN did not update the order: %#v", updated)
+	}
+}
+
+func TestSSLCommerzInvoiceCredentialSettingsAreValidatedAndBoundToVersions(t *testing.T) {
+	base := testCredentialSet("sslcommerz", "sandbox")
+	hostedFingerprint, err := providerCredentialFingerprint(
+		testProviderFingerprintKey(), "sslcommerz", "sandbox", base,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicitHosted := base
+	explicitHosted.SSLCommerzCheckoutMode = "hosted"
+	explicitHostedFingerprint, err := providerCredentialFingerprint(
+		testProviderFingerprintKey(), "sslcommerz", "sandbox", explicitHosted,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostedFingerprint != explicitHostedFingerprint {
+		t.Fatal("explicit hosted default changed a legacy provider credential fingerprint")
+	}
+
+	invoice := base
+	invoice.SSLCommerzCheckoutMode = "invoice"
+	invoice.SSLCommerzInvoiceRefer = "5B1F9DE4D82B6"
+	invoice.SSLCommerzBanglaQREnabled = true
+	if err := validateProviderCredentialSet("sslcommerz", invoice); err != nil {
+		t.Fatalf("valid Invoice/Bangla QR credential set rejected: %v", err)
+	}
+	invoiceFingerprint, err := providerCredentialFingerprint(
+		testProviderFingerprintKey(), "sslcommerz", "sandbox", invoice,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if invoiceFingerprint == hostedFingerprint {
+		t.Fatal("Invoice mode did not create a distinct credential version")
+	}
+	gateway, err := newProviderFromCredentialSet("sslcommerz", "sandbox", invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := gateway.(*SSLCommerz)
+	if restored.checkoutMode != "invoice" || restored.invoiceRefer != invoice.SSLCommerzInvoiceRefer ||
+		!restored.banglaQREnabled {
+		t.Fatalf("Invoice configuration was not restored into the adapter: %#v", restored)
+	}
+
+	cases := []struct {
+		name string
+		set ProviderCredentialSet
+	}{
+		{
+			name: "missing invoice refer",
+			set: func() ProviderCredentialSet {
+				v := invoice
+				v.SSLCommerzInvoiceRefer = ""
+				return v
+			}(),
+		},
+		{
+			name: "Bangla QR with hosted checkout",
+			set: func() ProviderCredentialSet {
+				v := base
+				v.SSLCommerzBanglaQREnabled = true
+				return v
+			}(),
+		},
+		{
+			name: "unsupported checkout mode",
+			set: func() ProviderCredentialSet {
+				v := invoice
+				v.SSLCommerzCheckoutMode = "direct"
+				return v
+			}(),
+		},
+		{
+			name: "invalid invoice refer",
+			set: func() ProviderCredentialSet {
+				v := invoice
+				v.SSLCommerzInvoiceRefer = "bad refer value"
+				return v
+			}(),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateProviderCredentialSet("sslcommerz", tc.set); err == nil {
+				t.Fatal("invalid Invoice configuration was accepted")
+			}
+		})
 	}
 }
