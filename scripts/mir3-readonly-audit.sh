@@ -131,7 +131,7 @@ done
                 fi
                 cat "$WORK/runtime/.staged-apk-verify.tmp"
                 if apk adbdump "$package_file" > "$WORK/runtime/.staged-apk-adbdump.tmp" 2>&1; then
-                    grep -E '^  (name|version|arch|size|installed-size|depends):' \
+                    grep -E '^  (name|version|arch|size|installed-size|depends|hashes):' \
                         "$WORK/runtime/.staged-apk-adbdump.tmp" || true
                 else
                     echo "package_metadata=UNREADABLE"
