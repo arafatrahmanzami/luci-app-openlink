@@ -158,7 +158,7 @@ func (c *SSLCommerz) QueryOrder(ctx context.Context, order Order) (ProviderValid
 	case "VALID":
 		validation, found, err := c.QueryTransaction(ctx, order.TransactionID)
 		if err != nil { return ProviderValidation{}, false, err }
-		if !found || validation.Status != "VALID" ||
+		if !found || (validation.Status != "VALID" && validation.Status != "VALIDATED") ||
 			validation.TranID != order.TransactionID ||
 			validation.AmountMinor != order.AmountMinor ||
 			validation.Currency != order.Currency {
