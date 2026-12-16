@@ -1033,7 +1033,10 @@
     sslcommerz: [
       {name:"sslcommerz_store_id",label:"Store ID",secret:false},
       {name:"sslcommerz_store_password",label:"Store password",secret:true},
-      {name:"sslcommerz_multi_card_name",label:"Hosted payment channel filter (optional)",secret:false,help:"Use only the exact channel names enabled for this merchant account. Leave blank for the provider default."}
+      {name:"sslcommerz_multi_card_name",label:"Hosted payment channel filter (optional)",secret:false,help:"Use only the exact channel names enabled for this merchant account. Leave blank for the provider default."},
+      {name:"sslcommerz_checkout_mode",label:"Checkout method",input:"select",defaultValue:"hosted",options:[{value:"hosted",label:"Hosted redirect checkout"},{value:"invoice",label:"SSLCOMMERZ Invoice / QR checkout"}],help:"Invoice checkout uses the merchant-issued Invoice API refer and displays the provider-generated payment link."},
+      {name:"sslcommerz_invoice_refer",label:"Invoice API refer (merchant-issued)",secret:false,help:"Enter the exact refer value issued in the SSLCOMMERZ merchant panel. Use the sandbox refer for sandbox credentials and the production refer for live credentials."},
+      {name:"sslcommerz_bangla_qr_enabled",label:"Request Bangla QR",input:"checkbox",help:"Requires Invoice checkout and SSLCOMMERZ Business KAM activation for the production Store ID. A missing provider QR payload will fail closed."}
     ],
     bkash: [
       {name:"bkash_username",label:"Merchant username",secret:false},
@@ -1085,11 +1088,25 @@
     const mode = status.mode === "live" ? "live" : "sandbox";
     const fieldHTML = fields.map(field => {
       const id = 'pay-' + esc(provider) + '-' + esc(field.name);
-      const control = field.multiline
-        ? '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Paste the DBBL-issued mapping profile; blank keeps the saved profile"></textarea>'
-        : '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
+      let control;
+      if (field.multiline) {
+        control = '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Leave blank to keep the saved profile"></textarea>';
+      } else if (field.input === "select") {
+        const selected = field.name === "sslcommerz_checkout_mode"
+          ? (status.sslcommerz_checkout_mode || field.defaultValue || "hosted")
+          : (field.defaultValue || "");
+        control = '<select id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1">' +
+          field.options.map(option => '<option value="' + esc(option.value) + '"' + (selected === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("") +
+          '</select>';
+      } else if (field.input === "checkbox") {
+        const checked = field.name === "sslcommerz_bangla_qr_enabled" && !!status.sslcommerz_bangla_qr_enabled;
+        control = '<label class="check-row" for="' + id + '"><input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="checkbox"' + (checked ? " checked" : "") + '> ' + esc(field.label) + '</label>';
+      } else {
+        control = '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
           (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">';
-      return '<div class="field' + (field.multiline ? ' full' : '') + '"><label for="' + id + '">' + esc(field.label) + '</label>' +
+      }
+      return '<div class="field' + (field.multiline || field.input === "checkbox" ? ' full' : '') + '">' +
+        (field.input === "checkbox" ? "" : '<label for="' + id + '">' + esc(field.label) + '</label>') +
         control + (field.help ? '<small class="subtle">' + esc(field.help) + '</small>' : "") + '</div>';
     }).join("");
     return '<details class="card payment-provider-card"><summary><strong>' + esc(paymentProviderLabels[provider]) + '</strong> ' +
@@ -1102,6 +1119,7 @@
         '<div class="kv"><span>Last selected-mode credential test</span><strong>' + (status.last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
         '<div class="kv"><span>Sandbox checkout accepted</span><strong>' + (status.sandbox_test_accepted ? "Yes" : "No") + '</strong></div>' +
         '<div class="kv"><span>Live credential test</span><strong>' + (status.live_last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
+        (provider === "sslcommerz" ? '<div class="kv"><span>Invoice / QR mode</span><strong>' + esc(status.sslcommerz_checkout_mode || "hosted") + (status.sslcommerz_bangla_qr_enabled ? " · Bangla QR requested" : "") + '</strong></div><div class="kv"><span>Invoice refer</span><strong>' + (status.sslcommerz_invoice_refer_configured ? "Configured" : "Not configured") + '</strong></div>' : '') +
       '</div>' +
       '<form data-form="provider-config" data-provider="' + esc(provider) + '">' +
         '<div class="form-grid">' +
@@ -1825,7 +1843,7 @@
         };
         const secretNames = [];
         form.querySelectorAll("[data-credential-field]").forEach(input => {
-          payload[input.name] = input.value;
+          payload[input.name] = input.type === "checkbox" ? !!input.checked : input.value;
           if (input.type === "password") secretNames.push(input.name);
         });
         try {
