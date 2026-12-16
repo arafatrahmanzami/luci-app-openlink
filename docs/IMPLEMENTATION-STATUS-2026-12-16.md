@@ -78,6 +78,7 @@ Candidate branch now includes:
 - scripts/sign-openlink-apks.sh: local signing helper that signs copies of the exact three packages, checks the original SHA256SUMS, enforces package versions/architectures and verifies each output with the captured router public-key set using normal trust. It never copies the private key.
 - tests/sign-openlink-apks-mock.sh: mock success/failure, no-key-copy and failure-cleanup tests.
 - docs/EXACT-APK-SIGNING.md: exact two-layer artifact extraction, hashes, signing procedure and verification commands.
+- scripts/mir3-offline-solver-preflight.sh: router-side, normal-trust verification plus a no-network/no-cache/empty-repository forward solver simulation; checks installed database and world hashes before/after. Static tests passed on the current branch; actual execution on the MIR3 is still outstanding. Rollback simulation must wait until the fresh inventory identifies exact trusted rollback APKs.
 
 No real signature operation has been run because the firmware-trusted private key and fresh router public-key snapshot are available only in the user's private PVE/MIR3 environment. Do not put a signing key in Git, CI or chat.
 
