@@ -384,10 +384,12 @@ func TestSSLCommerzInvoiceIPNUsesTheExistingServerValidationPath(t *testing.T) {
 	form := url.Values{}
 	form.Set("val_id", "VAL-IPN-01")
 	form.Set("tran_id", order.TransactionID)
-	ipn := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(ipn, httptest.NewRequest(
+	ipnRequest := httptest.NewRequest(
 		http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()),
-	))
+	)
+	ipnRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ipn := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(ipn, ipnRequest)
 	if ipn.Code != http.StatusOK || strings.TrimSpace(ipn.Body.String()) != "OK" {
 		t.Fatalf("invoice IPN status=%d body=%s", ipn.Code, ipn.Body.String())
 	}
