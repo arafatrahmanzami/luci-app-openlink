@@ -74,7 +74,7 @@ SOURCE_ROOT="$TMP/input" \
 SIGNING_KEY="$TMP/private.key" \
 ROUTER_KEYS_DIR="$TMP/trust" \
 OUTPUT_DIR="$TMP/signed-ok" \
-"$SIGNER"
+bash "$SIGNER"
 
 [ -s "$TMP/signed-ok/SHA256SUMS" ]
 [ "$(find "$TMP/signed-ok/packages" -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 3 ]
@@ -91,7 +91,7 @@ SOURCE_ROOT="$TMP/input" \
 SIGNING_KEY="$TMP/private.key" \
 ROUTER_KEYS_DIR="$TMP/trust" \
 OUTPUT_DIR="$TMP/signed-rejected" \
-"$SIGNER" > "$TMP/rejected.out" 2>&1
+bash "$SIGNER" > "$TMP/rejected.out" 2>&1
 status=$?
 set -e
 [ "$status" -ne 0 ] || {
