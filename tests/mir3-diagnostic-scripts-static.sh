@@ -22,7 +22,8 @@ grep -q '/lib/apk/keys' "$AUDIT"
 grep -q 'keyring/effective' "$AUDIT"
 grep -q '/lib/apk/db/installed' "$SOLVER"
 grep -q 'apk verify' "$SOLVER"
-grep -Fq 'apk --no-network --no-cache --simulate --repositories-file /dev/null' "$SOLVER"
+grep -Fq 'apk info -v apk-openssl' "$SOLVER"
+grep -Fq 'apk --no-network --no-cache --no-logfile --simulate --repositories-file /dev/null' "$SOLVER"
 grep -Fq 'sha256sum "$INSTALLED_DB"' "$SOLVER"
 grep -Fq 'sha256sum /etc/apk/world' "$SOLVER"
 grep -q 'ndsctl-before.txt' "$OBSERVER"
@@ -39,7 +40,7 @@ if grep -E 'apk[[:space:]]+(del|upgrade|fix)' "$SOLVER"; then
   echo 'offline solver preflight must not remove, upgrade or fix packages' >&2
   exit 1
 fi
-grep -q 'apk --no-network --no-cache --simulate --repositories-file /dev/null' "$SOLVER" || {
+grep -q 'apk --no-network --no-cache --no-logfile --simulate --repositories-file /dev/null' "$SOLVER" || {
   echo 'offline solver must require no-network, no-cache and simulate modes' >&2
   exit 1
 }
