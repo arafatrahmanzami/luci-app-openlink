@@ -62,6 +62,11 @@ expected_versions=(
     "1.0-r93"
     "1.0-r73"
 )
+expected_arches=(
+    "mipsel_24kc"
+    "mipsel_24kc"
+    "noarch"
+)
 
 for i in "${!package_names[@]}"; do
     source_file="$SOURCE_ROOT/packages/${package_names[$i]}"
@@ -74,6 +79,7 @@ work="$(mktemp -d "$OUTPUT_DIR.tmp.XXXXXX")"
 chmod 700 "$work"
 cleanup() {
     status=$?
+    trap - EXIT HUP INT TERM
     if [[ -n "${work:-}" && -d "$work" ]]; then
         rm -rf -- "$work"
     fi
@@ -95,6 +101,7 @@ for i in "${!package_names[@]}"; do
     name="${package_names[$i]}"
     expected_name="${expected_names[$i]}"
     expected_version="${expected_versions[$i]}"
+    expected_arch="${expected_arches[$i]}"
     source_file="$SOURCE_ROOT/packages/$name"
     signed_file="$work/packages/$name"
     metadata_file="$work/reports/$name.adbdump.txt"
@@ -133,6 +140,7 @@ for i in "${!package_names[@]}"; do
     }
     grep -Fq "  name: $expected_name" "$metadata_file" || fail "Unexpected package name in signed $name."
     grep -Fq "  version: $expected_version" "$metadata_file" || fail "Unexpected package version in signed $name."
+    grep -Fq "  arch: $expected_arch" "$metadata_file" || fail "Unexpected package architecture in signed $name."
     grep -Fq "  hashes:" "$metadata_file" || fail "Package metadata is incomplete for $name."
 
     printf '%s\n' "$name: signed-file SHA-256 $after; normal-trust verification passed" \
