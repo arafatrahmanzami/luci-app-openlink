@@ -89,6 +89,7 @@ A saved, user-supplied router terminal capture dated December 7 was found and re
 The same captured device state reports X-WRT/OpenWrt snapshot `r0-d4ebb18`, kernel `6.18.55`, OpenNDS `11.2.0-r1`, `nftables-json`, and `kmod-nft-bridge 6.18.55-r1` installed. This is historical December 7 evidence, not a December 16 refresh. Resource samples from that capture show overlay available 27,656 KiB, /tmp available 27,112 KiB, MemAvailable 9,520 KiB, no swap, and MemTotal 120,876 KiB. These values must be refreshed before any package decision.
 
 A separate December 1 record confirms that backend r19 and LuCI r23 rollback APKs were staged and verified with the router's own keyring on that date. That older pair does **not** match the later December 7 installed state r23/r28/r4. The r19/r23 files are historical older fallback media, not the identified current rollback baseline. The exact r23/r28/r4 package files matching the world identity pins have not yet been located in this session, and no rollback simulation should be run using a guessed package set.
+The untouched `main` branch currently builds backend r19, LuCI r23 and meta r1; those recipes also do not reproduce the December 7 r23/r28/r4 installed set. Do not use a newly built `main` package as a substitute for the exact installed baseline media.
 
 ## Outstanding deployment gates
 
