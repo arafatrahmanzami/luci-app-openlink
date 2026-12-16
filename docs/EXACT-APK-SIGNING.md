@@ -106,7 +106,7 @@ The script:
 - records SHA-256 hashes of the installed package DB and /etc/apk/world before and after;
 - runs the forward resolver with the exact local APK paths in no-network, no-cache, empty-repository and simulation-only mode.
 
-The underlying APK global options are documented by upstream: `--simulate` opens the installed database read-only, `--network=no` disables network access, `--cache=no` disables cache paths, and `--repositories-file` replaces normal repository configuration. [APK 3.x command reference](https://github.com/alpinelinux/apk-tools/blob/master/doc/apk.8.scd). Global options must precede the `add` command.
+The underlying APK global options are documented by upstream: `--simulate` opens the installed database read-only, `--network=no` disables network access, `--cache=no` disables cache paths, and `--repositories-file` replaces normal repository configuration. [APK 3.0.5 command reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk.8.scd). Global options must precede the `add` command. In APK 3.0.5, the `apk add` manual specifies that adding a local APK file constrains the package identity hash to that exact file; therefore the script uses the actual signed file paths, not only package names. See the [APK 3.0.5 add reference](https://github.com/alpinelinux/apk-tools/blob/v3.0.5/doc/apk-add.8.scd).
 
 **Expected effect:** no package, service, configuration, database, world file, feed, or firewall changes. The script fails closed when a dependency is not already installed or the three exact packages cannot be solved from the current installed state plus the local files. It records the solver plan and report in a mode-0700 directory under `/tmp`, retaining diagnostics on failure.
 
