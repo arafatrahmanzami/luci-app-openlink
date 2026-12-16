@@ -63,6 +63,7 @@ Current source/MIPSLE validation passed in [push run #49720033151](https://githu
 All three CI APKs are unsigned experimental outputs. The build's --allow-untrusted option was used only for CI-side package extraction/inspection, not signature verification or installation. Candidate scripts now:
 - capture both possible installed APK database locations and both APK public-key directories in scripts/mir3-readonly-audit.sh;
 - sign copies of the exact three APKs and verify them with a captured router-trusted public-key set using normal trust in scripts/sign-openlink-apks.sh;
+- run scripts/mir3-offline-solver-preflight.sh on the router to verify signatures and simulate the forward package plan with no network, no cache, no configured repositories and no database/world writes;
 - test the signing helper's success and verification-failure cleanup paths in tests/sign-openlink-apks-mock.sh.
 
 See [exact APK signing and trust verification](docs/EXACT-APK-SIGNING.md), [current implementation and MIR3 status](docs/IMPLEMENTATION-STATUS-2026-12-16.md), and [release checklist](docs/RELEASE_CHECKLIST.md).
