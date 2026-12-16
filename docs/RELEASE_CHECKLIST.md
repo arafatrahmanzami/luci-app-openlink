@@ -182,9 +182,11 @@ Use a recoverable test router and keep a known-good matching firmware/package se
 
 The current CI workflow's MIPSLE Go binary, when produced, is a **cross-compile smoke-test artifact only**. It is not an APK/IPK package and must not be installed as a replacement for the package built by the matching X-WRT SDK.
 
-Historical experimental X-WRT 26.10 18-target matrix results are retained as build evidence only. The current MIR3 ramips/mt7620 candidate package build is r49/r55/r34 (run 47760716497). All artifacts remain unsigned experimental output until signed and verified against the target firmware; no target has runtime certification from these CI builds.
+Historical experimental X-WRT 26.10 18-target matrix results are retained as build evidence only. The older MIR3 ramips/mt7620 r49/r55/r34 package build in run 47760716497 is historical and superseded by the current r98/r93/r73 candidate recorded at the top of this checklist. All artifacts remain experimental until signed and verified against the target firmware; no target has runtime certification from these CI builds.
 
-## Latest MIR3 pre-install evidence checkpoint (2026-12-01)
+## Historical MIR3 pre-install evidence checkpoint (2026-12-01)
+
+> **Historical-only caution:** the December 1 notes below record an earlier r19/r23 installed state and r21/r25/r3 upgrade trial. A later user-supplied December 7 router capture records backend r23, LuCI r28 and meta r4 installed. Therefore the r19/r23 pair below is not a matching rollback baseline for the later state. See the current December 16 MIR3 baseline section above and do not reuse the December 1 solver plan as current evidence.
 
 The following preparation checks are complete for the Xiaomi Mi Router 3. They do not constitute installation or runtime certification.
 
@@ -214,7 +216,7 @@ The following preparation checks are complete for the Xiaomi Mi Router 3. They d
 
 The latest router check made no package, service, UCI, network or firewall changes. The staged APKs and both verified off-device archives must remain intact. PR #1 must remain draft/open/unmerged and `main` unchanged until explicitly authorized.
 
-## Current candidate r22/r26/r3 and security gate (2026-12-01)
+## Historical candidate r22/r26/r3 and security gate (2026-12-01)
 
 - [x] Source-parity comparison: all nine prior LuCI tabs, all previous option identifiers, all registered backend route paths and the four prior visual themes retained; Bangla Business added. The two retired MAC-authentication endpoints return 410 by design.
 - [x] Bangla Business theme allowlist regression fixed in LuCI sync and backend start checks; CI regression coverage added.
