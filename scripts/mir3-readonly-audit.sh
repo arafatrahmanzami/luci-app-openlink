@@ -94,6 +94,48 @@ if command -v uci >/dev/null 2>&1; then
     uci -q show network 2>&1 | grep -E 'br-voucher|br-lan|voucher|guest|lan|wan' | redact_cfg > "$WORK/uci/network-relevant.txt" || true
 fi
 
+# Inventory only already-staged OpenLink APK files from narrow expected locations.
+# This is read-only: never extract, copy, remove or modify any package file.
+STAGED_LIST="$WORK/runtime/.staged-openlink-apks.tmp"
+: > "$STAGED_LIST"
+for search_root in /tmp /etc/apk/cache; do
+    [ -d "$search_root" ] || continue
+    find "$search_root" -type f \( \
+        -name 'openlink-portal-*.apk' -o \
+        -name 'luci-app-openlink-*.apk' -o \
+        -name 'luci-app-openlink-captive-portal-*.apk' \
+        \) -print 2>/dev/null >> "$STAGED_LIST" || true
+done
+{
+    echo "Collected: $(date -Iseconds 2>/dev/null || date)"
+    if [ ! -s "$STAGED_LIST" ]; then
+        echo "No matching OpenLink APK files found in /tmp or /etc/apk/cache."
+    else
+        while IFS= read -r package_file; do
+            [ -f "$package_file" ] || continue
+            echo
+            echo "--- $package_file ---"
+            ls -ln "$package_file" 2>&1 || true
+            sha256sum "$package_file" 2>&1 || true
+            if command -v apk >/dev/null 2>&1; then
+                if apk verify "$package_file" > "$WORK/runtime/.staged-apk-verify.tmp" 2>&1; then
+                    echo "normal_trust_verify=PASS"
+                else
+                    echo "normal_trust_verify=FAIL_OR_UNSIGNED"
+                fi
+                cat "$WORK/runtime/.staged-apk-verify.tmp"
+                if apk adbdump "$package_file" > "$WORK/runtime/.staged-apk-adbdump.tmp" 2>&1; then
+                    grep -E '^  (name|version|arch|size|installed-size|depends):' \
+                        "$WORK/runtime/.staged-apk-adbdump.tmp" || true
+                else
+                    echo "package_metadata=UNREADABLE"
+                fi
+            fi
+        done < "$STAGED_LIST"
+    fi
+} > "$WORK/runtime/staged-openlink-apk-inventory.txt" 2>&1
+rm -f "$STAGED_LIST" "$WORK/runtime/.staged-apk-verify.tmp" "$WORK/runtime/.staged-apk-adbdump.tmp"
+
 if command -v fw4 >/dev/null 2>&1; then
     fw4 print 2>&1 | redact_cfg > "$WORK/firewall/fw4-print.txt" || true
 else
