@@ -36,6 +36,12 @@ type ProviderConfigureRequest struct {
 	Enabled             bool   `json:"enabled"`
 	SandboxTestAccepted bool   `json:"sandbox_test_accepted"`
 	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
+	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
 	// SandboxProofOrderID is assigned by the authenticated broker handler only.
 	// It is deliberately excluded from JSON so a site cannot self-assert proof.
 	SandboxProofOrderID string `json:"-"`
@@ -69,6 +75,9 @@ type ProviderCredentialSet struct {
 	SSLCommerzStoreID  string `json:"sslcommerz_store_id,omitempty"`
 	SSLCommerzPassword string `json:"sslcommerz_store_password,omitempty"`
 	SSLCommerzMultiCardName string `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode string `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceRefer string `json:"sslcommerz_invoice_refer,omitempty"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled,omitempty"`
 	BKashUsername      string `json:"bkash_username,omitempty"`
 	BKashPassword      string `json:"bkash_password,omitempty"`
 	BKashAppKey        string `json:"bkash_app_key,omitempty"`
@@ -128,6 +137,9 @@ type ProviderConfigStatus struct {
 	LiveLastTestOK      bool      `json:"live_last_test_ok"`
 	LiveLastTestAt      time.Time `json:"live_last_test_at,omitempty"`
 	SSLCommerzMultiCardName string    `json:"sslcommerz_multi_card_name,omitempty"`
+	SSLCommerzCheckoutMode string    `json:"sslcommerz_checkout_mode,omitempty"`
+	SSLCommerzInvoiceReferConfigured bool `json:"sslcommerz_invoice_refer_configured"`
+	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled"`
 	RocketBillerID           string    `json:"rocket_biller_id,omitempty"`
 }
 
@@ -335,7 +347,7 @@ func validShurjoPayPrefix(value string) bool {
 func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) bool {
 	switch provider {
 	case "sslcommerz":
-		return set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != ""
+		return set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzCheckoutMode != "" || set.SSLCommerzInvoiceRefer != "" || set.SSLCommerzBanglaQREnabled
 	case "bkash":
 		return set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
 	case "paystation":
@@ -355,7 +367,7 @@ func providerCredentialSetHasAny(provider string, set ProviderCredentialSet) boo
 }
 
 func providerCredentialSetHasForeignCredentials(provider string, set ProviderCredentialSet) bool {
-	ssl := set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != ""
+	ssl := set.SSLCommerzStoreID != "" || set.SSLCommerzPassword != "" || set.SSLCommerzMultiCardName != "" || set.SSLCommerzCheckoutMode != "" || set.SSLCommerzInvoiceRefer != "" || set.SSLCommerzBanglaQREnabled
 	bkash := set.BKashUsername != "" || set.BKashPassword != "" || set.BKashAppKey != "" || set.BKashAppSecret != ""
 	paystation := set.PayStationMerchantID != "" || set.PayStationPassword != ""
 	shurjo := set.ShurjoPayUsername != "" || set.ShurjoPayPassword != "" || set.ShurjoPayPrefix != ""
@@ -398,6 +410,20 @@ func validateProviderCredentialSet(provider string, set ProviderCredentialSet) e
 		}
 		if !validSSLCommerzMultiCardName(set.SSLCommerzMultiCardName) {
 			return errors.New("unsupported SSLCOMMERZ hosted payment channel filter")
+		}
+		checkoutMode := set.SSLCommerzCheckoutMode
+		if checkoutMode == "" { checkoutMode = "hosted" }
+		if checkoutMode != "hosted" && checkoutMode != "invoice" {
+			return errors.New("unsupported SSLCOMMERZ checkout mode")
+		}
+		if set.SSLCommerzInvoiceRefer != "" && (!isToken(set.SSLCommerzInvoiceRefer) || len(set.SSLCommerzInvoiceRefer) > 30) {
+			return errors.New("invalid SSLCOMMERZ Invoice API refer")
+		}
+		if checkoutMode == "invoice" && set.SSLCommerzInvoiceRefer == "" {
+			return errors.New("SSLCOMMERZ Invoice API refer is required for invoice checkout")
+		}
+		if set.SSLCommerzBanglaQREnabled && checkoutMode != "invoice" {
+			return errors.New("Bangla QR requires SSLCOMMERZ Invoice checkout mode")
 		}
 	case "bkash":
 		if set.PayStationMerchantID != "" || set.PayStationPassword != "" ||
@@ -467,13 +493,28 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 	var canonical any
 	switch provider {
 	case "sslcommerz":
-		canonical = struct {
-			Provider string `json:"provider"`
-			Mode string `json:"mode"`
-			StoreID  string `json:"store_id"`
-			Password string `json:"password"`
-			MultiCardName string `json:"multi_card_name,omitempty"`
-		}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword, set.SSLCommerzMultiCardName}
+		if set.SSLCommerzCheckoutMode != "" || set.SSLCommerzInvoiceRefer != "" || set.SSLCommerzBanglaQREnabled {
+			canonical = struct {
+				Provider string `json:"provider"`
+				Mode string `json:"mode"`
+				StoreID string `json:"store_id"`
+				Password string `json:"password"`
+				MultiCardName string `json:"multi_card_name,omitempty"`
+				CheckoutMode string `json:"checkout_mode"`
+				InvoiceRefer string `json:"invoice_refer,omitempty"`
+				BanglaQREnabled bool `json:"bangla_qr_enabled"`
+			}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword, set.SSLCommerzMultiCardName,
+				func() string { if set.SSLCommerzCheckoutMode == "" { return "hosted" }; return set.SSLCommerzCheckoutMode }(),
+				set.SSLCommerzInvoiceRefer, set.SSLCommerzBanglaQREnabled}
+		} else {
+			canonical = struct {
+				Provider string `json:"provider"`
+				Mode string `json:"mode"`
+				StoreID string `json:"store_id"`
+				Password string `json:"password"`
+				MultiCardName string `json:"multi_card_name,omitempty"`
+			}{provider, mode, set.SSLCommerzStoreID, set.SSLCommerzPassword, set.SSLCommerzMultiCardName}
+		}
 	case "bkash":
 		canonical = struct {
 			Provider  string `json:"provider"`
@@ -649,6 +690,9 @@ func providerConfigureRequestCredentialSet(request ProviderConfigureRequest) Pro
 		SSLCommerzStoreID: request.SSLCommerzStoreID,
 		SSLCommerzPassword: request.SSLCommerzPassword,
 		SSLCommerzMultiCardName: request.SSLCommerzMultiCardName,
+		SSLCommerzCheckoutMode: request.SSLCommerzCheckoutMode,
+		SSLCommerzInvoiceRefer: strings.TrimSpace(request.SSLCommerzInvoiceRefer),
+		SSLCommerzBanglaQREnabled: request.SSLCommerzBanglaQREnabled,
 		BKashUsername: request.BKashUsername,
 		BKashPassword: request.BKashPassword,
 		BKashAppKey: request.BKashAppKey,
@@ -701,6 +745,13 @@ func (s *ProviderConfigStore) SandboxCredentialFingerprint(provider string, requ
 				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
 			}
 		}
+		if request.SSLCommerzCheckoutMode != "" {
+			set.SSLCommerzCheckoutMode = strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
+		}
+		if request.SSLCommerzInvoiceRefer != "" {
+			set.SSLCommerzInvoiceRefer = strings.TrimSpace(request.SSLCommerzInvoiceRefer)
+		}
+		set.SSLCommerzBanglaQREnabled = request.SSLCommerzBanglaQREnabled
 	case "bkash":
 		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
 			request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
@@ -864,6 +915,15 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 			}
 			return ""
 		}(),
+		SSLCommerzCheckoutMode: func() string {
+			if provider == "sslcommerz" {
+				if active.SSLCommerzCheckoutMode == "" { return "hosted" }
+				return active.SSLCommerzCheckoutMode
+			}
+			return ""
+		}(),
+		SSLCommerzInvoiceReferConfigured: provider == "sslcommerz" && active.SSLCommerzInvoiceRefer != "",
+		SSLCommerzBanglaQREnabled: provider == "sslcommerz" && active.SSLCommerzBanglaQREnabled,
 		RocketBillerID: func() string {
 			if provider == "rocketbillpay" { return active.RocketBillerID }
 			return ""
@@ -906,6 +966,10 @@ func newProviderFromCredentialSet(provider, mode string, set ProviderCredentialS
 			return nil, err
 		}
 		gateway.multiCardName = set.SSLCommerzMultiCardName
+		gateway.checkoutMode = set.SSLCommerzCheckoutMode
+		if gateway.checkoutMode == "" { gateway.checkoutMode = "hosted" }
+		gateway.invoiceRefer = set.SSLCommerzInvoiceRefer
+		gateway.banglaQREnabled = set.SSLCommerzBanglaQREnabled
 		return gateway, nil
 	case "bkash":
 		return NewBKash(mode, set.BKashUsername, set.BKashPassword, set.BKashAppKey, set.BKashAppSecret)
@@ -996,6 +1060,13 @@ func (s *ProviderConfigStore) Configure(ctx context.Context, provider string, re
 				set.SSLCommerzMultiCardName = request.SSLCommerzMultiCardName
 			}
 		}
+		if request.SSLCommerzCheckoutMode != "" {
+			set.SSLCommerzCheckoutMode = strings.ToLower(strings.TrimSpace(request.SSLCommerzCheckoutMode))
+		}
+		if request.SSLCommerzInvoiceRefer != "" {
+			set.SSLCommerzInvoiceRefer = strings.TrimSpace(request.SSLCommerzInvoiceRefer)
+		}
+		set.SSLCommerzBanglaQREnabled = request.SSLCommerzBanglaQREnabled
 	case "bkash":
 		if request.PayStationMerchantID != "" || request.PayStationPassword != "" ||
 			request.SSLCommerzStoreID != "" || request.SSLCommerzPassword != "" || request.SSLCommerzMultiCardName != "" {
