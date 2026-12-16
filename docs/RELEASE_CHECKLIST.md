@@ -1,5 +1,20 @@
 # OpenLink package and release checklist
 
+## Reconciled MIR3 baseline and rollback gate — evidence dated 2026-12-07
+
+A saved user-supplied read-only router capture was reviewed after the original checklist was written. It records:
+- Installed backend `openlink-portal 1.0-r23`.
+- Installed LuCI `luci-app-openlink 1.0-r28`.
+- Installed convenience package `luci-app-openlink-captive-portal 1.0-r4`.
+- APK 3.0.5 (reported `apk-openssl 3.0.5-r4)); `apk --print-arch` reported `mipsel`, while `/etc/apk/arch` contained `mipsel_24kc`.
+- OpenNDS 11.2.0-r1, kernel 6.18.55, and `/etc/apk/world` entries containing exact identity-hash pins for the three installed OpenLink packages.
+- Historical resource samples: overlay available 27,656 KiB, /tmp available 27,112 KiB, MemAvailable 9,520 KiB, no swap. These figures are not current measurements.
+
+The December 1 r19 backend / r23 LuCI rollback files were hash- and signature-verified on the router at that earlier date. They do not match the later December 7 r23/r28/r4 installed set. Treat them as historical older fallback media only, not as the current matching rollback baseline. Do not use them for the release rollback simulation until the exact intended older target is explicitly assessed. The exact signed r23/r28/r4 APK files matching the December 7 world identity pins have not yet been located in this session.
+
+The new router audit must capture the fresh installed database, world, keyring and live resource state. Then recover the exact matching baseline APK files from the authorized PVE archive/build tree, compare their identity metadata to the captured database/world, and verify them with the router's normal trust store. If those original packages are unavailable, document and separately approve an older rollback target before simulating it. No rollback simulation may be described as complete using guessed versions.
+
+---
 ## Verified r98/r93/r73 candidate package checkpoint — 2026-12-16
 
 This is the current package-build checkpoint. Historical sections below are retained for audit history and must not override this section.
@@ -24,7 +39,7 @@ This is the current package-build checkpoint. Historical sections below are reta
 - [x] Added router-side read-only forward solver helper `scripts/mir3-offline-solver-preflight.sh`. It verifies the exact signed bundle with the router's default keyring, validates r98/r93/r73 names/versions/architectures, and runs the APK solver with `--no-network --no-cache --simulate --repositories-file /dev/null`. It checks installed DB/world hashes before and after. Static shell and safety checks pass; no MIR3 execution has been performed yet.
 - [ ] Run the new local signer on the authorized PVE host with the pre-existing private key corresponding to the current router trust store. No signing key is in Git, CI or chat. Verify these same signed files on the router with its normal keyring. See [exact APK signing procedure](EXACT-APK-SIGNING.md).
 - [ ] Obtain a fresh MIR3 audit archive and confirm the effective installed DB location, world file, package architecture, apk variant, trusted keys, OpenNDS/dependency versions, service state, overlay and memory. The last user-supplied inventory is dated 2026-12-07 and is not current deployment evidence.
-- [ ] Run the new forward preflight on the MIR3 against the exact signed APKs and freshly captured package DB/world. It uses no network, no cache, no configured repositories and simulation-only mode. Review the plan for unrelated changes/removals and verify the DB/world hashes remain unchanged. Then separately identify exact last-known-good APKs and run a normal-trust rollback simulation. No feed refresh, untrusted override or transaction commit.
+- [ ] Run the new forward preflight on the MIR3 against the exact signed APKs and freshly captured package DB/world. It uses no network, no cache, no logfile, no configured repositories and simulation-only mode. Review the plan for unrelated changes/removals and verify the DB/world hashes remain unchanged. Then recover exact signed r23/r28/r4 baseline APKs matching the December 7 world identity pins (or explicitly assess an older fallback) and run a separate normal-trust rollback simulation. No feed refresh, untrusted override or transaction commit.
 - [ ] Confirm no unrelated dependency, base-system, kernel or module change/removal is proposed. Validate the last-known-good rollback package set and signatures.
 - [ ] Measure net installed-space delta, /tmp/journal/extraction headroom and candidate backend RSS/CPU using current router measurements. The prior overlay/MemAvailable samples are historical.
 - [ ] After all evidence has been reviewed, obtain explicit authorization before any package transaction. Then perform controlled MIR3 acceptance for voucher/FAS, trial/provider pass, quotas, OpenNDS callbacks, identity review, firewall/Wi-Fi isolation, TTL/Hop Limit, LuCI and rollback. Keep all prior backups/archives until r8 captive-portal and voucher-auth acceptance tests pass.
