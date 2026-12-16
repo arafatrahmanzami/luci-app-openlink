@@ -4,8 +4,8 @@
 
 This is the current package-build checkpoint. Historical sections below are retained for audit history and must not override this section.
 
-- [x] Candidate branch is release-candidate/mipsle-20261129; latest passing code/test head is `491a7628b1dbf4d77e51637eb50af382d587c778`, with later documentation-only commits. PR #1 remains open, draft and unmerged against main.
-- [x] Current source validation and MIPSLE smoke build passed in [run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151). The PR-triggered source run and latest payment check were also green on the same head.
+- [x] Candidate branch is release-candidate/mipsle-20261129; latest passing code/test head is `196e51739d3ba2a2d9dc00e94da17cfb56c6ed8b`, validated in [run #49766820362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49766820362); later branch commits are documentation-only. PR #1 remains open, draft and unmerged against main.
+- [x] Current source validation and MIPSLE smoke build passed in [run #49766820362](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49766820362), including the new offline solver preflight static checks.
 - [x] Current payment-broker unit/security checks passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669). This is mocked/unit acceptance, not live merchant sandbox acceptance.
 - [x] The 24-hour manual-payment lifecycle test now derives its fixture from `time.Now().UTC()` instead of a fixed date, preventing calendar-time expiry from breaking CI.
 - [x] Generic shell syntax CI now selects `bash -n` or `sh -n` based on each script's shebang. The new mock signer tests exercise both successful normal-trust verification and rejected verification; the private key is not copied into output.
