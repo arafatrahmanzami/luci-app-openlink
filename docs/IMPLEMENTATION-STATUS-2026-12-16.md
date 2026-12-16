@@ -74,7 +74,7 @@ Payment limitations:
 The CI APKs are unsigned. The build's --allow-untrusted flag appeared only in CI's local package extraction/inspection step; it was not used to verify signatures and does not approve installation.
 
 Candidate branch now includes:
-- scripts/mir3-readonly-audit.sh: read-only inventory of both possible APK installed DB locations, world/arch, public keys from both standard key directories, effective key precedence and SHA-256 fingerprints, redacted UCI, fw4/nftables, OpenNDS aggregate counts and process/resource data. It also inventories only already-staged OpenLink APKs in `/tmp` and `/etc/apk/cache`, recording paths, sizes, hashes, package metadata and normal-trust verification results.
+- scripts/mir3-readonly-audit.sh: read-only inventory of both possible APK installed DB locations, world/arch, public keys from both standard key directories, effective key precedence and SHA-256 fingerprints, redacted UCI, fw4/nftables, OpenNDS aggregate counts and process/resource data. It also inventories only already-staged OpenLink APKs in `/tmp` and the resolved `/etc/apk/cache` location, recording paths, sizes, hashes, package metadata and normal-trust verification results.
 - scripts/sign-openlink-apks.sh: local signing helper that signs copies of the exact three packages, checks the original SHA256SUMS, enforces package versions/architectures and verifies each output with the captured router public-key set using normal trust. It never copies the private key.
 - tests/sign-openlink-apks-mock.sh: mock success/failure, no-key-copy and failure-cleanup tests.
 - docs/EXACT-APK-SIGNING.md: exact two-layer artifact extraction, hashes, signing procedure and verification commands.
