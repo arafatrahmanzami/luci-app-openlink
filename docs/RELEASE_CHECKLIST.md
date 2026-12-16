@@ -4,9 +4,12 @@
 
 This is the current package-build checkpoint. Historical sections below are retained for audit history and must not override this section.
 
-- [x] Candidate branch is release-candidate/mipsle-20261129 at source commit 334f9c717293a58a6f57a7efd53dfd393a89a796. PR #1 remains open, draft and unmerged against main.
-- [x] Source validation and MIPSLE smoke build passed on that commit in [run #49683473812](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683473812).
-- [x] Payment-broker unit/security checks passed on that commit in [run #49683473808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683473808). This is mocked/unit acceptance, not live merchant sandbox acceptance.
+- [x] Candidate branch is release-candidate/mipsle-20261129 at current head `491a7628b1dbf4d77e51637eb50af382d587c778`. PR #1 remains open, draft and unmerged against main.
+- [x] Current source validation and MIPSLE smoke build passed in [run #49720033151](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720033151). The PR-triggered source run and latest payment check were also green on the same head.
+- [x] Current payment-broker unit/security checks passed in [run #49720039669](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49720039669). This is mocked/unit acceptance, not live merchant sandbox acceptance.
+- [x] The 24-hour manual-payment lifecycle test now derives its fixture from `time.Now().UTC()` instead of a fixed date, preventing calendar-time expiry from breaking CI.
+- [x] Generic shell syntax CI now selects `bash -n` or `sh -n` based on each script's shebang. The new mock signer tests exercise both successful normal-trust verification and rejected verification; the private key is not copied into output.
+- [x] Candidate-only deployment-preparation changes after package build do not change package runtime payloads or Makefiles: the diff since the package build base is limited to CI, documentation, scripts/tests and one `_test.go` fixture.
 - [x] Exact X-WRT 26.10 ramips/mt7620 SDK package build and collection/inspection passed in [run #49683464084](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084).
 - [x] Uploaded package artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975), size 4,577,762 bytes; outer artifact SHA-256 d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2. The artifact expires 2026-12-30.
 - [x] Exact packages:
@@ -16,7 +19,7 @@ This is the current package-build checkpoint. Historical sections below are reta
 - [x] Both X-WRT APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers parsed and extracted all three packages; package metadata and payload mode/hash inventories passed. Bundle SHA256SUMS passed.
 - [x] Backend ELF inspection passed: statically linked ELF32 little-endian MIPS; embedded Go 1.27.4 build info confirms linux/mipsle, GOMIPS=softfloat and CGO_ENABLED=0. Backend ELF size 13,215,892 bytes.
 - [x] Total candidate package installed-size metadata is 13,924,855 bytes (about 13.28 MiB). This is metadata, not peak transaction scratch-space or runtime RSS.
-- [x] Source-level signing preparation added: scripts/sign-openlink-apks.sh signs copies only, requires APK 3.0.5, checks the exact source manifest and architectures, and verifies each signed copy against the captured router public-key trust set without --allow-untrusted. The private key is read in place and is never copied into the output.
+- [x] Source-level signing preparation added: `scripts/sign-openlink-apks.sh` signs copies only, requires APK 3.0.5, checks the exact source manifest and architectures, and verifies each signed copy against the captured router public-key trust set without `--allow-untrusted`. The private key is read in place and is never copied into the output. Mock success/failure tests passed; actual signing with the router-trusted private key remains outstanding.
 - [x] MIR3 read-only inventory now captures both /etc/apk/db/installed and /lib/apk/db/installed when present, both /etc/apk/keys and /lib/apk/keys public-key directories, effective key precedence and public-key SHA-256 fingerprints.
 - [ ] Run the new local signer on the authorized PVE host with the pre-existing private key corresponding to the current router trust store. No signing key is in Git, CI or chat. Verify these same signed files on the router with its normal keyring. See [exact APK signing procedure](EXACT-APK-SIGNING.md).
 - [ ] Obtain a fresh MIR3 audit archive and confirm the effective installed DB location, world file, package architecture, apk variant, trusted keys, OpenNDS/dependency versions, service state, overlay and memory. The last user-supplied inventory is dated 2026-12-07 and is not current deployment evidence.
