@@ -1,5 +1,7 @@
 # OpenLink implementation and MIR3 status — 2026-12-15
 
+> **Historical snapshot.** This document predates the successful r98/r93/r73 X-WRT SDK package build and the completed signing/inventory preparation. Do not use its pending-build/package-version statements as current status. See the [current 2026-12-16 implementation and MIR3 status](IMPLEMENTATION-STATUS-2026-12-16.md), [release checklist](RELEASE_CHECKLIST.md), and [complete project handoff](HANDOFF-2026-12-16.md).
+
 This is the current status snapshot for the release candidate. The earlier [2026-12-07 status record](IMPLEMENTATION-STATUS-2026-12-07.md) is retained as historical evidence and is not the current package or payment checkpoint.
 
 ## Repository and candidate
