@@ -175,9 +175,10 @@ jobs:
                   continue
               if not any(token in first for token in ("/bin/sh", "env sh", "/bin/bash", "env bash")):
                   continue
-              result = subprocess.run(["sh", "-n", str(path)], text=True, capture_output=True)
+              interpreter = "bash" if ("/bin/bash" in first or "env bash" in first) else "sh"
+              result = subprocess.run([interpreter, "-n", str(path)], text=True, capture_output=True)
               if result.returncode:
-                  print(f"Shell syntax error in {path}:")
+                  print(f"{interpreter} syntax error in {path}:")
                   print(result.stdout, end="")
                   print(result.stderr, end="")
                   sys.exit(result.returncode)
