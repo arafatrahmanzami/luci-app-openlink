@@ -39,8 +39,8 @@ if grep -E 'apk[[:space:]]+(del|upgrade|fix)' "$SOLVER"; then
   echo 'offline solver preflight must not remove, upgrade or fix packages' >&2
   exit 1
 fi
-grep -q 'apk --no-network --simulate --repositories-file /dev/null' "$SOLVER" || {
-  echo 'offline solver must require both no-network and simulate modes' >&2
+grep -q 'apk --no-network --no-cache --simulate --repositories-file /dev/null' "$SOLVER" || {
+  echo 'offline solver must require no-network, no-cache and simulate modes' >&2
   exit 1
 }
 grep -q 'measured_elapsed_seconds' "$OBSERVER"
