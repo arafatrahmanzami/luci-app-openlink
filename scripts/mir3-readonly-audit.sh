@@ -47,11 +47,40 @@ redact_nds() {
     du -k /opt/voucher/voucher_server 2>&1 || true
 } > "$WORK/summary.txt" 2>&1
 
-[ ! -r /etc/apk/db/installed ] || cp -p /etc/apk/db/installed "$WORK/etc-apk/installed"
+# APKv3 installations may keep the installed database under /lib/apk/db.
+# Capture both known locations with distinct names; never assume one exists.
+if [ -r /etc/apk/db/installed ]; then
+    cp -p /etc/apk/db/installed "$WORK/etc-apk/installed"
+fi
+if [ -r /lib/apk/db/installed ]; then
+    mkdir -p "$WORK/lib-apk"
+    cp -p /lib/apk/db/installed "$WORK/lib-apk/installed"
+fi
 [ ! -r /etc/apk/world ] || cp -p /etc/apk/world "$WORK/etc-apk/world"
 [ ! -r /etc/apk/arch ] || cp -p /etc/apk/arch "$WORK/etc-apk/arch"
-if [ -d /etc/apk/keys ]; then
-    find /etc/apk/keys -type f -name '*.pub' -exec cp -p '{}' "$WORK/keyring/" \; 2>/dev/null || true
+
+# Keep the two trust directories separately and construct an effective merged
+# public-key directory with /etc taking precedence over same-named /lib keys,
+# matching APK's documented key lookup order.
+mkdir -p "$WORK/keyring/etc-apk" "$WORK/keyring/lib-apk" "$WORK/keyring/effective"
+for keydir in /etc/apk/keys /lib/apk/keys; do
+    [ -d "$keydir" ] || continue
+    case "$keydir" in
+        /etc/apk/keys) destination="$WORK/keyring/etc-apk" ;;
+        /lib/apk/keys) destination="$WORK/keyring/lib-apk" ;;
+    esac
+    for key in "$keydir"/*.pub; do
+        [ -f "$key" ] || continue
+        name=$(basename "$key")
+        cp -p "$key" "$destination/$name"
+        if [ ! -e "$WORK/keyring/effective/$name" ]; then
+            cp -p "$key" "$WORK/keyring/effective/$name"
+        fi
+    done
+done
+if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$WORK/keyring" && find . -type f -name '*.pub' -exec sha256sum '{}' \; | sort) \
+        > "$WORK/keyring/PUBLIC-KEY-SHA256SUMS.txt"
 fi
 
 for package in openlink opennds firewall; do
