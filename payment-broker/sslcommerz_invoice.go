@@ -14,6 +14,7 @@ import (
 type invoiceCreateResponse struct {
 	Status          string `json:"status"`
 	ErrorReason     string `json:"error_reason"`
+	InvoiceRefer    string `json:"invoice_refer"`
 	InvoiceID       string `json:"invoice_id"`
 	PayURL          string `json:"pay_url"`
 	QRImagePayURL   string `json:"qr_image_pay_url"`
@@ -53,7 +54,12 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 	form.Set("currency", "BDT")
 	form.Set("tran_id", order.TransactionID)
 	form.Set("acct_no", order.ID)
+	form.Set("product_name", "OpenLink Wi-Fi voucher")
 	form.Set("product_category", "topup")
+	form.Set("product_profile", "non-physical-goods")
+	form.Set("shipping_method", "NO")
+	form.Set("num_of_item", "1")
+	form.Set("ipn_url", publicBase+"/ipn/sslcommerz")
 	if c.banglaQREnabled {
 		form.Set("is_bangla_qr_enabled", "YES")
 	} else {
@@ -84,12 +90,13 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 		return ProviderSession{}, errors.New("SSLCOMMERZ Invoice API returned invalid JSON")
 	}
 	if strings.ToLower(result.Status) != "success" ||
+		(result.InvoiceRefer != "" && result.InvoiceRefer != c.invoiceRefer) ||
 		!isToken(result.InvoiceID) || len(result.InvoiceID) > 50 ||
 		!validGatewayURL(result.PayURL, c.host) {
 		return ProviderSession{}, errors.New("SSLCOMMERZ did not return a valid invoice and payment URL")
 	}
 	if c.banglaQREnabled {
-		if len(result.BanglaQRCode) < 20 || len(result.BanglaQRCode) > 500 {
+		if result.BanglaQRCode == "" || len(result.BanglaQRCode) > 500 {
 			return ProviderSession{}, errors.New("SSLCOMMERZ did not return the requested Bangla QR payload")
 		}
 		for _, r := range result.BanglaQRCode {
@@ -141,7 +148,7 @@ func (c *SSLCommerz) QueryOrder(ctx context.Context, order Order) (ProviderValid
 		return ProviderValidation{}, false, errors.New("SSLCOMMERZ invoice status returned invalid JSON")
 	}
 	if result.APIConnect != "DONE" || strings.ToLower(result.Status) != "success" ||
-		result.InvoiceID != order.InvoiceID || result.Refer != c.invoiceRefer {
+		(result.InvoiceID != "" && result.InvoiceID != order.InvoiceID) || result.Refer != c.invoiceRefer {
 		return ProviderValidation{}, false, errors.New("SSLCOMMERZ invoice status response failed authentication or reference checks")
 	}
 	switch strings.ToUpper(strings.TrimSpace(result.PaymentStatus)) {
