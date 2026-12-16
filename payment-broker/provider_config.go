@@ -490,7 +490,8 @@ func providerCredentialFingerprint(fingerprintKey []byte, provider, mode string,
 	var canonical any
 	switch provider {
 	case "sslcommerz":
-		if set.SSLCommerzCheckoutMode != "" || set.SSLCommerzInvoiceRefer != "" || set.SSLCommerzBanglaQREnabled {
+		if (set.SSLCommerzCheckoutMode != "" && set.SSLCommerzCheckoutMode != "hosted") ||
+			set.SSLCommerzInvoiceRefer != "" || set.SSLCommerzBanglaQREnabled {
 			canonical = struct {
 				Provider string `json:"provider"`
 				Mode string `json:"mode"`
