@@ -102,6 +102,7 @@ func (s *Store) Close() error {
 func (s *Store) validateState() error {
 	seen := make(map[string]struct{}, len(s.state.Orders))
 	transactions := make(map[string]struct{}, len(s.state.Orders))
+	invoiceIDs := make(map[string]struct{}, len(s.state.Orders))
 	rocketReferences := make(map[string]string, len(s.state.Orders))
 	rocketBillNumbers := make(map[string]string, len(s.state.Orders))
 	for _, order := range s.state.Orders {
@@ -126,6 +127,11 @@ func (s *Store) validateState() error {
 				len(order.BanglaQRData) > 500 {
 				return errors.New("payment broker store contains invalid SSLCOMMERZ invoice metadata")
 			}
+			invoiceKey := order.Provider + ":" + order.InvoiceID
+			if _, exists := invoiceIDs[invoiceKey]; exists {
+				return errors.New("payment broker store contains duplicate SSLCOMMERZ invoice IDs")
+			}
+			invoiceIDs[invoiceKey] = struct{}{}
 			for _, r := range order.BanglaQRData {
 				if r < 0x20 || r == 0x7f {
 					return errors.New("payment broker store contains invalid Bangla QR data")
@@ -357,6 +363,30 @@ func (s *Store) GetOrderByProviderTransaction(provider, transactionID string) (O
 		}
 	}
 	return Order{}, os.ErrNotExist
+}
+
+func (s *Store) GetOrderByProviderInvoiceID(provider, invoiceID string) (Order, error) {
+	if provider != "sslcommerz" || !validSSLCommerzInvoiceID(invoiceID) {
+		return Order{}, os.ErrNotExist
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found Order
+	matched := false
+	for _, order := range s.state.Orders {
+		if order.Provider != provider || order.InvoiceID != invoiceID {
+			continue
+		}
+		if matched {
+			return Order{}, errors.New("SSLCOMMERZ invoice ID is associated with multiple OpenLink orders")
+		}
+		found = order
+		matched = true
+	}
+	if !matched {
+		return Order{}, os.ErrNotExist
+	}
+	return found, nil
 }
 
 func (s *Store) GetOrderByProviderSessionKey(provider, sessionKey string) (Order, error) {
