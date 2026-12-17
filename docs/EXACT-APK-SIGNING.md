@@ -1,26 +1,35 @@
 # Exact OpenLink APK signing and local trust verification
 
-**Current unsigned build:** X-WRT 26.10 ramips/mt7620 SDK, candidate source commit 334f9c717293a58a6f57a7efd53dfd393a89a796.
+**Current unsigned build:** X-WRT 26.10 ramips/mt7620 SDK, package payload source commit `019c23b3ad9063cdb3095ceba8c53767394eaf33`. The current PR head is `826cf9ab9160a41538f4f1937d2367cf904db5f6`; a GitHub compare confirms the 19 commits after the package-build source changed only docs, scripts, tests and test fixtures—not package payload files or Makefiles.
 
 **Purpose:** Sign copies of the exact experimental APKs on the authorized maintainer host using the pre-existing private key trusted by the MIR3. This procedure does not install packages, modify the router, or upload key material.
 
 ## 1. Exact unsigned input set
 
-Download artifact [#16947804975](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49683464084/artifacts/16947804975). GitHub's artifact ZIP contains one inner file, openlink-xwrt-26.10-mt7620-apk-packages.tar.gz. Extract both layers; SOURCE_ROOT must point to the resulting directory containing SHA256SUMS, packages/ and BUILD-INFO.txt. Example:
+Download the current [r99/r95/r75 artifact #17081280546](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49973837490/artifacts/17081280546). It is 4,579,975 bytes and expires 31 December 2026. Outer ZIP SHA-256:
 
-    d529a9406840333b8a31e6acbfa02ec24fe19897c2e90f06e10f03e4149b45a2
+    a58724e042c645514c2e708faf6be1f50d3427549ba133d0bdafec953f863ed9
 
-    mkdir -m 700 -p "$HOME/openlink-r98-r93-r73/outer" "$HOME/openlink-r98-r93-r73/bundle"
-    unzip openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip -d "$HOME/openlink-r98-r93-r73/outer"
-    tar -xzf "$HOME/openlink-r98-r93-r73/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$HOME/openlink-r98-r93-r73/bundle"
+The GitHub ZIP contains one inner file, `openlink-xwrt-26.10-mt7620-apk-packages.tar.gz`; its SHA-256 is:
 
-The bundle contains these exact input APKs:
+    a7a844554fdb27bb141d3831c9f381070ac4a414433ad2110ba8334602993f5c
 
-| Package | Version | Architecture | SHA-256 |
-|---|---|---|---|
-| openlink-portal | 1.0-r98 | mipsel_24kc | 3fbb782d9db4f38df773a78c6bbc003a059c0b50f413a5aa5eabb6452a89c35d |
-| luci-app-openlink | 1.0-r93 | mipsel_24kc | ca6875d05b57346c35b8b0edf0aa2d534fc4fba0270afe45c46ca2aa1a10025b |
-| luci-app-openlink-captive-portal | 1.0-r73 | noarch | fd678b7fec9aea8780a20cd3aa5c70c1f05261beb118e3646ac06d1ae338b6cd |
+Extract both layers; SOURCE_ROOT must point to the resulting directory containing SHA256SUMS, packages/ and BUILD-INFO.txt. Example:
+
+    mkdir -m 700 -p "$HOME/openlink-r99-r95-r75/outer" "$HOME/openlink-r99-r95-r75/bundle"
+    unzip openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental.zip -d "$HOME/openlink-r99-r95-r75/outer"
+    sha256sum "$HOME/openlink-r99-r95-r75/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz"
+    tar -xzf "$HOME/openlink-r99-r95-r75/outer/openlink-xwrt-26.10-mt7620-apk-packages.tar.gz" -C "$HOME/openlink-r99-r95-r75/bundle"
+
+The downloaded archive's outer digest and the inner bundle SHA256SUMS were independently verified. The bundle contains these exact unsigned inputs:
+
+| Package | Version | Architecture | Installed size | APK SHA-256 |
+|---|---|---|---:|---|
+| openlink-portal | 1.0-r99 | mipsel_24kc | 13,571,416 bytes | 000c6aa0338da95a35b829e5f3b9b02e103d7288a964e1d4a68b916a5a528a21 |
+| luci-app-openlink | 1.0-r95 | mipsel_24kc | 361,106 bytes | 47e85ddd118eebc64c764390bce2f79f694fab9f1b0cbf88eab4f8429252932c |
+| luci-app-openlink-captive-portal | 1.0-r75 | noarch | 1 byte | 6aa724e204a9221c48a0d4c8b35a8fd7ce141a7e11838ecd937e4813fb40d9ec |
+
+Combined declared installed-size metadata is 13,932,523 bytes (~13.29 MiB); it is not peak transaction scratch space or runtime RSS. Both X-WRT APK 3.0.5-r4 and the rebuilt APK 3.0.2-r5 readers parsed/extracted the three APKs. The backend is a statically linked ELF32 little-endian MIPS binary with Go 1.27.4, `GOOS=linux`, `GOARCH=mipsle`, `GOMIPS=softfloat` and `CGO_ENABLED=0`.
 
 Verify the bundle's inner SHA256SUMS before doing anything else. The signer script repeats this check.
 
@@ -58,10 +67,10 @@ Use:
 Example environment setup (replace only the path values with the real paths on the PVE host):
 
     export APK_BIN="$HOME/openwrt-build/x-wrt/staging_dir/host/bin/apk"
-    export SOURCE_ROOT="/absolute/path/to/extracted/openlink-experimental-apks-r98-r93-r73"
+    export SOURCE_ROOT="/absolute/path/to/extracted/openlink-experimental-apks-r99-r95-r75"
     export SIGNING_KEY="/absolute/private/path/to/the-existing-router-trusted-apk-key.pem"
     export ROUTER_KEYS_DIR="/absolute/path/to/extracted-router-audit/keyring/effective"
-    export OUTPUT_DIR="$HOME/openlink-signed-r98-r93-r73-20261216"
+    export OUTPUT_DIR="$HOME/openlink-signed-r99-r95-r75-20261216"
 
     chmod 600 "$SIGNING_KEY"
     bash /path/to/openlink/scripts/sign-openlink-apks.sh
@@ -84,9 +93,9 @@ The only permitted --allow-untrusted use is the signing step for these locally p
 
 After copying only the three signed APKs to a temporary staging directory on the router, run normal-trust verification using the router's default configured key directories:
 
-    apk verify /tmp/openlink-staged/openlink-portal-1.0-r98.apk
-    apk verify /tmp/openlink-staged/luci-app-openlink-1.0-r93.apk
-    apk verify /tmp/openlink-staged/luci-app-openlink-captive-portal-1.0-r73.apk
+    apk verify /tmp/openlink-staged/openlink-portal-1.0-r99.apk
+    apk verify /tmp/openlink-staged/luci-app-openlink-1.0-r95.apk
+    apk verify /tmp/openlink-staged/luci-app-openlink-captive-portal-1.0-r75.apk
 
 These are verification-only commands. Do not run apk add, apk upgrade, apk fix, or any command that changes the package database as part of this stage. Record the signed-file SHA-256 values and compare them against the PVE output manifest.
 
@@ -96,7 +105,7 @@ After the three signed files have passed normal-trust verification, copy the ent
 
 Run only this simulation:
 
-    SIGNED_DIR="/tmp/openlink-signed-r98-r93-r73" \
+    SIGNED_DIR="/tmp/openlink-signed-r99-r95-r75" \
       sh /tmp/mir3-offline-solver-preflight.sh
 
 The script:
@@ -113,7 +122,7 @@ The underlying APK 3.0.5 global options are documented by upstream: `--simulate`
 
 A successful forward simulation is only one gate. It does not prove runtime behavior, disk transaction headroom or rollback. The earlier `/etc/apk/arch` versus `apk --print-arch` discrepancy is recorded for review; do not infer that an architecture mismatch is harmless. Stop and inspect the plan if it proposes any unrelated package changes/removals, kernel/module action or base-system replacement.
 
-No rollback simulation is included yet. First obtain the fresh installed DB/world and identify the exact last-known-good backend, LuCI and meta-package files, versions, hashes and trusted signatures. Do not guess those files from historical notes.
+The separate rollback simulation is documented in Section 5A. It requires the exact complete retry-signed r23/r28/r4 set, pinned by all three recorded hashes and verified by the live router trust store; the helper never applies a downgrade.
 
 ## 5A. Archived MIR3 baseline and rollback simulation
 
