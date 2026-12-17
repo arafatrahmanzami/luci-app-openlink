@@ -6,6 +6,9 @@ local dispatcher = require "luci.dispatcher"
 local fs = require "nixio.fs"
 local openlink_transaction = require "luci.openlink.transaction"
 local openlink_voucher_list = require "luci.openlink.voucher_list"
+local openlink_form = require "luci.openlink.form"
+local openlink_parse_uint = openlink_form.parse_uint
+local openlink_valid_price = openlink_form.valid_price
 
 -- Cache one voucher database snapshot for this LuCI request. The status panel,
 -- list, and optional edit summary all render during the same CBI page render;
@@ -407,20 +410,19 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             reject_update("idle timeout must be 0 (global) or 1-35791394 minutes")
             return
         end
-        local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
-        local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
-        local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
-        local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
-        if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
-            reject_update("invalid daily/monthly quota value")
+        local quotas, quota_error = openlink_form.parse_period_quotas(
+            daily_upload_text, daily_download_text,
+            monthly_upload_text, monthly_download_text, quota_timezone
+        )
+        if not quotas then
+            reject_update(quota_error)
             return
         end
-        local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
-        if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
-            (recurring_enabled and quota_timezone == "") then
-            reject_update("a valid IANA timezone is required for recurring quotas")
-            return
-        end
+        local daily_upload = quotas.daily_upload
+        local daily_download = quotas.daily_download
+        local monthly_upload = quotas.monthly_upload
+        local monthly_download = quotas.monthly_download
+        quota_timezone = quotas.timezone
 
         local cmd = "/usr/libexec/openlink-voucher edit " ..
             util.shellquote(id) .. " " .. util.shellquote(code) .. " " ..
@@ -460,27 +462,6 @@ if luci.http.formvalue("do_update_voucher") == "1" then
             "&t=" .. math.random(100000, 999999) .. "#vouchers_mgmt")
         return
     end
-end
-
--- Parse bounded unsigned integers before passing values to the helper.
-local function openlink_parse_uint(value, minimum, maximum)
-    if type(value) ~= "string" or not value:match("^%d+$") or #value > 10 then
-        return nil
-    end
-    local number = tonumber(value)
-    if not number or number % 1 ~= 0 or number < minimum or number > maximum then
-        return nil
-    end
-    return number
-end
-
-local function openlink_valid_price(value)
-    if type(value) ~= "string" or #value == 0 or #value > 32 or
-        not (value:match("^%d+$") or value:match("^%d+%.%d$") or value:match("^%d+%.%d%d$")) then
-        return false
-    end
-    local number = tonumber(value)
-    return number ~= nil and number >= 0 and number == number and number ~= math.huge
 end
 
 local OPENLINK_DURATION_FACTORS = {
@@ -567,34 +548,19 @@ if luci.http.formvalue("do_create_voucher") == "1" then
         reject("idle timeout must be 0 (global) or 1-35791394 minutes")
         return
     end
-    local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
-    local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
-    local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
-    local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
-    if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
-        reject("invalid daily/monthly quota value")
+    local quotas, quota_error = openlink_form.parse_period_quotas(
+        daily_upload_text, daily_download_text,
+        monthly_upload_text, monthly_download_text, quota_timezone
+    )
+    if not quotas then
+        reject(quota_error)
         return
     end
-    local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
-    if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
-        (recurring_enabled and quota_timezone == "") then
-        reject("a valid IANA timezone is required for recurring quotas")
-        return
-    end
-    local daily_upload = openlink_parse_uint(daily_upload_text, 0, 2147483647)
-    local daily_download = openlink_parse_uint(daily_download_text, 0, 2147483647)
-    local monthly_upload = openlink_parse_uint(monthly_upload_text, 0, 2147483647)
-    local monthly_download = openlink_parse_uint(monthly_download_text, 0, 2147483647)
-    if not daily_upload or not daily_download or not monthly_upload or not monthly_download then
-        reject("invalid daily/monthly quota value")
-        return
-    end
-    local recurring_enabled = daily_upload > 0 or daily_download > 0 or monthly_upload > 0 or monthly_download > 0
-    if #quota_timezone > 64 or (quota_timezone ~= "" and not quota_timezone:match("^[%w_+./%-]+$")) or
-        (recurring_enabled and quota_timezone == "") then
-        reject("a valid IANA timezone is required for recurring quotas")
-        return
-    end
+    local daily_upload = quotas.daily_upload
+    local daily_download = quotas.daily_download
+    local monthly_upload = quotas.monthly_upload
+    local monthly_download = quotas.monthly_download
+    quota_timezone = quotas.timezone
 
     local ok, output = openlink_run_voucher_helper(
         "create-one", code, name, tostring(duration),
@@ -682,13 +648,22 @@ if luci.http.formvalue("do_create_vouchers") == "1" then
         return
     end
 
+    local quotas, quota_error = openlink_form.parse_period_quotas(
+        daily_upload_text, daily_download_text,
+        monthly_upload_text, monthly_download_text, quota_timezone
+    )
+    if not quotas then
+        reject(quota_error)
+        return
+    end
+
     local ok, output = openlink_run_voucher_helper(
         "create", tostring(count), tostring(duration),
         tostring(data_limit), price, reusable,
         tostring(upload_limit), tostring(download_limit), tostring(max_devices),
         tostring(idle_timeout),
-        tostring(daily_upload), tostring(daily_download),
-        tostring(monthly_upload), tostring(monthly_download), quota_timezone
+        tostring(quotas.daily_upload), tostring(quotas.daily_download),
+        tostring(quotas.monthly_upload), tostring(quotas.monthly_download), quotas.timezone
     )
 
     openlink_redirect_notice(
