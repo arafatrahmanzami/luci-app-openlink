@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=99
+PKG_RELEASE:=100
 # r99 ships the refreshed secure Payments UI and environment-specific broker
 # settings, including the SSLCOMMERZ Invoice/Bangla QR manager entry. The hosted
 # broker keeps merchant credentials encrypted; none are written to router UCI.
