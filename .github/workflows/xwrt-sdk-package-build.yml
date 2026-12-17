@@ -16,8 +16,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: openlink-xwrt-sdk-${{ github.ref }}
-  # Manual package builds should not be cancelled by ordinary candidate pushes.
+  # Each package build runs on its own ephemeral GitHub-hosted runner and writes
+  # only its own artifacts. A blocked feed/host-tool preparation job must not
+  # hold a later validated candidate build in the same branch-wide queue.
+  group: openlink-xwrt-sdk-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
