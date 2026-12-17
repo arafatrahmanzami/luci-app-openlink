@@ -119,15 +119,25 @@ No rollback simulation is included yet. First obtain the fresh installed DB/worl
 
 The December 7 inventory records the installed OpenLink baseline as backend r23, LuCI r28 and meta-package r4. The retained Library archive `openlink-run139-mir3.zip` contains the unsigned r23/r28/r4 package bundle and its metadata only; it does not contain the signed PVE copies.
 
-A PVE file audit recorded these signed-copy hashes:
+The PVE audit records two separate signing-output directories. The first-pass file hashes are:
 
-| Package | Recorded signed-copy SHA-256 |
+| Package | First-pass recorded hash |
 |---|---|
 | Backend r23 | `cb29ea6281beea6e8b46b5d1ef65c51596ecb9529f8a90a922238d736d6fc161` |
 | LuCI r28 | `2767f267fc69ce765ed173079d05be2d8f3950cd8994b06779c2a48827a0a290` |
 | Meta r4 | `171a494a22ae9c467afba4cd2077a374e7f19ed14799a97601da30f7cc225b14` |
 
-Alternate retry hashes were also recorded for the same package versions. Do not mix packages from separate signing attempts. Recover one consistent signed set from the PVE source archive or a verified private backup, compare hashes to the audit evidence, and generate a SHA256SUMS file for the exact recovered files.
+**Do not use the first-pass set as the verified rollback set:** its meta r4 hash is identical to the unsigned APK in the retained run139 bundle, so the audit does not establish that the meta package was actually signed.
+
+The audit separately records a full retry-output set:
+
+| Package | Retry-output recorded SHA-256 |
+|---|---|
+| Backend r23 | `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5` |
+| LuCI r28 | `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a` |
+| Meta r4 | `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8` |
+
+Recover **all three retry-output files from the same PVE directory** `run139-20261203/signed-retry-20261203/`. Compare exact SHA-256 values to the retry table, verify each file with the MIR3's current normal-trust keyring, then create a manifest for those exact files. The hashes identify expected copies; they are not themselves cryptographic signature verification.
 
 The candidate branch now includes `scripts/mir3-rollback-solver-preflight.sh`. Prepare a private directory containing the three exact signed filenames under `packages/` and `SHA256SUMS`, copy the helper to the MIR3, and run:
 
