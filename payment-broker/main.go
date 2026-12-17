@@ -1594,8 +1594,71 @@ func (s *Server) ipn(w http.ResponseWriter, r *http.Request) {
 	}
 	valID := strings.TrimSpace(r.FormValue("val_id"))
 	tranID := strings.TrimSpace(r.FormValue("tran_id"))
-	if valID == "" || len(valID) > 80 || tranID == "" || len(tranID) > 30 {
-		http.Error(w, "missing validation or transaction reference", http.StatusBadRequest)
+	invoiceID := strings.TrimSpace(r.FormValue("invoice_id"))
+
+	// Invoice API notifications are documented as server-to-server POSTs but
+	// their exact form field set is not specified. Support an invoice_id-only
+	// notification without trusting it: use it solely to resolve the saved
+	// order, then reconcile through the authenticated Invoice Status API and
+	// the standard transaction query/validation API before updating the order.
+	if valID == "" || tranID == "" {
+		if !validSSLCommerzInvoiceID(invoiceID) {
+			http.Error(w, "missing validation/transaction or invoice reference", http.StatusBadRequest)
+			return
+		}
+		order, err := s.store.GetOrderByProviderInvoiceID("sslcommerz", invoiceID)
+		if err != nil {
+			http.Error(w, "invoice reference is not associated with a unique OpenLink order", http.StatusConflict)
+			return
+		}
+		switch order.Status {
+		case "verified", "risk_review", "failed", "cancelled", "refunded":
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "OK")
+			return
+		}
+		gateway := s.providerForOrder(order)
+		querier, ok := gateway.(OrderTransactionQuerier)
+		if !ok {
+			http.Error(w, "original invoice credential version is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		validation, found, queryErr := querier.QueryOrder(ctx, order)
+		cancel()
+		if queryErr != nil {
+			log.Printf("SSLCOMMERZ invoice IPN reconciliation unavailable: invoice=%s: %v", safeLogToken(invoiceID), queryErr)
+			http.Error(w, "invoice status is temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !found {
+			http.Error(w, "invoice transaction is not yet available for validation", http.StatusServiceUnavailable)
+			return
+		}
+		if validation.Status == "PENDING" {
+			// A pending notification is acknowledged but never grants service.
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "OK")
+			return
+		}
+		if validation.TranID != order.TransactionID ||
+			validation.AmountMinor != order.AmountMinor ||
+			validation.Currency != order.Currency {
+			http.Error(w, "invoice transaction does not match the stored OpenLink order", http.StatusConflict)
+			return
+		}
+		if err := s.store.ApplyValidation(validation); err != nil {
+			log.Printf("SSLCOMMERZ invoice notification rejected: invoice=%s: %v", safeLogToken(invoiceID), err)
+			http.Error(w, "invoice transaction validation did not match an outstanding order", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "OK")
+		return
+	}
+
+	if len(valID) > 80 || len(tranID) > 30 {
+		http.Error(w, "invalid validation or transaction reference", http.StatusBadRequest)
 		return
 	}
 	order, err := s.store.GetOrderByProviderTransaction("sslcommerz", tranID)
