@@ -1,27 +1,61 @@
 # OpenLink package and release checklist
 
-## Current candidate checkpoint — 2026-12-17
+## Current candidate checkpoint — 2026-12-17 (verified)
 
-**Candidate branch:** `release-candidate/mipsle-20261129` (PR #1 remains draft/open/unmerged; `main` is untouched).
+**Candidate branch:** `release-candidate/mipsle-20261129`  
+**Current PR head:** `826cf9ab9160a41538f4f1937d2367cf904db5f6`  
+**PR #1:** draft/open/unmerged; base `main` is untouched.  
+**Package recipes:** backend `openlink-portal 1.0-r99`, LuCI `luci-app-openlink 1.0-r95`, meta `luci-app-openlink-captive-portal 1.0-r75`.
 
-**Package recipes:** backend `openlink-portal 1.0-r99`, LuCI `luci-app-openlink 1.0-r95`, meta-package `luci-app-openlink-captive-portal 1.0-r75`. LuCI r95 installs the shared form-validation module and fixes two defects found during the post-build source audit:
-- The voucher-update POST handler previously referenced a local validator before its declaration. The validator is now imported at the top of the model, before any POST handler executes.
-- Batch voucher creation previously passed uninitialized recurring-quota values. Update, single-create and batch-create now use the same bounded quota parser and pass parsed values to the helper.
+### Candidate implementation and regression fixes
 
-Unit tests cover unsigned integer/price bounds, recurring quota values and timezone validation. A static wiring regression test checks that update/create/batch paths all call the shared parser. CI is being rerun for this correction; do not treat the prior r99/r94/r74 artifact as current because it contains the old LuCI model.
+- [x] Fixed the LuCI voucher-update handler's validator lexical-scope defect by importing a shared validator module before any POST handler.
+- [x] Fixed batch voucher creation to parse and forward real daily/monthly upload/download quota values; update, single-create and batch-create now share the same bounded parser and timezone rules.
+- [x] Added Lua 5.1 unit tests for integer and price bounds, recurring quotas, timezone validation and malformed inputs; added static checks that update/create/batch handlers are wired to the shared validator.
+- [x] Source/MIPSLE validation passed on the exact current PR head `826cf9ab9160a41538f4f1937d2367cf904db5f6` in [run #49975812234](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49975812234).
+- [x] Payment-broker unit/security checks passed on the exact current PR head in [run #49975812364](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49975812364).
+- [x] X-WRT 26.10 SDK package build passed in [run #49973837490](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49973837490). It built all three r99/r95/r75 packages, the APK 3.0.2-r5 compatibility reader, and inspected package metadata, ELF, modes and payload hashes.
+- [x] GitHub compare `019c23b3ad9063cdb3095ceba8c53767394eaf33...826cf9ab9160a41538f4f1937d2367cf904db5f6` shows the 19 commits after the SDK package-build source changed only docs, scripts and tests/fixtures; no production package payload file or Makefile changed. The SDK package payloads therefore correspond to current production code.
 
-**Current CI activity:**
-- Payment broker #49973845671 passed on the pre-docs candidate checkpoint. It is unaffected by the LuCI-only form correction.
-- Source/MIPSLE validation #49973845714 was running while the LuCI test updates were being committed; use the latest PR-head workflow status rather than treating this earlier run as final.
-- X-WRT SDK build #49973837490 is building the r99/r95/r75 package recipes from the candidate source that contains the corrected LuCI model. Check its exact checkout SHA and inspect its output bundle before use.
+### Exact unsigned package artifact
 
-**Package signing and router state remain uncompleted.** All CI package bundles are unsigned. No live MIR3 audit from after 2026-12-07 is available in this repository session; do not treat old RAM/flash samples as current. The signing key and fresh router-trusted public-key snapshot are required for actual signing and normal-trust verification.
+- [x] Downloaded and independently verified artifact [#17081280546](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/49973837490/artifacts/17081280546), `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`, 4,579,975 bytes; expires 31 December 2026.
+- [x] Outer artifact SHA-256: `a58724e042c645514c2e708faf6be1f50d3427549ba133d0bdafec953f863ed9`.
+- [x] Inner `openlink-xwrt-26.10-mt7620-apk-packages.tar.gz` SHA-256: `a7a844554fdb27bb141d3831c9f381070ac4a414433ad2110ba8334602993f5c`; every entry in the inner `SHA256SUMS` passed verification.
+- [x] Exact packages and individual SHA-256:
+  - Backend `openlink-portal 1.0-r99`, `mipsel_24kc`, installed-size 13,571,416 bytes; `000c6aa0338da95a35b829e5f3b9b02e103d7288a964e1d4a68b916a5a528a21`.
+  - LuCI `luci-app-openlink 1.0-r95`, `mipsel_24kc`, installed-size 361,106 bytes; `47e85ddd118eebc64c764390bce2f79f694fab9f1b0cbf88eab4f8429252932c`.
+  - Meta `luci-app-openlink-captive-portal 1.0-r75`, `noarch`, installed-size 1 byte; `6aa724e204a9221c48a0d4c8b35a8fd7ce141a7e11838ecd937e4813fb40d9ec`.
+- [x] Combined declared installed-size metadata is 13,932,523 bytes (~13.29 MiB). This is not extraction/journal peak space or runtime RSS.
+- [x] X-WRT APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 readers both parsed/extracted all packages; metadata, file modes, payload hashes and bundle manifest passed.
+- [x] Backend is a statically linked ELF32 little-endian MIPS executable; embedded Go 1.27.4 build information confirms `linux/mipsle`, `GOMIPS=softfloat`, `CGO_ENABLED=0`; ELF size 13,215,892 bytes.
+- [ ] **Signing remains outstanding.** All packages are unsigned. Sign copies only on the authorized PVE maintainer host using the existing private key, which must never enter GitHub, CI or chat. Use a fresh MIR3 trust snapshot and the updated [signing guide](EXACT-APK-SIGNING.md).
+- [ ] Verify the exact signed outputs on the MIR3 using normal `apk verify`; no untrusted override.
 
-**Rollback artifact search:** retained GitHub Actions artifacts from December 7 yielded later r49/r55/r34 and r52/r58/r37 bundles, not the installed r23/r28/r4 versions. The archived Library copy of PVE run139 contains the unsigned r23/r28/r4 APKs and a valid inner SHA-256 manifest. PVE audit records two signed-output attempts. The first-pass meta r4 hash equals the unsigned archive's meta package, so that set is not established as fully signed. The retry-output hashes are backend r23 `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5`, LuCI r28 `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a`, and meta r4 `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8`. Recover all three retry files together from PVE `run139-20261203/signed-retry-20261203/`, compare exact hashes and verify each with the fresh router keyring. The retry file bytes are not in the Library zip; hashes alone are not signature verification or rollback approval.
+### Remaining MIR3 verification and acceptance
 
-**Hardware gates:** no signature verification on the MIR3, forward/rollback solver simulation, fresh space/RSS/CPU measurement or controlled feature acceptance has been run. Do not install or change router configuration. Preserve all backups until r8 captive-portal and voucher-auth acceptance passes.
+- [ ] Run a fresh read-only MIR3 audit. The last supplied capture is dated 7 December 2026; it is not current.
+- [ ] Reconcile `/etc/apk/arch=mipsel_24kc` versus historical `apk --print-arch=mipsel`; capture the current APK variant/version, both installed DB candidate paths, `/etc/apk/world`, public-key trust, OpenNDS/dependency versions, service state, overlay, /tmp and memory.
+- [ ] Review the SDK's generic Linux kernel metadata (`6.18.64`) against the historical firmware kernel (`6.18.55`). The SDK omitted `kernel.version`; the OpenLink APKs have no kernel-module dependency and the direct `kmod-nft-bridge` dependency is absent by design, but this does not replace the current router package solver check.
+- [ ] Run normal-trust forward and rollback solver simulations on the live MIR3 using the exact signed local files, freshly captured DB/world and no network/cache/logfile/repositories. Review the whole plan and confirm installed DB/world hashes are unchanged.
+- [ ] Rollback package recovery: the PVE audit's first-pass meta r4 hash equals the unsigned APK, so reject that set. Recover the three same-attempt retry outputs from `run139-20261203/signed-retry-20261203/`: backend `408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5`, LuCI `5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a`, meta `6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8`. The candidate rollback helper pins all three hashes and performs simulation only; no router run has occurred.
+- [ ] Confirm no unrelated base-system, kernel, module package change or removal is proposed.
+- [ ] Measure real extraction/journal headroom and candidate backend RSS/CPU. Previous ~27 MiB overlay and ~9.5 MiB MemAvailable readings are historical.
+- [ ] Run separately authorized controlled MIR3 acceptance for portal/FAS, vouchers, Free Trial/Provider Pass, quota persistence/recovery/re-prompt, identity/manual review, firewall/Wi-Fi/DHCP/DNS, LuCI, themes, CPU/RAM and rollback. Keep every backup/archive until r8 captive-portal and voucher-auth acceptance passes.
 
-**Payment gates:** source routes and mocked tests are not merchant acceptance. No genuine merchant sandbox E2E has passed. Direct Nagad still requires the official merchant API contract. Rocket Bill Pay still requires DBBL's exact biller API profile, approved biller account and sandbox credentials. Automated Bangla QR requires an acquirer/PSP contract and authoritative payment-status interface. Keep payment plans disabled until those external prerequisites and end-to-end acceptance pass.
+### Remaining payment and product gates
+
+- [ ] No genuine merchant sandbox checkout has passed end-to-end through OpenLink. Complete provider-hosted checkout, authoritative server-side status, callback/IPN, replay/duplicate/late event, amount/currency binding, reconciliation and exactly-once voucher fulfillment tests before enabling a plan.
+- [ ] Direct Nagad needs the official merchant API guide and sandbox credentials; public customer Merchant Pay information is not an API contract.
+- [ ] Rocket Bill Pay needs DBBL's official biller API contract, approved biller account and sandbox credentials. Mock contract mapping is not DBBL acceptance.
+- [ ] Direct acquirer Bangla QR requires the acquiring PSP/PSO contract and authoritative payment-status interface. SSLCOMMERZ Invoice QR source support exists, but production QR requires Business KAM activation.
+- [ ] bKash, PayStation, shurjoPay, PortPos and aamarPay routes still need their genuine merchant sandbox acceptance; aggregator wallet channels must not be described as direct wallet integrations.
+- [ ] LuCI Payments & Providers is a secure deep link into the authenticated hosted Payment Manager, not a native CBI credentials editor. Router HTTPS administration is **disabled by default**; configure a valid local HTTPS bind/certificate before using provider-secret forms. Merchant secrets remain off UCI and are encrypted at the hosted broker.
+- [ ] Google Pay requires an eligible PSP/acquirer and merchant approval. Do not mark Apple Pay as a Bangladesh-ready route based on this candidate.
+
+### Release safeguards
+
+No candidate package has been signed or installed. No live MIR3 configuration, `main`, or recovery archive was changed. Keep all online payment plans disabled. Keep PR #1 draft/unmerged. Do not delete backups before the stated r8 captive-portal and voucher-auth acceptance milestone.
 
 ---
 
