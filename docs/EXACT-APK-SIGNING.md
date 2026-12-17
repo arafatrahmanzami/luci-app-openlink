@@ -146,7 +146,7 @@ ROLLBACK_DIR="/tmp/openlink-rollback-r23-r28-r4" \
   sh /tmp/mir3-rollback-solver-preflight.sh
 ```
 
-The helper checks the manifest, package names, versions, architectures and normal-trust signatures, then requests a no-network/no-cache/no-logfile/empty-repository `--simulate` solver plan. It compares installed database and `/etc/apk/world` hashes before and after. It never applies the downgrade.
+The helper checks the manifest, the exact three retry-output SHA-256 values recorded above, package names, versions, architectures and normal-trust signatures, then requests a no-network/no-cache/no-logfile/empty-repository `--simulate` solver plan. It compares installed database and `/etc/apk/world` hashes before and after. It rejects the first-pass set and any mixed signing attempts, and it never applies the downgrade.
 
 **This rollback helper has not been run on the router.** The recorded package hashes and December 7 world values are historical evidence only. Capture a fresh live-router inventory and trust snapshot before use; verify that the current package pins and intended recovery target still match. A successful simulation does not authorize a package transaction.
 
