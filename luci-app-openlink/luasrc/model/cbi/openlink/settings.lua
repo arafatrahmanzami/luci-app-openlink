@@ -1584,6 +1584,12 @@ provider_copy_note.cfgvalue = function()
     local note = '<p style="padding:10px;border-left:3px solid var(--primary-color);background:var(--background-color-high);">' ..
         openlink_html_escape(translate("Enabled provider and payment fields are displayed publicly on the customer portal with individual Copy buttons. Never enter payment PINs, passwords, private API credentials or one-time codes here.")) ..
         '</p>'
+    local payments_luci_url = dispatcher.build_url("admin", "services", "openlink", "payments")
+    note = note .. '<div style="padding:12px;margin:10px 0;border:1px solid var(--border-color);border-radius:8px;">' ..
+        '<strong>' .. openlink_html_escape(translate("Payments & Providers")) .. '</strong>' ..
+        '<p>' .. openlink_html_escape(translate("Open the authenticated payment and provider manager embedded inside LuCI. Merchant credentials remain encrypted by the hosted broker and are not stored in router UCI.")) .. '</p>' ..
+        '<a class="btn cbi-button cbi-button-positive" href="' .. openlink_html_escape(payments_luci_url) .. '">' ..
+        openlink_html_escape(translate("Open Payments & Providers")) .. '</a></div>'
     if payment_url then
         note = note .. '<div style="padding:12px;margin:10px 0;border:1px solid var(--border-color);border-radius:8px;">' ..
             '<strong>' .. openlink_html_escape(translate("Online payment plans")) .. '</strong>' ..
