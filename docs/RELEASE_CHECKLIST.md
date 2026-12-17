@@ -17,11 +17,10 @@
 
 ### Validation for this continuation
 
-- [x] Payment broker checks passed on source head `ddc029f8ee60ab789a31663e43a3d3c6f92b756b`: [run #50012826306](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012826306).
-- [x] Source validation/MIPSLE smoke passed on source head `ddc029f8ee60ab789a31663e43a3d3c6f92b756b`: [run #50012826287](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012826287). This includes the new Go tests, Go vet, vulnerability scan, shell syntax, admin UI checks, BinAuth and theme checks.
-- [ ] A subsequent source run after the final LuCI CBI link, static checks and HTTPS guide updates is pending at [run #50013011787](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013011787). The latest run should be treated as final once completed.
-- [ ] Payment-broker rerun after the latest docs/CBI changes is pending at [run #50013012293](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013012293).
-- [ ] The first X-WRT r100/r96/r76 package build is still running at [run #50012183678](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012183678); it started at source head `72a5ca02374dfd0c8bdceb73dcba4b5477116fd5`, before the later gofmt-only and UI-test assertion/documentation updates. A final-head package build is still required.
+- [x] Source validation/MIPSLE smoke passed on candidate code/docs head `5952487bddc38906a977d9668f67dc2889f4e9b4`: [run #50013174442](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013174442). All steps passed, including Go formatting, unit/regression tests, vet, vulnerability scan, shell checks, admin frontend, BinAuth, theme allowlists, Lua 5.1, LuCI transaction/form tests, JSON validation and MIPSLE smoke compilation.
+- [x] Payment-broker checks passed on the current marker head `ea3aa814f993907f0fc9835ba556b7a476354110`: [run #50013329726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013329726).
+- [ ] The source workflow for the same current marker head is pending/in progress at [run #50013329857](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013329857); check it before describing the exact marker head as fully green.
+- [ ] The final X-WRT r100/r96/r76 package build for the exact current marker head is queued at [run #50013317105](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013317105). The earlier #50012183678 build was launched before the final CBI tab routing update and is superseded; use the latest artifact only after collection/hash/metadata inspection.
 
 ### Remaining acceptance gates
 
