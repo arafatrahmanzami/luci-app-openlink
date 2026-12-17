@@ -56,6 +56,11 @@ var (
 		"payment-orders":               {Path: "/admin/payments/orders", Handler: adminPaymentOrdersHandler},
 		"manual-payment-requests":      {Path: "/admin/payments/manual-requests", Handler: adminManualPaymentRequestsHandler},
 		"telegram-status":              {Path: "/admin/telegram/status", Handler: adminTelegramStatusHandler},
+		"router-network":               {Path: "/admin/router/network", Handler: telegramAdminNetworkReadHandler},
+		"router-wireless":              {Path: "/admin/router/wireless", Handler: telegramAdminWirelessReadHandler},
+		"router-dhcp-leases":           {Path: "/admin/router/dhcp-leases", Handler: telegramAdminDHCPLeasesReadHandler},
+		"router-firewall":              {Path: "/admin/router/firewall", Handler: telegramAdminFirewallReadHandler},
+		"router-services":              {Path: "/admin/router/services", Handler: telegramAdminRouterServicesReadHandler},
 	}
 	telegramRemoteAdminWriteRoutes = map[string]telegramRemoteAdminRoute{
 		"session-disconnect":  {Path: "/admin/sessions/deauthenticate", Handler: adminSessionsDeauthenticateHandler},
@@ -71,6 +76,7 @@ var (
 		"notification-action": {Path: "/admin/notifications", Handler: adminNotificationsHandler},
 		"identity-review":     {Path: "/admin/device-identity/reviews", Handler: adminIdentityReviewHandler},
 		"payment-plans-save":  {Path: "/admin/payments/plans", Handler: adminPaymentPlansHandler},
+		"router-service":      {Path: "/admin/router/service", Handler: telegramAdminRouterServiceActionHandler},
 	}
 	telegramRemoteAdminPending = struct {
 		sync.Mutex
@@ -175,6 +181,9 @@ func validateTelegramRemoteAdminJSONArray(body string) error {
 }
 
 func validateTelegramRemoteAdminPayload(resource, body string) error {
+	if resource == "router-service" {
+		return validateTelegramRouterServicePayload(body)
+	}
 	if resource == "payment-plans-save" {
 		return validateTelegramRemoteAdminJSONArray(body)
 	}
@@ -433,6 +442,11 @@ READ:
 /get payment-orders
 /get manual-payment-requests
 /get telegram-status
+/get router-network
+/get router-wireless
+/get router-dhcp-leases
+/get router-firewall
+/get router-services
 
 WRITE (each requires /confirm):
 /post session-disconnect {"mac":"aa:bb:cc:dd:ee:ff"}
@@ -448,8 +462,9 @@ WRITE (each requires /confirm):
 /post notification-action {"action":"ack","id":"notification-id"}
 /post identity-review {"action":"inspect","id":"review-id","note":"Verified manually with operator"}
 /post payment-plans-save [{"id":"plan-demo","provider":"sslcommerz","name":"Demo plan","amount_minor":10000,"enabled":false,"voucher_spec":{"name":"Demo voucher","duration_minutes":60,"data_limit_mb":0,"upload_limit_kbit":0,"download_limit_kbit":0,"idle_timeout_minutes":0,"reusable":false,"max_devices":1}}]
+/post router-service {"service":"dnsmasq","action":"restart"}
 
-The pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Payments, merchant credentials, password changes, firmware, Wi-Fi/WAN, SSH and arbitrary shell commands are not exposed.`, true, nil
+The pending change is private to this Telegram account, expires in 90 seconds and can be cancelled with /cancel. Router-wide interfaces, wireless status (no Wi-Fi keys), DHCP leases, firewall configuration and selected service state are readable. Restart is limited to an explicit service allowlist and requires /confirm; it can briefly interrupt the selected service. Wireless/WAN/LAN/firewall edits, firmware, SSH, credential changes and arbitrary shell commands remain local-LuCI/console operations only.`, true, nil
 
 	case "get":
 		resource := strings.ToLower(strings.TrimSpace(arguments))
