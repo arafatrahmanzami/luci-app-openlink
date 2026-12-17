@@ -287,3 +287,5 @@ done
 grep -Fq '"router-service"' openlink-portal/backend/telegram_remote_admin.go
 grep -Fq 'validateTelegramRouterServicePayload' openlink-portal/backend/telegram_router_admin.go
 grep -Fq 'exec.CommandContext(ctx, path, "restart")' openlink-portal/backend/telegram_router_admin.go
+grep -Fq 'Open Payments & Providers in LuCI' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'OpenLink Payments & Providers' luci-app-openlink/luasrc/view/openlink/payments.htm
