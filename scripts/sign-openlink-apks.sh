@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sign the exact experimental OpenLink r99/r95/r75 APKs on the maintainer host.
+# Sign the exact experimental OpenLink r100/r96/r76 APKs on the maintainer host.
 # The private key is read in place and is never copied into the output.
 # This script never installs packages or contacts the router.
 set -Eeuo pipefail
@@ -48,9 +48,9 @@ apk_version="$("$APK_BIN" --version 2>&1)" || fail "Could not run APK_BIN --vers
 ) || fail "Source bundle SHA-256 manifest failed."
 
 package_names=(
-    "openlink-portal-1.0-r99.apk"
-    "luci-app-openlink-1.0-r95.apk"
-    "luci-app-openlink-captive-portal-1.0-r75.apk"
+    "openlink-portal-1.0-r100.apk"
+    "luci-app-openlink-1.0-r96.apk"
+    "luci-app-openlink-captive-portal-1.0-r76.apk"
 )
 expected_names=(
     "openlink-portal"
@@ -58,9 +58,9 @@ expected_names=(
     "luci-app-openlink-captive-portal"
 )
 expected_versions=(
-    "1.0-r99"
-    "1.0-r95"
-    "1.0-r75"
+    "1.0-r100"
+    "1.0-r96"
+    "1.0-r76"
 )
 expected_arches=(
     "mipsel_24kc"
