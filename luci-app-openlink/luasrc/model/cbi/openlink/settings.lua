@@ -1238,6 +1238,32 @@ o.validate = function(self, value, section)
     return value
 end
 
+o = s:taboption("general", Value, "admin_https_luci_origin", translate("LuCI HTTPS Origin for Payments"))
+o:depends("admin_https_enabled", "1")
+o.rmempty = true
+o.retain = true
+o.placeholder = "https://192.168.5.1"
+o.description = translate("Optional exact HTTPS origin of this LuCI interface. It must use the same LAN IPv4 address as the OpenLink HTTPS bind. Leave blank for the default HTTPS origin, or include a custom LuCI port. LuCI itself must already be served over HTTPS.")
+o.validate = function(self, value, section)
+    if value == nil or value == "" then return "" end
+    local host, port = tostring(value):match("^https://([0-9%.]+):([0-9]+)$")
+    if not host then host = tostring(value):match("^https://([0-9%.]+)$") end
+    local bind = uci:get("openlink", "settings", "admin_https_bind") or ""
+    local bind_host = bind:match("^([0-9%.]+):[0-9]+$")
+    local port_number = port and tonumber(port) or 443
+    local octets = 0
+    for part in tostring(host or ""):gmatch("[0-9]+") do
+        local number = tonumber(part)
+        if not number or number < 0 or number > 255 then return nil, translate("Invalid IPv4 address.") end
+        octets = octets + 1
+    end
+    if not host or host ~= bind_host or octets ~= 4 or not port_number or port_number < 1 or port_number > 65535 or
+        host:match("^127%.") or host == "0.0.0.0" then
+        return nil, translate("Enter an HTTPS origin on the same LAN IPv4 address as the HTTPS management bind.")
+    end
+    return "https://" .. host .. (port_number == 443 and "" or (":" .. tostring(port_number)))
+end
+
 o = s:taboption("general", DummyValue, "_admin_https_restart_notice", "")
 o.rawhtml = true
 o.cfgvalue = function()
