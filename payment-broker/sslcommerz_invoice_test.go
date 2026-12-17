@@ -579,3 +579,114 @@ func TestSSLCommerzInvoiceIDValidatorAcceptsDocumentedProviderIDs(t *testing.T) 
 		}
 	}
 }
+
+
+func TestSSLCommerzInvoiceIDOnlyIPNRevalidatesAndMarksMatchingOrder(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	request := validCreateRequest()
+	request.Provider = "sslcommerz"
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create invoice order: status=%d body=%s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", request.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingInvoicePayment(
+		order.ID, invoiceTestID, "https://sandbox.sslcommerz.com/invoice/pay/123",
+		"00020101021226580014BD.TEST.MERCHANT0116INVOICE-123456",
+	); err != nil {
+		t.Fatal(err)
+	}
+	provider.queryFound = true
+	provider.queryValidation = ProviderValidation{
+		Provider: "sslcommerz",
+		ValID: "VAL-INVOICE-IPN-01",
+		TranID: order.TransactionID,
+		BankTransactionID: "BANK-INVOICE-IPN-01",
+		AmountMinor: order.AmountMinor,
+		Currency: "BDT",
+		Status: "VALID",
+		RiskLevel: "0",
+	}
+	form := url.Values{"invoice_id": {invoiceTestID}}
+	ipnRequest := httptest.NewRequest(
+		http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()),
+	)
+	ipnRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ipn := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(ipn, ipnRequest)
+	if ipn.Code != http.StatusOK || strings.TrimSpace(ipn.Body.String()) != "OK" {
+		t.Fatalf("invoice ID-only IPN status=%d body=%s", ipn.Code, ipn.Body.String())
+	}
+	updated, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != "verified" || updated.ValidationID != "VAL-INVOICE-IPN-01" ||
+		updated.BankTransactionID != "BANK-INVOICE-IPN-01" {
+		t.Fatalf("invoice ID-only IPN did not reconcile the provider transaction: %#v", updated)
+	}
+}
+
+func TestSSLCommerzInvoiceIDOnlyPendingIPNDoesNotVerifyOrder(t *testing.T) {
+	srv, store, key, provider := testServer(t)
+	request := validCreateRequest()
+	request.Provider = "sslcommerz"
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(create, signedRequest(t, key, http.MethodPost, "/v1/sites/site-a/orders", body))
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create invoice order: status=%d body=%s", create.Code, create.Body.String())
+	}
+	order, err := store.GetOrder("site-a", request.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BeginCheckout(order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkAwaitingInvoicePayment(
+		order.ID, invoiceTestID, "https://sandbox.sslcommerz.com/invoice/pay/123",
+		"00020101021226580014BD.TEST.MERCHANT0116INVOICE-123456",
+	); err != nil {
+		t.Fatal(err)
+	}
+	provider.queryFound = true
+	provider.queryValidation = ProviderValidation{
+		Provider: "sslcommerz",
+		TranID: order.TransactionID,
+		AmountMinor: order.AmountMinor,
+		Currency: "BDT",
+		Status: "PENDING",
+	}
+	form := url.Values{"invoice_id": {invoiceTestID}}
+	ipnRequest := httptest.NewRequest(
+		http.MethodPost, "/ipn/sslcommerz", strings.NewReader(form.Encode()),
+	)
+	ipnRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ipn := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(ipn, ipnRequest)
+	if ipn.Code != http.StatusOK || strings.TrimSpace(ipn.Body.String()) != "OK" {
+		t.Fatalf("pending invoice IPN status=%d body=%s", ipn.Code, ipn.Body.String())
+	}
+	updated, err := store.GetOrder("site-a", order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != "awaiting_payment" || updated.ValidationID != "" {
+		t.Fatalf("pending invoice notification changed payment state: %#v", updated)
+	}
+}
