@@ -14,6 +14,7 @@
 - [x] Added a Telegram `/post router-service` operation protected by the existing user-bound one-time confirmation. Only `opennds`, `dnsmasq`, `odhcpd`, `uhttpd` and `rpcd` may be restarted; the action is restricted to `restart`, uses fixed init-script paths and has a timeout.
 - [x] Deliberately retained the boundary against arbitrary shell/UCI, Wi-Fi/WAN/LAN/firewall edits, reboot, firmware and sysupgrade through Telegram. The new Telegram surface provides router inspection and a small restart allowlist, not unrestricted router-root administration.
 - [x] Corrected the theme regression test's stale package pins from r95/r99/r75 to r96/r100/r76.
+- [x] Updated `scripts/sign-openlink-apks.sh` and `scripts/mir3-offline-solver-preflight.sh` to require the exact r100/r96/r76 package filenames and versions; updated the signer mock and MIR3 static diagnostic assertions. The rollback solver remains pinned to the separate, exact signed r23/r28/r4 set.
 
 ### Validation for this continuation
 
