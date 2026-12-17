@@ -160,10 +160,15 @@ func adminHTTPSConfigFromValues(values map[string]string, localIPs []net.IP, now
 	if err := leaf.VerifyHostname(host); err != nil {
 		return adminHTTPSConfig{}, fmt.Errorf("HTTPS certificate must contain the management bind IP as an IP SAN: %w", err)
 	}
+	luciOrigin, err := normalizeAdminLuCIOrigin(values["admin_https_luci_origin"], host)
+	if err != nil {
+		return adminHTTPSConfig{}, err
+	}
 	pair.Leaf = leaf
 	return adminHTTPSConfig{
-		Enabled: true,
-		Address: address,
+		Enabled:    true,
+		Address:    address,
+		LuCIOrigin: luciOrigin,
 		TLS: &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{pair},
