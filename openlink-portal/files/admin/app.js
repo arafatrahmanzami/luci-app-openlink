@@ -2,6 +2,8 @@
   "use strict";
 
   const root = document.getElementById("app");
+  const requestedInitialPage = new URLSearchParams(window.location.search).get("page") === "payments"
+    ? "payments" : "dashboard";
   const state = {
     authenticated: false,
     mustChangePassword: false,
@@ -846,13 +848,16 @@
           " · " + esc(session.deauth_reason || "deauthenticated") + "</span>"
         ).join("") : "";
       const policy = device.session_usage_available ? sessionPolicyText(device) : "—";
+      const nextUp = number(device.next_session_upload_rate_kbps);
+      const nextDown = number(device.next_session_download_rate_kbps);
+      const nextPolicy = (nextUp > 0 ? "↑ " + nextUp + " kbit/s" : "↑ inherit") + " · " + (nextDown > 0 ? "↓ " + nextDown + " kbit/s" : "↓ inherit");
       return "<tr><td><span class=\"table-primary\">" + esc(device.name || "Unnamed device") + "</span>" +
         "<span class=\"table-secondary mono\">" + esc(device.mac) + "</span>" +
         (device.registered ? '<span class="pill info">Saved label</span>' : '<span class="pill">Live only</span>') +
         (device.client_interface ? '<span class="table-secondary">Interface ' + esc(device.client_interface) + "</span>" : "") + "</td>" +
         "<td>" + esc(address) + "</td>" +
         "<td>" + statusPill(status) + (device.state ? '<span class="table-secondary">' + esc(device.state) + "</span>" : "") + "</td>" +
-        "<td>" + usage + history + recentHistory + "</td><td>" + esc(policy) + "</td>" +
+        "<td>" + usage + history + recentHistory + "</td><td>" + esc(policy) + '<span class="table-secondary">Next auth: ' + esc(nextPolicy) + "</span></td>" +
         "<td>" + esc(device.last_active_at ? dateTime(device.last_active_at) : (device.last_seen_at ? dateTime(device.last_seen_at) : "—")) + "</td>" +
         '<td><button class="btn small" data-action="edit-device" data-mac="' + esc(device.mac) + '" type="button">' +
         (device.registered ? "Edit label" : "Add label") + "</button> " +
@@ -867,19 +872,21 @@
     const editing = state.editingDevice;
     const x = editing || {};
     const rows = renderDevicesRows(devices);
-    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit device label" : "Add a device label") +
-      '</h3><p class="card-desc">Store a friendly name and optional note. This is device metadata only.</p></div>' +
+    const form = '<section class="card"><div class="card-head"><div><h3>' + (editing ? "Edit saved device" : "Add a saved device") +
+      '</h3><p class="card-desc">Store a friendly name, optional note and next-session upload/download caps.</p></div>' +
       (editing ? button("Cancel edit", "cancel-device-edit", "soft small") : "") + "</div>" +
       '<form data-form="device-entry"><div class="form-grid">' +
       '<div class="field"><label for="device-name">Device name</label><input id="device-name" name="name" maxlength="64" value="' + esc(x.name || "") + '" required></div>' +
       '<div class="field"><label for="device-mac">MAC address</label><input id="device-mac" name="mac" value="' + esc(x.mac || "") + '" ' + (editing ? "readonly" : "") + ' placeholder="02:11:22:33:44:55" required></div>' +
       '<div class="field full"><label for="device-notes">Notes (optional)</label><input id="device-notes" name="notes" maxlength="160" value="' + esc(x.notes || "") + '" placeholder="Optional identifying note"></div>' +
-      '</div><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save label" : "Add device") + "</button></div></form></section>";
+      '<div class="field"><label for="device-up-cap">Next-session upload cap (kbit/s)</label><input id="device-up-cap" name="next_session_upload_rate_kbps" type="number" min="0" max="2147483647" step="1" value="' + esc(number(x.next_session_upload_rate_kbps)) + '" inputmode="numeric"></div>' +
+      '<div class="field"><label for="device-down-cap">Next-session download cap (kbit/s)</label><input id="device-down-cap" name="next_session_download_rate_kbps" type="number" min="0" max="2147483647" step="1" value="' + esc(number(x.next_session_download_rate_kbps)) + '" inputmode="numeric"></div>' +
+      '</div><p class="subtle">Zero means inherit existing rates. The lower of a saved cap and an existing voucher/global/OpenNDS rate applies. Changes take effect on the next voucher, Free Trial or Provider Pass authorization; an already-connected session is unchanged.</p><div class="form-actions"><button class="btn primary" type="submit">' + (editing ? "Save device policy" : "Add device") + "</button></div></form></section>";
     return pageIntro("Connected devices", "Live clients come from OpenNDS. Saved names remain visible when a device is offline. Current-session counters and recorded usage from completed sessions are shown separately.",
       button("Refresh snapshot", "refresh-page", "primary")) +
       (data.online_status_available === false ? notice("OpenNDS status is currently unavailable. Devices are marked unknown rather than incorrectly shown as offline.", "warn") : "") +
       '<div id="session-traffic-reset" hidden>' + notice("A session counter decreased or a session changed; interval-rate baselines were reset.", "warn") + "</div>" +
-      notice("A device label is descriptive metadata only. Adding or removing a label does not authorize, block, disconnect or change the speed policy of any device.", "info") +
+      notice("Device names and notes are descriptive. Saved speed caps apply only on the next OpenNDS authorization; saving does not change or disconnect an already-authenticated session.", "info") +
       notice("Recorded totals start when this version is installed and depend on an OpenNDS deauthentication callback. Older sessions are not reconstructed. A session without final counters is counted as a session but does not add guessed bytes. MAC randomization can split one physical device across separate records.", "info") +
       '<div class="grid metrics-grid">' +
         metric("Online", number(data.online_count), "Present in the OpenNDS snapshot", "◉", "var(--teal-soft)") +
@@ -888,7 +895,7 @@
       "</div>" + form +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Device directory</h3><p class="card-desc">Up to 128 saved labels. Unnamed live clients are shown only in the current snapshot. Session rates are 15-second averages.</p></div><span class="pill">' +
       devices.length + " visible</span></div>" +
-      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Current / lifetime usage</th><th>Policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
+      (rows ? '<div class="table-wrap"><table><thead><tr><th>Device</th><th>Current / last IP</th><th>Presence</th><th>Current / lifetime usage</th><th>Current / next-session rate policy</th><th>Last active / seen</th><th>Actions</th></tr></thead><tbody id="device-rows">' + rows + "</tbody></table></div>" :
         '<div class="empty"><strong>No devices in this snapshot</strong><span>Saved labels will remain here when added.</span></div>') +
       "</section>";
   }
@@ -1028,7 +1035,10 @@
     sslcommerz: [
       {name:"sslcommerz_store_id",label:"Store ID",secret:false},
       {name:"sslcommerz_store_password",label:"Store password",secret:true},
-      {name:"sslcommerz_multi_card_name",label:"Hosted payment channel filter (optional)",secret:false,help:"Use only the exact channel names enabled for this merchant account. Leave blank for the provider default."}
+      {name:"sslcommerz_multi_card_name",label:"Hosted payment channel filter (optional)",secret:false,help:"Use only the exact channel names enabled for this merchant account. Leave blank for the provider default."},
+      {name:"sslcommerz_checkout_mode",label:"Checkout method",input:"select",defaultValue:"hosted",options:[{value:"hosted",label:"Hosted redirect checkout"},{value:"invoice",label:"SSLCOMMERZ Invoice / QR checkout"}],help:"Invoice checkout uses the merchant-issued Invoice API refer and displays the provider-generated payment link."},
+      {name:"sslcommerz_invoice_refer",label:"Invoice API refer (merchant-issued)",secret:false,help:"Enter the exact refer value issued in the SSLCOMMERZ merchant panel. Use the sandbox refer for sandbox credentials and the production refer for live credentials."},
+      {name:"sslcommerz_bangla_qr_enabled",label:"Request Bangla QR",input:"checkbox",help:"Requires Invoice checkout and SSLCOMMERZ Business KAM activation for the production Store ID. A missing provider QR payload will fail closed."}
     ],
     bkash: [
       {name:"bkash_username",label:"Merchant username",secret:false},
@@ -1073,18 +1083,68 @@
     rocketbillpay: "Rocket Bill Pay (TrxID verification)"
   };
 
+  function sslCommerzEnvironmentSettings(status, mode) {
+    const prefix = "sslcommerz_" + (mode === "live" ? "live" : "sandbox") + "_";
+    return {
+      checkoutMode: status[prefix + "checkout_mode"] || "hosted",
+      banglaQREnabled: !!status[prefix + "bangla_qr_enabled"],
+      invoiceReferConfigured: !!status[prefix + "invoice_refer_configured"],
+      multiCardName: status[prefix + "multi_card_name"] || ""
+    };
+  }
+
+  function syncSSLCommerzEnvironmentFields(form, status) {
+    const settings = sslCommerzEnvironmentSettings(status, form.elements.mode.value);
+    const checkout = form.elements.namedItem("sslcommerz_checkout_mode");
+    const banglaQR = form.elements.namedItem("sslcommerz_bangla_qr_enabled");
+    const channel = form.elements.namedItem("sslcommerz_multi_card_name");
+    const refer = form.elements.namedItem("sslcommerz_invoice_refer");
+    const acceptance = form.querySelector("[data-sandbox-acceptance]");
+    const accepted = form.elements.namedItem("sandbox_test_accepted");
+    if (checkout) checkout.value = settings.checkoutMode;
+    if (banglaQR) banglaQR.checked = settings.banglaQREnabled;
+    if (channel) channel.value = settings.multiCardName;
+    if (refer) refer.placeholder = settings.invoiceReferConfigured
+      ? "Saved for this environment; leave blank to keep it"
+      : "Enter the merchant-issued refer for this environment";
+    if (acceptance) acceptance.hidden = form.elements.mode.value !== "sandbox";
+    if (accepted) accepted.checked = !!status.sandbox_test_accepted;
+  }
+
   function providerConfigurationForm(status) {
     const provider = String(status && status.provider || "");
     const fields = paymentProviderFields[provider];
     if (!fields) return "";
     const mode = status.mode === "live" ? "live" : "sandbox";
+    const sslSettings = provider === "sslcommerz"
+      ? sslCommerzEnvironmentSettings(status, mode) : null;
     const fieldHTML = fields.map(field => {
       const id = 'pay-' + esc(provider) + '-' + esc(field.name);
-      const control = field.multiline
-        ? '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Paste the DBBL-issued mapping profile; blank keeps the saved profile"></textarea>'
-        : '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
-          (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">';
-      return '<div class="field' + (field.multiline ? ' full' : '') + '"><label for="' + id + '">' + esc(field.label) + '</label>' +
+      let control;
+      if (field.multiline) {
+        control = '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Leave blank to keep the saved profile"></textarea>';
+      } else if (field.input === "select") {
+        const selected = field.name === "sslcommerz_checkout_mode"
+          ? (sslSettings ? sslSettings.checkoutMode : (field.defaultValue || "hosted"))
+          : (field.defaultValue || "");
+        control = '<select id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1">' +
+          field.options.map(option => '<option value="' + esc(option.value) + '"' + (selected === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("") +
+          '</select>';
+      } else if (field.input === "checkbox") {
+        const checked = field.name === "sslcommerz_bangla_qr_enabled" && !!(sslSettings && sslSettings.banglaQREnabled);
+        control = '<label class="check-row" for="' + id + '"><input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="checkbox"' + (checked ? " checked" : "") + '> ' + esc(field.label) + '</label>';
+      } else {
+        const currentValue = field.name === "sslcommerz_multi_card_name" && sslSettings
+          ? sslSettings.multiCardName : "";
+        const placeholder = field.name === "sslcommerz_invoice_refer" && sslSettings && sslSettings.invoiceReferConfigured
+          ? "Saved for this environment; leave blank to keep it"
+          : (field.name === "sslcommerz_invoice_refer" ? "Enter the merchant-issued refer for this environment" : "Leave blank to keep the saved value");
+        control = '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
+          (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="' +
+          esc(currentValue) + '" placeholder="' + esc(placeholder) + '">';
+      }
+      return '<div class="field' + (field.multiline || field.input === "checkbox" ? ' full' : '') + '">' +
+        (field.input === "checkbox" ? "" : '<label for="' + id + '">' + esc(field.label) + '</label>') +
         control + (field.help ? '<small class="subtle">' + esc(field.help) + '</small>' : "") + '</div>';
     }).join("");
     return '<details class="card payment-provider-card"><summary><strong>' + esc(paymentProviderLabels[provider]) + '</strong> ' +
@@ -1097,6 +1157,7 @@
         '<div class="kv"><span>Last selected-mode credential test</span><strong>' + (status.last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
         '<div class="kv"><span>Sandbox checkout accepted</span><strong>' + (status.sandbox_test_accepted ? "Yes" : "No") + '</strong></div>' +
         '<div class="kv"><span>Live credential test</span><strong>' + (status.live_last_test_ok ? "Passed" : "Not passed") + '</strong></div>' +
+        (provider === "sslcommerz" ? '<div class="kv"><span>Invoice / QR mode</span><strong>' + esc(status.sslcommerz_checkout_mode || "hosted") + (status.sslcommerz_bangla_qr_enabled ? " · Bangla QR requested" : "") + '</strong></div><div class="kv"><span>Invoice refer</span><strong>' + (status.sslcommerz_invoice_refer_configured ? "Configured" : "Not configured") + '</strong></div>' : '') +
       '</div>' +
       '<form data-form="provider-config" data-provider="' + esc(provider) + '">' +
         '<div class="form-grid">' +
@@ -1104,9 +1165,9 @@
           '<div class="field"><label class="check-row"><input type="checkbox" name="enabled"' + (status.enabled ? " checked" : "") + '> Enable this provider in the selected environment</label><small class="subtle">Live activation is blocked until the current sandbox credentials have an accepted, broker-verified sandbox checkout.</small></div>' +
           fieldHTML +
         '</div>' +
-        (mode === "sandbox" ? '<label class="check-row" style="margin:12px 0"><input type="checkbox" name="sandbox_test_accepted"' +
+        '<div data-sandbox-acceptance style="margin:12px 0"' + (mode === "sandbox" ? "" : " hidden") + '><label class="check-row"><input type="checkbox" name="sandbox_test_accepted"' +
           (status.sandbox_test_accepted ? " checked" : "") +
-          '> Record sandbox acceptance after completing a real provider sandbox checkout and checking the verified order in OpenLink.</label>' : '') +
+          '> Record sandbox acceptance after completing a real provider sandbox checkout and checking the verified order in OpenLink.</label></div>' +
         '<p class="subtle">Secret fields are write-only. Blank fields preserve existing credentials. Changing sandbox credentials clears prior acceptance; the broker checks the sandbox proof order rather than trusting this checkbox alone.</p>' +
         '<div class="form-actions"><button class="btn primary" type="submit">Save and test ' + esc(paymentProviderLabels[provider]) + '</button></div>' +
       '</form></details>';
@@ -1134,12 +1195,15 @@
       "</td><td>" + esc(moneyMinor(p.amount_minor)) + "</td><td>" + statusPill(p.enabled ? "enabled" : "disabled") +
       "</td><td>" + esc(p.voucher_spec && p.voucher_spec.duration_minutes || 0) + " min</td></tr>"
     ).join("");
-    const orderRows = orders.map(o =>
-      "<tr><td><span class=\"mono\">" + esc(String(o.id || "").slice(-10)) + '</span><span class="table-secondary">' + esc(dateTime(o.created_at)) + "</span></td><td>" +
-      esc(o.provider) + (o.payment_channel ? '<span class="table-secondary">' + esc(o.payment_channel) + "</span>" : "") +
-      "</td><td>" + esc(moneyMinor(o.amount_minor)) + "</td><td>" + statusPill(o.status) + "</td><td>" + statusPill(o.refund_status || "not requested") +
-      "</td><td>" + (o.voucher_id ? "#" + esc(o.voucher_id) : "—") + "</td></tr>"
-    ).join("");
+    const orderRows = orders.map(o => {
+      const reconcile = o.provider === "rocketbillpay" && o.status === "awaiting_payment"
+        ? button("Reconcile TrxID", "payment-order-reconcile", "soft", 'data-id="' + esc(o.id) + '"')
+        : "—";
+      return "<tr><td><span class=\"mono\">" + esc(String(o.id || "").slice(-10)) + '</span><span class="table-secondary">' + esc(dateTime(o.created_at)) + "</span></td><td>" +
+        esc(o.provider) + (o.payment_channel ? '<span class="table-secondary">' + esc(o.payment_channel) + "</span>" : "") +
+        "</td><td>" + esc(moneyMinor(o.amount_minor)) + "</td><td>" + statusPill(o.status) + "</td><td>" + statusPill(o.refund_status || "not requested") +
+        "</td><td>" + (o.voucher_id ? "#" + esc(o.voucher_id) : "—") + "</td><td>" + reconcile + "</td></tr>";
+    }).join("");
     const caps = state.providerCapabilities || {};
     const providerStates = state.providerStatus && state.providerStatus.providers || [];
     const broker = state.brokerStatus || {};
@@ -1175,7 +1239,7 @@
       '</section>' +
       notice("Rocket Bill Pay is a separate TrxID-verification route: customers pay the displayed Biller ID, bill number and exact BDT amount in Rocket, then submit the TrxID for authenticated DBBL verification. It is not the merchant-present Rocket flow or an aggregator wallet channel. The DBBL-issued contract profile and a verified sandbox payment are required before live activation. Direct Nagad remains unavailable pending its own merchant API contract. Manual MFS transfer instructions remain separate; never collect wallet PINs or OTPs.", "info") +
       '<section class="card" style="margin-top:16px"><div class="card-head"><div><h3>Payment orders</h3><p class="card-desc">Provider-reported state stored by the broker. Voucher face value is not collected revenue.</p></div><span class="pill">' + orders.length + " orders</span></div>" +
-        (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
+        (orderRows ? '<div class="table-wrap"><table><thead><tr><th>Order</th><th>Provider / channel</th><th>Amount</th><th>Payment</th><th>Refund</th><th>Voucher</th><th>Action</th></tr></thead><tbody>' + orderRows + "</tbody></table></div>" : '<div class="empty">No payment orders found.</div>') +
       "</section>";
   }
 
@@ -1664,7 +1728,7 @@
     form.reset();
     state.authenticated = true;
     state.mustChangePassword = false;
-    await loadPage("dashboard");
+    await loadPage(requestedInitialPage);
   }
 
   async function submitVoucher(form, editing) {
@@ -1726,10 +1790,12 @@
       } else if (type === "device-entry") {
         const f = form.elements;
         await api("/admin/devices", { method: "POST", body: {
-          mac: f.mac.value.trim(), name: f.name.value.trim(), notes: f.notes.value.trim()
+          mac: f.mac.value.trim(), name: f.name.value.trim(), notes: f.notes.value.trim(),
+          next_session_upload_rate_kbps: Number(f.next_session_upload_rate_kbps.value || 0),
+          next_session_download_rate_kbps: Number(f.next_session_download_rate_kbps.value || 0)
         }});
         state.editingDevice = null;
-        showToast("Device label saved. Network access was not changed.", "success");
+        showToast("Device saved. Rate caps apply on its next authorization; the current session is unchanged.", "success");
         await refreshCurrentView("devices");
       } else if (type === "blocked-policy") {
         const enabled = !!form.elements.blocked_enabled.checked;
@@ -1815,7 +1881,7 @@
         };
         const secretNames = [];
         form.querySelectorAll("[data-credential-field]").forEach(input => {
-          payload[input.name] = input.value;
+          payload[input.name] = input.type === "checkbox" ? !!input.checked : input.value;
           if (input.type === "password") secretNames.push(input.name);
         });
         try {
@@ -1823,6 +1889,10 @@
           showToast("Provider credentials validated and saved. Refreshing status.", "success");
         } finally {
           secretNames.forEach(name => { payload[name] = ""; if (f[name]) f[name].value = ""; });
+          if (f.sslcommerz_invoice_refer) {
+            payload.sslcommerz_invoice_refer = "";
+            f.sslcommerz_invoice_refer.value = "";
+          }
         }
         await refreshCurrentView("payments");
       } else if (type === "password") {
@@ -1875,6 +1945,15 @@
         return;
       }
       if (action === "refresh-page") { await loadPage(state.page); return; }
+      if (action === "payment-order-reconcile") {
+        const orderID = String(target.dataset.id || "");
+        if (!/^[a-f0-9]{32}$/.test(orderID)) throw new Error("Invalid payment order ID.");
+        const result = await api("/admin/payments/orders/status?order_id=" + encodeURIComponent(orderID));
+        showToast("Rocket Bill Pay order " + orderID.slice(-10) + ": " +
+          String(result.status || "status unavailable") + (result.provider_status ? " · DBBL " + result.provider_status : ""), "success");
+        await refreshCurrentView("payments");
+        return;
+      }
       if (action === "identity-review-open") {
         state.identityReviewPopupDismissed = true;
         await loadPage("identity-review");
@@ -2137,6 +2216,18 @@
   }
 
   document.addEventListener("submit", handleSubmit);
+  document.addEventListener("change", event => {
+    if (!event.target || event.target.name !== "mode") return;
+    const form = event.target.closest('form[data-form="provider-config"]');
+    if (!form) return;
+    // The provider enable flag applies to the active environment. Switching
+    // sandbox/live must not silently carry an enabled state into the other.
+    if (form.elements.enabled) form.elements.enabled.checked = false;
+    if (form.dataset.provider !== "sslcommerz") return;
+    const providerStates = state.providerStatus && state.providerStatus.providers || [];
+    const status = providerStates.find(item => item.provider === "sslcommerz");
+    if (status) syncSSLCommerzEnvironmentFields(form, status);
+  });
   document.addEventListener("click", event => {
     const nav = event.target.closest("[data-nav]");
     const action = event.target.closest("[data-action]");
@@ -2157,7 +2248,7 @@
       const response = await api("/admin/stats");
       state.authenticated = true;
       state.stats = response;
-      await loadPage("dashboard");
+      await loadPage(requestedInitialPage);
     } catch (error) {
       if (error.status === 401) renderLogin();
       else if (error.code === "password_change_required") {
