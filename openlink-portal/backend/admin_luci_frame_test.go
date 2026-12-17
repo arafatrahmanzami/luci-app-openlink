@@ -7,7 +7,10 @@ import (
 )
 
 func TestNormalizeAdminLuCIOrigin(t *testing.T) {
-	tests := []struct { name, value, want string; ok bool }{
+	tests := []struct {
+		name, value, want string
+		ok                bool
+	}{
 		{"default", "", "https://192.168.5.1", true},
 		{"default port", "https://192.168.5.1:443", "https://192.168.5.1", true},
 		{"custom port", "https://192.168.5.1:8444", "https://192.168.5.1:8444", true},
@@ -22,9 +25,15 @@ func TestNormalizeAdminLuCIOrigin(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := normalizeAdminLuCIOrigin(tc.value, "192.168.5.1")
-			if tc.ok && err != nil { t.Fatalf("unexpected error: %v", err) }
-			if !tc.ok && err == nil { t.Fatalf("expected rejection, got %q", got) }
-			if tc.ok && got != tc.want { t.Fatalf("got %q, want %q", got, tc.want) }
+			if tc.ok && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !tc.ok && err == nil {
+				t.Fatalf("expected rejection, got %q", got)
+			}
+			if tc.ok && got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
 		})
 	}
 }
