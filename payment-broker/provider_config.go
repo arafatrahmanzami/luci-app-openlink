@@ -137,6 +137,14 @@ type ProviderConfigStatus struct {
 	SSLCommerzCheckoutMode string    `json:"sslcommerz_checkout_mode,omitempty"`
 	SSLCommerzInvoiceReferConfigured bool `json:"sslcommerz_invoice_refer_configured"`
 	SSLCommerzBanglaQREnabled bool `json:"sslcommerz_bangla_qr_enabled"`
+	SSLCommerzSandboxMultiCardName string `json:"sslcommerz_sandbox_multi_card_name,omitempty"`
+	SSLCommerzSandboxCheckoutMode string `json:"sslcommerz_sandbox_checkout_mode,omitempty"`
+	SSLCommerzSandboxInvoiceReferConfigured bool `json:"sslcommerz_sandbox_invoice_refer_configured"`
+	SSLCommerzSandboxBanglaQREnabled bool `json:"sslcommerz_sandbox_bangla_qr_enabled"`
+	SSLCommerzLiveMultiCardName string `json:"sslcommerz_live_multi_card_name,omitempty"`
+	SSLCommerzLiveCheckoutMode string `json:"sslcommerz_live_checkout_mode,omitempty"`
+	SSLCommerzLiveInvoiceReferConfigured bool `json:"sslcommerz_live_invoice_refer_configured"`
+	SSLCommerzLiveBanglaQREnabled bool `json:"sslcommerz_live_bangla_qr_enabled"`
 	RocketBillerID           string    `json:"rocket_biller_id,omitempty"`
 }
 
@@ -898,6 +906,13 @@ func providerRecordConfigured(provider string, record ProviderCredentialRecord) 
 	return providerCredentialSetConfigured(provider, *providerCredentialSetForMode(&record, record.Mode))
 }
 
+func sslCommerzCheckoutMode(set ProviderCredentialSet) string {
+	if set.SSLCommerzCheckoutMode == "" {
+		return "hosted"
+	}
+	return set.SSLCommerzCheckoutMode
+}
+
 func providerStatus(fingerprintKey []byte, provider string, record ProviderCredentialRecord) ProviderConfigStatus {
 	active := providerCredentialSetForMode(&record, record.Mode)
 	activeTestOK, activeTestAt := record.LiveLastTestOK, record.LiveLastTestAt
@@ -928,6 +943,26 @@ func providerStatus(fingerprintKey []byte, provider string, record ProviderCrede
 		}(),
 		SSLCommerzInvoiceReferConfigured: provider == "sslcommerz" && active.SSLCommerzInvoiceRefer != "",
 		SSLCommerzBanglaQREnabled: provider == "sslcommerz" && active.SSLCommerzBanglaQREnabled,
+		SSLCommerzSandboxMultiCardName: func() string {
+			if provider == "sslcommerz" { return record.SandboxCredentials.SSLCommerzMultiCardName }
+			return ""
+		}(),
+		SSLCommerzSandboxCheckoutMode: func() string {
+			if provider == "sslcommerz" { return sslCommerzCheckoutMode(record.SandboxCredentials) }
+			return ""
+		}(),
+		SSLCommerzSandboxInvoiceReferConfigured: provider == "sslcommerz" && record.SandboxCredentials.SSLCommerzInvoiceRefer != "",
+		SSLCommerzSandboxBanglaQREnabled: provider == "sslcommerz" && record.SandboxCredentials.SSLCommerzBanglaQREnabled,
+		SSLCommerzLiveMultiCardName: func() string {
+			if provider == "sslcommerz" { return record.LiveCredentials.SSLCommerzMultiCardName }
+			return ""
+		}(),
+		SSLCommerzLiveCheckoutMode: func() string {
+			if provider == "sslcommerz" { return sslCommerzCheckoutMode(record.LiveCredentials) }
+			return ""
+		}(),
+		SSLCommerzLiveInvoiceReferConfigured: provider == "sslcommerz" && record.LiveCredentials.SSLCommerzInvoiceRefer != "",
+		SSLCommerzLiveBanglaQREnabled: provider == "sslcommerz" && record.LiveCredentials.SSLCommerzBanglaQREnabled,
 		RocketBillerID: func() string {
 			if provider == "rocketbillpay" { return active.RocketBillerID }
 			return ""
