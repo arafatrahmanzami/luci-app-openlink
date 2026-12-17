@@ -14,7 +14,7 @@ import (
 )
 
 const invoiceTestTranID = "OL0123456789ABCDEF0123456789"
-const invoiceTestID = "INV123456789ABC"
+const invoiceTestID = "TEST-INV5F5E8BA9345C8"
 
 func invoiceTestOrder() Order {
 	return Order{
@@ -555,5 +555,27 @@ func TestSSLCommerzInvoiceFailedStatusRemainsUnpaid(t *testing.T) {
 	if !found || result.Status != "FAILED" || result.TranID != order.TransactionID ||
 		result.AmountMinor != order.AmountMinor || result.Currency != order.Currency {
 		t.Fatalf("unexpected failed invoice result: found=%v result=%#v", found, result)
+	}
+}
+
+
+func TestSSLCommerzInvoiceIDValidatorAcceptsDocumentedProviderIDs(t *testing.T) {
+	for _, valid := range []string{
+		"TEST-INV5F5E8BA9345C8",
+		"INV123456789ABC",
+		"INV_123456789ABC",
+		strings.Repeat("A", 50),
+	} {
+		if !validSSLCommerzInvoiceID(valid) {
+			t.Fatalf("valid provider invoice ID %q was rejected", valid)
+		}
+	}
+	for _, invalid := range []string{
+		"", strings.Repeat("A", 51), "../invoice", "INV/123", "INV 123", "INV?123",
+		"INV#123", "INV%2F123", "বাংলা-আইডি",
+	} {
+		if validSSLCommerzInvoiceID(invalid) {
+			t.Fatalf("unsafe or invalid provider invoice ID %q was accepted", invalid)
+		}
 	}
 }
