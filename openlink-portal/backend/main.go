@@ -155,7 +155,10 @@ func main() {
 	// cannot be validated, keep plaintext /admin/ blocked until repaired.
 	adminHTTPS, configErr := readAdminHTTPSConfig()
 	blockHTTPAdmin := shouldBlockHTTPAdmin(adminHTTPS, configErr, nil)
-	adminMux := newAdminMux()
+	var adminMux http.Handler = newAdminMux()
+	if adminHTTPS.Enabled {
+		adminMux = adminFrameAncestors(adminMux, adminHTTPS.LuCIOrigin)
+	}
 	if configErr != nil {
 		log.Printf("HTTPS management is unavailable; plaintext admin remains blocked while captive portal continues: %v", configErr)
 	} else if adminHTTPS.Enabled {
