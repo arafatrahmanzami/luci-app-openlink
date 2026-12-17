@@ -2,12 +2,14 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openlink-portal
 PKG_VERSION:=1.0
-PKG_RELEASE:=98
+PKG_RELEASE:=99
+# r99 ships the refreshed secure Payments UI and environment-specific broker
+# settings, including the SSLCOMMERZ Invoice/Bangla QR manager entry. The hosted
+# broker keeps merchant credentials encrypted; none are written to router UCI.
 # r98 queues trusted-FAS voucher device conflicts for administrator identity review.
 # r95 adds privacy-minimized manual-payment notifications. r96 rejects
 # credential-bearing Rocket GET profiles. r97 adds saved per-device upload/download
 # caps for the next voucher, Trial or Provider Pass authorization.
-# Keep this recipe comment in sync with the r97 per-device rate-cap acceptance work.
 PKG_LICENSE:=GPL-3.0-only AND BSD-3-Clause
 PKG_MAINTAINER:=OpenLink Project Maintainers
 
