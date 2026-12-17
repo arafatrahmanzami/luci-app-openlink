@@ -2222,7 +2222,12 @@
     if (!form || form.dataset.provider !== "sslcommerz") return;
     const providerStates = state.providerStatus && state.providerStatus.providers || [];
     const status = providerStates.find(item => item.provider === "sslcommerz");
-    if (status) syncSSLCommerzEnvironmentFields(form, status);
+    if (status) {
+      // The provider enable flag applies to the active environment. Switching
+      // sandbox/live must not silently carry an enabled state into the other.
+      if (form.elements.enabled) form.elements.enabled.checked = false;
+      syncSSLCommerzEnvironmentFields(form, status);
+    }
   });
   document.addEventListener("click", event => {
     const nav = event.target.closest("[data-nav]");
