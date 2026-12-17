@@ -24,7 +24,7 @@ type invoiceCheckoutView struct {
 
 var invoiceCheckoutTemplate = template.Must(template.New("sslcommerz-invoice").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bangla QR payment — OpenLink</title>
+<title>SSLCOMMERZ invoice payment — OpenLink</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#f4f6f8;color:#17212b;margin:0;padding:22px}
 main{max-width:520px;margin:5vh auto;background:white;border-radius:14px;padding:26px;box-shadow:0 8px 30px #0001}
@@ -35,7 +35,7 @@ button{width:100%;padding:12px;border:0;border-radius:8px;background:#1458a6;col
 .muted{color:#596574;line-height:1.55}.panel{padding:12px;background:#f4f6f8;border-radius:8px;margin:12px 0}
 </style></head><body><main>
 <h1>Pay with SSLCOMMERZ Invoice</h1>
-<p class="muted">Scan the Bangla QR in your supported banking or payment app, or use the SSLCOMMERZ payment link below.</p>
+{{if .HasBanglaQR}}<p class="muted">Scan the Bangla QR in your supported banking or payment app, or use the SSLCOMMERZ payment link below.</p>{{else}}<p class="muted">Use the secure SSLCOMMERZ payment link below to complete this invoice.</p>{{end}}
 <p class="amount">৳{{.Amount}}</p>
 <p><strong>Invoice:</strong> <span>{{.InvoiceID}}</span></p>
 {{if .HasBanglaQR}}<img class="qr" src="/invoice/{{.Token}}/qr.png" alt="SSLCOMMERZ Bangla QR code">{{end}}
