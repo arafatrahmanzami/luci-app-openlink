@@ -11,3 +11,5 @@ Package build requested 2026-12-17: rebuild the current candidate with the r99 b
 Package build requested 2026-12-17: rebuild current candidate packages backend r100, LuCI r96, meta r76, including embedded Payments & Providers and Telegram router inspection/restart allowlist. Outputs remain unsigned and uninstalled.
 
 Final package build requested 2026-12-17: rebuild backend r100, LuCI r96 and meta r76 against the final source tree after the embedded LuCI Payments tab/route, HTTPS origin binding, Telegram router inspection/restart allowlist, gofmt fixes and updated regression assertions. Keep all outputs unsigned and uninstalled.
+
+Re-trigger final X-WRT package build 2026-12-17 after making SDK runs independent: current target Makefiles are backend r100, LuCI r96 and meta r76; build source includes the LuCI Payments embedding and Telegram router-control implementation. Use only the artifact from this latest run for signing. Older queued runs remain superseded; all packages remain unsigned/uninstalled.
