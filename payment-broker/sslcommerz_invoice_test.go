@@ -690,3 +690,40 @@ func TestSSLCommerzInvoiceIDOnlyPendingIPNDoesNotVerifyOrder(t *testing.T) {
 		t.Fatalf("pending invoice notification changed payment state: %#v", updated)
 	}
 }
+
+
+func TestSSLCommerzInvoiceDoesNotRenderQRWhenMerchantDidNotRequestIt(t *testing.T) {
+	var requestedFlag string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		requestedFlag = r.Form.Get("is_bangla_qr_enabled")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(invoiceCreateResponse{
+			Status: "success",
+			InvoiceRefer: "SANDBOXREF123",
+			InvoiceID: invoiceTestID,
+			PayURL: "https://sandbox.sslcommerz.com/invoice/pay/123",
+			// Ignore even if the provider returns an unsolicited QR payload.
+			BanglaQRCode: "00020101021226580014BD.TEST.MERCHANT0116INVOICE-123456",
+		})
+	}))
+	defer mock.Close()
+
+	client := invoiceTestClient(mock)
+	client.banglaQREnabled = false
+	session, err := client.CreateSession(
+		withProviderURLs(context.Background(), "https://pay.example.test"),
+		invoiceTestOrder(), invoiceTestCustomer(), strings.Repeat("b", 43),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requestedFlag != "NO" {
+		t.Fatalf("is_bangla_qr_enabled=%q want NO", requestedFlag)
+	}
+	if session.BanglaQRData != "" {
+		t.Fatal("provider QR payload was stored when Bangla QR was disabled")
+	}
+}
