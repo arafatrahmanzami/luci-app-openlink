@@ -154,6 +154,11 @@ function index()
     confirm.leaf = true
     confirm.acl_depends = { "luci-app-openlink" }
 
+    local payments = entry({ "admin", "services", "openlink", "payments" },
+        call("action_payments"), _("Payments & Providers"), 61)
+    payments.leaf = true
+    payments.acl_depends = { "luci-app-openlink" }
+
     local password = entry({ "admin", "services", "openlink", "password" },
         call("action_password"))
     password.leaf = true
