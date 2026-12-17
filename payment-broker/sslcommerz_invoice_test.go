@@ -27,6 +27,17 @@ func invoiceTestOrder() Order {
 	}
 }
 
+func invoiceTestCustomer() Customer {
+	return Customer{
+		Name: "Test Customer",
+		Email: "customer@example.test",
+		Phone: "+8801700000000",
+		Address: "Test Road",
+		City: "Dhaka",
+		Postcode: "1207",
+	}
+}
+
 func invoiceTestClient(server *httptest.Server) *SSLCommerz {
 	return &SSLCommerz{
 		storeID: "sandbox-store",
@@ -141,7 +152,7 @@ func TestSSLCommerzCreateInvoiceRejectsMissingOrInvalidQRPayload(t *testing.T) {
 			client := invoiceTestClient(mock)
 			_, err := client.CreateSession(
 				withProviderURLs(context.Background(), "https://pay.example.test"),
-				invoiceTestOrder(), Customer{}, strings.Repeat("b", 43),
+				invoiceTestOrder(), invoiceTestCustomer(), strings.Repeat("b", 43),
 			)
 			if err == nil {
 				t.Fatal("invalid invoice response was accepted")
@@ -174,7 +185,7 @@ func TestSSLCommerzQueryInvoicePendingDoesNotVerifyPayment(t *testing.T) {
 			validationCalls++
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","refer":"SANDBOXREF123","invoice_id":"INV123456789ABC","payment_status":"PENDING"}`))
+		_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","failedreason":"","refer":"SANDBOXREF123","invoice_id":"","payment_status":"PENDING"}`))
 	}))
 	defer mock.Close()
 
@@ -211,7 +222,7 @@ func TestSSLCommerzQueryInvoiceSuccessRequiresExactTransactionValidation(t *test
 				r.Form.Get("action") != "invoicePaymentStatus" {
 				t.Errorf("invoice status request was not bound to the stored invoice: %v", r.Form)
 			}
-			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","refer":"SANDBOXREF123","invoice_id":"INV123456789ABC","payment_status":"VALID"}`))
+			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","failedreason":"","refer":"SANDBOXREF123","invoice_id":"","payment_status":"VALID"}`))
 		case "/validator/api/merchantTransIDvalidationAPI.php":
 			transactionCalls++
 			if r.URL.Query().Get("tran_id") != invoiceTestTranID {
@@ -255,7 +266,7 @@ func TestSSLCommerzInvoiceSuccessRejectsAmountMismatch(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/validator/api/v4/":
-			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","refer":"SANDBOXREF123","invoice_id":"INV123456789ABC","payment_status":"VALID"}`))
+			_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","failedreason":"","refer":"SANDBOXREF123","invoice_id":"","payment_status":"VALID"}`))
 		case "/validator/api/merchantTransIDvalidationAPI.php":
 			_, _ = w.Write([]byte(`{"APIConnect":"DONE","no_of_trans_found":1,"element":[{"status":"VALID","tran_id":"OL0123456789ABCDEF0123456789","val_id":"VAL-INV-02","amount":"15.51","currency":"BDT","currency_type":"BDT","bank_tran_id":"BANK-INV-02","risk_level":"0"}]}`))
 		case "/validator/api/validationserverAPI.php":
@@ -492,5 +503,57 @@ func TestSSLCommerzInvoiceCredentialSettingsAreValidatedAndBoundToVersions(t *te
 				t.Fatal("invalid Invoice configuration was accepted")
 			}
 		})
+	}
+}
+
+
+func TestSSLCommerzInvoiceRequiresCustomerIdentityBeforeNetworkRequest(t *testing.T) {
+	called := false
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		http.Error(w, "should not call provider", http.StatusInternalServerError)
+	}))
+	defer mock.Close()
+
+	for _, customer := range []Customer{
+		{},
+		{Name: "Name", Email: "customer@example.test"},
+		{Name: "Name", Phone: "+8801700000000"},
+		{Email: "customer@example.test", Phone: "+8801700000000"},
+		{Name: strings.Repeat("n", 51), Email: "customer@example.test", Phone: "+8801700000000"},
+	} {
+		_, err := invoiceTestClient(mock).CreateSession(
+			withProviderURLs(context.Background(), "https://pay.example.test"),
+			invoiceTestOrder(), customer, strings.Repeat("b", 43),
+		)
+		if err == nil {
+			t.Fatalf("invalid customer identity was accepted: %#v", customer)
+		}
+	}
+	if called {
+		t.Fatal("provider was called with missing or invalid customer information")
+	}
+}
+
+func TestSSLCommerzInvoiceFailedStatusRemainsUnpaid(t *testing.T) {
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/validator/api/v4/" {
+			t.Fatalf("unexpected endpoint %q", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"APIConnect":"DONE","status":"success","failedreason":"invoice expired","refer":"SANDBOXREF123","invoice_id":"","payment_status":"FAILED"}`))
+	}))
+	defer mock.Close()
+
+	order := invoiceTestOrder()
+	order.InvoiceID = invoiceTestID
+	order.InvoicePaymentURL = "https://sandbox.sslcommerz.com/invoice/pay/123"
+	result, found, err := invoiceTestClient(mock).QueryOrder(context.Background(), order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || result.Status != "FAILED" || result.TranID != order.TransactionID ||
+		result.AmountMinor != order.AmountMinor || result.Currency != order.Currency {
+		t.Fatalf("unexpected failed invoice result: found=%v result=%#v", found, result)
 	}
 }
