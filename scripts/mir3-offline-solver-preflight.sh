@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only, normal-trust, no-network APK solver preflight for OpenLink r98/r93/r73.
+# Read-only, normal-trust, no-network APK solver preflight for OpenLink r99/r95/r75.
 # This script NEVER installs, upgrades, removes, refreshes feeds or edits router state.
 set -e
 umask 077
@@ -48,9 +48,9 @@ fi
 [ -r /etc/apk/world ] || fail "/etc/apk/world is missing or unreadable."
 
 PACKAGES="
-openlink-portal-1.0-r98.apk
-luci-app-openlink-1.0-r93.apk
-luci-app-openlink-captive-portal-1.0-r73.apk
+openlink-portal-1.0-r99.apk
+luci-app-openlink-1.0-r95.apk
+luci-app-openlink-captive-portal-1.0-r75.apk
 "
 for name in $PACKAGES; do
     [ -s "$SIGNED_DIR/packages/$name" ] || fail "Missing signed package: $SIGNED_DIR/packages/$name"
@@ -87,9 +87,9 @@ metadata_check() {
         fail "Unexpected package architecture in $package_file."
 }
 
-metadata_check openlink-portal-1.0-r98.apk openlink-portal 1.0-r98 mipsel_24kc
-metadata_check luci-app-openlink-1.0-r93.apk luci-app-openlink 1.0-r93 mipsel_24kc
-metadata_check luci-app-openlink-captive-portal-1.0-r73.apk luci-app-openlink-captive-portal 1.0-r73 noarch
+metadata_check openlink-portal-1.0-r99.apk openlink-portal 1.0-r99 mipsel_24kc
+metadata_check luci-app-openlink-1.0-r95.apk luci-app-openlink 1.0-r95 mipsel_24kc
+metadata_check luci-app-openlink-captive-portal-1.0-r75.apk luci-app-openlink-captive-portal 1.0-r75 noarch
 
 APK_PRINT_ARCH="$(apk --print-arch 2>&1)" || fail "apk --print-arch failed."
 APK_PACKAGE_VERSION="$(apk info -v apk-openssl 2>&1 || true)"
@@ -143,9 +143,9 @@ WORLD_BEFORE="$(sha256sum /etc/apk/world | awk '{print $1}')"
 # installed APK database read-only. Missing dependencies fail safely.
 set +e
 apk --no-network --no-cache --no-logfile --simulate --repositories-file /dev/null \
-    add "$SIGNED_DIR/packages/openlink-portal-1.0-r98.apk" \
-        "$SIGNED_DIR/packages/luci-app-openlink-1.0-r93.apk" \
-        "$SIGNED_DIR/packages/luci-app-openlink-captive-portal-1.0-r73.apk" \
+    add "$SIGNED_DIR/packages/openlink-portal-1.0-r99.apk" \
+        "$SIGNED_DIR/packages/luci-app-openlink-1.0-r95.apk" \
+        "$SIGNED_DIR/packages/luci-app-openlink-captive-portal-1.0-r75.apk" \
     > "$WORK/FORWARD-SOLVER-PLAN.txt" 2>&1
 solver_status=$?
 set -e
