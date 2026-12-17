@@ -11,6 +11,9 @@ uci set openlink.settings.admin_https_enabled='1'
 uci set openlink.settings.admin_https_bind='192.168.5.1:8443'
 uci set openlink.settings.admin_https_cert='/etc/openlink/management.crt'
 uci set openlink.settings.admin_https_key='/etc/openlink/management.key'
+# Optional; default is https://192.168.5.1 when LuCI HTTPS uses port 443.
+# Specify the actual LuCI origin if LuCI uses a non-standard HTTPS port:
+uci set openlink.settings.admin_https_luci_origin='https://192.168.5.1:4433'
 uci commit openlink
 ```
 
@@ -26,6 +29,21 @@ When enabled:
 - If the TLS configuration is invalid or the listener cannot bind during startup, the backend does not fall back to plaintext administrative access.
 
 When disabled (the default), existing management routing remains on HTTP port 7891 and remains subject to the existing guest-subnet restriction. That mode does not provide transport encryption; use a trusted management network or enable HTTPS after provisioning a certificate.
+
+## LuCI Payments & Providers
+
+The OpenLink CBI page includes a **Payments & Providers** tab and a dedicated Services → OpenLink → Payments & Providers route. Both open the existing authenticated Payments Manager inside LuCI; the separate-tab link remains available. The manager continues to own its provider forms, sandbox/live state, plan management and broker API validation. This avoids duplicating the seven provider credential forms in the CBI model.
+
+The embedded manager is gated by two HTTPS endpoints:
+
+- OpenLink's optional Administrator HTTPS listener must be enabled with a valid certificate/key. Its certificate must contain the management LAN IPv4 bind address as an IP SAN.
+- LuCI itself must already be served over HTTPS using the same LAN IPv4 address. `admin_https_luci_origin` must match the exact LuCI browser origin (scheme, IP and port). Leave it blank when LuCI uses the default HTTPS origin `https://<LAN-IP>`; set the port explicitly if LuCI HTTPS uses a non-standard port.
+
+The backend sends a restrictive Content-Security-Policy `frame-ancestors` value containing only `'self'` and the configured LuCI HTTPS origin. The embedded manager's API remains same-origin with the OpenLink backend; no general CORS trust is added. If the LuCI origin does not match, the page refuses to embed the manager and displays the configuration requirement.
+
+Merchant credentials are still submitted by the authenticated manager over HTTPS to the owner-operated hosted broker, where provider secrets are encrypted. They are never written to OpenLink UCI or the customer portal. Keep all live payment plans disabled until genuine provider-authorized sandbox checkout, authoritative status, callback/reconciliation and voucher fulfillment tests pass. This UI change does not provide merchant approval or payment acceptance.
+
+The payments frame does not make LuCI HTTPS appear automatically. Provision and test LuCI's own certificate/listener separately, and use the browser's trusted HTTPS address rather than accepting certificate warnings.
 
 ## Operational notes
 
