@@ -1,7 +1,7 @@
 # Live continuation addendum — 17 December 2026
 
 **Candidate branch:** `release-candidate/mipsle-20261129`  
-**Source revision for this workstream:** `1c3a2fead3d0bb579b0308ff8d2cb92c64e2e884` (subsequent documentation-only commits may advance the branch).  
+**Current branch head:** `43eeda1c5918721b7d1746a32491021ae09b9c5c` (latest commits after the successful source check are documentation/handoff updates).  
 **Package recipes:** backend `openlink-portal 1.0-r100`, LuCI `luci-app-openlink 1.0-r96`, meta `luci-app-openlink-captive-portal 1.0-r76`. PR #1 remains draft/open/unmerged, based on `main`; `main` is not modified.
 
 ### Newly addressed UI and Telegram scope
@@ -19,7 +19,7 @@
 
 - [x] Source validation/MIPSLE smoke passed on candidate code/docs head `5952487bddc38906a977d9668f67dc2889f4e9b4`: [run #50013174442](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013174442). All steps passed, including Go formatting, unit/regression tests, vet, vulnerability scan, shell checks, admin frontend, BinAuth, theme allowlists, Lua 5.1, LuCI transaction/form tests, JSON validation and MIPSLE smoke compilation.
 - [x] Payment-broker checks passed on the current marker head `ea3aa814f993907f0fc9835ba556b7a476354110`: [run #50013329726](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013329726).
-- [ ] The source workflow for the same current marker head is pending/in progress at [run #50013329857](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013329857); check it before describing the exact marker head as fully green.
+- [x] Source validation/MIPSLE smoke passed on marker head `ea3aa814f993907f0fc9835ba556b7a476354110`: [run #50013329857](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013329857). The branch's later commits through `43eeda1` only update release/handoff documentation.
 - [ ] The final X-WRT r100/r96/r76 package build for the exact current marker head is queued at [run #50013317105](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013317105). The earlier #50012183678 build was launched before the final CBI tab routing update and is superseded; use the latest artifact only after collection/hash/metadata inspection.
 
 ### Remaining acceptance gates
