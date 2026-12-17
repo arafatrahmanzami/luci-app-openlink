@@ -52,6 +52,18 @@ for name in $PACKAGES; do
     [ -s "$ROLLBACK_DIR/packages/$name" ] || fail "Missing exact rollback APK: $name"
 done
 
+# Pin the complete retry-output set recorded by the PVE audit. This rejects
+# the incomplete first-pass set and any mixture of two signing attempts.
+verify_expected_hash() {
+    expected="$1"
+    package_file="$2"
+    actual="$(sha256sum "$ROLLBACK_DIR/packages/$package_file" | awk '{print $1}')"
+    [ "$actual" = "$expected" ] || fail "Unexpected signed rollback APK hash for $package_file: $actual"
+}
+verify_expected_hash 408b56b247f11e29921cdfeb3d6e3838af5ec21e9cfec48a070a556f8adb48a5 openlink-portal-1.0-r23.apk
+verify_expected_hash 5e7b58593d76b1afcbd78a4516cce22fc2f2015abb4c435b938debd7af77168a luci-app-openlink-1.0-r28.apk
+verify_expected_hash 6e1baee1c8da4ed21cca49705a8d9d339aa320a890fa7f4065dac1d899daeca8 luci-app-openlink-captive-portal-1.0-r4.apk
+
 # The archive must contain exactly the three intended APK package files.
 actual_count="$(find "$ROLLBACK_DIR/packages" -maxdepth 1 -type f -name '*.apk' | wc -l | tr -d ' ')"
 [ "$actual_count" = "3" ] || fail "Expected exactly three rollback APKs; found $actual_count."
