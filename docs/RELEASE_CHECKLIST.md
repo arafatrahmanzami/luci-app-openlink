@@ -1,5 +1,30 @@
 # OpenLink package and release checklist
 
+## Current candidate checkpoint — 2026-12-17
+
+**Candidate branch:** `release-candidate/mipsle-20261129` (PR #1 remains draft/open/unmerged; `main` is untouched).
+
+**Package recipes:** backend `openlink-portal 1.0-r99`, LuCI `luci-app-openlink 1.0-r95`, meta-package `luci-app-openlink-captive-portal 1.0-r75`. LuCI r95 installs the shared form-validation module and fixes two defects found during the post-build source audit:
+- The voucher-update POST handler previously referenced a local validator before its declaration. The validator is now imported at the top of the model, before any POST handler executes.
+- Batch voucher creation previously passed uninitialized recurring-quota values. Update, single-create and batch-create now use the same bounded quota parser and pass parsed values to the helper.
+
+Unit tests cover unsigned integer/price bounds, recurring quota values and timezone validation. A static wiring regression test checks that update/create/batch paths all call the shared parser. CI is being rerun for this correction; do not treat the prior r99/r94/r74 artifact as current because it contains the old LuCI model.
+
+**Current CI activity:**
+- Payment broker #49973845671 passed on the pre-docs candidate checkpoint. It is unaffected by the LuCI-only form correction.
+- Source/MIPSLE validation #49973845714 was running while the LuCI test updates were being committed; use the latest PR-head workflow status rather than treating this earlier run as final.
+- X-WRT SDK build #49973837490 is building the r99/r95/r75 package recipes from the candidate source that contains the corrected LuCI model. Check its exact checkout SHA and inspect its output bundle before use.
+
+**Package signing and router state remain uncompleted.** All CI package bundles are unsigned. No live MIR3 audit from after 2026-12-07 is available in this repository session; do not treat old RAM/flash samples as current. The signing key and fresh router-trusted public-key snapshot are required for actual signing and normal-trust verification.
+
+**Rollback artifact search:** retained GitHub Actions package artifacts from December 7 were inspected. Artifact #16037360516 contains backend r49 / LuCI r55 / meta r34; #16061583549 contains backend r52 / LuCI r58 / meta r37. Neither is the exact installed December 7 r23/r28/r4 set. The retained artifact pages checked did not yield the exact r23/r28/r4 package files. Do not use either later package set as a matching rollback baseline. Recover the exact original archives from the authorized PVE/build backup, or explicitly approve and separately assess a different rollback target.
+
+**Hardware gates:** no signature verification on the MIR3, forward/rollback solver simulation, fresh space/RSS/CPU measurement or controlled feature acceptance has been run. Do not install or change router configuration. Preserve all backups until r8 captive-portal and voucher-auth acceptance passes.
+
+**Payment gates:** source routes and mocked tests are not merchant acceptance. No genuine merchant sandbox E2E has passed. Direct Nagad still requires the official merchant API contract. Rocket Bill Pay still requires DBBL's exact biller API profile, approved biller account and sandbox credentials. Automated Bangla QR requires an acquirer/PSP contract and authoritative payment-status interface. Keep payment plans disabled until those external prerequisites and end-to-end acceptance pass.
+
+---
+
 ## Reconciled MIR3 baseline and rollback gate — evidence dated 2026-12-07
 
 A saved user-supplied read-only router capture was reviewed after the original checklist was written. It records:
@@ -15,7 +40,7 @@ The December 1 r19 backend / r23 LuCI rollback files were hash- and signature-ve
 The new router audit must capture the fresh installed database, world, keyring and live resource state. Then recover the exact matching baseline APK files from the authorized PVE archive/build tree, compare their identity metadata to the captured database/world, and verify them with the router's normal trust store. If those original packages are unavailable, document and separately approve an older rollback target before simulating it. No rollback simulation may be described as complete using guessed versions.
 
 ---
-## Verified r98/r93/r73 candidate package checkpoint — 2026-12-16
+## Historical r98/r93/r73 candidate package checkpoint — 2026-12-16
 
 This is the current package-build checkpoint. Historical sections below are retained for audit history and must not override this section.
 
