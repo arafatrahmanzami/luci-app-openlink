@@ -8,3 +8,4 @@ Package build request: include the refreshed admin bundle, router broker status 
 
 
 Package build requested 2026-12-17: rebuild the current candidate with the r99 backend, r95 LuCI app (including shared form validation module), and r75 convenience package. The previous r99/r94/r74 artifact is superseded for this source revision. Outputs remain unsigned and uninstalled.
+Package build requested 2026-12-17: rebuild current candidate packages backend r100, LuCI r96, meta r76, including embedded Payments & Providers and Telegram router inspection/restart allowlist. Outputs remain unsigned and uninstalled.
