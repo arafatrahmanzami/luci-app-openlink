@@ -115,6 +115,31 @@ A successful forward simulation is only one gate. It does not prove runtime beha
 
 No rollback simulation is included yet. First obtain the fresh installed DB/world and identify the exact last-known-good backend, LuCI and meta-package files, versions, hashes and trusted signatures. Do not guess those files from historical notes.
 
+## 5A. Archived MIR3 baseline and rollback simulation
+
+The December 7 inventory records the installed OpenLink baseline as backend r23, LuCI r28 and meta-package r4. The retained Library archive `openlink-run139-mir3.zip` contains the unsigned r23/r28/r4 package bundle and its metadata only; it does not contain the signed PVE copies.
+
+A PVE file audit recorded these signed-copy hashes:
+
+| Package | Recorded signed-copy SHA-256 |
+|---|---|
+| Backend r23 | `cb29ea6281beea6e8b46b5d1ef65c51596ecb9529f8a90a922238d736d6fc161` |
+| LuCI r28 | `2767f267fc69ce765ed173079d05be2d8f3950cd8994b06779c2a48827a0a290` |
+| Meta r4 | `171a494a22ae9c467afba4cd2077a374e7f19ed14799a97601da30f7cc225b14` |
+
+Alternate retry hashes were also recorded for the same package versions. Do not mix packages from separate signing attempts. Recover one consistent signed set from the PVE source archive or a verified private backup, compare hashes to the audit evidence, and generate a SHA256SUMS file for the exact recovered files.
+
+The candidate branch now includes `scripts/mir3-rollback-solver-preflight.sh`. Prepare a private directory containing the three exact signed filenames under `packages/` and `SHA256SUMS`, copy the helper to the MIR3, and run:
+
+```sh
+ROLLBACK_DIR="/tmp/openlink-rollback-r23-r28-r4" \
+  sh /tmp/mir3-rollback-solver-preflight.sh
+```
+
+The helper checks the manifest, package names, versions, architectures and normal-trust signatures, then requests a no-network/no-cache/no-logfile/empty-repository `--simulate` solver plan. It compares installed database and `/etc/apk/world` hashes before and after. It never applies the downgrade.
+
+**This rollback helper has not been run on the router.** The recorded package hashes and December 7 world values are historical evidence only. Capture a fresh live-router inventory and trust snapshot before use; verify that the current package pins and intended recovery target still match. A successful simulation does not authorize a package transaction.
+
 ### Historical rollback media is not the December 7 baseline
 
 The December 7, 2026 user-supplied MIR3 inventory records the installed OpenLink package state as:
