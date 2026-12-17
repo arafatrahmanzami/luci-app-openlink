@@ -64,9 +64,9 @@ make_package() {
         printf '  hashes: mock\n'
     } > "$TMP/input/packages/$filename"
 }
-make_package openlink-portal-1.0-r99.apk openlink-portal 1.0-r99 mipsel_24kc
-make_package luci-app-openlink-1.0-r95.apk luci-app-openlink 1.0-r95 mipsel_24kc
-make_package luci-app-openlink-captive-portal-1.0-r75.apk luci-app-openlink-captive-portal 1.0-r75 noarch
+make_package openlink-portal-1.0-r100.apk openlink-portal 1.0-r100 mipsel_24kc
+make_package luci-app-openlink-1.0-r96.apk luci-app-openlink 1.0-r96 mipsel_24kc
+make_package luci-app-openlink-captive-portal-1.0-r76.apk luci-app-openlink-captive-portal 1.0-r76 noarch
 (cd "$TMP/input" && sha256sum packages/*.apk > SHA256SUMS)
 
 APK_BIN="$TMP/mock-apk" \
