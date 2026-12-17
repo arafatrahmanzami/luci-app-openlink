@@ -270,3 +270,20 @@ sh tests/dhcp-script-wrapper.sh
 sh tests/identity-walledgarden-helper.sh
 
 echo "Optional identity routes, consent, OAuth walled garden, provider callbacks, DHCP hooks and backup coverage passed."
+
+# Payments & Providers is embedded in LuCI with a host-restricted HTTPS frame policy.
+grep -Fq 'action_payments' luci-app-openlink/luasrc/controller/openlink.lua
+grep -Fq 'admin/?page=payments' luci-app-openlink/luasrc/controller/openlink.lua
+grep -Fq 'iframe id="ol-payments-frame"' luci-app-openlink/luasrc/view/openlink/payments.htm
+grep -Fq 'admin_https_luci_origin' luci-app-openlink/luasrc/model/cbi/openlink/settings.lua
+grep -Fq 'adminFrameAncestors' openlink-portal/backend/main.go
+grep -Fq 'normalizeAdminLuCIOrigin' openlink-portal/backend/admin_luci_frame.go
+grep -Fq 'admin_https_luci_origin' luci-app-openlink/root/etc/config/openlink
+
+# Telegram exposes only the named router reads and restart-only service mutation.
+for resource in router-network router-wireless router-dhcp-leases router-firewall router-services; do
+    grep -Fq "\"$resource\"" openlink-portal/backend/telegram_remote_admin.go
+done
+grep -Fq '"router-service"' openlink-portal/backend/telegram_remote_admin.go
+grep -Fq 'validateTelegramRouterServicePayload' openlink-portal/backend/telegram_router_admin.go
+grep -Fq 'exec.CommandContext(ctx, path, "restart")' openlink-portal/backend/telegram_router_admin.go
