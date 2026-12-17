@@ -37,6 +37,7 @@ define Package/luci-app-openlink/install
 	$(INSTALL_DATA) ./luasrc/openlink/voucher_list.lua $(1)/usr/lib/lua/luci/openlink/voucher_list.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/openlink
 	$(INSTALL_DATA) ./luasrc/view/openlink/confirm.htm $(1)/usr/lib/lua/luci/view/openlink/confirm.htm
+	$(INSTALL_DATA) ./luasrc/view/openlink/payments.htm $(1)/usr/lib/lua/luci/view/openlink/payments.htm
 
 	# Install the LuCI menu and ACL
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
