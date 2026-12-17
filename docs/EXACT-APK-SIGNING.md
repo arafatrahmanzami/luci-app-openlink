@@ -1,17 +1,44 @@
 # Current signing instructions — 17 December 2026
 
-## Current candidate package identities
+## Verified current candidate bundle — 17 December 2026
 
-The release-candidate Makefiles now target backend `openlink-portal 1.0-r100`, LuCI `luci-app-openlink 1.0-r96`, and convenience meta-package `luci-app-openlink-captive-portal 1.0-r76`.
+**Candidate source:** `04ad2d7e5a8c6cbb0c89c44a7feebb6a9f92797e` on `release-candidate/mipsle-20261129`; PR #1 remains draft/open/unmerged against `main`.
 
-The final X-WRT 26.10 `ramips/mt7620` package build for the current candidate is queued at [workflow run #50013317105](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013317105). Its artifact ID, ZIP/tarball digests, and per-package SHA-256 values are not yet available. Do not invent or reuse the checksums from the earlier package build.
+**Current package versions:**
+- `openlink-portal 1.0-r100` — `mipsel_24kc`
+- `luci-app-openlink 1.0-r96` — `mipsel_24kc`
+- `luci-app-openlink-captive-portal 1.0-r76` — `noarch`
 
-**Do not use the r99/r95/r75 bundle #17081280546 for this candidate.** That bundle predates the LuCI Payments & Providers embedding and Telegram router-control changes and does not satisfy the r100/r96/r76 version checks now enforced by `scripts/sign-openlink-apks.sh` and `scripts/mir3-offline-solver-preflight.sh`. The updated helpers reject the old package filenames/versions.
+**Exact X-WRT build:** [workflow #50014972529](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50014972529) completed successfully on this exact candidate head. The job completed all steps: SDK/ABI verification, backend/LuCI/meta package builds, APK 3.0.2-r5 compatibility-reader build, package inspection, and artifact upload.
 
-When run #50013317105 completes successfully, download its artifact and inspect the manifest and all three APK identities/checksums. Record the exact artifact ID, expiration, outer ZIP SHA-256, inner tarball SHA-256 and per-package APK SHA-256 values here before running the signer. Only then set `SOURCE_ROOT` to that new extracted bundle and `OUTPUT_DIR` to a fresh private directory.
+**Artifact:** [#17099191808](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50014972529/artifacts/17099191808), `openlink-xwrt-26.10-ramips-mt7620-apk-packages-experimental`, 4,593,994 bytes; expires 31 December 2026.
+- Outer ZIP SHA-256: `aacba7ccce4a8bd5348bc6a2eed0098db9da7a9b7ae924d2c89c03eda5f2c97c`
+- Inner `openlink-xwrt-26.10-mt7620-apk-packages.tar.gz` SHA-256: `62d7c40b520583bd5824dfeeeff50ee2a4031f0a256028def51658ecd7debfff`
+- Backend r100 APK SHA-256: `2a1a98155c8d56e9d81ff166d7b5e430963e81062433cdbfae69d89eb521d67a`
+- LuCI r96 APK SHA-256: `8b80af6de32178c293d83806ef019921a735feb87546daf98a39a6cb038a1aa9`
+- Meta r76 APK SHA-256: `0a007c9b5936ab362671cdaef09cd12a2019361e5b283deb18a2ec1961dcd7a4`
 
-The signing sequence does not change: obtain a fresh read-only MIR3 public-key trust snapshot; use the already trusted private key only on the authorized PVE host; run the signer which performs normal-trust verification against the captured router public-key directory; copy the signed output to the router; run normal `apk verify`; and run the offline forward/rollback solver helpers with simulation only. No installation or package transaction is part of this guide.
+The downloaded ZIP digest matched GitHub's artifact digest, and every entry in the inner `SHA256SUMS` passed. Both the X-WRT APK 3.0.5-r4 reader and the rebuilt APK 3.0.2-r5 compatibility reader inspected/extracted the three packages. The backend is a statically linked ELF32 little-endian MIPS executable built with Go 1.27.4, `linux/mipsle`, `GOMIPS=softfloat`, and `CGO_ENABLED=0`.
 
+**Important:** the public-CI packages are unsigned. This artifact is experimental and is not install approval. Do not use the older r99/r95/r75 artifact #17081280546 for this candidate.
+
+The SDK's generic metadata says Linux 6.18.64 and did not include `kernel.version`; the last user-supplied MIR3 inventory (7 December 2026) reported kernel 6.18.55. OpenLink adds no kernel modules, but a fresh live-router audit and normal-trust package solver simulation are still mandatory. The historical architecture discrepancy (`/etc/apk/arch=mipsel_24kc` versus `apk --print-arch=mipsel`) must also be rechecked.
+
+### Validation on the exact candidate head
+- [Source validation and MIPSLE smoke #50014979328](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50014979328): passed.
+- [Payment-broker tests #50014979396](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50014979396): passed.
+- [X-WRT SDK package build #50014972529](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50014972529): passed.
+
+### Still required before installation
+1. Sign copies of these exact APKs on the authorized PVE host with the existing firmware-trusted private key; keep that private key local and out of GitHub, CI, chat, and the bundle.
+2. Capture a fresh read-only MIR3 inventory and public-key snapshot.
+3. Verify the signed files on the router with normal trust, then run forward and exact-baseline rollback simulations with networking/cache/logging disabled and `--simulate` only. Do not run an install, upgrade, downgrade, or transaction.
+4. Review package changes and real free-space/RAM headroom; run controlled LuCI/Payments iframe, Telegram bot, portal/voucher/quota, resource, and rollback acceptance.
+5. Keep online payment plans disabled until real provider-authorized sandbox, status/reconciliation, duplicate/replay handling, and exactly-once voucher fulfillment pass. DBBL Rocket and direct Nagad still require official merchant contracts/sandbox access.
+6. Preserve every router backup/archive until the r8 captive-portal and voucher-authentication acceptance milestone passes.
+
+
+The signing sequence remains: obtain a fresh read-only MIR3 public-key trust snapshot; use the existing trusted private key only on the authorized PVE maintainer host; run `scripts/sign-openlink-apks.sh` against the exact r100/r96/r76 artifact; verify with normal trust; then run the router-side forward and rollback solver helpers in simulation-only mode. A successful CI build or checksum does not sign a package and does not authorize installation.
 
 ---
 
