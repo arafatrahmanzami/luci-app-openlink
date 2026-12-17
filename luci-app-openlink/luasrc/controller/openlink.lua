@@ -585,3 +585,34 @@ function action_music_upload()
         "MP3 uploaded and applied. New Music Theme portal loads will use this track; no service restart is required.")
 end
 
+
+
+function action_payments()
+    local admin_url = ""
+    local luci_origin = ""
+    if uci:get("openlink", "settings", "admin_https_enabled") == "1" then
+        local bind = uci:get("openlink", "settings", "admin_https_bind") or ""
+        local host, port = bind:match("^([0-9%.]+):([0-9]+)$")
+        local port_number = tonumber(port)
+        local valid = host and #host <= 15 and port_number and port_number >= 1 and port_number <= 65535
+        local octets = 0
+        if valid then
+            for part in host:gmatch("[0-9]+") do
+                local number = tonumber(part)
+                if not number or number < 0 or number > 255 then valid = false break end
+                octets = octets + 1
+            end
+            valid = valid and octets == 4 and not host:match("^127%.") and host ~= "0.0.0.0"
+        end
+        if valid then
+            admin_url = "https://" .. host .. ":" .. port .. "/admin/?page=payments"
+            luci_origin = uci:get("openlink", "settings", "admin_https_luci_origin") or ""
+            if luci_origin == "" then luci_origin = "https://" .. host end
+        end
+    end
+    template.render("openlink/payments", {
+        admin_url = admin_url,
+        luci_origin = luci_origin,
+        settings_url = dispatcher.build_url("admin", "services", "openlink")
+    })
+end
