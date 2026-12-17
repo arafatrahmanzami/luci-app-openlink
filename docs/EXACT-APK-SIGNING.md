@@ -1,4 +1,25 @@
-# Exact OpenLink APK signing and local trust verification
+# Current signing instructions — 17 December 2026
+
+## Current candidate package identities
+
+The release-candidate Makefiles now target backend `openlink-portal 1.0-r100`, LuCI `luci-app-openlink 1.0-r96`, and convenience meta-package `luci-app-openlink-captive-portal 1.0-r76`.
+
+The final X-WRT 26.10 `ramips/mt7620` package build for the current candidate is queued at [workflow run #50013317105](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013317105). Its artifact ID, ZIP/tarball digests, and per-package SHA-256 values are not yet available. Do not invent or reuse the checksums from the earlier package build.
+
+**Do not use the r99/r95/r75 bundle #17081280546 for this candidate.** That bundle predates the LuCI Payments & Providers embedding and Telegram router-control changes and does not satisfy the r100/r96/r76 version checks now enforced by `scripts/sign-openlink-apks.sh` and `scripts/mir3-offline-solver-preflight.sh`. The updated helpers reject the old package filenames/versions.
+
+When run #50013317105 completes successfully, download its artifact and inspect the manifest and all three APK identities/checksums. Record the exact artifact ID, expiration, outer ZIP SHA-256, inner tarball SHA-256 and per-package APK SHA-256 values here before running the signer. Only then set `SOURCE_ROOT` to that new extracted bundle and `OUTPUT_DIR` to a fresh private directory.
+
+The signing sequence does not change: obtain a fresh read-only MIR3 public-key trust snapshot; use the already trusted private key only on the authorized PVE host; run the signer which performs normal-trust verification against the captured router public-key directory; copy the signed output to the router; run normal `apk verify`; and run the offline forward/rollback solver helpers with simulation only. No installation or package transaction is part of this guide.
+
+
+---
+
+## Historical r99/r95/r75 artifact record — superseded; do not use for current signing
+
+The following section records the previous r99/r95/r75 experimental bundle for traceability only. Its hashes and example paths are historical and must not be used with the current r100/r96/r76 signer or preflight helper.
+
+# Previous signing run — historical r99/r95/r75 details
 
 **Current unsigned build:** X-WRT 26.10 ramips/mt7620 SDK, package payload source commit `019c23b3ad9063cdb3095ceba8c53767394eaf33`. The current PR head is `826cf9ab9160a41538f4f1937d2367cf904db5f6`; a GitHub compare confirms the 19 commits after the package-build source changed only docs, scripts, tests and test fixtures—not package payload files or Makefiles.
 
