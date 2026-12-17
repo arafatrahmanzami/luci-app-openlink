@@ -13,7 +13,11 @@ func TestTelegramRouterServicePayloadAllowlist(t *testing.T) {
 		`{"service":"uhttpd","action":"restart"}`,
 		`{"service":"rpcd","action":"restart"}`,
 	}
-	for _, body := range valid { if err := validateTelegramRouterServicePayload(body); err != nil { t.Errorf("valid restart rejected: %s: %v", body, err) } }
+	for _, body := range valid {
+		if err := validateTelegramRouterServicePayload(body); err != nil {
+			t.Errorf("valid restart rejected: %s: %v", body, err)
+		}
+	}
 	invalid := []string{
 		`{"service":"network","action":"restart"}`,
 		`{"service":"firewall","action":"restart"}`,
@@ -25,13 +29,21 @@ func TestTelegramRouterServicePayloadAllowlist(t *testing.T) {
 		`{"service":"dnsmasq","action":"restart"} {}`,
 		`{}`,
 	}
-	for _, body := range invalid { if err := validateTelegramRouterServicePayload(body); err == nil { t.Errorf("unsafe service action accepted: %s", body) } }
+	for _, body := range invalid {
+		if err := validateTelegramRouterServicePayload(body); err == nil {
+			t.Errorf("unsafe service action accepted: %s", body)
+		}
+	}
 }
 
 func TestTelegramRouterAdminRoutesAreExplicit(t *testing.T) {
-	for _, name := range []string{"router-network","router-wireless","router-dhcp-leases","router-firewall","router-services"} {
+	for _, name := range []string{"router-network", "router-wireless", "router-dhcp-leases", "router-firewall", "router-services"} {
 		route, ok := telegramRemoteAdminReadRoutes[name]
-		if !ok || route.Handler == nil || !strings.HasPrefix(route.Path, "/admin/router/") { t.Errorf("missing or invalid router read route %s", name) }
+		if !ok || route.Handler == nil || !strings.HasPrefix(route.Path, "/admin/router/") {
+			t.Errorf("missing or invalid router read route %s", name)
+		}
 	}
-	if route, ok := telegramRemoteAdminWriteRoutes["router-service"]; !ok || route.Handler == nil || route.Path != "/admin/router/service" { t.Fatal("router service restart route is missing") }
+	if route, ok := telegramRemoteAdminWriteRoutes["router-service"]; !ok || route.Handler == nil || route.Path != "/admin/router/service" {
+		t.Fatal("router service restart route is missing")
+	}
 }
