@@ -118,6 +118,7 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 		!validGatewayURL(result.PayURL, c.host) {
 		return ProviderSession{}, errors.New("SSLCOMMERZ did not return a valid invoice and payment URL")
 	}
+	banglaQRData := ""
 	if c.banglaQREnabled {
 		if result.BanglaQRCode == "" || len(result.BanglaQRCode) > 500 {
 			return ProviderSession{}, errors.New("SSLCOMMERZ did not return the requested Bangla QR payload")
@@ -127,12 +128,13 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 				return ProviderSession{}, errors.New("SSLCOMMERZ returned a Bangla QR payload with control characters")
 			}
 		}
+		banglaQRData = result.BanglaQRCode
 	}
 	return ProviderSession{
 		GatewayURL: publicBase + "/invoice/" + url.PathEscape(token),
 		InvoiceID: result.InvoiceID,
 		InvoicePaymentURL: result.PayURL,
-		BanglaQRData: result.BanglaQRCode,
+		BanglaQRData: banglaQRData,
 	}, nil
 }
 
