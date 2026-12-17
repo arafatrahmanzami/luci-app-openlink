@@ -41,9 +41,18 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 		!isToken(order.TransactionID) || len(order.TransactionID) > 30 {
 		return ProviderSession{}, errors.New("invalid OpenLink order for SSLCOMMERZ Invoice API")
 	}
+	if strings.TrimSpace(customer.Name) == "" || len(customer.Name) > 50 ||
+		strings.TrimSpace(customer.Email) == "" || len(customer.Email) > 50 ||
+		strings.TrimSpace(customer.Phone) == "" || len(customer.Phone) > 20 {
+		return ProviderSession{}, errors.New("SSLCOMMERZ Invoice API requires a valid customer name, email and phone")
+	}
 	publicBase := strings.TrimRight(cPublicURL(ctx), "/")
 	if !strings.HasPrefix(publicBase, "https://") {
 		return ProviderSession{}, errors.New("payment broker public HTTPS URL is missing")
+	}
+	ipnURL := publicBase + "/ipn/sslcommerz"
+	if len(ipnURL) > 255 {
+		return ProviderSession{}, errors.New("payment broker IPN URL exceeds the SSLCOMMERZ 255-character limit")
 	}
 
 	form := url.Values{}
@@ -59,7 +68,7 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 	form.Set("product_profile", "non-physical-goods")
 	form.Set("shipping_method", "NO")
 	form.Set("num_of_item", "1")
-	form.Set("ipn_url", publicBase+"/ipn/sslcommerz")
+	form.Set("ipn_url", ipnURL)
 	if c.banglaQREnabled {
 		form.Set("is_bangla_qr_enabled", "YES")
 	} else {
