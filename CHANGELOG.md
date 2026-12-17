@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-17 — LuCI voucher form validation fixes and r95/r75 candidate
+
+- Fixed a local-scope ordering defect in the voucher-update POST handler: shared bounded integer and price validators are now imported before request handlers execute.
+- Fixed batch voucher creation so daily/monthly upload/download quotas are parsed, checked for a required timezone, and passed as actual numeric values instead of uninitialized variables.
+- Unified recurring-quota form validation across voucher update, single creation and batch creation; added Lua 5.1 unit coverage and static handler-wiring regression checks.
+- Bumped LuCI to r95 and the convenience meta-package to r75; backend stays r99. The prior r99/r94/r74 artifact is superseded for this candidate.
+- Updated the host signer and router offline forward-solver helper to validate r99/r95/r75 filenames and metadata. Actual signing, router normal-trust verification, solver execution and MIR3 runtime acceptance remain uncompleted.
+- Current source, payment-broker and SDK build checks are being rerun for this candidate revision; do not mark this release accepted until all three latest-head workflows and live hardware/provider gates pass.
+
 ## 2026-12-16 — r98/r93/r73 X-WRT package build and deployment preparation
 
 - Built and inspected the exact backend r98, LuCI r93 and convenience meta-package r73 with the X-WRT 26.10 ramips/mt7620 SDK. The experimental artifact is #16947804975; all three packages passed APK 3.0.5-r4 and rebuilt APK 3.0.2-r5 metadata/extraction, payload checksums/modes and dependency-floor checks.
