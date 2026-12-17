@@ -121,7 +121,7 @@ func (s *Store) validateState() error {
 			return errors.New("payment broker store contains an invalid bank transaction ID")
 		}
 		if order.InvoiceID != "" {
-			if order.Provider != "sslcommerz" || !isToken(order.InvoiceID) || len(order.InvoiceID) > 50 ||
+			if order.Provider != "sslcommerz" || !validSSLCommerzInvoiceID(order.InvoiceID) ||
 				!validProviderGatewayURL(order.InvoicePaymentURL, "sslcommerz") ||
 				len(order.BanglaQRData) > 500 {
 				return errors.New("payment broker store contains invalid SSLCOMMERZ invoice metadata")
@@ -579,7 +579,7 @@ func (s *Store) ClearPendingRocketTransaction(orderID, trxID string) error {
 }
 
 func (s *Store) MarkAwaitingInvoicePayment(id, invoiceID, paymentURL, banglaQRData string) error {
-	if !isToken(invoiceID) || len(invoiceID) > 50 ||
+	if !validSSLCommerzInvoiceID(invoiceID) ||
 		!validProviderGatewayURL(paymentURL, "sslcommerz") || len(banglaQRData) > 500 {
 		return errors.New("invalid SSLCOMMERZ invoice response")
 	}
@@ -595,7 +595,7 @@ func (s *Store) MarkAwaitingInvoicePayment(id, invoiceID, paymentURL, banglaQRDa
 		order.InvoiceID = invoiceID
 		order.InvoicePaymentURL = paymentURL
 		order.BanglaQRData = banglaQRData
-		order.SessionKey = invoiceID
+		order.SessionKey = ""
 		order.GatewayURL = ""
 		order.Status = "awaiting_payment"
 		return nil
