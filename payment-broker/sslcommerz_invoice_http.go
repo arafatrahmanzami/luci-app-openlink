@@ -102,7 +102,7 @@ func (s *Server) reconcileInvoiceOrder(ctx context.Context, order Order) Order {
 		(order.Status != "awaiting_payment" && order.Status != "initiating" && order.Status != "initiation_unknown") {
 		return order
 	}
-	if !s.shouldReconcileOrder("invoice:"+order.ID, time.Now()) { return order }
+	if !s.shouldReconcileOrder(order.ID, time.Now()) { return order }
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	gateway := s.providerForOrder(order)
