@@ -17,9 +17,10 @@ import (
 )
 
 type adminHTTPSConfig struct {
-	Enabled bool
-	Address string
-	TLS     *tls.Config
+	Enabled    bool
+	Address    string
+	LuCIOrigin string
+	TLS        *tls.Config
 }
 
 // shouldBlockHTTPAdmin keeps plaintext management closed whenever HTTPS was
