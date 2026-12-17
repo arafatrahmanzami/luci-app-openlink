@@ -100,6 +100,14 @@ type brokerProviderConfigStatus struct {
 	SSLCommerzCheckoutMode           string    `json:"sslcommerz_checkout_mode,omitempty"`
 	SSLCommerzInvoiceReferConfigured bool      `json:"sslcommerz_invoice_refer_configured"`
 	SSLCommerzBanglaQREnabled        bool      `json:"sslcommerz_bangla_qr_enabled"`
+	SSLCommerzSandboxMultiCardName string `json:"sslcommerz_sandbox_multi_card_name,omitempty"`
+	SSLCommerzSandboxCheckoutMode string `json:"sslcommerz_sandbox_checkout_mode,omitempty"`
+	SSLCommerzSandboxInvoiceReferConfigured bool `json:"sslcommerz_sandbox_invoice_refer_configured"`
+	SSLCommerzSandboxBanglaQREnabled bool `json:"sslcommerz_sandbox_bangla_qr_enabled"`
+	SSLCommerzLiveMultiCardName string `json:"sslcommerz_live_multi_card_name,omitempty"`
+	SSLCommerzLiveCheckoutMode string `json:"sslcommerz_live_checkout_mode,omitempty"`
+	SSLCommerzLiveInvoiceReferConfigured bool `json:"sslcommerz_live_invoice_refer_configured"`
+	SSLCommerzLiveBanglaQREnabled bool `json:"sslcommerz_live_bangla_qr_enabled"`
 	SandboxConfigured                bool      `json:"sandbox_configured"`
 	SandboxLastTestOK                bool      `json:"sandbox_last_test_ok"`
 	SandboxLastTestAt                time.Time `json:"sandbox_last_test_at,omitempty"`
