@@ -2,8 +2,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=95
-# r95 fixes voucher-update helper scope and batch recurring-quota argument handling.
+PKG_RELEASE:=96
+# r96 adds the authenticated Payments & Providers manager inside LuCI.
 PKG_LICENSE:=GPL-3.0-only AND MIT
 PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
