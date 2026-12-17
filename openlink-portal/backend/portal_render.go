@@ -39,12 +39,50 @@ func renderPortalThemeWithSettings(
 	}
 	page = strings.ReplaceAll(page, "{{FREE_TRIAL_DISPLAY}}", trialDisplay)
 
+	paymentDisplay := "display:none;"
+	if settings.PaymentEnabled {
+		paymentDisplay = ""
+	}
+	page = strings.ReplaceAll(page, "{{PAYMENT_DISPLAY}}", paymentDisplay)
+
 	providerPassDisplay := "display:none;"
 	if settings.ProviderPassEnabled {
 		providerPassDisplay = ""
 	}
 	page = strings.ReplaceAll(page, "{{PROVIDER_PASS_DISPLAY}}", providerPassDisplay)
 	page = strings.ReplaceAll(page, "{{PROVIDER_INFO}}", settings.ProviderInfoHTML)
+
+	identityPanel, identityScript := renderIdentityVerificationUI(settings)
+	if identityPanel != "" && strings.Contains(page, "</form>") {
+		page = strings.Replace(page, "</form>", "</form>"+identityPanel, 1)
+		if strings.Contains(page, "</body>") {
+			page = strings.Replace(page, "</body>", identityScript+"</body>", 1)
+		}
+	}
+
+	manualPaymentDisplay := "display:none;"
+	if settings.ManualPaymentEnabled {
+		manualPaymentDisplay = ""
+	}
+	page = strings.ReplaceAll(page, "{{MANUAL_PAYMENT_DISPLAY}}", manualPaymentDisplay)
+	if settings.ManualPaymentEnabled && strings.Contains(page, "</body>") {
+		manualPaymentScript := `<script>(function(){var link=document.getElementById("openlinkManualPaymentLink");if(!link)return;link.addEventListener("click",function(event){event.preventDefault();var session=window.OPENLINK_FAS_SESSION;if(!session){var message=document.getElementById("openlinkManualPaymentMessage");if(message)message.textContent="Reconnect to the captive portal and try again.";return;}window.location.href="/payment/manual?fas_session="+encodeURIComponent(session);});})();</script>`
+		page = strings.Replace(page, "</body>", manualPaymentScript+"</body>", 1)
+	}
+	// Provider values are escaped server-side; this helper only handles user-initiated copy clicks.
+	if settings.ProviderInfoHTML != "" && strings.Contains(page, "</body>") {
+		page = strings.Replace(page, "</body>", `<script src="/provider-copy.js" defer></script></body>`, 1)
+	}
+
+	businessName := strings.TrimSpace(settings.BusinessName)
+	if businessName == "" {
+		businessName = brand
+	}
+	page = strings.ReplaceAll(page, "{{BUSINESS_NAME}}", html.EscapeString(businessName))
+	page = strings.ReplaceAll(page, "{{BUSINESS_TAGLINE}}", html.EscapeString(settings.BusinessTagline))
+	page = strings.ReplaceAll(page, "{{BUSINESS_ADDRESS}}", html.EscapeString(settings.BusinessAddress))
+	page = strings.ReplaceAll(page, "{{BUSINESS_HOURS}}", html.EscapeString(settings.BusinessHours))
+	page = strings.ReplaceAll(page, "{{BUSINESS_SERVICES}}", settings.BusinessServicesHTML)
 
 	return page
 }
@@ -53,9 +91,251 @@ func renderPortalThemeWithSettings(
 // Keep this validation at every boundary that can select a template.
 func isSupportedPortalTheme(theme string) bool {
 	switch theme {
-	case "default", "modern", "corporate", "music":
+	case "default", "modern", "corporate", "music", "bangla-business":
 		return true
 	default:
 		return false
 	}
+}
+
+// renderIdentityVerificationUI adds only the identity controls explicitly enabled
+// by the hotspot operator. All additional account/phone factors are optional
+// settings, but an enabled factor becomes a requirement before access is granted.
+func renderIdentityVerificationUI(settings portalDisplaySettings) (string, string) {
+	var panel strings.Builder
+	panel.WriteString(`<details id="openlinkIdentityVerification" style="margin:12px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:10px;text-align:left;">
+<summary style="cursor:pointer;font-weight:600;">Privacy choices and additional verification</summary>
+<div style="padding-top:10px;">`)
+	if settings.IdentityMandatoryFactorMisconfigured {
+		panel.WriteString(`<p role="alert" style="margin:0 0 10px;font-size:.92rem;">This hotspot has required phone/account verification configured, but its Device Identity Policy is not Risk-based Hybrid. Sign-in is blocked until the administrator restores Risk-based Hybrid or explicitly disables the required factor.</p>`)
+	} else if settings.IdentitySMSOTPEnabled || settings.IdentityGoogleEnabled || settings.IdentityFacebookEnabled {
+		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Complete the required phone or account verification before connecting. This proves control of a phone number or account, not ownership of a physical device.</p>`)
+		panel.WriteString(`<div style="margin:10px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:8px;">
+<label style="display:block;"><input id="openlinkIdentityProviderConsent" type="checkbox"> I voluntarily consent to sending my phone number to the configured SMS verification provider, or to being redirected to Google/Meta for account sign-in. OpenLink receives only a keyed verification result, not my email or profile details. This verifies phone/account control, not my physical device. If local law requires parent/guardian consent, I will obtain it before continuing.</label>
+</div>`)
+	} else if settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled {
+		if settings.IdentityRiskHybridEnabled {
+			panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">The weak browser or DHCP signals below are voluntary. You may skip them and continue; they do not authenticate you or decide access by themselves.</p>`)
+		} else {
+			panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">Optional weak-signal collection is currently disabled because the Device Identity Policy is not Risk-based Hybrid. You can still withdraw prior consent and delete saved weak signals below.</p>`)
+		}
+	} else if !settings.IdentitySMSOTPEnabled && !settings.IdentityGoogleEnabled && !settings.IdentityFacebookEnabled {
+		panel.WriteString(`<p style="margin:0 0 10px;font-size:.92rem;">No optional identity collection is currently enabled. This privacy control also lets you withdraw any earlier weak-signal consent and delete saved weak signals for this device.</p>`)
+	}
+	panel.WriteString(`<div id="openlinkIdentityStatus" role="status" aria-live="polite" style="margin:8px 0;"></div>
+<button id="openlinkIdentitySignalRevoke" type="button" style="margin:4px 0 10px;">Withdraw optional signal consent and delete saved weak signals</button>`)
+	if settings.IdentitySMSOTPEnabled {
+		panel.WriteString(`<div id="openlinkIdentitySMS" style="margin:12px 0;">
+<label for="openlinkIdentityPhone">Phone number (international format)</label>
+<input id="openlinkIdentityPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+8801XXXXXXXXX" style="display:block;width:100%;max-width:320px;margin:5px 0;padding:9px;">
+<button id="openlinkIdentitySMSSend" type="button">Send verification code</button>
+<div id="openlinkIdentitySMSCheck" hidden style="margin-top:8px;">
+<label for="openlinkIdentityCode">One-time code</label>
+<input id="openlinkIdentityCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" style="display:block;width:100%;max-width:180px;margin:5px 0;padding:9px;">
+<button id="openlinkIdentitySMSVerify" type="button">Verify code</button>
+</div></div>`)
+	}
+	if settings.IdentityGoogleEnabled {
+		panel.WriteString(`<button id="openlinkIdentityGoogle" type="button" style="margin:5px;">Continue with Google</button>`)
+	}
+	if settings.IdentityFacebookEnabled {
+		panel.WriteString(`<button id="openlinkIdentityFacebook" type="button" style="margin:5px;">Continue with Facebook</button>`)
+	}
+	if settings.IdentityDHCPSignalEnabled {
+		panel.WriteString(`<p style="margin:10px 0;font-size:.9rem;">This hotspot may observe limited DHCP client categories (vendor class, user class and requested options). They remain in temporary memory until you consent, then only a keyed digest is retained for up to seven days. This is a weak review signal and never grants or denies access by itself.</p>`)
+	}
+	if settings.IdentityRiskHybridEnabled && (settings.IdentityBrowserSignalEnabled || settings.IdentityDHCPSignalEnabled) {
+		var consentParts []string
+		if settings.IdentityBrowserSignalEnabled {
+			consentParts = append(consentParts, "coarse browser and device categories (browser family, operating-system family, language bucket, screen class and CPU class)")
+		}
+		if settings.IdentityDHCPSignalEnabled {
+			consentParts = append(consentParts, "limited DHCP client categories (vendor class, user class and requested options)")
+		}
+		consentText := html.EscapeString("I voluntarily consent to collecting " + strings.Join(consentParts, " and ") + " as optional weak risk signals. I understand these do not authenticate me or decide access by themselves.")
+		panel.WriteString(`<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25);">
+<label style="display:block;"><input id="openlinkIdentityBrowserConsent" type="checkbox"> ` + consentText + `</label>
+<button id="openlinkIdentityBrowserSend" type="button" style="margin-top:7px;">Share optional signals</button>
+
+</div>`)
+	}
+	panel.WriteString(`</div></details>`)
+
+	script := `<script>
+(function () {
+  var root = document.getElementById("openlinkIdentityVerification");
+  if (!root) return;
+  var status = document.getElementById("openlinkIdentityStatus");
+  var browserSignalEnabled = {{BROWSER_SIGNAL_ENABLED}};
+  var flows = {};
+  function say(message, good) {
+    if (!status) return;
+    status.textContent = message;
+    status.style.color = good ? "#18794e" : "";
+  }
+  async function post(path, body) {
+    // The FAS bootstrap is appended after the rendered theme scripts, so read
+    // the opaque handle at request time rather than during initial script eval.
+    var fas = window.OPENLINK_FAS_SESSION || "";
+    if (!fas) throw new Error("Reconnect to the guest Wi-Fi portal before verifying identity.");
+    var response = await fetch(path, {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ fas_session: fas }, body || {}))
+    });
+    var data = await response.json();
+    if (!response.ok) throw new Error(data && data.error ? data.error : "Identity verification request failed.");
+    return data;
+  }
+  function providerConsentAllowed() {
+    var consent = document.getElementById("openlinkIdentityProviderConsent");
+    if (!consent || !consent.checked) {
+      say("Please read the phone/account verification notice and tick the consent box before continuing.");
+      return false;
+    }
+    return true;
+  }
+  function delay(ms) { return new Promise(function (resolve) { window.setTimeout(resolve, ms); }); }
+  async function pollOAuth(flow, popup) {
+    var end = Date.parse(flow.expires_at);
+    while (Date.now() < end) {
+      await delay(1500);
+      try {
+        var result = await post("/identity/status", { flow_id: flow.flow_id });
+        if (result.status === "verified") {
+          if (popup && !popup.closed) popup.close();
+          say(result.factor + " account verified. Continue with the portal.", true);
+          return;
+        }
+        if (result.status === "failed") {
+          if (popup && !popup.closed) popup.close();
+          say("The account verification was not completed. Start it again to retry.");
+          return;
+        }
+      } catch (error) {
+        if (Date.now() >= end) break;
+        if (popup && popup.closed) {
+          // The callback may have completed just before the browser closed the popup.
+          await delay(500);
+        } else {
+          say(error.message || "Checking account verification…");
+        }
+      }
+    }
+    if (popup && !popup.closed) popup.close();
+    say("The verification session expired. Start the verification again.");
+  }
+  async function startOAuth(factor) {
+    if (!providerConsentAllowed()) return;
+    // Open a blank popup synchronously inside the click gesture; opening it
+    // after awaiting the broker request is blocked by several browsers.
+    var popup = window.open("about:blank", "openlink_" + factor + "_identity", "popup,width=520,height=680");
+    if (!popup) {
+      say("The sign-in window was blocked. Allow popups for this hotspot portal and try again.");
+      return;
+    }
+    try {
+      say("Opening " + factor + " sign-in…");
+      var flow = await post("/identity/start", { factor: factor, provider_consent: true });
+      flows[factor] = flow.flow_id;
+      popup.location.replace(flow.authorization_url);
+      pollOAuth(flow, popup);
+    } catch (error) {
+      if (!popup.closed) popup.close();
+      say(error.message || "Could not start account verification.");
+    }
+  }
+  var smsSend = document.getElementById("openlinkIdentitySMSSend");
+  if (smsSend) smsSend.addEventListener("click", async function () {
+    if (!providerConsentAllowed()) return;
+    var phone = document.getElementById("openlinkIdentityPhone").value.trim();
+    smsSend.disabled = true;
+    try {
+      say("Requesting an SMS verification code…");
+      var flow = await post("/identity/start", { factor: "sms", phone: phone, provider_consent: true });
+      flows.sms = flow.flow_id;
+      document.getElementById("openlinkIdentitySMSCheck").hidden = false;
+      say("A verification code was requested. Enter the code sent to your phone.");
+    } catch (error) { say(error.message || "Could not send the verification code."); }
+    finally { smsSend.disabled = false; }
+  });
+  var smsVerify = document.getElementById("openlinkIdentitySMSVerify");
+  if (smsVerify) smsVerify.addEventListener("click", async function () {
+    if (!flows.sms) { say("Request an SMS code first."); return; }
+    smsVerify.disabled = true;
+    try {
+      await post("/identity/verify", { flow_id: flows.sms, code: document.getElementById("openlinkIdentityCode").value.trim() });
+      say("Phone verification complete. Continue with the portal.", true);
+    } catch (error) { say(error.message || "SMS code was not accepted."); }
+    finally { smsVerify.disabled = false; }
+  });
+  var google = document.getElementById("openlinkIdentityGoogle");
+  if (google) google.addEventListener("click", function () { startOAuth("google"); });
+  var facebook = document.getElementById("openlinkIdentityFacebook");
+  if (facebook) facebook.addEventListener("click", function () { startOAuth("facebook"); });
+  var revokeSignals = document.getElementById("openlinkIdentitySignalRevoke");
+  if (revokeSignals) revokeSignals.addEventListener("click", async function () {
+    revokeSignals.disabled = true;
+    try {
+      await post("/identity/browser-signal", { revoke: true });
+      var consent = document.getElementById("openlinkIdentityBrowserConsent");
+      if (consent) consent.checked = false;
+      say("Optional signal consent withdrawn. Saved browser/DHCP weak signals for this device were deleted.", true);
+    } catch (error) {
+      say(error.message || "Could not withdraw optional signal consent.");
+    } finally {
+      revokeSignals.disabled = false;
+    }
+  });
+  var browser = document.getElementById("openlinkIdentityBrowserSend");
+  if (browser) browser.addEventListener("click", async function () {
+    if (!document.getElementById("openlinkIdentityBrowserConsent").checked) {
+      say("Tick the consent box first, or continue without optional weak signals.");
+      return;
+    }
+    browser.disabled = true;
+    try {
+      var payload = { consent: true };
+      if (browserSignalEnabled) {
+        var ua = navigator.userAgent || "";
+        var browserFamily = /Firefox\\//.test(ua) ? "firefox" :
+          (/Edg\\//.test(ua) ? "chromium" : (/Chrome\\//.test(ua) || /Chromium\\//.test(ua) ? "chromium" : (/Safari\\//.test(ua) ? "safari" : "other")));
+        var platformText = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ua;
+        var platform = /Android/i.test(platformText) ? "android" :
+          (/iPhone|iPad|iPod|iOS/i.test(platformText) ? "ios" :
+          (/Windows/i.test(platformText) ? "windows" :
+          (/Mac/i.test(platformText) ? "macos" : (/Linux/i.test(platformText) ? "linux" : "other"))));
+        var lang = String(navigator.language || "").toLowerCase();
+        var language = lang.indexOf("bn") === 0 ? "bn" : (lang.indexOf("en") === 0 ? "en" : "other");
+        var width = Math.min(window.screen && window.screen.width || 0, 4096);
+        var screenClass = width > 0 && width < 600 ? "small" : (width < 1200 ? "medium" : "large");
+        var cores = Number(navigator.hardwareConcurrency || 0);
+        var cpuClass = !cores ? "unknown" : (cores <= 4 ? "low" : (cores <= 8 ? "medium" : "high"));
+        Object.assign(payload, {
+          browser: browserFamily, platform: platform,
+          language: language, screen_class: screenClass, cpu_class: cpuClass
+        });
+      }
+      var result = await post("/identity/browser-signal", payload);
+      var details = [];
+      if (result.browser_signal === "recorded") details.push("browser signal");
+      if (result.browser_signal === "changed_review") details.push("browser signal change sent for admin review");
+      if (result.dhcp_signal === "recorded") details.push("DHCP signal");
+      if (result.dhcp_signal === "changed_review") details.push("DHCP signal change sent for admin review");
+      if (result.dhcp_signal === "not_available") details.push("no recent DHCP observation was available");
+      if (result.browser_signal === "unavailable" || result.dhcp_signal === "unavailable") {
+        details.push("some optional signals were unavailable");
+      }
+      say(details.length ? details.join("; ") + ". You may continue." : "No optional signal was available. You may continue.", true);
+    } catch (error) { say(error.message || "Optional signals could not be recorded."); }
+    finally { browser.disabled = false; }
+  });
+})();
+</script>`
+	browserEnabled := "false"
+	if settings.IdentityRiskHybridEnabled && settings.IdentityBrowserSignalEnabled {
+		browserEnabled = "true"
+	}
+	script = strings.ReplaceAll(script, "{{BROWSER_SIGNAL_ENABLED}}", browserEnabled)
+	return panel.String(), script
 }

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -19,6 +17,7 @@ func readOpenLinkProviderPassInteger(option string, bitSize int) (int64, error) 
 		"provider_pass_duration":      "5",
 		"provider_pass_upload_rate":   "0",
 		"provider_pass_download_rate": "0",
+		"provider_pass_data_limit":    "0",
 	}
 	fallback, ok := defaults[option]
 	if !ok {
@@ -47,20 +46,24 @@ func readOpenLinkProviderPassInteger(option string, bitSize int) (int64, error) 
 }
 
 func readOpenLinkProviderPassRenewalPolicy() (string, error) {
-	output, err := exec.Command(
-		"uci", "-q", "get", "openlink.settings.provider_pass_renewal",
-	).Output()
+	// Read the settings section once so custom interval count/unit are captured
+	// consistently with the selected renewal mode.
+	output, err := exec.Command("uci", "-q", "show", "openlink").Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 			return "once", nil
 		}
-		return "", fmt.Errorf("read provider-pass renewal policy: %w", err)
+		return "", fmt.Errorf("read provider-pass renewal settings: %w", err)
 	}
 
-	policy := strings.TrimSpace(string(output))
-	if !validProviderPassRenewalPolicy(policy) {
-		return "", errors.New("invalid provider-pass renewal policy")
+	values, err := parseOpenLinkUCIShow(output)
+	if err != nil {
+		return "", fmt.Errorf("parse provider-pass renewal settings: %w", err)
+	}
+	policy, err := providerPassRenewalPolicyFromSettings(values)
+	if err != nil {
+		return "", fmt.Errorf("invalid provider-pass renewal configuration: %w", err)
 	}
 	return policy, nil
 }
@@ -81,10 +84,10 @@ func buildNDSProviderPassAuthArgs(
 	if err := validateFreeTrialDeviceHash(deviceHash); err != nil {
 		return nil, err
 	}
-	// Both speed limits must be positive. Zero would mean no OpenNDS rate cap.
-	if limits.UploadRate < 1 || limits.UploadRate > 2147483647 ||
-		limits.DownloadRate < 1 || limits.DownloadRate > 2147483647 {
-		return nil, errors.New("provider-pass upload and download rates must both be positive")
+	// Zero means no OpenNDS rate cap (unlimited). Reject negative or out-of-range values.
+	if limits.UploadRate < 0 || limits.UploadRate > 2147483647 ||
+		limits.DownloadRate < 0 || limits.DownloadRate > 2147483647 {
+		return nil, errors.New("provider-pass rates must be zero (unlimited) or positive")
 	}
 	if limits.UploadQuota < 0 || limits.DownloadQuota < 0 {
 		return nil, errors.New("invalid OpenNDS provider-pass quota")
@@ -108,30 +111,34 @@ func buildNDSProviderPassAuthArgs(
 }
 
 type providerPassHandlerDeps struct {
-	readInteger   func(string, int) (int64, error)
-	readPolicy    func() (string, error)
-	resolveFAS    func(string, string) (fasPortalSession, ndsClientInfo, error)
-	deleteFAS     func(string)
-	readNDSLimits func() (ndsAuthLimits, error)
-	runCommand    func(string, ...string) ([]byte, error)
-	sleep         func(time.Duration)
-	now           func() time.Time
-	claim         func(string, string, time.Time, func() error) error
+	readInteger        func(string, int) (int64, error)
+	readPolicy         func() (string, error)
+	resolveFAS         func(string, string) (fasPortalSession, ndsClientInfo, error)
+	resolveClientState func(string) (ndsClientInfo, error)
+	deleteFAS          func(string)
+	readNDSLimits      func() (ndsAuthLimits, error)
+	runCommand         func(string, ...string) ([]byte, error)
+	sleep              func(time.Duration)
+	now                func() time.Time
+	claim              func(string, string, time.Time, func() error) error
+	claimWithQuota     func(string, string, time.Time, func() (AccessQuotaClaim, error)) error
+	prepareQuota       func(string, ndsClientInfo, string, int64) (AccessQuotaClaim, func() error, error)
 }
 
 func productionProviderPassHandlerDeps() providerPassHandlerDeps {
 	return providerPassHandlerDeps{
-		readInteger:   readOpenLinkProviderPassInteger,
-		readPolicy:    readOpenLinkProviderPassRenewalPolicy,
-		resolveFAS:    resolveOpenLinkFASSession,
-		deleteFAS:     openlinkFASessions.Delete,
-		readNDSLimits: readNDSAuthLimits,
-		runCommand: func(name string, args ...string) ([]byte, error) {
-			return exec.Command(name, args...).CombinedOutput()
-		},
-		sleep: time.Sleep,
-		now:   time.Now,
-		claim: claimProviderPassWithSession,
+		readInteger:        readOpenLinkProviderPassInteger,
+		readPolicy:         readOpenLinkProviderPassRenewalPolicy,
+		resolveFAS:         resolveOpenLinkFASSession,
+		resolveClientState: resolveNDSClientAnyState,
+		deleteFAS:          openlinkFASessions.Delete,
+		readNDSLimits:      readNDSAuthLimits,
+		runCommand:         runNDSCommand,
+		sleep:              time.Sleep,
+		now:                time.Now,
+		claim:              claimProviderPassWithSession,
+		claimWithQuota:     claimProviderPassWithAccessQuota,
+		prepareQuota:       prepareAccessQuotaMapping,
 	}
 }
 
@@ -187,17 +194,25 @@ func providerPassStageHandlerWithDeps(
 	}
 
 	uploadRate, err := deps.readInteger("provider_pass_upload_rate", 32)
-	if err != nil || uploadRate < 1 || uploadRate > 2147483647 {
+	if err != nil || uploadRate < 0 || uploadRate > 2147483647 {
 		log.Printf("Invalid provider-pass upload rate: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
-			map[string]interface{}{"error": "A positive upload limit is required for the provider pass"})
+			map[string]interface{}{"error": "Upload rate must be zero (unlimited) or a positive value"})
 		return
 	}
 	downloadRate, err := deps.readInteger("provider_pass_download_rate", 32)
-	if err != nil || downloadRate < 1 || downloadRate > 2147483647 {
+	if err != nil || downloadRate < 0 || downloadRate > 2147483647 {
 		log.Printf("Invalid provider-pass download rate: %v", err)
 		writeTrialJSONResponse(w, http.StatusInternalServerError,
-			map[string]interface{}{"error": "A positive download limit is required for the provider pass"})
+			map[string]interface{}{"error": "Download rate must be zero (unlimited) or a positive value"})
+		return
+	}
+
+	dataLimitMB, err := deps.readInteger("provider_pass_data_limit", 32)
+	if err != nil || dataLimitMB < 0 || dataLimitMB > maxAccessDataLimitMB {
+		log.Printf("Invalid provider-pass data limit: %v", err)
+		writeTrialJSONResponse(w, http.StatusInternalServerError,
+			map[string]interface{}{"error": "Invalid provider-pass data limit configuration"})
 		return
 	}
 
@@ -208,20 +223,6 @@ func providerPassStageHandlerWithDeps(
 			map[string]interface{}{"error": "Invalid provider-pass renewal configuration"})
 		return
 	}
-
-	deviceID := strings.TrimSpace(r.PostFormValue("device_id"))
-	if len(deviceID) != 64 {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is missing or invalid"})
-		return
-	}
-	if _, err := hex.DecodeString(deviceID); err != nil {
-		writeTrialJSONResponse(w, http.StatusBadRequest,
-			map[string]interface{}{"error": "Browser device ID is invalid"})
-		return
-	}
-	digest := sha256.Sum256([]byte(deviceID))
-	deviceHash := hex.EncodeToString(digest[:])
 
 	fasSessionID := strings.TrimSpace(r.PostFormValue("fas_session"))
 	if fasSessionID == "" {
@@ -243,6 +244,30 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
+	browserID := strings.TrimSpace(r.PostFormValue("device_id"))
+	identityProofs, proofErr := enforceRequiredIdentityFactors(fasSessionID, client)
+	if proofErr != nil {
+		_ = recordIdentityReviewFailure("provider_pass", proofErr, browserID, client.MAC, client.IP)
+		writeTrialJSONResponse(w, http.StatusPreconditionRequired,
+			map[string]interface{}{"error": "Additional identity verification is required before requesting a Provider Pass"})
+		return
+	}
+	deviceHash, clientMAC, identityErr := openLinkDeviceHashForAccessIdentity(browserID, client.MAC)
+	if identityErr != nil {
+		if reviewErr := recordIdentityReviewFailure("provider_pass", identityErr, browserID, client.MAC, client.IP); reviewErr != nil {
+			log.Printf("Could not persist Provider Pass identity review item: %v", reviewErr)
+		}
+		log.Printf("Could not resolve Provider Pass device identity: %v", identityErr)
+		writeTrialJSONResponse(w, deviceIdentityHTTPStatus(identityErr),
+			map[string]interface{}{"error": "The selected device identity could not be verified"})
+		return
+	}
+	if err := validateIdentityAccountBindings(deviceHash, identityProofs); err != nil {
+		_ = recordIdentityReviewFailure("provider_pass", err, browserID, client.MAC, client.IP)
+		writeTrialJSONResponse(w, http.StatusConflict,
+			map[string]interface{}{"error": "The verified account is already associated with a different saved device; administrator review is required"})
+		return
+	}
 	ndsDefaults, err := deps.readNDSLimits()
 	if err != nil {
 		log.Printf("Could not read OpenNDS provider-pass defaults: %v", err)
@@ -257,6 +282,12 @@ func providerPassStageHandlerWithDeps(
 		UploadQuota:   ndsDefaults.UploadQuota,
 		DownloadQuota: ndsDefaults.DownloadQuota,
 	}
+	limits, err = applyAdminDeviceSpeedCaps(clientMAC, limits)
+	if err != nil {
+		log.Printf("Could not read saved device rate policy for Provider Pass: %v", err)
+		writeTrialJSONResponse(w, http.StatusServiceUnavailable, map[string]interface{}{"error": "Saved device rate policy is unavailable; contact the administrator"})
+		return
+	}
 	args, err := buildNDSProviderPassAuthArgs(session.RHID, duration, limits, deviceHash)
 	if err != nil {
 		log.Printf("Could not build provider-pass authorization arguments: %v", err)
@@ -269,47 +300,129 @@ func providerPassStageHandlerWithDeps(
 	if deps.now != nil {
 		now = deps.now()
 	}
-	authorized := false
-	err = deps.claim(deviceHash, policy, now, func() error {
-		var output []byte
-		var commandErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			output, commandErr = deps.runCommand("/usr/bin/ndsctl", args...)
-			if commandErr == nil && ndsctlAuthSucceeded(output) {
-				authorized = true
-				return nil
-			}
+	quotaTimestamp := now.UnixNano()
+	quotaName := ""
+	if dataLimitMB > 0 {
+		quotaName, err = nftProviderPassQuotaName(deviceHash, quotaTimestamp)
+		if err != nil {
+			writeTrialJSONResponse(w, http.StatusInternalServerError,
+				map[string]interface{}{"error": "Could not create provider-pass quota identity"})
+			return
+		}
+	}
 
-			log.Printf("openNDS provider-pass auth attempt %d/3 failed: output=%q error=%v",
-				attempt, strings.TrimSpace(string(output)), commandErr)
-			if attempt < 3 {
-				deps.sleep(time.Second)
+	authorized := false
+	var quotaRollback func() error
+	authorize := func() (AccessQuotaClaim, error) {
+		var quota AccessQuotaClaim
+		if dataLimitMB > 0 {
+			var prepareErr error
+			if deps.prepareQuota == nil {
+				return AccessQuotaClaim{}, errors.New("Provider Pass quota preparation is unavailable")
+			}
+			quota, quotaRollback, prepareErr = deps.prepareQuota(
+				deviceHash, client, quotaName, dataLimitMB,
+			)
+			if prepareErr != nil {
+				return AccessQuotaClaim{}, fmt.Errorf("prepare Provider Pass data quota: %w", prepareErr)
 			}
 		}
-		return errors.New("openNDS did not confirm provider-pass authorization")
-	})
+
+		var stateVerified bool
+		var authErr error
+		authorized, stateVerified, authErr = authorizeNDSClientWithRetry(
+			client, args, deps.runCommand, deps.resolveClientState, deps.sleep,
+		)
+		if authorized {
+			quota.MAC = clientMAC
+			if bindErr := commitIdentityAccountBindings(deviceHash, identityProofs); bindErr != nil {
+				out, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
+				deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(out)
+				if !deauthConfirmed {
+					return quota, fmt.Errorf("%w: Provider Pass identity-binding cleanup is unknown: %v", errNDSAuthOutcomeUnknown, bindErr)
+				}
+				authorized = false
+				if quotaRollback != nil {
+					if rollbackErr := quotaRollback(); rollbackErr != nil {
+						log.Printf("Could not roll back Provider Pass quota after identity-binding failure: %v", rollbackErr)
+					}
+					quotaRollback = nil
+				}
+				return AccessQuotaClaim{}, fmt.Errorf("verified account binding rejected: %w", bindErr)
+			}
+			return quota, nil
+		}
+		if !stateVerified {
+			// Keep the prepared quota when OpenNDS cannot prove the client is
+			// captive or successfully deauthenticated after an ambiguous result.
+			return quota, fmt.Errorf(
+				"%w: Provider Pass quota binding retained for startup reconciliation: %v",
+				errNDSAuthOutcomeUnknown, authErr,
+			)
+		}
+		if quotaRollback != nil {
+			if rollbackErr := quotaRollback(); rollbackErr != nil {
+				log.Printf("Could not roll back rejected Provider Pass data quota: %v", rollbackErr)
+			}
+			quotaRollback = nil
+		}
+		return AccessQuotaClaim{}, fmt.Errorf("OpenNDS rejected Provider Pass authorization: %w", authErr)
+	}
+
+	// Persist the OpenNDS-observed MAC even when the pass has no data cap.
+	// The durable claim store is the identity source, not browser storage.
+	if deps.claimWithQuota == nil {
+		err = errors.New("Provider Pass identity claim handler is unavailable")
+	} else {
+		err = deps.claimWithQuota(deviceHash, policy, now, authorize)
+	}
 
 	if err != nil {
-		if errors.Is(err, errProviderPassAlreadyClaimed) {
+		if errors.Is(err, errNDSAuthOutcomeUnknown) {
+			if fasSessionID != "" {
+				deps.deleteFAS(fasSessionID)
+			}
+			writeTrialJSONResponse(w, http.StatusServiceUnavailable,
+				map[string]interface{}{"error": "OpenNDS could not confirm the provider pass. This renewal period is reserved and any configured data quota is retained for recovery. Reconnect before trying again."})
+			return
+		}
+		if errors.Is(err, errProviderPassAlreadyClaimed) ||
+			errors.Is(err, errProviderPassSessionCleanupPending) {
 			if authorized {
 				output, deauthErr := deps.runCommand(
 					"/usr/bin/ndsctl", "deauth", client.Token,
 				)
-				if deauthErr != nil {
-					log.Printf("Could not revoke duplicate provider-pass authorization: output=%q error=%v",
-						strings.TrimSpace(string(output)), deauthErr)
+				deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
+				if !deauthConfirmed {
+					log.Printf("Could not confirm deauthentication after duplicate Provider Pass; retaining quota mapping")
+				}
+				if deauthConfirmed && quotaRollback != nil {
+					if rollbackErr := quotaRollback(); rollbackErr != nil {
+						log.Printf("Could not roll back duplicate Provider Pass quota: %v", rollbackErr)
+					}
+					quotaRollback = nil
 				}
 			}
+			message := "This browser has already claimed a provider pass in the current renewal period"
+			if errors.Is(err, errProviderPassSessionCleanupPending) {
+				message = "The previous provider-pass session is still active or awaiting cleanup"
+			}
 			writeTrialJSONResponse(w, http.StatusConflict,
-				map[string]interface{}{"error": "This browser has already claimed a provider pass in the current renewal period"})
+				map[string]interface{}{"error": message})
 			return
 		}
 
 		if authorized {
 			output, deauthErr := deps.runCommand("/usr/bin/ndsctl", "deauth", client.Token)
-			if deauthErr != nil {
-				log.Printf("Could not revoke provider pass after claim persistence failure: output=%q error=%v",
-					strings.TrimSpace(string(output)), deauthErr)
+			deauthConfirmed := deauthErr == nil && ndsctlDeauthSucceeded(output)
+			if !deauthConfirmed {
+				log.Printf("Could not confirm Provider Pass deauthentication after claim persistence failure; retaining quota mapping")
+			}
+			if deauthConfirmed && quotaRollback != nil {
+				if rollbackErr := quotaRollback(); rollbackErr != nil {
+					log.Printf("Could not roll back unrecorded Provider Pass quota: %v", rollbackErr)
+				}
+				quotaRollback = nil
 			}
 			log.Printf("Provider-pass authorization succeeded but claim persistence failed: %v", err)
 			writeTrialJSONResponse(w, http.StatusInternalServerError,
@@ -323,6 +436,7 @@ func providerPassStageHandlerWithDeps(
 		return
 	}
 
+	consumeIdentityProofs(fasSessionID)
 	deps.deleteFAS(fasSessionID)
 	writeTrialJSONResponse(w, http.StatusOK, map[string]interface{}{
 		"status":         "success",

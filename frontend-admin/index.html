@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="OpenLink captive portal administration">
+  <title>OpenLink Admin</title>
+  <link rel="stylesheet" href="./app.css">
+  <script>
+    try {
+      if (localStorage.getItem("openlink-admin-theme") === "dark") {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch (_) {}
+  </script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <main class="boot-screen"><div class="brand-mark">O</div><p>Starting OpenLink Admin…</p></main>
+  </div>
+</body>
+</html>

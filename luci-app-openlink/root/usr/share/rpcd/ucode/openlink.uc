@@ -13,7 +13,7 @@ const signatures = {
     get_config: {},
     start_service: {},
     stop_service: {},
-    apply_action: { setup: false, theme: false }
+    apply_action: { setup: false, theme: false, hotspot_ttl: false }
 };
 
 let methods = {};

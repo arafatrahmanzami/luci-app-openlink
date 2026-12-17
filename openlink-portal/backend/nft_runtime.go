@@ -205,6 +205,100 @@ func parseNftTableExistsJSON(
 	return false, nil
 }
 
+// parseNftClientQuotaMapJSON reads the IP-to-quota ownership map without
+// modifying it. Refusing an unexpected or duplicate entry is safer than
+// replacing a mapping that may belong to another active voucher/session.
+func parseNftClientQuotaMapJSON(data []byte) (map[string]string, error) {
+	if len(data) == 0 || len(data) > nftRuntimeMaxOutput {
+		return nil, errors.New("invalid nft client-quota map JSON size")
+	}
+	var document nftQuotaListDocument
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, fmt.Errorf("decode nft client-quota map: %w", err)
+	}
+	if document.Nftables == nil {
+		return nil, errors.New("nft client-quota map has no nftables array")
+	}
+
+	mappings := make(map[string]string)
+	found := false
+	for _, item := range document.Nftables {
+		raw, ok := item["map"]
+		if !ok {
+			continue
+		}
+		var record struct {
+			Family string            `json:"family"`
+			Table  string            `json:"table"`
+			Name   string            `json:"name"`
+			Elem   []json.RawMessage `json:"elem"`
+		}
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return nil, fmt.Errorf("decode nft client-quota map record: %w", err)
+		}
+		if record.Family != openLinkQuotaFamily ||
+			record.Table != openLinkQuotaTable ||
+			record.Name != openLinkQuotaMap {
+			continue
+		}
+		if found {
+			return nil, errors.New("nft returned duplicate OpenLink client-quota maps")
+		}
+		found = true
+		for _, rawElement := range record.Elem {
+			var tuple []json.RawMessage
+			if err := json.Unmarshal(rawElement, &tuple); err != nil || len(tuple) != 2 {
+				return nil, errors.New("nft client-quota map contains an invalid key/value element")
+			}
+			var ip, quotaName string
+			if err := json.Unmarshal(tuple[0], &ip); err != nil {
+				return nil, errors.New("nft client-quota map contains a non-string IPv4 key")
+			}
+			if err := json.Unmarshal(tuple[1], &quotaName); err != nil {
+				return nil, errors.New("nft client-quota map contains a non-string quota value")
+			}
+			normalizedIP, err := normalizeNftClientIPv4(ip)
+			if err != nil || normalizedIP != ip {
+				return nil, fmt.Errorf("nft client-quota map contains invalid IPv4 key %q", ip)
+			}
+			if err := validateOpenLinkQuotaName(quotaName); err != nil {
+				return nil, fmt.Errorf("nft client-quota map contains invalid quota name: %w", err)
+			}
+			if _, exists := mappings[ip]; exists {
+				return nil, fmt.Errorf("nft client-quota map contains duplicate IPv4 key %s", ip)
+			}
+			mappings[ip] = quotaName
+		}
+	}
+	if !found {
+		return nil, errors.New("OpenLink client-quota map was not returned by nft")
+	}
+	return mappings, nil
+}
+
+func (r *nftRuntime) clientQuotaMapping(
+	ctx context.Context,
+	ip string,
+) (string, bool, error) {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return "", false, err
+	}
+	output, err := r.run(ctx, []string{
+		"-j", "list", "map", openLinkQuotaFamily,
+		openLinkQuotaTable, openLinkQuotaMap,
+	}, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("list OpenLink client-quota mappings: %w", err)
+	}
+	mappings, err := parseNftClientQuotaMapJSON(output)
+	if err != nil {
+		return "", false, err
+	}
+	name, exists := mappings[ip]
+	return name, exists, nil
+}
+
 func normalizeNftClientIPv4(value string) (string, error) {
 	addr, err := netip.ParseAddr(value)
 	if err != nil || !addr.Is4() {
@@ -263,22 +357,122 @@ func (r *nftRuntime) requireQuotaObject(
 	return nil
 }
 
-// addClientMapping adds the IP to both the quota map and client set
-// in one nftables transaction. It never creates or resets a quota.
-func (r *nftRuntime) addClientMapping(
+// requireQuotaObjectByName verifies that a named quota exists in the
+// dedicated OpenLink table. It is shared by voucher and access-method quotas.
+func (r *nftRuntime) requireQuotaObjectByName(ctx context.Context, name string) error {
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if !snapshot.TableExists {
+		return errors.New("OpenLink nft quota table does not exist")
+	}
+	if _, ok := snapshot.Quotas[name]; !ok {
+		return fmt.Errorf("OpenLink quota %s does not exist", name)
+	}
+	return nil
+}
+
+// ensureAccessQuota creates one named identity quota if it is missing, while
+// preserving an existing kernel counter. It never resets an existing quota.
+func (r *nftRuntime) ensureAccessQuota(
+	ctx context.Context,
+	bridge string,
+	name string,
+	limitBytes uint64,
+	usedBytes uint64,
+) error {
+	if err := validateNftBridgeName(bridge); err != nil {
+		return err
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(name, "olt_") && !strings.HasPrefix(name, "olp_") {
+		return errors.New("access quota name must use a trial or provider-pass prefix")
+	}
+	if limitBytes == 0 || usedBytes > limitBytes {
+		return errors.New("invalid access quota byte limits")
+	}
+
+	snapshot, err := r.inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("inspect OpenLink access quota: %w", err)
+	}
+	if !snapshot.TableExists {
+		// Reconcile voucher quotas before bootstrapping the common table.
+		// If the table disappeared, this marks active voucher sessions exhausted
+		// before restoring their counters and mappings; a Trial/Pass quota must
+		// never replace or reset an unrelated voucher quota.
+		if err := initializeVoucherQuotaRuntime(); err != nil {
+			return fmt.Errorf("recover existing voucher quotas before adding access quota: %w", err)
+		}
+		snapshot, err = r.inspect(ctx)
+		if err != nil {
+			return fmt.Errorf("reinspect OpenLink quota table after voucher recovery: %w", err)
+		}
+		if !snapshot.TableExists {
+			vouchers, getErr := getVouchers()
+			if getErr != nil {
+				return fmt.Errorf("load vouchers for shared quota bootstrap: %w", getErr)
+			}
+			script, buildErr := buildNftQuotaBootstrapWithAccess(
+				vouchers,
+				[]nftAccessQuota{{Name: name, LimitBytes: limitBytes, UsedBytes: usedBytes}},
+				bridge,
+			)
+			if buildErr != nil {
+				return buildErr
+			}
+			if script == "" {
+				return errors.New("access quota bootstrap is empty")
+			}
+			if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+				return fmt.Errorf("create OpenLink access quota table: %w", err)
+			}
+			if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+				return fmt.Errorf("verify OpenLink access quota after bootstrap: %w", err)
+			}
+			return nil
+		}
+	}
+	if existing, ok := snapshot.Quotas[name]; ok {
+		if existing.LimitBytes != limitBytes {
+			return fmt.Errorf("access quota %s limit mismatch; refusing to reset its counter", name)
+		}
+		return nil
+	} else {
+		script := fmt.Sprintf(
+			"add quota %s %s %s { until %d bytes used %d bytes; }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, name, limitBytes, usedBytes,
+		)
+		if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+			return fmt.Errorf("create OpenLink access quota %s: %w", name, err)
+		}
+	}
+
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return fmt.Errorf("verify OpenLink access quota %s: %w", name, err)
+	}
+	return nil
+}
+
+// addClientMappingForQuota atomically associates an active IPv4 client with
+// any existing OpenLink quota. The same map/set/rules serve vouchers and
+// browser-identity Trial/Provider Pass quotas.
+func (r *nftRuntime) addClientMappingForQuota(
 	ctx context.Context,
 	ip string,
-	voucherID int,
+	name string,
 ) error {
 	ip, err := normalizeNftClientIPv4(ip)
 	if err != nil {
 		return err
 	}
-	name, err := nftQuotaName(voucherID)
-	if err != nil {
-		return err
-	}
-	if err := r.requireQuotaObject(ctx, voucherID); err != nil {
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
 		return err
 	}
 
@@ -290,9 +484,117 @@ func (r *nftRuntime) addClientMapping(
 		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet,
 		ip,
 	)
-
 	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
 		return fmt.Errorf("add OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// ensureClientMappingForQuota reconciles an IP only when it is unmapped or
+// already belongs to this quota. It never overwrites another active quota's
+// mapping. The map/set update is issued as one nft transaction.
+func (r *nftRuntime) ensureClientMappingForQuota(
+	ctx context.Context,
+	ip string,
+	name string,
+) error {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return err
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return err
+	}
+
+	currentName, exists, err := r.clientQuotaMapping(ctx, ip)
+	if err != nil {
+		return err
+	}
+	if exists && currentName != name {
+		return fmt.Errorf(
+			"client IPv4 address %s is already assigned to quota %s; refusing to replace it with %s",
+			ip, currentName, name,
+		)
+	}
+
+	var script strings.Builder
+	if !exists {
+		fmt.Fprintf(&script,
+			"add element %s %s %s { %s : %q }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, ip, name,
+		)
+	}
+	// The clients set is deliberately reconciled even when the map entry is
+	// already correct; destroy is idempotent for a missing set element.
+	fmt.Fprintf(&script,
+		"destroy element %s %s %s { %s }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, ip,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, ip,
+	)
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script.String())); err != nil {
+		return fmt.Errorf("reconcile OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// removeClientMappingForQuota removes an IP only if the authoritative map
+// still assigns it to the quota owned by the ending session. If the IP has
+// already been reassigned to another quota, leave that client's map/set intact.
+func (r *nftRuntime) removeClientMappingForQuota(
+	ctx context.Context,
+	ip string,
+	name string,
+) error {
+	ip, err := normalizeNftClientIPv4(ip)
+	if err != nil {
+		return err
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	currentName, exists, err := r.clientQuotaMapping(ctx, ip)
+	if err != nil {
+		return err
+	}
+	if exists && currentName != name {
+		return fmt.Errorf(
+			"client IPv4 address %s is now assigned to quota %s, not %s; refusing to remove another session's mapping",
+			ip, currentName, name,
+		)
+	}
+	return r.removeClientMapping(ctx, ip)
+}
+
+// addClientMapping is the voucher-ID compatibility wrapper.
+func (r *nftRuntime) addClientMapping(
+	ctx context.Context,
+	ip string,
+	voucherID int,
+) error {
+	name, err := nftQuotaName(voucherID)
+	if err != nil {
+		return err
+	}
+	return r.addClientMappingForQuota(ctx, ip, name)
+}
+
+// deleteAccessQuota deletes an identity quota only after the caller has
+// removed its client mapping and durably saved the observed kernel usage.
+func (r *nftRuntime) deleteAccessQuota(ctx context.Context, name string) error {
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(name, "olt_") && !strings.HasPrefix(name, "olp_") {
+		return errors.New("refusing to delete a non-access OpenLink quota")
+	}
+	script := fmt.Sprintf("delete quota %s %s %s\n",
+		openLinkQuotaFamily, openLinkQuotaTable, name)
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
+		return fmt.Errorf("delete OpenLink access quota %s: %w", name, err)
 	}
 	return nil
 }
@@ -337,6 +639,85 @@ func (r *nftRuntime) moveClientMapping(
 
 	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script)); err != nil {
 		return fmt.Errorf("move OpenLink client mapping: %w", err)
+	}
+	return nil
+}
+
+// moveClientMappingForQuota moves a tracked mapping only when the old IP
+// still belongs to this quota and the new IP is either unassigned or already
+// assigned to the same quota. Ownership checks happen before one atomic batch;
+// nft itself rejects races that occur between inspection and mutation.
+func (r *nftRuntime) moveClientMappingForQuota(
+	ctx context.Context,
+	oldIP string,
+	newIP string,
+	name string,
+) error {
+	oldIP, err := normalizeNftClientIPv4(oldIP)
+	if err != nil {
+		return fmt.Errorf("old client IP: %w", err)
+	}
+	newIP, err = normalizeNftClientIPv4(newIP)
+	if err != nil {
+		return fmt.Errorf("new client IP: %w", err)
+	}
+	if err := validateOpenLinkQuotaName(name); err != nil {
+		return err
+	}
+	if err := r.requireQuotaObjectByName(ctx, name); err != nil {
+		return err
+	}
+	if oldIP == newIP {
+		return r.ensureClientMappingForQuota(ctx, newIP, name)
+	}
+
+	oldName, oldExists, err := r.clientQuotaMapping(ctx, oldIP)
+	if err != nil {
+		return err
+	}
+	if oldExists && oldName != name {
+		return fmt.Errorf(
+			"old client IPv4 address %s belongs to quota %s, not %s; refusing to move it",
+			oldIP, oldName, name,
+		)
+	}
+	newName, newExists, err := r.clientQuotaMapping(ctx, newIP)
+	if err != nil {
+		return err
+	}
+	if newExists && newName != name {
+		return fmt.Errorf(
+			"new client IPv4 address %s already belongs to quota %s, not %s; refusing to replace it",
+			newIP, newName, name,
+		)
+	}
+
+	var script strings.Builder
+	if oldExists {
+		fmt.Fprintf(&script,
+			"destroy element %s %s %s { %s }\n"+
+				"destroy element %s %s %s { %s }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, oldIP,
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, oldIP,
+		)
+	}
+	if !newExists {
+		fmt.Fprintf(&script,
+			"add element %s %s %s { %s : %q }\n",
+			openLinkQuotaFamily, openLinkQuotaTable, openLinkQuotaMap, newIP, name,
+		)
+	}
+	fmt.Fprintf(&script,
+		"destroy element %s %s %s { %s }\n"+
+			"add element %s %s %s { %s }\n",
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, newIP,
+		openLinkQuotaFamily, openLinkQuotaTable, openLinkClientSet, newIP,
+	)
+	if script.Len() == 0 {
+		return nil
+	}
+	if _, err := r.run(ctx, []string{"-f", "-"}, []byte(script.String())); err != nil {
+		return fmt.Errorf("move owned OpenLink client mapping: %w", err)
 	}
 	return nil
 }

@@ -2,7 +2,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openlink
 PKG_VERSION:=1.0
-PKG_RELEASE:=23
+PKG_RELEASE:=96
+# r96 adds the authenticated Payments & Providers manager inside LuCI.
+PKG_LICENSE:=GPL-3.0-only AND MIT
+PKG_MAINTAINER:=OpenLink Project Maintainers
 include $(INCLUDE_DIR)/package.mk
 
 define Package/luci-app-openlink
@@ -10,8 +13,9 @@ define Package/luci-app-openlink
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=OpenLink Captive Portal UI
+  URL:=https://github.com/arafatrahmanzami/luci-app-openlink
   DEPENDS:=+luci-base +luci-compat +openlink-portal +jshn +jsonfilter +uci +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci
-  EXTRA_DEPENDS:=openlink-portal (>=1.0-r17)
+  EXTRA_DEPENDS:=openlink-portal (>=1.0-r100)
 endef
 
 define Build/Compile
@@ -29,8 +33,11 @@ define Package/luci-app-openlink/install
 	$(INSTALL_DATA) ./luasrc/controller/openlink.lua $(1)/usr/lib/lua/luci/controller/openlink.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/openlink
 	$(INSTALL_DATA) ./luasrc/openlink/transaction.lua $(1)/usr/lib/lua/luci/openlink/transaction.lua
+	$(INSTALL_DATA) ./luasrc/openlink/form.lua $(1)/usr/lib/lua/luci/openlink/form.lua
+	$(INSTALL_DATA) ./luasrc/openlink/voucher_list.lua $(1)/usr/lib/lua/luci/openlink/voucher_list.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/openlink
 	$(INSTALL_DATA) ./luasrc/view/openlink/confirm.htm $(1)/usr/lib/lua/luci/view/openlink/confirm.htm
+	$(INSTALL_DATA) ./luasrc/view/openlink/payments.htm $(1)/usr/lib/lua/luci/view/openlink/payments.htm
 
 	# Install the LuCI menu and ACL
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
@@ -61,6 +68,7 @@ define Package/luci-app-openlink/install
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-wireless $(1)/usr/libexec/openlink-wireless
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-voucher $(1)/usr/libexec/openlink-voucher
 	$(INSTALL_BIN) ./root/usr/libexec/openlink-backend-migrate $(1)/usr/libexec/openlink-backend-migrate
+	$(INSTALL_BIN) ./root/usr/libexec/openlink-hotspot-ttl $(1)/usr/libexec/openlink-hotspot-ttl
 
 
 	# Install the default UCI config

@@ -1,0 +1,112 @@
+#!/bin/sh
+# Generate OpenLink's fw4 mangle_forward fragment from validated UCI settings.
+# It is interface-scoped and changed only after checked Apply.
+set -eu
+
+TARGET="/usr/share/nftables.d/chain-post/mangle_forward/40-openlink-hotspot-ttl.nft"
+MARKER="# OpenLink managed hotspot TTL/Hop Limit rules"
+DIR="${TARGET%/*}"
+TMP=""
+BACKUP=""
+HAD_OLD=0
+
+get_setting() {
+    uci -q get "openlink.settings.$1" 2>/dev/null || printf '%s' "$2"
+}
+valid_hop_value() {
+    case "$1" in
+        [1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+cleanup() {
+    [ -z "$TMP" ] || rm -f "$TMP"
+    [ -z "$BACKUP" ] || rm -f "$BACKUP"
+}
+trap cleanup EXIT HUP INT TERM
+restore_previous() {
+    if [ "$HAD_OLD" = "1" ]; then
+        mv -f "$BACKUP" "$TARGET"
+        BACKUP=""
+    else
+        rm -f "$TARGET"
+    fi
+    /etc/init.d/firewall reload >/dev/null 2>&1 || true
+}
+
+enabled="$(get_setting hotspot_ttl_enabled 0)"
+case "$enabled" in 0|1) ;; *) echo "OpenLink TTL: invalid enable flag" >&2; exit 1 ;; esac
+mkdir -p "$DIR"
+
+if [ -e "$TARGET" ]; then
+    first_line="$(sed -n '1p' "$TARGET")"
+    [ "$first_line" = "$MARKER" ] || {
+        echo "OpenLink TTL: refusing to overwrite an unowned nftables fragment" >&2
+        exit 1
+    }
+    BACKUP="$(mktemp "$DIR/.openlink-ttl-backup.XXXXXX")"
+    cp -p "$TARGET" "$BACKUP"
+    HAD_OLD=1
+fi
+
+if [ "$enabled" = "0" ]; then
+    if [ "$HAD_OLD" = "1" ]; then
+        rm -f "$TARGET"
+        if ! /etc/init.d/firewall reload >/dev/null 2>&1; then
+            restore_previous
+            echo "OpenLink TTL: firewall reload failed; previous fragment was restored" >&2
+            exit 1
+        fi
+    fi
+    exit 0
+fi
+
+iface="$(get_setting interface br-voucher)"
+case "$iface" in ""|*[!A-Za-z0-9_.-]*)
+    echo "OpenLink TTL: invalid hotspot interface name" >&2; exit 1 ;;
+esac
+[ "${#iface}" -le 15 ] || { echo "OpenLink TTL: interface name is too long" >&2; exit 1; }
+
+ttl4="$(get_setting hotspot_ipv4_ttl 64)"
+ttl6="$(get_setting hotspot_ipv6_hoplimit 64)"
+direction="$(get_setting hotspot_ttl_direction both)"
+valid_hop_value "$ttl4" || { echo "OpenLink TTL: IPv4 TTL must be 1-255" >&2; exit 1; }
+valid_hop_value "$ttl6" || { echo "OpenLink TTL: IPv6 Hop Limit must be 1-255" >&2; exit 1; }
+case "$direction" in guest_to_uplink|uplink_to_guest|both) ;; *) echo "OpenLink TTL: invalid direction" >&2; exit 1 ;; esac
+
+if ! fw4 print 2>/dev/null | grep -q 'chain mangle_forward'; then
+    echo "OpenLink TTL: fw4 mangle_forward is unavailable on this firewall build" >&2
+    exit 1
+fi
+
+TMP="$(mktemp "$DIR/.openlink-ttl.XXXXXX")"
+{
+    printf '%s\n' "$MARKER"
+    if [ "$direction" = "guest_to_uplink" ] || [ "$direction" = "both" ]; then
+        printf 'iifname "%s" ip ttl set %s\n' "$iface" "$ttl4"
+        printf 'iifname "%s" ip6 hoplimit set %s\n' "$iface" "$ttl6"
+    fi
+    if [ "$direction" = "uplink_to_guest" ] || [ "$direction" = "both" ]; then
+        printf 'oifname "%s" ip ttl set %s\n' "$iface" "$ttl4"
+        printf 'oifname "%s" ip6 hoplimit set %s\n' "$iface" "$ttl6"
+    fi
+} > "$TMP"
+chmod 0644 "$TMP"
+mv -f "$TMP" "$TARGET"
+TMP=""
+
+touch /etc/sysupgrade.conf
+grep -Fqx "$TARGET" /etc/sysupgrade.conf || printf '%s\n' "$TARGET" >> /etc/sysupgrade.conf
+
+if ! /etc/init.d/firewall reload >/dev/null 2>&1; then
+    restore_previous
+    echo "OpenLink TTL: firewall reload failed; previous fragment was restored" >&2
+    exit 1
+fi
+
+if ! nft list chain inet fw4 mangle_forward 2>/dev/null | grep -q 'ttl set\|hoplimit set'; then
+    restore_previous
+    echo "OpenLink TTL: active rules could not be verified; previous fragment was restored" >&2
+    exit 1
+fi
+exit 0

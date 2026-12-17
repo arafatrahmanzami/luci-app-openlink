@@ -343,6 +343,12 @@
         <button type="submit" class="btn-submit">Connect</button>
       </form>
 
+
+<!-- openlink-payment-link-v1 -->
+<div style="{{PAYMENT_DISPLAY}}margin:14px 0;text-align:center;">
+  <a href="/payment" style="display:block;width:100%;max-width:320px;margin:0 auto;padding:12px 16px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font:inherit;font-weight:650;text-decoration:none;">Buy Wi-Fi access / অনলাইনে পেমেন্ট</a>
+</div>
+<!-- end openlink-payment-link-v1 -->
 <!-- openlink-free-trial-section-v1 -->
 <div id="freeTrialSection" style="{{FREE_TRIAL_DISPLAY}}margin-top:16px;padding-top:14px;border-top:1px solid rgba(128,128,128,.35);text-align:center;">
   <button type="button" id="freeTrialButton" style="display:block;width:100%;max-width:320px;margin:0 auto;padding:11px 16px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer;">Try Free Internet</button>
@@ -356,6 +362,7 @@
   <p id="providerPassMessage" role="status" aria-live="polite" style="margin-top:10px;"></p>
 </div>
 <!-- end openlink-provider-pass-section-v1 -->
+<div id="openlinkManualPaymentSection" style="{{MANUAL_PAYMENT_DISPLAY}}margin-top:14px;"><a id="openlinkManualPaymentLink" href="#" style="display:block;text-align:center;padding:11px 16px;border:1px solid currentColor;border-radius:8px;text-decoration:none;font-weight:650;">Submit manual payment request</a><p id="openlinkManualPaymentMessage" role="status" aria-live="polite"></p></div>
 {{PROVIDER_INFO}}
 
       
@@ -369,7 +376,7 @@
   </footer>
 
   <script>
-    function getOpenLinkDeviceID() {
+function getOpenLinkDeviceID() {
   const key = 'openlink-device-id-v1';
   try {
     let id = localStorage.getItem(key);
@@ -385,6 +392,8 @@
   }
 }
 
+
+    
 document.getElementById('voucherForm').addEventListener('submit', async function(event) {
       event.preventDefault();
       const voucherCode = document.getElementById('voucherCode').value.trim();
@@ -403,10 +412,9 @@ document.getElementById('voucherForm').addEventListener('submit', async function
           throw new Error('Reconnect to WiFi and reload the portal.');
         }
         const deviceID = getOpenLinkDeviceID();
-        if (!deviceID) {
-          throw new Error('Browser storage is unavailable. Enable site storage and reload this page.');
-        }
+
         const authParams = new URLSearchParams({
+
           device_id: deviceID,
           voucher: voucherCode,
           fas_session: window.OPENLINK_FAS_SESSION
@@ -460,11 +468,11 @@ document.getElementById('voucherForm').addEventListener('submit', async function
       }
 
       const deviceID = getOpenLinkDeviceID();
-      if (!deviceID) {
-        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
-      }
+
 
       const body = new URLSearchParams({
+
+
         device_id: deviceID,
         fas_session: window.OPENLINK_FAS_SESSION
       });
@@ -531,11 +539,11 @@ document.getElementById('voucherForm').addEventListener('submit', async function
       }
 
       const deviceID = getOpenLinkDeviceID();
-      if (!deviceID) {
-        throw new Error('Browser storage is unavailable. Enable site storage and reload.');
-      }
+
 
       const body = new URLSearchParams({
+
+
         device_id: deviceID,
         fas_session: window.OPENLINK_FAS_SESSION
       });

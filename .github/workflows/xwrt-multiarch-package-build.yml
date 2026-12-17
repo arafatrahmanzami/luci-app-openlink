@@ -1,0 +1,345 @@
+name: Experimental X-WRT 26.10 multi-architecture APK package matrix
+
+on:
+  # Full multi-architecture sweeps are manual; MIR3 builds remain automatic.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep expensive per-target SDK jobs alive if a documentation-only commit lands
+# while the matrix is running.
+concurrency:
+  group: openlink-xwrt-multiarch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-packages:
+    name: APK packages — ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - target: armsr-armv8
+            sdk_file: x-wrt-sdk-26.10_b202611201234-armsr-armv8_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: ath79-generic
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ath79-generic_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: bcm27xx-bcm2709
+            sdk_file: x-wrt-sdk-26.10_b202611201234-bcm27xx-bcm2709_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst
+          - target: bcm27xx-bcm2710
+            sdk_file: x-wrt-sdk-26.10_b202611201234-bcm27xx-bcm2710_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: bcm27xx-bcm2711
+            sdk_file: x-wrt-sdk-26.10_b202611201234-bcm27xx-bcm2711_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: bcm27xx-bcm2712
+            sdk_file: x-wrt-sdk-26.10_b202611201234-bcm27xx-bcm2712_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: bcm53xx-generic
+            sdk_file: x-wrt-sdk-26.10_b202611201234-bcm53xx-generic_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst
+          - target: ipq40xx-generic
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ipq40xx-generic_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst
+          - target: ipq806x-generic
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ipq806x-generic_gcc-15.3.0_musl_eabi.Linux-x86_64.tar.zst
+          - target: mediatek-filogic
+            sdk_file: x-wrt-sdk-26.10_b202611201234-mediatek-filogic_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: mediatek-mt7622
+            sdk_file: x-wrt-sdk-26.10_b202611201234-mediatek-mt7622_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: qualcommax-ipq50xx
+            sdk_file: x-wrt-sdk-26.10_b202611201234-qualcommax-ipq50xx_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: qualcommax-ipq60xx
+            sdk_file: x-wrt-sdk-26.10_b202611201234-qualcommax-ipq60xx_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: qualcommax-ipq807x
+            sdk_file: x-wrt-sdk-26.10_b202611201234-qualcommax-ipq807x_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: ramips-mt7620
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ramips-mt7620_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: ramips-mt7621
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ramips-mt7621_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: ramips-mt76x8
+            sdk_file: x-wrt-sdk-26.10_b202611201234-ramips-mt76x8_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          - target: rockchip-armv8
+            sdk_file: x-wrt-sdk-26.10_b202611201234-rockchip-armv8_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+
+    env:
+      TARGET_NAME: ${{ matrix.target }}
+      SDK_FILE: ${{ matrix.sdk_file }}
+      XWRT_SOURCE_COMMIT: 8b34d6283fc51dc3d5235d4ea3c97c72cd8ed506
+      PACKAGES_FEED_COMMIT: 8d42ff917a63640c9310083c504c94b58455b031
+
+    steps:
+      - name: Check out candidate source
+        uses: actions/checkout@v7
+
+      - name: Download and verify the target-specific X-WRT SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_url="https://downloads.x-wrt.com/rom/sdk/$SDK_FILE"
+          archive="$RUNNER_TEMP/$SDK_FILE"
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 1800 "$sdk_url" --output "$archive"
+          test -s "$archive"
+          sha256sum "$archive" | tee "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt"
+          extract_root="$RUNNER_TEMP/xwrt-sdk-extract"
+          mkdir -p "$extract_root"
+          tar --zstd -xf "$archive" -C "$extract_root"
+          target_mk="$(find "$extract_root" -type f -path '*/include/target.mk' -print -quit)"
+          test -n "$target_mk"
+          sdk_root="${target_mk%/include/target.mk}"
+          expected_root="${SDK_FILE%.tar.zst}"
+          test "$(basename "$sdk_root")" = "$expected_root" || {
+            echo "SDK root does not match the selected target archive."
+            echo "Expected: $expected_root"
+            echo "Actual:   $(basename "$sdk_root")"
+            exit 1
+          }
+          test -s "$sdk_root/Makefile"
+          echo "SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "Verified target SDK archive: $SDK_FILE"
+          echo "Target selection: $TARGET_NAME"
+
+      - name: Prepare the pinned X-WRT packages feed and APK host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "$SDK_ROOT/scripts/feeds"
+          test -s "$SDK_ROOT/feeds.conf.default"
+          awk '!($1 ~ /^src-/ && $2 == "packages")' "$SDK_ROOT/feeds.conf.default" > "$SDK_ROOT/feeds.conf"
+          printf 'src-git packages https://github.com/x-wrt/packages.git^%s\n' "$PACKAGES_FEED_COMMIT" >> "$SDK_ROOT/feeds.conf"
+
+          cd "$SDK_ROOT"
+          ./scripts/feeds update packages
+          ./scripts/feeds install -p packages golang golang1.27 golang-bootstrap
+
+          # Restore the exact X-WRT APK 3.0.5 host-build recipe and patches
+          # omitted from SDK exports generated in OPKG mode.
+          restore_xwrt_file() {
+            local path="$1"
+            local expected_blob="$2"
+            local destination="$SDK_ROOT/$path"
+            mkdir -p "$(dirname "$destination")"
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://raw.githubusercontent.com/x-wrt/x-wrt/$XWRT_SOURCE_COMMIT/$path" \
+              --output "$destination"
+            local actual_blob
+            actual_blob="$(git hash-object "$destination")"
+            test "$actual_blob" = "$expected_blob" || {
+              echo "Pinned X-WRT source mismatch: $path"
+              echo "Expected blob: $expected_blob"
+              echo "Actual blob:   $actual_blob"
+              exit 1
+            }
+          }
+
+          while IFS='|' read -r path blob; do
+            [ -n "$path" ] || continue
+            restore_xwrt_file "$path" "$blob"
+          done <<'XWRT_HOST_BUILD_FILES'
+          package/system/apk/Makefile|14f3a41a7f5c3e3cd9070a68baccfbd812af4175
+          package/system/apk/patches/0001-openwrt-move-layer-db-to-temp-folder.patch|56cf1b742b2a20bb6a6c5c76543af573751d323e
+          package/system/apk/patches/0002-openwrt-wiki-help-link.patch|dd6466709e1282a46a687533b0eb241b07fef317
+          package/system/apk/patches/0010-app_list-add-full-print.patch|f060931ef7957939014661da73d988d646691759
+          package/system/apk/patches/0011-genhelp-reproducible-gzip.patch|f6684f29e6fd629fa806ab4569fe2a1aa55604ff
+          package/system/apk/patches/0012-crypto_openssl-use-deterministic-ECDSA-signatures.patch|225ba6936fec84d1c9c7920d4ed30372cd7a307a
+          package/system/apk/patches/0100-add-add-force-reinstall-option.patch|829184bea5c4b9c02e6ea6e0776bf0b7aa2082d6
+          package/utils/lua/Makefile|36d332f1c762b0a427f14c98efb1dcff67c43bae
+          package/utils/lua/patches-host/001-include-version-number.patch|806d37003edc5f98c188a9f0586768cc885e346e
+          package/utils/lua/patches-host/010-lua-5.1.3-lnum-full-260308.patch|fd398c28d1188c36fb1040dd1013d1f0ad68f12c
+          package/utils/lua/patches-host/011-lnum-use-double.patch|14c720bf1990b5a836d610d920b6aed147788d75
+          package/utils/lua/patches-host/012-lnum-fix-ltle-relational-operators.patch|3d3d6850e215e4c4c2ff9735f5ac29ec7f9ef27b
+          package/utils/lua/patches-host/013-lnum-strtoul-parsing-fixes.patch|8887229589d90895d97ac394220393329bbaba4c
+          package/utils/lua/patches-host/015-lnum-ppc-compat.patch|2ea59f1769e7fb9a1237a4ebbf25691d72700d79
+          package/utils/lua/patches-host/030-archindependent-bytecode.patch|8dfef85d0d7e654dd89835d77280958f1457ba08
+          package/utils/lua/patches-host/100-no_readline.patch|700114e43cd113af3d4342d9ad4c06525e49741d
+          package/utils/lua/patches-host/400-CVE-2014-5461.patch|cce73ff96bdc36ee76246278faeb8e49b7a177da
+          XWRT_HOST_BUILD_FILES
+
+          test -s "$SDK_ROOT/package/system/apk/Makefile"
+          test -s "$SDK_ROOT/package/utils/lua/Makefile"
+          test -d "$SDK_ROOT/package/system/apk/patches"
+          test -d "$SDK_ROOT/package/utils/lua/patches-host"
+
+          # This SDK export was captured with OPKG as its build default. Enable
+          # APK only in the generated SDK config; do not edit tracked source.
+          test -s "$SDK_ROOT/Config-build.in"
+          grep -q '^config USE_APK$' "$SDK_ROOT/Config-build.in"
+          sed -i '/^config USE_APK$/,/^$/ s/default n$/default y/' "$SDK_ROOT/Config-build.in"
+          sed -n '/^config USE_APK$/,/^$/p' "$SDK_ROOT/Config-build.in" | grep -q 'default y'
+
+          make defconfig
+          test -s .config
+          set_config() {
+            local symbol="$1"
+            local value="$2"
+            sed -i -E "/^(# )?CONFIG_${symbol}(=| is not set$)/d" .config
+            printf '%s\n' "$value" >> .config
+          }
+          set_config GOLANG_BUILD_BOOTSTRAP 'CONFIG_GOLANG_BUILD_BOOTSTRAP=y'
+          set_config USE_APK 'CONFIG_USE_APK=y'
+          set_config SIGN_EACH_PACKAGE '# CONFIG_SIGN_EACH_PACKAGE is not set'
+          for setting in \
+            'CONFIG_GOLANG_BUILD_BOOTSTRAP=y' \
+            'CONFIG_USE_APK=y' \
+            '# CONFIG_SIGN_EACH_PACKAGE is not set'; do
+            grep -Fqx "$setting" .config
+          done
+          test "$(git -C feeds/packages rev-parse HEAD)" = "$PACKAGES_FEED_COMMIT"
+
+          make package/system/apk/host/compile V=s -j2
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin"
+          "$apk_bin" --version | tee "$RUNNER_TEMP/apk-host-version.txt"
+          grep -q '3\.0\.5' "$RUNNER_TEMP/apk-host-version.txt"
+
+          make package/feeds/packages/golang/host/compile V=s -j2
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          test -x "$go_bin"
+          "$go_bin" version | tee "$RUNNER_TEMP/go-host-version.txt"
+          grep -q '^go version go1\.27' "$RUNNER_TEMP/go-host-version.txt"
+
+      - name: Install OpenLink sources into this target SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pkg in openlink-portal luci-app-openlink luci-app-openlink-captive-portal; do
+            mkdir -p "$SDK_ROOT/package/$pkg"
+            cp -a "$GITHUB_WORKSPACE/$pkg/." "$SDK_ROOT/package/$pkg/"
+          done
+
+      - name: Download and verify Go modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          go_bin="$SDK_ROOT/staging_dir/hostpkg/lib/go-1.27/bin/go"
+          cd "$GITHUB_WORKSPACE/openlink-portal/backend"
+          GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org,direct "$go_bin" mod download
+          GOTOOLCHAIN=local GOPROXY=off "$go_bin" mod verify
+          GOTOOLCHAIN=local GOPROXY=off "$go_bin" test ./...
+          GOTOOLCHAIN=local GOPROXY=off "$go_bin" vet ./...
+
+      - name: Build backend APK with SDK-derived Go target ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SDK_ROOT"
+          make package/openlink-portal/clean
+          make package/openlink-portal/compile V=s -j2 2>&1 | tee "$RUNNER_TEMP/backend-build.log"
+          grep -E 'GOOS=|GOARCH=|GOARM=|GOARM64=|GOMIPS=' "$RUNNER_TEMP/backend-build.log" | tail -n 5 || true
+
+      - name: Build LuCI and convenience meta APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SDK_ROOT"
+          make package/luci-app-openlink/compile V=s -j2 2>&1 | tee "$RUNNER_TEMP/luci-build.log"
+          make package/luci-app-openlink-captive-portal/compile V=s -j2 2>&1 | tee "$RUNNER_TEMP/meta-build.log"
+
+      - name: Inspect package metadata, ELF target and package payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/openlink-xwrt-26.10-$TARGET_NAME"
+          mkdir -p "$output/packages" "$output/payloads"
+          apk_bin="$SDK_ROOT/staging_dir/host/bin/apk"
+          test -x "$apk_bin"
+
+          mapfile -t packages < <(
+            find "$SDK_ROOT/bin/packages" -type f -name '*.apk' \
+              | grep -E '/(openlink-portal|luci-app-openlink|luci-app-openlink-captive-portal)-.*\.apk$' \
+              | sort
+          )
+          test "${#packages[@]}" -eq 3 || {
+            echo "Expected 3 APK packages, found ${#packages[@]}."
+            find "$SDK_ROOT/bin/packages" -type f \( -name '*.apk' -o -name '*.ipk' \) -print
+            exit 1
+          }
+
+          for package in "${packages[@]}"; do
+            name="$(basename "$package")"
+            payload="$output/payloads/${name%.apk}"
+            mkdir -p "$payload"
+            cp "$package" "$output/packages/"
+            "$apk_bin" adbdump "$package" > "$output/${name}.adbdump.txt"
+            # CI packages are intentionally unsigned. --allow-untrusted is
+            # used only to extract and inspect their payloads, never to install.
+            "$apk_bin" --allow-untrusted extract --no-chown --destination "$payload" "$package"
+            test -s "$output/${name}.adbdump.txt"
+            test -n "$(find "$payload" -mindepth 1 -print -quit)"
+            (
+              cd "$payload"
+              find . -mindepth 1 -printf '%m %y %p -> %l\n' | LC_ALL=C sort
+            ) > "$output/${name}.files-modes.txt"
+            (
+              cd "$payload"
+              find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+            ) > "$output/${name}.payload-SHA256SUMS"
+          done
+
+          package_revision() {
+            local makefile="$1"
+            awk -F':=' '
+              $1 == "PKG_VERSION" { gsub(/[[:space:]]/, "", $2); version=$2 }
+              $1 == "PKG_RELEASE" { gsub(/[[:space:]]/, "", $2); release=$2 }
+              END {
+                if (version == "" || release == "") exit 1
+                printf "%s-r%s\n", version, release
+              }
+            ' "$makefile"
+          }
+
+          backend_revision="$(package_revision "$GITHUB_WORKSPACE/openlink-portal/Makefile")"
+          luci_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink/Makefile")"
+          meta_revision="$(package_revision "$GITHUB_WORKSPACE/luci-app-openlink-captive-portal/Makefile")"
+
+          assert_package_revision() {
+            local package="$1" revision="$2"
+            local metadata="$output/${package}-${revision}.apk.adbdump.txt"
+            test -s "$output/packages/${package}-${revision}.apk"
+            grep -Fqx "  version: $revision" "$metadata"
+          }
+
+          # Keep the matrix provenance tied to the package Makefiles and verify
+          # every APK's control metadata before the artifact is uploaded.
+          assert_package_revision openlink-portal "$backend_revision"
+          assert_package_revision luci-app-openlink "$luci_revision"
+          assert_package_revision luci-app-openlink-captive-portal "$meta_revision"
+
+          backend_payload="$(find "$output/payloads" -path '*/opt/voucher/voucher_server' -type f -print -quit)"
+          test -n "$backend_payload"
+          file "$backend_payload" | tee "$output/backend-ELF.txt"
+          {
+            echo "Build: Experimental X-WRT 26.10 multi-architecture APK matrix"
+            echo "Candidate source commit: $GITHUB_SHA"
+            echo "X-WRT SDK target: $TARGET_NAME"
+            echo "SDK archive: $SDK_FILE"
+            echo "X-WRT source revision: $XWRT_SOURCE_COMMIT"
+            echo "Packages feed commit: $PACKAGES_FEED_COMMIT"
+            echo "Package manager: APK 3.0.5-r4 host packager"
+            echo "Go host compiler: $(cat "$RUNNER_TEMP/go-host-version.txt")"
+            echo "Package signing: disabled in public CI; sign for each device trust domain before installation"
+            echo "Backend target ABI: derived by feeds/packages/lang/golang/golang-values.mk from this SDK's ARCH/Kconfig values"
+            echo "Backend CGO: disabled"
+            echo "ELF: $(cat "$output/backend-ELF.txt")"
+            echo "Versions: backend $backend_revision; LuCI $luci_revision; meta $meta_revision"
+            echo "Status: experimental per-target package output; no router runtime certification"
+          } > "$output/BUILD-INFO.txt"
+
+          cp "$RUNNER_TEMP/SDK-ARCHIVE-SHA256.txt" "$output/"
+          cp "$RUNNER_TEMP/apk-host-version.txt" "$output/"
+          cp "$RUNNER_TEMP/go-host-version.txt" "$output/"
+          cp "$RUNNER_TEMP/backend-build.log" "$output/"
+          cp "$RUNNER_TEMP/luci-build.log" "$output/"
+          cp "$RUNNER_TEMP/meta-build.log" "$output/"
+          (
+            cd "$output"
+            find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          tar -czf "$RUNNER_TEMP/openlink-xwrt-$TARGET_NAME-apk-packages.tar.gz" -C "$output" .
+
+      - name: Upload target-specific package bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: openlink-xwrt-26.10-${{ matrix.target }}-apk-packages-experimental
+          path: ${{ runner.temp }}/openlink-xwrt-${{ matrix.target }}-apk-packages.tar.gz
+          if-no-files-found: error
+          retention-days: 14

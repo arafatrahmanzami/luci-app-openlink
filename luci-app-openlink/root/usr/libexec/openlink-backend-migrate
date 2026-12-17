@@ -30,7 +30,7 @@ fi
 # preserves the former setup behaviour without running the network setup path.
 THEME="$(uci -q get openlink.settings.theme 2>/dev/null || echo default)"
 case "$THEME" in
-    default|modern|corporate|music) ;;
+    default|modern|corporate|music|bangla-business) ;;
     *)
         echo "OpenLink theme value is invalid; backend start aborted." >&2
         exit 1

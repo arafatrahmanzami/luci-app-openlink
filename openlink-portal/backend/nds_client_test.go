@@ -174,6 +174,111 @@ func TestNDSClientStateSeparation(t *testing.T) {
 	}
 }
 
+func TestParseNDSClientListPresenceConfirmsAbsentToken(t *testing.T) {
+	const target = "0123456789abcdef0123456789abcdef"
+	payload := []byte(`{
+		"client_list_length":"1",
+		"clients":{
+			"02:00:00:00:00:01":{
+				"mac":"02:00:00:00:00:01",
+				"ip":"192.0.2.1",
+				"token":"fedcba9876543210fedcba9876543210",
+				"state":"Authenticated"
+			}
+		}
+	}`)
+	client, present, err := parseNDSClientListPresence(payload, target)
+	if err != nil {
+		t.Fatalf("valid list rejected: %v", err)
+	}
+	if present || client.Token != "" {
+		t.Fatalf("expected validated absence, got present=%v client=%#v", present, client)
+	}
+}
+
+func TestParseNDSClientListPresenceFindsTargetToken(t *testing.T) {
+	const target = "0123456789abcdef0123456789abcdef"
+	payload := []byte(`{
+		"client_list_length":"1",
+		"clients":{
+			"02:AA:BB:CC:DD:EE":{
+				"mac":"02:AA:BB:CC:DD:EE",
+				"ip":"192.0.2.44",
+				"token":"0123456789abcdef0123456789abcdef",
+				"state":"Authenticated"
+			}
+		}
+	}`)
+	client, present, err := parseNDSClientListPresence(payload, target)
+	if err != nil {
+		t.Fatalf("valid target record rejected: %v", err)
+	}
+	if !present || client.Token != target || client.State != ndsStateAuthenticated ||
+		client.IP != "192.0.2.44" || client.MAC != "02:aa:bb:cc:dd:ee" {
+		t.Fatalf("unexpected client-list match: present=%v client=%#v", present, client)
+	}
+}
+
+func TestParseNDSClientListPresenceAllowsOtherKnownOpenNDSStates(t *testing.T) {
+	const target = "0123456789abcdef0123456789abcdef"
+	payload := []byte(`{
+		"client_list_length":"2",
+		"clients":{
+			"02:00:00:00:00:01":{
+				"mac":"02:00:00:00:00:01",
+				"ip":"192.0.2.1",
+				"token":"fedcba9876543210fedcba9876543210",
+				"state":"Trusted"
+			},
+			"02:00:00:00:00:02":{
+				"mac":"02:00:00:00:00:02",
+				"ip":"192.0.2.2",
+				"token":"none",
+				"state":"AuthBlocked"
+			}
+		}
+	}`)
+	_, present, err := parseNDSClientListPresence(payload, target)
+	if err != nil {
+		t.Fatalf("known unrelated OpenNDS states invalidated the full list: %v", err)
+	}
+	if present {
+		t.Fatal("unrelated trusted/blocked clients must not match the target voucher token")
+	}
+}
+
+func TestParseNDSClientListPresenceRejectsIncompleteOrAmbiguousList(t *testing.T) {
+	const target = "0123456789abcdef0123456789abcdef"
+	tests := []struct {
+		name    string
+		payload string
+	}{
+		{
+			name:    "count mismatch",
+			payload: `{"client_list_length":"1","clients":{}}`,
+		},
+		{
+			name:    "missing clients object",
+			payload: `{"client_list_length":"0"}`,
+		},
+		{
+			name:    "invalid record",
+			payload: `{"client_list_length":"1","clients":{"02:00:00:00:00:01":{"mac":"02:00:00:00:00:01","ip":"bad","token":"other-token-123","state":"Authenticated"}}}`,
+		},
+		{
+			name:    "bad JSON",
+			payload: `{`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := parseNDSClientListPresence([]byte(tt.payload), target); err == nil {
+				t.Fatal("incomplete or invalid client list was accepted")
+			}
+		})
+	}
+}
+
 func TestParseNDSClientJSONStateRejectsUnexpectedExpectedState(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef"
 

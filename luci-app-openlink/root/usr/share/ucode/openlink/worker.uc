@@ -61,6 +61,35 @@ function run_sequence(commands, continue_on_error) {
     return failures;
 }
 
+function get_hotspot_status() {
+    let u = cursor();
+    let iface = u.get('openlink', 'settings', 'interface') ?? 'br-voucher';
+
+    if (type(iface) != 'string' || !match(iface, /^[A-Za-z0-9_.-]{1,15}$/))
+        return { interface: 'invalid', network_status: 'unknown', firewall_status: 'unknown' };
+
+    let network_result = run_command(['ifstatus', 'voucher']);
+    let network_data = null;
+    if (network_result.success) {
+        try {
+            network_data = json(network_result.output || '');
+        }
+        catch (e) {}
+    }
+
+    let firewall_result = run_command(['nft', 'list', 'chain', 'inet', 'fw4', 'input_openlink']);
+    let isolation = u.get('openlink', 'settings', 'guest_isolation_enabled') == '1';
+
+    return {
+        interface: iface,
+        network_status: network_data == null ? 'unknown' :
+            (network_data.up == true ? 'up' : 'down'),
+        device: network_data?.l3_device ?? network_data?.device ?? '',
+        firewall_status: firewall_result.success ? 'active' : 'unknown',
+        guest_isolation: isolation ? 'enabled' : 'disabled'
+    };
+}
+
 function get_status() {
     let voucher_status = 'stopped';
     let raw_pid = fs.readfile('/var/run/voucher.pid');
@@ -100,7 +129,8 @@ function get_status() {
         status,
         voucher_status,
         opennds_status,
-        opennds_check_code: opennds_check.code
+        opennds_check_code: opennds_check.code,
+        hotspot: get_hotspot_status()
     };
 }
 
@@ -351,22 +381,34 @@ function session_can_apply(session) {
 function apply_action(args) {
     if (type(args) != 'object' ||
         type(args.setup) != 'bool' ||
-        type(args.theme) != 'bool')
+        type(args.theme) != 'bool' ||
+        (args.hotspot_ttl != null && type(args.hotspot_ttl) != 'bool'))
         return { success: false, error: 'Invalid apply action arguments' };
 
     for (let key in args) {
-        if (key != 'ubus_rpc_session' && key != 'setup' && key != 'theme')
+        if (key != 'ubus_rpc_session' && key != 'setup' &&
+            key != 'theme' && key != 'hotspot_ttl')
             return { success: false, error: 'Unsupported apply action argument' };
     }
 
     if (args.setup)
         return { success: false, error: 'Structural setup must be staged by the LuCI checked-Apply transaction' };
 
-    if (!args.theme)
+    let hotspot_ttl = args.hotspot_ttl == true;
+    if (!args.theme && !hotspot_ttl)
         return { success: true, skipped: true };
 
     if (!session_can_apply(args.ubus_rpc_session))
         return { success: false, error: 'Permission denied for OpenLink apply action' };
+
+    if (hotspot_ttl) {
+        let sync = run_command(['/usr/libexec/openlink-hotspot-ttl', 'apply']);
+        if (!sync.success)
+            return { success: false, error: 'Hotspot TTL/Hop Limit rules could not be synchronized', code: sync.code, output: sync.output };
+    }
+
+    if (!args.theme)
+        return { success: true, action: 'hotspot_ttl' };
 
     let u = cursor();
     let theme = u.get('openlink', 'settings', 'theme') ?? 'default';

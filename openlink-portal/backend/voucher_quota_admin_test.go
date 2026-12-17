@@ -153,6 +153,19 @@ func TestSyncVoucherQuotaRefusesMissingTableWithOtherActiveVoucher(t *testing.T)
 	}
 }
 
+func TestValidateVoucherIdleTimeoutUsesOpenNDSMinuteBounds(t *testing.T) {
+	for _, value := range []int{0, 1, maxNDSIdleTimeoutMinutes} {
+		if err := validateVoucherIdleTimeout(value); err != nil {
+			t.Errorf("valid idle timeout %d rejected: %v", value, err)
+		}
+	}
+	for _, value := range []int{-1, maxNDSIdleTimeoutMinutes + 1} {
+		if err := validateVoucherIdleTimeout(value); err == nil {
+			t.Errorf("invalid idle timeout %d accepted", value)
+		}
+	}
+}
+
 func TestAddVoucherWithQuotaCreatesKernelQuotaBeforePersisting(t *testing.T) {
 	isolateVoucherDatabase(t)
 	vouchersCache = []Voucher{{ID: 3, Code: "EXISTING", DataLimit: 0}}

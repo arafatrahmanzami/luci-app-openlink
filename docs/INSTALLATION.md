@@ -1,5 +1,15 @@
 # Installation and upgrade notes
 
+## Current candidate safety notice — 2026-12-13
+
+The current candidate recipes target backend r79, LuCI r78 and meta-package r59. Code/source and package-marker checks passed in #2228/#2229/#2230/#2231; broker run #789 passed on the package-marker checkpoint. The latest docs-head source check #2237 is still running and broker run #794 passed. SDK run #2230 downloaded the official X-WRT SDK and passed target/ABI checks; pinned feed/host-tool preparation is still in progress. Package compilation and inspection remain pending. The previous r78/r78/r59 artifact #16644237407 is a historical baseline only.
+
+All CI APKs are unsigned. They have not passed exact MIR3 trusted-key verification, offline forward/reverse solver simulations, transaction-space assessment, runtime RSS measurement or hardware acceptance. The last supplied router inventory reports kernel 6.18.55 while the SDK kernel package metadata is 6.18.64; never install a 6.18.64 kernel module on that router. The backend depends on kmod-nft-bridge, whose correct live-router compatibility must be proven separately.
+
+These generic installation instructions are not permission to install anything. No candidate package has been installed and the live MIR3 remains untouched. Preserve all existing backups and rollback archives until the captive-portal and voucher-auth acceptance tests have passed.
+
+The last supplied router inventory reports openNDS 11.2.0-r1. The optional per-client idle-timeout argument was implemented upstream after v11.2.0 and is present in 12.0.0beta. Exact X-WRT backport status is unverified; check the installed binary or exact vendor source before relying on the override. When unsupported, the global timeout remains effective.
+
 ## Before installing
 
 - Build or obtain packages for the exact firmware release, target architecture/ABI and package manager.

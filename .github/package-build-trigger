@@ -1,0 +1,15 @@
+Purpose: trigger the experimental X-WRT 26.10 ramips/mt7620 SDK build for the OpenLink release candidate.
+Scope: build and inspect openlink-portal r99, luci-app-openlink r95, and luci-app-openlink-captive-portal r75.
+Source validation, payment-broker CI and the prior r99/r94/r74 SDK build passed. The current change requires a fresh candidate source check and SDK build.
+This file is the sole push-path trigger for .github/workflows/xwrt-sdk-package-build.yml.
+This request does not authorize package signing, installation, router changes, or release publication.
+
+Package build request: include the refreshed admin bundle, router broker status relay, direct LuCI Payments entry and updated provider package dependencies. Build outputs must remain unsigned and uninstalled.
+
+
+Package build requested 2026-12-17: rebuild the current candidate with the r99 backend, r95 LuCI app (including shared form validation module), and r75 convenience package. The previous r99/r94/r74 artifact is superseded for this source revision. Outputs remain unsigned and uninstalled.
+Package build requested 2026-12-17: rebuild current candidate packages backend r100, LuCI r96, meta r76, including embedded Payments & Providers and Telegram router inspection/restart allowlist. Outputs remain unsigned and uninstalled.
+
+Final package build requested 2026-12-17: rebuild backend r100, LuCI r96 and meta r76 against the final source tree after the embedded LuCI Payments tab/route, HTTPS origin binding, Telegram router inspection/restart allowlist, gofmt fixes and updated regression assertions. Keep all outputs unsigned and uninstalled.
+
+Re-trigger final X-WRT package build 2026-12-17 after making SDK runs independent: current target Makefiles are backend r100, LuCI r96 and meta r76; build source includes the LuCI Payments embedding and Telegram router-control implementation. Use only the artifact from this latest run for signing. Older queued runs remain superseded; all packages remain unsigned/uninstalled.

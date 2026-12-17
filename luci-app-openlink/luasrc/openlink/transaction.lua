@@ -1,21 +1,31 @@
 -- OpenLink configuration transaction helpers.
--- All changes are staged through the authenticated LuCI UCI cursor so rpcd's
--- checked Apply snapshot covers every affected package in one transaction.
+-- Structural changes are staged through the authenticated LuCI UCI cursor
+-- and use rpcd checked Apply. Policy-only changes commit only the OpenLink
+-- package so unrelated configuration subscribers are not notified.
 
 local M = {}
 
 local POLICY_OPTIONS = {
+    device_identity_mode = true,
     free_trial_enabled = true,
     free_trial_duration = true,
     free_trial_upload_rate = true,
     free_trial_download_rate = true,
+    free_trial_data_limit = true,
     provider_pass_enabled = true,
     provider_pass_duration = true,
     provider_pass_renewal = true,
+    provider_pass_renewal_interval = true,
+    provider_pass_renewal_unit = true,
     provider_pass_upload_rate = true,
     provider_pass_download_rate = true,
+    provider_pass_data_limit = true,
     provider_info_enabled = true,
     provider_business_name = true,
+    provider_tagline = true,
+    provider_address = true,
+    provider_opening_hours = true,
+    provider_services = true,
     provider_contact_email = true,
     provider_contact_phone = true,
     provider_whatsapp = true,
@@ -44,6 +54,11 @@ local NETWORK_OPTIONS = {
     disable_ipv6 = true
 }
 
+local HOSTNAME_OPTIONS = {
+    portal_hostname_enabled = true,
+    portal_hostname = true
+}
+
 local DHCP_OPTIONS = {
     dhcp_enabled = true,
     dhcp_start = true,
@@ -54,7 +69,11 @@ local DHCP_OPTIONS = {
 }
 
 local FIREWALL_OPTIONS = {
-    fw_forward = true
+    fw_forward = true,
+    hotspot_ttl_enabled = true,
+    hotspot_ipv4_ttl = true,
+    hotspot_ipv6_hoplimit = true,
+    hotspot_ttl_direction = true
 }
 
 local WIRELESS_OPTIONS = {
@@ -64,7 +83,9 @@ local WIRELESS_OPTIONS = {
     voucher_ssid_5g = true,
     voucher_encryption = true,
     voucher_key_2g = true,
-    voucher_key_5g = true
+    voucher_key_5g = true,
+    voucher_bind_2g = true,
+    voucher_bind_5g = true
 }
 
 local function uget(uci, config, section, option, default)
@@ -151,6 +172,51 @@ local function ipv4_number(value)
         if not octet or octet < 0 or octet > 255 then return nil end
     end
     return ((octets[1] * 256 + octets[2]) * 256 + octets[3]) * 256 + octets[4]
+end
+
+local function valid_portal_hostname(host)
+    if type(host) ~= "string" then return false end
+    host = host:lower()
+
+    if #host < 3 or #host > 253 then return false end
+    if host:find("[^a-z0-9%.%-]") or host:find("%.%.") or
+        host:sub(1, 1) == "." or host:sub(-1) == "." then
+        return false
+    end
+
+    -- Reject any dotted-quad numeric address, even if one octet is invalid.
+    if host:match("^%d+%.%d+%.%d+%.%d+$") or ipv4_number(host) then
+        return false
+    end
+
+    local reserved_suffixes = {
+        ".local", ".localhost", ".test", ".invalid", ".example"
+    }
+    for _, suffix in ipairs(reserved_suffixes) do
+        if host == suffix:sub(2) or host:sub(-#suffix) == suffix then
+            return false
+        end
+    end
+
+    -- home.arpa is a special-use namespace; require a hostname below it.
+    if host == "home.arpa" then return false end
+    if host:sub(-5) == ".arpa" and host:sub(-10) ~= ".home.arpa" then
+        return false
+    end
+
+    local labels = 0
+    for label in host:gmatch("[^.]+") do
+        if #label > 63 or label:sub(1, 1) == "-" or label:sub(-1) == "-" or
+            not label:match("^[a-z0-9%-]+$") then
+            return false
+        end
+        labels = labels + 1
+    end
+    return labels >= 2
+end
+
+function M.valid_portal_hostname(host)
+    return valid_portal_hostname(host)
 end
 
 local function mask_prefix(mask)
@@ -299,7 +365,99 @@ local function stage_network(uci, settings)
     end
 end
 
+function M.stage_portal_hostname_dns(uci, settings)
+    local section_name = "openlink_portal_hostname"
+    local section_type = uget(uci, "dhcp", section_name)
+    local record_managed = uget(uci, "openlink", "settings", "portal_hostname_record_managed") == "1"
+    local managed_name = uget(uci, "openlink", "settings", "portal_hostname_record_name")
+    local managed_ip = uget(uci, "openlink", "settings", "portal_hostname_record_ip")
+
+    if settings.portal_hostname_enabled == "1" then
+        local hostname = settings.portal_hostname
+        if not valid_portal_hostname(hostname) then
+            error("OpenLink hostname: enter a valid fully qualified hostname; .local is reserved for multicast DNS", 0)
+        end
+        hostname = hostname:lower()
+
+        if section_type and section_type ~= "domain" then
+            error("OpenLink hostname: dhcp.openlink_portal_hostname exists with a different section type", 0)
+        end
+
+        if record_managed then
+            if section_type == "domain" then
+                local current = uci:get_all("dhcp", section_name) or {}
+                if type(managed_name) ~= "string" or type(managed_ip) ~= "string" or
+                    current.name ~= managed_name or current.ip ~= managed_ip then
+                    error("OpenLink hostname: its managed DNS record was changed outside OpenLink; refusing to overwrite it", 0)
+                end
+            end
+        elseif section_type == "domain" then
+            -- This is an administrator-owned record. Reuse only an exact
+            -- match; do not claim ownership or alter it.
+            local current = uci:get_all("dhcp", section_name) or {}
+            if current.name ~= hostname or current.ip ~= settings.portal_ip then
+                error("OpenLink hostname: the reserved DNS section already exists with different values; refusing to overwrite it", 0)
+            end
+        end
+
+        -- Keep home.arpa queries inside the router's local resolver.
+        -- Check dnsmasq before changing the domain record.
+        if hostname:sub(-10) == ".home.arpa" then
+            local dnsmasq_sections = sections(uci, "dhcp", "dnsmasq")
+            local dnsmasq = dnsmasq_sections[1]
+            if not dnsmasq or type(dnsmasq[".name"]) ~= "string" then
+                error("OpenLink hostname: no dnsmasq section is available for the local home.arpa zone", 0)
+            end
+
+            local local_domains = uci:get_list("dhcp", dnsmasq[".name"], "local")
+            if local_domains == false then
+                error("OpenLink hostname: could not read dnsmasq local-domain settings", 0)
+            end
+            local_domains = local_domains or {}
+            local found = false
+            for _, domain in ipairs(local_domains) do
+                if domain == "/home.arpa/" then
+                    found = true
+                    break
+                end
+            end
+            if not found then
+                local_domains[#local_domains + 1] = "/home.arpa/"
+                local ok, err = uci:set_list("dhcp", dnsmasq[".name"], "local", local_domains)
+                must(ok, err, "Could not keep home.arpa DNS queries local")
+            end
+        end
+
+        if not (section_type == "domain" and not record_managed) then
+            ensure_section(uci, "dhcp", section_name, "domain")
+            utset(uci, "dhcp", section_name, {
+                name = hostname,
+                ip = settings.portal_ip
+            })
+            uset(uci, "openlink", "settings", "portal_hostname_record_managed", "1")
+            uset(uci, "openlink", "settings", "portal_hostname_record_name", hostname)
+            uset(uci, "openlink", "settings", "portal_hostname_record_ip", settings.portal_ip)
+        end
+    elseif record_managed then
+        if section_type and section_type ~= "domain" then
+            error("OpenLink hostname: managed DNS section has an unexpected type; refusing to delete it", 0)
+        end
+        if section_type == "domain" then
+            local current = uci:get_all("dhcp", section_name) or {}
+            if type(managed_name) ~= "string" or type(managed_ip) ~= "string" or
+                current.name ~= managed_name or current.ip ~= managed_ip then
+                error("OpenLink hostname: its managed DNS record was changed outside OpenLink; refusing to delete it", 0)
+            end
+            udelete(uci, "dhcp", section_name)
+        end
+        udelete(uci, "openlink", "settings", "portal_hostname_record_managed")
+        udelete(uci, "openlink", "settings", "portal_hostname_record_name")
+        udelete(uci, "openlink", "settings", "portal_hostname_record_ip")
+    end
+end
+
 local function stage_dhcp(uci, settings)
+    M.stage_portal_hostname_dns(uci, settings)
     local current_type = uget(uci, "dhcp", "voucher")
 
     if current_type and current_type ~= "dhcp" then
@@ -333,8 +491,13 @@ local function stage_dhcp(uci, settings)
             end
         end
         local dns = "6"
-        if settings.dns1 ~= "" then dns = dns .. "," .. settings.dns1 end
-        if settings.dns2 ~= "" then dns = dns .. "," .. settings.dns2 end
+        if settings.portal_hostname_enabled == "1" then
+            -- Guest clients must query the router to resolve the local FQDN.
+            dns = dns .. "," .. settings.portal_ip
+        else
+            if settings.dns1 ~= "" then dns = dns .. "," .. settings.dns1 end
+            if settings.dns2 ~= "" then dns = dns .. "," .. settings.dns2 end
+        end
         if dns ~= "6" then retained[#retained + 1] = dns end
         local ok, err = uci:set_list("dhcp", "voucher", "dhcp_option", retained)
         must(ok, err, "Could not update voucher DHCP DNS options")
@@ -344,12 +507,17 @@ local function stage_dhcp(uci, settings)
 end
 
 local function stage_firewall(uci, settings)
+    local isolation = settings.guest_isolation_enabled or "0"
+    if isolation ~= "0" and isolation ~= "1" then
+        error("OpenLink isolation: enable flag must be 0 or 1", 0)
+    end
+
     ensure_section(uci, "firewall", "openlink", "zone")
     utset(uci, "firewall", "openlink", {
         name = "openlink",
-        input = "ACCEPT",
+        input = isolation == "1" and "REJECT" or "ACCEPT",
         output = "ACCEPT",
-        forward = "ACCEPT",
+        forward = isolation == "1" and "REJECT" or "ACCEPT",
         masq = "1",
         network = "voucher"
     })
@@ -386,9 +554,50 @@ local function stage_firewall(uci, settings)
         name = "Allow-OpenLink-Portal",
         src = "openlink",
         proto = "tcp udp",
-        dest_port = "53 67 80 443 2050 7891",
+        -- In isolation mode do not expose common LuCI/admin HTTP(S) ports.
+        -- OpenNDS pre-auth interception uses 2050 and FAS remains on 7891.
+        dest_port = isolation == "1" and "53 67 2050 7891" or "53 67 80 443 2050 7891",
         target = "ACCEPT"
     })
+
+    -- Explicitly reject guest forwarding to private/local address space,
+    -- even if another zone forwarding is added later. Only sections reserved
+    -- below are managed; similarly named administrator rules are not changed.
+    local isolation_rules = {
+        { "openlink_isolate_10", "OpenLink guest isolation 10/8", "ipv4", "10.0.0.0/8" },
+        { "openlink_isolate_172", "OpenLink guest isolation 172.16/12", "ipv4", "172.16.0.0/12" },
+        { "openlink_isolate_192", "OpenLink guest isolation 192.168/16", "ipv4", "192.168.0.0/16" },
+        { "openlink_isolate_linklocal", "OpenLink guest isolation link-local", "ipv4", "169.254.0.0/16" },
+        { "openlink_isolate_ula", "OpenLink guest isolation IPv6 ULA", "ipv6", "fc00::/7" },
+        { "openlink_isolate_v6linklocal", "OpenLink guest isolation IPv6 link-local", "ipv6", "fe80::/10" }
+    }
+    for _, rule in ipairs(isolation_rules) do
+        local section, name, family, destination = rule[1], rule[2], rule[3], rule[4]
+        local current_type = uget(uci, "firewall", section)
+        local current = current_type and uci:get_all("firewall", section) or nil
+        if isolation == "1" then
+            if current_type and current_type ~= "rule" then
+                error("OpenLink isolation: reserved firewall section " .. section .. " has an unexpected type", 0)
+            end
+            if current and current.name ~= name then
+                error("OpenLink isolation: reserved firewall section " .. section .. " is owned by another rule", 0)
+            end
+            ensure_section(uci, "firewall", section, "rule")
+            utset(uci, "firewall", section, {
+                name = name,
+                src = "openlink",
+                family = family,
+                proto = "all",
+                dest_ip = destination,
+                target = "REJECT"
+            })
+        elseif current then
+            if current_type ~= "rule" or current.name ~= name then
+                error("OpenLink isolation: refusing to remove an unowned firewall section " .. section, 0)
+            end
+            udelete(uci, "firewall", section)
+        end
+    end
 end
 
 local function radio_band(uci, radio)
@@ -451,6 +660,12 @@ local function stage_wireless(uci, settings)
     end
 
     local migrated = settings.voucher_wireless_migrated == "1"
+    local bind2 = settings.voucher_bind_2g or ""
+    local bind5 = settings.voucher_bind_5g or ""
+    local isolation = settings.guest_isolation_enabled or "0"
+    if isolation ~= "0" and isolation ~= "1" then
+        error("OpenLink wireless: guest isolation flag must be 0 or 1", 0)
+    end
     local ssid2_cfg = settings.voucher_ssid_2g or ""
     local ssid5_cfg = settings.voucher_ssid_5g or ""
     local ssid2 = ssid2_cfg ~= "" and ssid2_cfg or "OpenLink_Voucher_2G"
@@ -492,6 +707,38 @@ local function stage_wireless(uci, settings)
 
     validate_managed(old2, "openlink_2g")
     validate_managed(old5, "openlink_5g")
+
+    local function validate_bound(section, band)
+        if section == "" then return nil end
+        if not valid_name(section) or section == "openlink_voucher" then
+            error("OpenLink wireless: existing AP section name is invalid or reserved", 0)
+        end
+        local values = get_wireless_section(uci, section)
+        if not values then
+            error("OpenLink wireless: selected AP section " .. section .. " does not exist", 0)
+        end
+        if values.mode ~= "ap" or values.network ~= "voucher" then
+            error("OpenLink wireless: selected AP " .. section ..
+                " must already be an AP attached to the voucher network; OpenLink will not move LAN/WAN SSIDs", 0)
+        end
+        if values.disabled == "1" then
+            error("OpenLink wireless: selected AP " .. section .. " is disabled", 0)
+        end
+        if radio_band(uci, values.device) ~= band then
+            error("OpenLink wireless: selected AP " .. section .. " is not on the " .. band .. " radio", 0)
+        end
+        if isolation == "1" and values.isolate ~= "1" then
+            error("OpenLink wireless: enable Wi-Fi client isolation on existing AP " .. section ..
+                " before enabling Guest Network Isolation", 0)
+        end
+        return values
+    end
+
+    local bound2 = validate_bound(bind2, "2g")
+    local bound5 = validate_bound(bind5, "5g")
+    if bind2 ~= "" and bind2 == bind5 then
+        error("OpenLink wireless: one AP section cannot be bound to both bands", 0)
+    end
 
     if not migrated and old2 then
         if ssid2_cfg == "" or ssid2_cfg == "OpenLink_Voucher_2G" then
@@ -572,11 +819,21 @@ local function stage_wireless(uci, settings)
         udelete(uci, "wireless", "openlink_voucher")
     end
 
-    local function apply_band(band, enabled, radio, ssid, key)
+    local function apply_band(band, enabled, radio, ssid, key, bound_section)
         local section = "openlink_" .. band
         local current = get_wireless_section(uci, section)
         if not enabled then
             if current then uset(uci, "wireless", section, "disabled", "1") end
+            return
+        end
+
+        if bound_section and bound_section ~= "" then
+            -- The selected user-owned AP is deliberately left untouched.
+            -- Disable only OpenLink's former managed AP to avoid duplicate
+            -- coverage on the same band; checked Apply can roll this back.
+            if bound_section ~= section and current and current.disabled ~= "1" then
+                uset(uci, "wireless", section, "disabled", "1")
+            end
             return
         end
 
@@ -588,6 +845,9 @@ local function stage_wireless(uci, settings)
             ssid = ssid,
             encryption = encryption
         })
+        -- OpenLink owns these dedicated AP sections, so keep their client
+        -- isolation flag synchronized with the explicit administrator option.
+        uset(uci, "wireless", section, "isolate", isolation)
         if encryption == "none" then
             udelete(uci, "wireless", section, "key")
         else
@@ -596,8 +856,8 @@ local function stage_wireless(uci, settings)
         uset(uci, "wireless", section, "disabled", "0")
     end
 
-    apply_band("2g", enable2, radios["2g"][1], ssid2, key2)
-    apply_band("5g", enable5, radios["5g"][1], ssid5, key5)
+    apply_band("2g", enable2, radios["2g"][1], ssid2, key2, bind2)
+    apply_band("5g", enable5, radios["5g"][1], ssid5, key5, bind5)
 
     if not migrated then
         uset(uci, "openlink", "settings", "voucher_ssid_2g", ssid2)
@@ -636,8 +896,9 @@ local function stage_opennds(uci, settings, action)
     -- Lifecycle is deliberately handled only after the checked-Apply
     -- transaction is confirmed. Do not start/stop OpenNDS provisionally.
 
-    if action.network then
-        utset(uci, "opennds", section_name, {
+    if action.network or action.hostname then
+        local walledgarden_fqdns = { settings.portal_ip }
+        local fas_options = {
             fwhook_enabled = "1",
             gatewayinterface = settings.interface,
             gatewayname = "OpenLink Captive Portal",
@@ -645,7 +906,18 @@ local function stage_opennds(uci, settings, action)
             faspath = "/portal",
             fasremoteip = settings.portal_ip,
             fas_secure_enabled = "1"
-        })
+        }
+        if settings.portal_hostname_enabled == "1" then
+            local fas_fqdn = settings.portal_hostname:lower()
+            fas_options.fasremotefqdn = fas_fqdn
+            walledgarden_fqdns[#walledgarden_fqdns + 1] = fas_fqdn
+        else
+            -- An empty FQDN disables the optional alias. Do not write a
+            -- sentinel hostname: openNDS would interpret it as a real FQDN.
+            udelete(uci, "opennds", section_name, "fasremotefqdn")
+        end
+
+        utset(uci, "opennds", section_name, fas_options)
 
         if uget(uci, "opennds", section_name, "faskey") == "OpenLinkFASKey2026" then
             udelete(uci, "opennds", section_name, "faskey")
@@ -656,7 +928,7 @@ local function stage_opennds(uci, settings, action)
         udelete(uci, "opennds", section_name, "binauth")
 
         local ok, err = uci:set_list("opennds", section_name,
-            "walledgarden_fqdn_list", { settings.portal_ip })
+            "walledgarden_fqdn_list", walledgarden_fqdns)
         must(ok, err, "Could not update OpenNDS walled garden")
     end
 
@@ -684,7 +956,8 @@ function M.classify(changes)
         lifecycle = false,
         theme = false,
         policy = false,
-        port = false
+        port = false,
+        hostname = false
     }
 
     if type(changes) ~= "table" then
@@ -716,10 +989,20 @@ function M.classify(changes)
                 action.opennds = true
             elseif NETWORK_OPTIONS[option] then
                 action.network = true
+            elseif HOSTNAME_OPTIONS[option] then
+                action.hostname = true
             elseif DHCP_OPTIONS[option] then
                 action.dhcp = true
             elseif FIREWALL_OPTIONS[option] then
                 action.firewall = true
+                -- WAN-forwarding changes already reload fw4 through checked Apply.
+                -- Only TTL/Hop Limit option changes need the post-confirm fragment sync.
+                if option ~= "fw_forward" then
+                    action.hotspot_ttl = true
+                end
+            elseif option == "guest_isolation_enabled" then
+                action.firewall = true
+                action.wireless = true
             elseif WIRELESS_OPTIONS[option] then
                 action.wireless = true
             elseif option == "port" then
@@ -737,6 +1020,18 @@ function M.classify(changes)
         end
     end
 
+    if action.network then
+        -- The TTL/Hop Limit nft fragment is scoped to this interface. Refresh
+        -- it after an interface/gateway topology change, after checked Apply.
+        action.hotspot_ttl = true
+    end
+
+    if action.hostname then
+        -- Hostname changes need DNS + the FAS redirect settings, but must not
+        -- overwrite OpenNDS timeout values managed by a separate option group.
+        action.dhcp = true
+    end
+
     action.structural = action.network or action.dhcp or action.firewall or action.wireless
     if action.network then
         -- Gateway-interface and address changes also require corresponding
@@ -749,13 +1044,52 @@ function M.classify(changes)
     return action
 end
 
+-- Commit only OpenLink's own policy/content delta. Do not call UCI apply()
+-- here: rpcd's checked-apply snapshot is unnecessary for settings that cannot
+-- alter connectivity, and CBI's apply_on_parse=false commits every chained
+-- config package (emitting config.change even for untouched packages).
+function M.commit_policy_only(uci)
+    if type(uci) ~= "table" or type(uci.changes) ~= "function" or
+        type(uci.commit) ~= "function" then
+        return false, "Invalid UCI cursor for policy-only commit"
+    end
+
+    local changes, changes_error = uci:changes()
+    if type(changes) ~= "table" then
+        return false, changes_error or "Could not inspect pending UCI changes"
+    end
+
+    for config, records in pairs(changes) do
+        if config ~= "openlink" then
+            if type(records) ~= "table" then
+                return false, "Malformed pending UCI changes for " .. tostring(config)
+            end
+            if #records > 0 then
+                return false, "Refusing policy-only commit with pending changes in " ..
+                    tostring(config)
+            end
+        end
+    end
+
+    local pending = changes.openlink
+    if pending ~= nil and type(pending) ~= "table" then
+        return false, "Malformed pending OpenLink UCI changes"
+    end
+
+    if type(pending) == "table" and #pending > 0 then
+        return uci:commit("openlink")
+    end
+
+    return true
+end
+
 function M.stage(uci, action)
     if type(uci) ~= "table" or type(action) ~= "table" then
         return false, "Invalid OpenLink transaction arguments"
     end
 
     -- No secondary package should be touched for policy/content/theme-only saves.
-    if not (action.network or action.dhcp or action.firewall or action.wireless or
+    if not (action.network or action.hostname or action.dhcp or action.firewall or action.wireless or
         action.opennds or action.lifecycle or action.port) then
         return true
     end
@@ -766,6 +1100,8 @@ function M.stage(uci, action)
             port = uget(uci, "openlink", "settings", "port", "7891"),
             interface = uget(uci, "openlink", "settings", "interface", "br-voucher"),
             portal_ip = uget(uci, "openlink", "settings", "portal_ip", "192.168.254.1"),
+            portal_hostname_enabled = uget(uci, "openlink", "settings", "portal_hostname_enabled", "0"),
+            portal_hostname = uget(uci, "openlink", "settings", "portal_hostname", "hotspot.home.arpa"),
             netmask = uget(uci, "openlink", "settings", "netmask", "255.255.255.0"),
             auto_bridge = uget(uci, "openlink", "settings", "auto_bridge", "1"),
             disable_ipv6 = uget(uci, "openlink", "settings", "disable_ipv6", "1"),
@@ -782,6 +1118,13 @@ function M.stage(uci, action)
             voucher_ssid_5g = uget(uci, "openlink", "settings", "voucher_ssid_5g", "OpenLink_Voucher_5G"),
             voucher_key_2g = uget(uci, "openlink", "settings", "voucher_key_2g", ""),
             voucher_key_5g = uget(uci, "openlink", "settings", "voucher_key_5g", ""),
+            voucher_bind_2g = uget(uci, "openlink", "settings", "voucher_bind_2g", ""),
+            voucher_bind_5g = uget(uci, "openlink", "settings", "voucher_bind_5g", ""),
+            guest_isolation_enabled = uget(uci, "openlink", "settings", "guest_isolation_enabled", "0"),
+            hotspot_ttl_enabled = uget(uci, "openlink", "settings", "hotspot_ttl_enabled", "0"),
+            hotspot_ipv4_ttl = uget(uci, "openlink", "settings", "hotspot_ipv4_ttl", "64"),
+            hotspot_ipv6_hoplimit = uget(uci, "openlink", "settings", "hotspot_ipv6_hoplimit", "64"),
+            hotspot_ttl_direction = uget(uci, "openlink", "settings", "hotspot_ttl_direction", "both"),
             voucher_encryption = uget(uci, "openlink", "settings", "voucher_encryption", "none"),
             voucher_wireless_migrated = uget(uci, "openlink", "settings", "voucher_wireless_migrated", "0"),
             authidletimeout = uget(uci, "openlink", "settings", "authidletimeout", "120"),
@@ -793,6 +1136,21 @@ function M.stage(uci, action)
 
         if action.port and settings.port ~= "7891" then
             error("OpenLink currently uses a fixed backend/FAS port of 7891. Changing Portal Port is not supported by this build.", 0)
+        end
+        if settings.portal_hostname_enabled ~= "0" and settings.portal_hostname_enabled ~= "1" then
+            error("OpenLink hostname: enable flag must be 0 or 1", 0)
+        end
+        if settings.portal_hostname_enabled == "1" and
+            not valid_portal_hostname(settings.portal_hostname) then
+            error("OpenLink hostname: enter a valid fully qualified hostname; do not use .local", 0)
+        end
+        if settings.portal_hostname_enabled == "1" and settings.dhcp_enabled ~= "1" then
+            error("OpenLink hostname: local hostname mode requires the OpenLink guest DHCP/DNS service to be enabled", 0)
+        end
+
+        if action.firewall and settings.guest_isolation_enabled ~= "0" and
+            settings.guest_isolation_enabled ~= "1" then
+            error("OpenLink isolation: enable flag must be 0 or 1", 0)
         end
 
         if action.network then
@@ -816,6 +1174,28 @@ function M.stage(uci, action)
             if settings.fw_forward ~= "0" and settings.fw_forward ~= "1" then
                 error("OpenLink: WAN forwarding flag must be 0 or 1", 0)
             end
+            if settings.hotspot_ttl_enabled ~= "0" and settings.hotspot_ttl_enabled ~= "1" then
+                error("OpenLink TTL: enable flag must be 0 or 1", 0)
+            end
+            if settings.hotspot_ttl_enabled == "1" then
+                local ipv4_ttl = tonumber(settings.hotspot_ipv4_ttl or "")
+                local ipv6_hoplimit = tonumber(settings.hotspot_ipv6_hoplimit or "")
+                if not ipv4_ttl or ipv4_ttl ~= math.floor(ipv4_ttl) or ipv4_ttl < 1 or ipv4_ttl > 255 then
+                    error("OpenLink TTL: IPv4 TTL must be an integer from 1 to 255", 0)
+                end
+                if not ipv6_hoplimit or ipv6_hoplimit ~= math.floor(ipv6_hoplimit) or
+                    ipv6_hoplimit < 1 or ipv6_hoplimit > 255 then
+                    error("OpenLink TTL: IPv6 Hop Limit must be an integer from 1 to 255", 0)
+                end
+                if settings.hotspot_ttl_direction ~= "guest_to_uplink" and
+                    settings.hotspot_ttl_direction ~= "uplink_to_guest" and
+                    settings.hotspot_ttl_direction ~= "both" then
+                    error("OpenLink TTL: traffic direction is invalid", 0)
+                end
+                if not valid_name(settings.interface) then
+                    error("OpenLink TTL: hotspot gateway interface name is invalid", 0)
+                end
+            end
             stage_firewall(uci, settings)
         end
 
@@ -823,7 +1203,7 @@ function M.stage(uci, action)
             stage_wireless(uci, settings)
         end
 
-        if action.network or action.opennds then
+        if action.network or action.opennds or action.hostname then
             stage_opennds(uci, settings, action)
         end
     end)
