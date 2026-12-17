@@ -1083,11 +1083,41 @@
     rocketbillpay: "Rocket Bill Pay (TrxID verification)"
   };
 
+  function sslCommerzEnvironmentSettings(status, mode) {
+    const prefix = "sslcommerz_" + (mode === "live" ? "live" : "sandbox") + "_";
+    return {
+      checkoutMode: status[prefix + "checkout_mode"] || "hosted",
+      banglaQREnabled: !!status[prefix + "bangla_qr_enabled"],
+      invoiceReferConfigured: !!status[prefix + "invoice_refer_configured"],
+      multiCardName: status[prefix + "multi_card_name"] || ""
+    };
+  }
+
+  function syncSSLCommerzEnvironmentFields(form, status) {
+    const settings = sslCommerzEnvironmentSettings(status, form.elements.mode.value);
+    const checkout = form.elements.namedItem("sslcommerz_checkout_mode");
+    const banglaQR = form.elements.namedItem("sslcommerz_bangla_qr_enabled");
+    const channel = form.elements.namedItem("sslcommerz_multi_card_name");
+    const refer = form.elements.namedItem("sslcommerz_invoice_refer");
+    const acceptance = form.querySelector("[data-sandbox-acceptance]");
+    const accepted = form.elements.namedItem("sandbox_test_accepted");
+    if (checkout) checkout.value = settings.checkoutMode;
+    if (banglaQR) banglaQR.checked = settings.banglaQREnabled;
+    if (channel) channel.value = settings.multiCardName;
+    if (refer) refer.placeholder = settings.invoiceReferConfigured
+      ? "Saved for this environment; leave blank to keep it"
+      : "Enter the merchant-issued refer for this environment";
+    if (acceptance) acceptance.hidden = form.elements.mode.value !== "sandbox";
+    if (accepted) accepted.checked = !!status.sandbox_test_accepted;
+  }
+
   function providerConfigurationForm(status) {
     const provider = String(status && status.provider || "");
     const fields = paymentProviderFields[provider];
     if (!fields) return "";
     const mode = status.mode === "live" ? "live" : "sandbox";
+    const sslSettings = provider === "sslcommerz"
+      ? sslCommerzEnvironmentSettings(status, mode) : null;
     const fieldHTML = fields.map(field => {
       const id = 'pay-' + esc(provider) + '-' + esc(field.name);
       let control;
@@ -1095,17 +1125,23 @@
         control = '<textarea id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" rows="8" spellcheck="false" placeholder="Leave blank to keep the saved profile"></textarea>';
       } else if (field.input === "select") {
         const selected = field.name === "sslcommerz_checkout_mode"
-          ? (status.sslcommerz_checkout_mode || field.defaultValue || "hosted")
+          ? (sslSettings ? sslSettings.checkoutMode : (field.defaultValue || "hosted"))
           : (field.defaultValue || "");
         control = '<select id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1">' +
           field.options.map(option => '<option value="' + esc(option.value) + '"' + (selected === option.value ? " selected" : "") + '>' + esc(option.label) + '</option>').join("") +
           '</select>';
       } else if (field.input === "checkbox") {
-        const checked = field.name === "sslcommerz_bangla_qr_enabled" && !!status.sslcommerz_bangla_qr_enabled;
+        const checked = field.name === "sslcommerz_bangla_qr_enabled" && !!(sslSettings && sslSettings.banglaQREnabled);
         control = '<label class="check-row" for="' + id + '"><input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="checkbox"' + (checked ? " checked" : "") + '> ' + esc(field.label) + '</label>';
       } else {
+        const currentValue = field.name === "sslcommerz_multi_card_name" && sslSettings
+          ? sslSettings.multiCardName : "";
+        const placeholder = field.name === "sslcommerz_invoice_refer" && sslSettings && sslSettings.invoiceReferConfigured
+          ? "Saved for this environment; leave blank to keep it"
+          : (field.name === "sslcommerz_invoice_refer" ? "Enter the merchant-issued refer for this environment" : "Leave blank to keep the saved value");
         control = '<input id="' + id + '" name="' + esc(field.name) + '" data-credential-field="1" type="' +
-          (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="" placeholder="Leave blank to keep the saved value">';
+          (field.secret ? "password" : "text") + '" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="' +
+          esc(currentValue) + '" placeholder="' + esc(placeholder) + '">';
       }
       return '<div class="field' + (field.multiline || field.input === "checkbox" ? ' full' : '') + '">' +
         (field.input === "checkbox" ? "" : '<label for="' + id + '">' + esc(field.label) + '</label>') +
@@ -1129,9 +1165,9 @@
           '<div class="field"><label class="check-row"><input type="checkbox" name="enabled"' + (status.enabled ? " checked" : "") + '> Enable this provider in the selected environment</label><small class="subtle">Live activation is blocked until the current sandbox credentials have an accepted, broker-verified sandbox checkout.</small></div>' +
           fieldHTML +
         '</div>' +
-        (mode === "sandbox" ? '<label class="check-row" style="margin:12px 0"><input type="checkbox" name="sandbox_test_accepted"' +
+        '<div data-sandbox-acceptance style="margin:12px 0"' + (mode === "sandbox" ? "" : " hidden") + '><label class="check-row"><input type="checkbox" name="sandbox_test_accepted"' +
           (status.sandbox_test_accepted ? " checked" : "") +
-          '> Record sandbox acceptance after completing a real provider sandbox checkout and checking the verified order in OpenLink.</label>' : '') +
+          '> Record sandbox acceptance after completing a real provider sandbox checkout and checking the verified order in OpenLink.</label></div>' +
         '<p class="subtle">Secret fields are write-only. Blank fields preserve existing credentials. Changing sandbox credentials clears prior acceptance; the broker checks the sandbox proof order rather than trusting this checkbox alone.</p>' +
         '<div class="form-actions"><button class="btn primary" type="submit">Save and test ' + esc(paymentProviderLabels[provider]) + '</button></div>' +
       '</form></details>';
@@ -2176,6 +2212,14 @@
   }
 
   document.addEventListener("submit", handleSubmit);
+  document.addEventListener("change", event => {
+    if (!event.target || event.target.name !== "mode") return;
+    const form = event.target.closest('form[data-form="provider-config"]');
+    if (!form || form.dataset.provider !== "sslcommerz") return;
+    const providerStates = state.providerStatus && state.providerStatus.providers || [];
+    const status = providerStates.find(item => item.provider === "sslcommerz");
+    if (status) syncSSLCommerzEnvironmentFields(form, status);
+  });
   document.addEventListener("click", event => {
     const nav = event.target.closest("[data-nav]");
     const action = event.target.closest("[data-action]");
