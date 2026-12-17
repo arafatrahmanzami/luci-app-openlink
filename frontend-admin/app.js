@@ -1889,6 +1889,10 @@
           showToast("Provider credentials validated and saved. Refreshing status.", "success");
         } finally {
           secretNames.forEach(name => { payload[name] = ""; if (f[name]) f[name].value = ""; });
+          if (f.sslcommerz_invoice_refer) {
+            payload.sslcommerz_invoice_refer = "";
+            f.sslcommerz_invoice_refer.value = "";
+          }
         }
         await refreshCurrentView("payments");
       } else if (type === "password") {
