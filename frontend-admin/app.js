@@ -2219,15 +2219,14 @@
   document.addEventListener("change", event => {
     if (!event.target || event.target.name !== "mode") return;
     const form = event.target.closest('form[data-form="provider-config"]');
-    if (!form || form.dataset.provider !== "sslcommerz") return;
+    if (!form) return;
+    // The provider enable flag applies to the active environment. Switching
+    // sandbox/live must not silently carry an enabled state into the other.
+    if (form.elements.enabled) form.elements.enabled.checked = false;
+    if (form.dataset.provider !== "sslcommerz") return;
     const providerStates = state.providerStatus && state.providerStatus.providers || [];
     const status = providerStates.find(item => item.provider === "sslcommerz");
-    if (status) {
-      // The provider enable flag applies to the active environment. Switching
-      // sandbox/live must not silently carry an enabled state into the other.
-      if (form.elements.enabled) form.elements.enabled.checked = false;
-      syncSSLCommerzEnvironmentFields(form, status);
-    }
+    if (status) syncSSLCommerzEnvironmentFields(form, status);
   });
   document.addEventListener("click", event => {
     const nav = event.target.closest("[data-nav]");
