@@ -2,6 +2,8 @@
   "use strict";
 
   const root = document.getElementById("app");
+  const requestedInitialPage = new URLSearchParams(window.location.search).get("page") === "payments"
+    ? "payments" : "dashboard";
   const state = {
     authenticated: false,
     mustChangePassword: false,
@@ -1690,7 +1692,7 @@
     form.reset();
     state.authenticated = true;
     state.mustChangePassword = false;
-    await loadPage("dashboard");
+    await loadPage(requestedInitialPage);
   }
 
   async function submitVoucher(form, editing) {
@@ -2194,7 +2196,7 @@
       const response = await api("/admin/stats");
       state.authenticated = true;
       state.stats = response;
-      await loadPage("dashboard");
+      await loadPage(requestedInitialPage);
     } catch (error) {
       if (error.status === 401) renderLogin();
       else if (error.code === "password_change_required") {
