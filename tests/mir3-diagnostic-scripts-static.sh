@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -eux
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 AUDIT="$ROOT/scripts/mir3-readonly-audit.sh"
 OBSERVER="$ROOT/scripts/mir3-trial-save-observer.sh"
