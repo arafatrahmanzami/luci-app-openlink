@@ -973,7 +973,7 @@ o.cfgvalue = function()
             translate("Configure a valid HTTPS administrator bind before opening payment-provider settings.") ..
             '</div>'
     end
-    local url = openlink_html_escape(base .. "admin/")
+    local url = openlink_html_escape(base .. "admin/?page=payments")
     return '<div style="max-width:760px;padding:16px;border:1px solid var(--border-color);border-radius:8px;">' ..
         '<h3 style="margin-top:0;">' .. translate("Payment provider management") .. '</h3>' ..
         '<p>' .. translate("Configure SSLCOMMERZ hosted or Invoice/Bangla QR checkout, bKash, PayStation, shurjoPay, PortPos, aamarPay and Rocket Bill Pay from the authenticated OpenLink Payments page.") .. '</p>' ..
