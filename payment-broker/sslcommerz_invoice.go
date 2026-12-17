@@ -11,6 +11,20 @@ import (
 	"strings"
 )
 
+func validSSLCommerzInvoiceID(value string) bool {
+	if len(value) == 0 || len(value) > 50 {
+		return false
+	}
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 type invoiceCreateResponse struct {
 	Status          string `json:"status"`
 	ErrorReason     string `json:"error_reason"`
@@ -100,7 +114,7 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 	}
 	if strings.ToLower(result.Status) != "success" ||
 		(result.InvoiceRefer != "" && result.InvoiceRefer != c.invoiceRefer) ||
-		!isToken(result.InvoiceID) || len(result.InvoiceID) > 50 ||
+		!validSSLCommerzInvoiceID(result.InvoiceID) ||
 		!validGatewayURL(result.PayURL, c.host) {
 		return ProviderSession{}, errors.New("SSLCOMMERZ did not return a valid invoice and payment URL")
 	}
@@ -115,7 +129,6 @@ func (c *SSLCommerz) createInvoice(ctx context.Context, order Order, customer Cu
 		}
 	}
 	return ProviderSession{
-		SessionKey: result.InvoiceID,
 		GatewayURL: publicBase + "/invoice/" + url.PathEscape(token),
 		InvoiceID: result.InvoiceID,
 		InvoicePaymentURL: result.PayURL,
@@ -130,7 +143,7 @@ func (c *SSLCommerz) QueryOrder(ctx context.Context, order Order) (ProviderValid
 	if order.InvoiceID == "" {
 		return c.QueryTransaction(ctx, order.TransactionID)
 	}
-	if c.invoiceRefer == "" || !isToken(order.InvoiceID) || len(order.InvoiceID) > 50 ||
+	if c.invoiceRefer == "" || !validSSLCommerzInvoiceID(order.InvoiceID) ||
 		!isToken(order.TransactionID) {
 		return ProviderValidation{}, false, errors.New("stored SSLCOMMERZ invoice reference is invalid")
 	}
