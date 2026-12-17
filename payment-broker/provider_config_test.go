@@ -950,3 +950,42 @@ func TestPortPosAndAamarPayCredentialSetsAreIsolatedAndVersionBound(t *testing.T
 		})
 	}
 }
+
+
+func TestSSLCommerzProviderStatusSeparatesEnvironmentInvoiceSettingsWithoutExposingRefer(t *testing.T) {
+	record := testProviderRecord(t, "sslcommerz", "live")
+	record.SandboxCredentials.SSLCommerzMultiCardName = "mobilebank"
+	record.SandboxCredentials.SSLCommerzCheckoutMode = "invoice"
+	record.SandboxCredentials.SSLCommerzInvoiceRefer = "SANDBOXREF123"
+	record.SandboxCredentials.SSLCommerzBanglaQREnabled = true
+	record.LiveCredentials.SSLCommerzMultiCardName = ""
+	record.LiveCredentials.SSLCommerzCheckoutMode = "hosted"
+	record.LiveCredentials.SSLCommerzInvoiceRefer = "LIVEREF456"
+	record.LiveCredentials.SSLCommerzBanglaQREnabled = false
+
+	status := providerStatus(testProviderFingerprintKey(), "sslcommerz", record)
+	if status.SSLCommerzSandboxCheckoutMode != "invoice" ||
+		status.SSLCommerzSandboxMultiCardName != "mobilebank" ||
+		!status.SSLCommerzSandboxInvoiceReferConfigured ||
+		!status.SSLCommerzSandboxBanglaQREnabled {
+		t.Fatalf("sandbox invoice options were not projected independently: %#v", status)
+	}
+	if status.SSLCommerzLiveCheckoutMode != "hosted" ||
+		status.SSLCommerzLiveMultiCardName != "" ||
+		!status.SSLCommerzLiveInvoiceReferConfigured ||
+		status.SSLCommerzLiveBanglaQREnabled {
+		t.Fatalf("live invoice options were not projected independently: %#v", status)
+	}
+	if status.SSLCommerzCheckoutMode != "hosted" ||
+		!status.SSLCommerzInvoiceReferConfigured ||
+		status.SSLCommerzBanglaQREnabled {
+		t.Fatalf("active environment summary does not match live settings: %#v", status)
+	}
+	data, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "SANDBOXREF123") || strings.Contains(string(data), "LIVEREF456") {
+		t.Fatal("provider status response exposed a merchant-issued Invoice API refer")
+	}
+}
