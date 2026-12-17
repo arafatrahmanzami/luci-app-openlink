@@ -1,10 +1,10 @@
 Purpose: trigger the experimental X-WRT 26.10 ramips/mt7620 SDK build for the OpenLink release candidate.
-Scope: build and inspect openlink-portal r98, luci-app-openlink r93, and luci-app-openlink-captive-portal r73.
-Source validation and payment-broker CI both passed at c6beec9ac60b69b6c32cb43e20a52f4702a8c187.
+Scope: build and inspect openlink-portal r99, luci-app-openlink r95, and luci-app-openlink-captive-portal r75.
+Source validation, payment-broker CI and the prior r99/r94/r74 SDK build passed. The current change requires a fresh candidate source check and SDK build.
 This file is the sole push-path trigger for .github/workflows/xwrt-sdk-package-build.yml.
 This request does not authorize package signing, installation, router changes, or release publication.
 
 Package build request: include the refreshed admin bundle, router broker status relay, direct LuCI Payments entry and updated provider package dependencies. Build outputs must remain unsigned and uninstalled.
 
 
-Package build rerun requested 2026-12-17: the previous SDK workflow checked out 108bee5 before the final QR opt-out hardening and regression test. Rebuild from the current release-candidate branch head so the r99 backend includes all tested Invoice/IPN/QR fixes. The earlier run may finish, but its artifact must be treated as superseded.
+Package build requested 2026-12-17: rebuild the current candidate with the r99 backend, r95 LuCI app (including shared form validation module), and r75 convenience package. The previous r99/r94/r74 artifact is superseded for this source revision. Outputs remain unsigned and uninstalled.
