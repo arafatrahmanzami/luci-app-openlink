@@ -6,7 +6,7 @@ OpenLink's Telegram integration can provide remote control of a reviewed subset 
 
 For the configured allowlisted private-chat administrators, Telegram status and inventory replies intentionally retain full guest IP addresses. This is an operator-approved disclosure to those specific administrator accounts, not a public endpoint or a masked-IP mode. Treat the messages and the receiving Telegram accounts/devices as sensitive operational data; restrict the allowlist and do not forward guest details to untrusted recipients. Voucher redemption codes, FAS/session tokens and credentials remain withheld.
 
-This is remote control of the OpenLink hotspot administration panel, not unrestricted administration of the underlying router operating system. It does not expose a shell, arbitrary UCI writes, arbitrary file access or a general HTTP proxy.
+Telegram now supports OpenLink administration plus router-wide inspection of interface/network state, wireless state (SSID/security metadata only; Wi-Fi keys are not returned), DHCP leases, firewall UCI entries and selected service status. It also supports confirmed restarts for a fixed service allowlist. It is not unrestricted router-root administration: there is no shell, arbitrary UCI write, arbitrary file access, generic HTTP proxy or firmware transaction.
 
 ## Access model
 
@@ -47,6 +47,11 @@ Panel reference:
 - /get allowlist
 - /get reports
 - /get notifications
+- /get router-network
+- /get router-wireless
+- /get router-dhcp-leases
+- /get router-firewall
+- /get router-services
 
 Existing status commands remain available: /stats, /online, /users, /vouchers, /banned, /speed, /top and /log. The existing voucher-list commands continue to withhold saved voucher redemption codes.
 
@@ -63,6 +68,7 @@ Prepared operations (every write requires /confirm):
 - /post allowlist-save {"enabled":true,"devices":[]}
 - /post allowlist-apply {}
 - /post notification-action {"action":"ack","id":"notification-id"}
+- /post router-service {"service":"dnsmasq","action":"restart"} — the fixed restart allowlist is opennds, dnsmasq, odhcpd, uhttpd and rpcd.
 
 The voucher-update example includes the required duration, price, data-limit and reusable fields expected by the existing admin handler. The payment-plan example contains the full required plan and voucher specification; amount_minor is an integer in paisa (10000 = BDT 100.00). The remote read formatter also hides payment checkout URLs and idempotency keys while retaining non-secret provider transaction references. The voucher-add action requires an explicit voucher code. After confirmation, the bot returns the new voucher ID but never echoes the voucher code in its response; the administrator can view the submitted code in the authenticated local admin panel. The bot does not expose a generic voucher-record listing through /get.
 
@@ -74,13 +80,13 @@ A /post request only validates and stages a JSON object. It does not change rout
 
 The Telegram interface allows notification acknowledgements but deliberately blocks the clear-all action, because the shared notification feed also carries remote-administration audit events. Pending operations are kept only in RAM and are lost on backend restart. The local OpenLink notification/audit feed records the action name and outcome, but not the bot token, Telegram administrator ID or submitted JSON body. The bot checks and reports failures when it cannot persist the final success, rejection or cancellation marker; an already executed operation is not falsely reported as rolled back. The earlier prepared/execution audit entry remains the evidence to inspect before retrying. The confirmation code is bound to the same authorized Telegram account and is an explicit execution confirmation, not an independent second authentication factor. The command channel remains private-chat only, and normal per-admin command rate limiting still applies.
 
-## Deliberately excluded from this first remote-control surface
+## Deliberately excluded from the Telegram remote-control surface
 
-The first implementation does not expose:
+The implementation still does not expose:
 
 - arbitrary shell commands, exec, arbitrary file access or unrestricted HTTP requests
 - SSH/LuCI credential retrieval or password changes
-- Wi-Fi, WAN, LAN addressing, DHCP, DNS, routing or general firewall configuration
+- Wi-Fi SSID/key/encryption edits, radio toggles, WAN/LAN addressing, DHCP/DNS mutations, routing or general firewall changes
 - firmware installation, reboot or sysupgrade
 - payment refunds, merchant/provider credentials, payment-broker configuration or unattended manual-payment approval/rejection
 
@@ -88,4 +94,4 @@ These are broader router-wide or financial operations and need individual narrow
 
 ## Validation and rollout
 
-This source change must pass Go tests, static checks, the MIPSLE smoke build, X-WRT SDK package build and APK payload inspection before it is considered an installable candidate. The backend package recipe is `openlink-portal 1.0-r86` for the Telegram voucher-disclosure and audit-outcome hardening. The live MIR3 is not changed by this source work. Before enabling remote writes on a router, back up its configuration and independently verify the numeric Telegram IDs. Do not copy the example token or IDs literally.
+The expanded router views and service controls are covered by unit tests for route allowlisting, exact service names, restart-only actions and rejection of path traversal or arbitrary service names. The LuCI Payments & Providers page embeds the existing authenticated manager and adds a frame-ancestor allowance for only the configured LAN HTTPS origin; merchant credential handling is not duplicated in LuCI. These changes must pass Go tests, static checks, Lua 5.1 syntax, the MIPSLE smoke build, X-WRT SDK package build and APK payload inspection. Current recipes are backend r100, LuCI r96 and meta r76. The live MIR3 is not changed by this source work. Before enabling remote writes on a router, back up its configuration and independently verify the numeric Telegram IDs. Do not copy the example token or IDs literally.
