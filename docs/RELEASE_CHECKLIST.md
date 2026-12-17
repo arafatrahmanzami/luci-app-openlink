@@ -1,3 +1,40 @@
+# Live continuation addendum — 17 December 2026
+
+**Candidate branch:** `release-candidate/mipsle-20261129`  
+**Source revision for this workstream:** `1c3a2fead3d0bb579b0308ff8d2cb92c64e2e884` (subsequent documentation-only commits may advance the branch).  
+**Package recipes:** backend `openlink-portal 1.0-r100`, LuCI `luci-app-openlink 1.0-r96`, meta `luci-app-openlink-captive-portal 1.0-r76`. PR #1 remains draft/open/unmerged, based on `main`; `main` is not modified.
+
+### Newly addressed UI and Telegram scope
+
+- [x] Added a dedicated LuCI Services → OpenLink → Payments & Providers route which embeds the existing authenticated manager rather than duplicating the provider credential forms.
+- [x] Both the CBI Payments & Providers tab and the Provider Info shortcut now point to the integrated LuCI route. The manager retains its existing session authentication, hosted-broker requests and write-only secret fields; provider secrets are not stored in UCI.
+- [x] Added `admin_https_luci_origin`, constrained to the OpenLink HTTPS listener's same LAN IPv4 address, and validated it in the backend. The admin response emits a narrowly scoped `frame-ancestors` CSP allowing only that LuCI HTTPS origin. The manager refuses to embed when LuCI is HTTP or the browser origin does not exactly match.
+- [x] Documented the prerequisites: the optional OpenLink Administrator HTTPS listener must be enabled with a valid IP-SAN certificate/key, and LuCI itself must independently be served over trusted HTTPS. This is not auto-provisioned and has not yet been smoke-tested on the live router.
+- [x] Expanded Telegram remote administration with read-only network-interface, wireless-status (no Wi-Fi keys), DHCP lease, firewall-configuration and selected-service views.
+- [x] Added a Telegram `/post router-service` operation protected by the existing user-bound one-time confirmation. Only `opennds`, `dnsmasq`, `odhcpd`, `uhttpd` and `rpcd` may be restarted; the action is restricted to `restart`, uses fixed init-script paths and has a timeout.
+- [x] Deliberately retained the boundary against arbitrary shell/UCI, Wi-Fi/WAN/LAN/firewall edits, reboot, firmware and sysupgrade through Telegram. The new Telegram surface provides router inspection and a small restart allowlist, not unrestricted router-root administration.
+- [x] Corrected the theme regression test's stale package pins from r95/r99/r75 to r96/r100/r76.
+
+### Validation for this continuation
+
+- [x] Payment broker checks passed on source head `ddc029f8ee60ab789a31663e43a3d3c6f92b756b`: [run #50012826306](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012826306).
+- [x] Source validation/MIPSLE smoke passed on source head `ddc029f8ee60ab789a31663e43a3d3c6f92b756b`: [run #50012826287](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012826287). This includes the new Go tests, Go vet, vulnerability scan, shell syntax, admin UI checks, BinAuth and theme checks.
+- [ ] A subsequent source run after the final LuCI CBI link, static checks and HTTPS guide updates is pending at [run #50013011787](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013011787). The latest run should be treated as final once completed.
+- [ ] Payment-broker rerun after the latest docs/CBI changes is pending at [run #50013012293](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50013012293).
+- [ ] The first X-WRT r100/r96/r76 package build is still running at [run #50012183678](https://github.com/arafatrahmanzami/luci-app-openlink/actions/runs/50012183678); it started at source head `72a5ca02374dfd0c8bdceb73dcba4b5477116fd5`, before the later gofmt-only and UI-test assertion/documentation updates. A final-head package build is still required.
+
+### Remaining acceptance gates
+
+- [ ] Fresh live MIR3 inventory, PVE signing with the existing router-trusted private key, normal-trust `apk verify`, offline forward/rollback `apk --simulate` and package-plan review. No router transaction has been run.
+- [ ] Controlled live-router acceptance of LuCI/Payments embed, captive portal/FAS, voucher authentication, quotas, identity review, guest isolation, resource use and rollback. The new LuCI page has source and CI coverage only; it has not been browser-tested on the MIR3.
+- [ ] Telegram bot acceptance against the real router and configured private-chat/control-admin allowlists. The router restart commands have unit/static coverage only. No bot token or Telegram user IDs have been put into the repository.
+- [ ] Real provider sandbox and merchant acceptance remain outstanding. Direct Nagad and DBBL Rocket biller API still require official merchant contracts and sandbox onboarding; other adapters also require genuine provider-hosted transactions and authoritative status/reconciliation tests. Keep all paid plans disabled until those checks pass.
+- [ ] Do not remove any existing backup/archive until r8 captive portal and voucher authentication acceptance tests pass.
+
+**Release position:** this is still an experimental, unsigned candidate. The UI source limitation is addressed in code, and Telegram now supports broader inspection plus a fixed restart allowlist, but it is not unrestricted full-router configuration. Do not sign, install, enable paid plans, merge PR #1, or change the live MIR3 as part of this source-only work.
+
+---
+
 # OpenLink package and release checklist
 
 ## Current candidate checkpoint — 2026-12-17 (verified)
