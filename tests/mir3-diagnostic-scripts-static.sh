@@ -6,12 +6,14 @@ OBSERVER="$ROOT/scripts/mir3-trial-save-observer.sh"
 SIGNER="$ROOT/scripts/sign-openlink-apks.sh"
 SIGNER_TEST="$ROOT/tests/sign-openlink-apks-mock.sh"
 SOLVER="$ROOT/scripts/mir3-offline-solver-preflight.sh"
-[ -s "$AUDIT" ] && [ -s "$OBSERVER" ] && [ -s "$SIGNER" ] && [ -s "$SIGNER_TEST" ] && [ -s "$SOLVER" ]
+ROLLBACK_SOLVER="$ROOT/scripts/mir3-rollback-solver-preflight.sh"
+[ -s "$AUDIT" ] && [ -s "$OBSERVER" ] && [ -s "$SIGNER" ] && [ -s "$SIGNER_TEST" ] && [ -s "$SOLVER" ] && [ -s "$ROLLBACK_SOLVER" ]
 sh -n "$AUDIT"
 sh -n "$OBSERVER"
 bash -n "$SIGNER"
 bash -n "$SIGNER_TEST"
 sh -n "$SOLVER"
+sh -n "$ROLLBACK_SOLVER"
 grep -q 'ndsctl json' "$AUDIT"
 grep -q 'Raw ndsctl JSON intentionally discarded' "$AUDIT"
 grep -q 'fw4 print' "$AUDIT"
@@ -33,6 +35,13 @@ grep -q 'ndsctl-before.txt' "$OBSERVER"
 grep -Fq -- '--allow-untrusted --sign-key' "$SIGNER"
 grep -Fq -- '--keys-dir "$ROUTER_KEYS_DIR" verify' "$SIGNER"
 grep -q 'expected_arches' "$SIGNER"
+grep -Fq 'openlink-portal-1.0-r23.apk' "$ROLLBACK_SOLVER"
+grep -Fq 'luci-app-openlink-1.0-r28.apk' "$ROLLBACK_SOLVER"
+grep -Fq 'luci-app-openlink-captive-portal-1.0-r4.apk' "$ROLLBACK_SOLVER"
+grep -Fq 'apk verify' "$ROLLBACK_SOLVER"
+grep -Fq -- '--no-network --no-cache --no-logfile --simulate --repositories-file /dev/null' "$ROLLBACK_SOLVER"
+grep -Fq 'ROLLBACK_SIMULATION=PASS' "$ROLLBACK_SOLVER"
+grep -Fq 'sha256sum /etc/apk/world' "$ROLLBACK_SOLVER"
 grep -Fq 'openlink-portal-1.0-r99.apk' "$SIGNER"
 grep -Fq 'luci-app-openlink-1.0-r95.apk' "$SIGNER"
 grep -Fq 'luci-app-openlink-captive-portal-1.0-r75.apk' "$SIGNER"
@@ -45,7 +54,7 @@ if grep -E 'apk[^\n]*(add|del|upgrade)' "$SIGNER"; then
   echo 'local package signer must not install or change packages' >&2
   exit 1
 fi
-if grep -E 'apk[[:space:]]+(del|upgrade|fix)' "$SOLVER"; then
+if grep -E 'apk[[:space:]]+(del|upgrade|fix)' "$SOLVER" "$ROLLBACK_SOLVER"; then
   echo 'offline solver preflight must not remove, upgrade or fix packages' >&2
   exit 1
 fi
